@@ -1,0 +1,4 @@
+interface:
+  display_name: "Game UX Designer"
+  short_description: "Player flows, navigation, feedback, and recovery"
+  default_prompt: "$gamedev-ux-designer Map the GirlSavior Expedition Board flow with confirm, cancel, and return to Camp controls."

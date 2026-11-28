@@ -1,0 +1,4 @@
+interface:
+  display_name: "Game Accessibility Specialist"
+  short_description: "Subtitles, readable cues, focus and control accessibility"
+  default_prompt: "$gamedev-accessibility-specialist Review the GirlSavior expedition HUD for critical cues that rely on color or sound and specify checks in play."

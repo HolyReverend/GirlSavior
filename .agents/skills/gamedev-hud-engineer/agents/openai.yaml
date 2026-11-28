@@ -1,0 +1,4 @@
+interface:
+  display_name: "HUD Engineer"
+  short_description: "In-play HUD priorities, timing, and readability"
+  default_prompt: "$gamedev-hud-engineer Review what must stay visible when GirlSavior combat warnings overlap loot notices."

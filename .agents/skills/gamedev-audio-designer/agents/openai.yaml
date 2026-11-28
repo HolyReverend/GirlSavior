@@ -1,0 +1,4 @@
+interface:
+  display_name: "Game Audio Designer"
+  short_description: "Sound cues, music states, and mix priorities in play"
+  default_prompt: "$gamedev-audio-designer Specify the sound of a GirlSavior enemy warning and how to judge it in mixed combat."

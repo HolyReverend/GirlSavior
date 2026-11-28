@@ -1,0 +1,4 @@
+interface:
+  display_name: "Game UI Designer"
+  short_description: "Visual game UI, component states, and UMG handoff"
+  default_prompt: "$gamedev-ui-designer Design the GirlSavior Expedition Board card layout and specify its visual states for UMG."
