@@ -19,7 +19,7 @@ After each Unreal task, review [Architecture.md](Architecture.md) against the co
 
 ## Comments
 
-- Comment C++ functions and meaningful code blocks in clear, simple English. Explain their purpose, non-obvious behavior, and constraints. Keep comments consistent with the implementation.
+- Follow the [naming and self-documenting code rule](../../AGENTS.md#unambiguous-naming-and-self-documenting-code). Write C++ comments in clear, simple English and keep them consistent with the implementation.
 - For every parameter of a new Data Asset, write a Russian comment explaining what the parameter controls and how it affects behavior. Cover nested parameters as well. Put the comment on the corresponding C++ property or in the Blueprint variable description, depending on where the parameter is defined. These parameter comments use Russian even when the Data Asset class is written in C++.
 
 ## Manual PIE checks

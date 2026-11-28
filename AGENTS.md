@@ -21,3 +21,13 @@ At the end of every task, create the required [work reports](Codex/WorkReports.m
 | Locate game design or technical documentation when the target is unknown | [Project documentation index](Docs/README.md) |
 | Write or update documentation or Codex instructions | [Documentation rules](Codex/Documentation.md) |
 | Work with Git | [Git workflow](Codex/Git.md) |
+
+## Unambiguous naming and self-documenting code
+
+Give variables, parameters, functions, types, and modules names that make their purpose clear at the point of use. A function's name and signature must tell callers what it does, what it returns, and which state it changes. Name variables and parameters for what their values represent. Include the unit, coordinate space, or scope when callers need it to use the value correctly.
+
+Use the project's established terminology consistently so the same concept is easy to find across the repository. If similar operations can be confused, name the difference that matters to callers. For example, `CanSelectWeaponSlot` checks whether a slot can be selected, while `TrySelectWeaponSlot` attempts to change the active slot. When an identifier's purpose changes, update its name and references in the same refactor.
+
+If a comment is needed to explain what the code does, clarify the names or simplify the code. Use comments to explain rationale, external constraints, and non-obvious guarantees such as event ordering.
+
+During review, check whether a reader seeing a call for the first time can infer the expected result and distinguish it from similar calls using the name, signature, and arguments alone.
