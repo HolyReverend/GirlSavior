@@ -102,8 +102,8 @@ Build and test from the workspace root. Replace `<guid>` with the same new 32-di
 
 ```powershell
 RunUAT.bat BuildCookRun -project=GirlSavior/GirlSavior.uproject -target=GirlSavior -platform=Win64 -clientconfig=Development -build -cook -stage -pak -iostore -package -archive -archivedirectory=GirlSavior/Saved/W4/Win64Development '-map=/Game/Maps/Demo+/Game/Maps/TestMaps/CombatPrototype+/Game/Maps/TestMaps/CombatPrototypeRoute+/Game/Maps/TestMaps/CampPrototype' -skipdeploy -unattended -nop4 -utf8output
-GirlSavior.exe /Game/Maps/TestMaps/CampPrototype -GirlSaviorWeaponPlaytest -GirlSaviorWeaponTestProfile=<guid> '-ExecCmds=GirlSavior.TestWeaponLoadout FullWrite' -windowed -ResX=1280 -ResY=720
-GirlSavior.exe /Game/Maps/TestMaps/CampPrototype -GirlSaviorWeaponPlaytest -GirlSaviorWeaponTestProfile=<guid> '-ExecCmds=GirlSavior.TestWeaponLoadout FullRead' -windowed -ResX=1280 -ResY=720
+GirlSavior.exe /Game/Maps/TestMaps/CampPrototype -GirlSaviorLegacyCombatRoute -GirlSaviorWeaponPlaytest -GirlSaviorWeaponTestProfile=<guid> '-ExecCmds=GirlSavior.TestWeaponLoadout FullWrite' -windowed -ResX=1280 -ResY=720
+GirlSavior.exe /Game/Maps/TestMaps/CampPrototype -GirlSaviorLegacyCombatRoute -GirlSaviorWeaponPlaytest -GirlSaviorWeaponTestProfile=<guid> '-ExecCmds=GirlSavior.TestWeaponLoadout FullRead' -windowed -ResX=1280 -ResY=720
 ```
 
 ## Acceptance matrix

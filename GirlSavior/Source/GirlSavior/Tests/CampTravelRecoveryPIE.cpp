@@ -29,8 +29,12 @@ namespace GirlSavior::CampRecoveryPIE
 {
 DEFINE_LOG_CATEGORY_STATIC(LogCampRecoveryPIE, Log, All);
 
-enum class ECase : uint8 { Missing, Malformed, Stale, Init, Fallback, Direct, StackedBarrier };
-enum class EStep : uint8 { Start, Destination, Back, DirectExit, DirectRetry, StackedActive, StackedCleanup, StackedOutcome };
+enum class ECase : uint8 { Missing, Malformed, Stale, Init, Fallback, Direct, StackedBarrier, SurvivingOrigin };
+enum class EStep : uint8
+{
+    Start, Destination, Back, DirectExit, DirectRetry, StackedActive, StackedCleanup, StackedOutcome,
+    LaunchRecovery, ReturnRecovery
+};
 
 // Track only the original single-player PIE instance across absolute level loads.
 class FProbe
@@ -38,8 +42,13 @@ class FProbe
 public:
     FProbe(UWorld& World, ECase InCase) : Instance(World.GetGameInstance()), Case(InCase)
     {
-        Catalog = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        const auto* SavedCatalog = LoadObject<UGirlSaviorCampDefinition>(nullptr,
             TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+        if (SavedCatalog)
+        {
+            Catalog.Reset(DuplicateObject(SavedCatalog, GetTransientPackage()));
+            Catalog->ExpeditionCatalog = nullptr;
+        }
         if (!Catalog.IsValid() || !Instance.IsValid() || !IsMap(World, Catalog->CampMap))
         {
             UE_LOG(LogCampRecoveryPIE, Error, TEXT("Start this probe in a fresh CampPrototype PIE."));
@@ -101,7 +110,8 @@ private:
     // Break one authored dependency only in the destination PIE copy, before its encounter initializes.
     void BeforeActors(UWorld* World, ELevelTick, float)
     {
-        if ((Case != ECase::Init && Case != ECase::StackedBarrier) || Step != EStep::Destination || bInvalidated
+        if ((Case != ECase::Init && Case != ECase::StackedBarrier && Case != ECase::SurvivingOrigin)
+            || Step != EStep::Destination || bInvalidated
             || !World || !IsProbeWorld(*World) || !IsMap(*World, Catalog->ExpeditionMap))
         {
             return;
@@ -136,7 +146,12 @@ private:
             UGameplayStatics::OpenLevelBySoftObjectPtr(&World, Catalog->ExpeditionMap, true);
             return;
         }
-        if (Case != ECase::Init && Case != ECase::StackedBarrier)
+        const bool bInjectSurvivingLaunchFailure = Case == ECase::SurvivingOrigin && !bTriedAsyncLaunch;
+        if (bInjectSurvivingLaunchFailure)
+        {
+            Session.SetNextDispatchForTest([](UWorld&, const TSoftObjectPtr<UWorld>&, const FString&) { return true; });
+        }
+        else if (Case != ECase::Init && Case != ECase::StackedBarrier && Case != ECase::SurvivingOrigin)
         {
             const ECase Failure = Case;
             const FGuid OldId = RejectedId;
@@ -175,6 +190,12 @@ private:
             UE_LOG(LogCampRecoveryPIE, Error, TEXT("%s"), *Error.ToString());
             Finish();
         }
+        else if (bInjectSurvivingLaunchFailure)
+        {
+            bTriedAsyncLaunch = true;
+            Advance(EStep::LaunchRecovery);
+            Session.InjectSurvivingOriginTravelFailureForTest(World);
+        }
     }
 
     // Wait for possession and the outcome HUD in each world before continuing.
@@ -199,6 +220,12 @@ private:
         }
 
         const bool bCamp = IsMap(*World, Catalog->CampMap);
+        if (Step == EStep::LaunchRecovery && bCamp && Origin.Get() == World && !Session->IsLaunchPendingFrom(*World))
+        {
+            Check(Session->GetLastConfirmedAbilityIds().IsEmpty(), TEXT("Failed asynchronous launch did not confirm support"));
+            Launch(*World, *Session);
+            return;
+        }
         if (Step == EStep::Start && bCamp && Cast<AGirlSaviorCampPlayerController>(Controller))
         {
             Launch(*World, *Session);
@@ -219,7 +246,7 @@ private:
                 return;
             }
             Check(Session->GetLastConfirmedAbilityIds().IsEmpty(), TEXT("Returning after failure kept the remembered pair empty"));
-            if (Case == ECase::Init || Case == ECase::Fallback)
+            if (Case == ECase::Init || Case == ECase::Fallback || Case == ECase::SurvivingOrigin)
             {
                 Finish();
                 return;
@@ -239,7 +266,7 @@ private:
             UGameplayStatics::OpenLevelBySoftObjectPtr(World, Catalog->CampMap, true);
             return;
         }
-        if (!IsMap(*World, Catalog->ExpeditionMap) || Origin.Get() == World)
+        if (!IsMap(*World, Catalog->ExpeditionMap) || (Origin.Get() == World && Step != EStep::ReturnRecovery))
         {
             return;
         }
@@ -249,6 +276,19 @@ private:
         auto* Outcome = HUD ? HUD->GetOutcomeWidget() : nullptr;
         if (!Encounter || !Outcome)
         {
+            return;
+        }
+        if (Step == EStep::ReturnRecovery)
+        {
+            if (!Session->IsReturnPendingFrom(*World))
+            {
+                Check(Encounter->CanReturnToCamp() && Outcome->GetRetryButton()->GetIsEnabled()
+                    && !Outcome->GetActionStatus().IsEmpty() && Outcome->GetDisplayedCause().EqualTo(FailedReturnCause),
+                    TEXT("Asynchronous return failure restores the existing outcome action, error and cause"));
+                Advance(EStep::Back);
+                Outcome->GetRetryButton()->OnClicked.Broadcast();
+                Check(Session->IsReturnPendingFrom(*World), TEXT("Recovered action begins real Camp travel"));
+            }
             return;
         }
         if (Case == ECase::Direct)
@@ -278,9 +318,19 @@ private:
         Check(Case != ECase::Init || bInvalidated, TEXT("The intended route fault exercised recovery"));
         RejectedId = Encounter->GetCampRunId();
         Origin = World;
-        Advance(EStep::Back);
+        const bool bInjectReturnFailure = Case == ECase::SurvivingOrigin;
+        if (bInjectReturnFailure)
+        {
+            FailedReturnCause = Outcome->GetDisplayedCause();
+            Session->SetNextDispatchForTest([](UWorld&, const TSoftObjectPtr<UWorld>&, const FString&) { return true; });
+        }
+        Advance(bInjectReturnFailure ? EStep::ReturnRecovery : EStep::Back);
         Outcome->GetRetryButton()->OnClicked.Broadcast();
         Check(Session->IsReturnPendingFrom(*World), TEXT("Outcome action requested real travel to Camp"));
+        if (bInjectReturnFailure)
+        {
+            Session->InjectSurvivingOriginTravelFailureForTest(*World);
+        }
     }
 
     // Exercise the combined barrier through the real HUD, damage presentation and terminal cleanup.
@@ -412,11 +462,12 @@ private:
     }
 
     TWeakObjectPtr<UGameInstance> Instance;
-    TWeakObjectPtr<UGirlSaviorCampDefinition> Catalog;
+    TStrongObjectPtr<UGirlSaviorCampDefinition> Catalog;
     TWeakObjectPtr<UWorld> Origin;
     FDelegateHandle Pre;
     FDelegateHandle Post;
     FGuid RejectedId;
+    FText FailedReturnCause;
     FGirlSaviorWeaponLoadout ExpectedWeapons;
     ECase Case;
     EStep Step = EStep::Start;
@@ -424,16 +475,18 @@ private:
     int32 Checks = 0;
     int32 Failures = 0;
     bool bInvalidated = false;
+    bool bTriedAsyncLaunch = false;
 };
 
 TUniquePtr<FProbe> ActiveProbe;
 FAutoConsoleCommandWithWorldAndArgs RecoveryCommand(TEXT("GirlSavior.TestCampRecovery"),
-    TEXT("Run Camp recovery in fresh CampPrototype PIE. Optional Fallback, Direct or StackedBarrier exercises focused acceptance cases."),
+    TEXT("Run Camp recovery in fresh CampPrototype PIE. Options include Fallback, SurvivingOrigin, Direct and StackedBarrier."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         if (World && World->WorldType == EWorldType::PIE)
         {
             const ECase Case = Args.Contains(TEXT("Fallback")) ? ECase::Fallback
+                : Args.Contains(TEXT("SurvivingOrigin")) ? ECase::SurvivingOrigin
                 : Args.Contains(TEXT("Direct")) ? ECase::Direct
                 : Args.Contains(TEXT("StackedBarrier")) ? ECase::StackedBarrier : ECase::Missing;
             ActiveProbe.Reset();

@@ -11,6 +11,8 @@
 #include "EnhancedInputSubsystems.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedPlayerInput.h"
+#include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "InputAction.h"
@@ -88,6 +90,54 @@ void AGirlSaviorPlayerController::SelectWeaponSlot(int32 SlotIndex)
 	}
 }
 
+bool AGirlSaviorPlayerController::RegisterExpeditionInteractionInput(AGirlSaviorExpeditionRoute& Route)
+{
+	RemoveExpeditionInteractionInput();
+	auto* Subsystem = RegisteredInputSubsystem.Get();
+	auto* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
+	if (!Subsystem || !EnhancedInput || !ExpeditionInteractionMappingContext || !ExpeditionInteractionAction
+		|| ExpeditionInteractionAction->ValueType != EInputActionValueType::Boolean)
+	{
+		UE_LOG(LogGirlSaviorInput, Error, TEXT("%s requires a mapping context and Boolean action for expedition interactions."),
+			*GetPathName());
+		return false;
+	}
+	InteractionRoute = &Route;
+	ExpeditionInteractionBindingHandle = EnhancedInput->BindAction(ExpeditionInteractionAction, ETriggerEvent::Started,
+		this, &ThisClass::InteractWithExpedition).GetHandle();
+	FModifyContextOptions Options;
+	Options.bIgnoreAllPressedKeysUntilRelease = true;
+	Subsystem->AddMappingContext(ExpeditionInteractionMappingContext, 1, Options);
+	return true;
+}
+
+void AGirlSaviorPlayerController::RemoveExpeditionInteractionInput()
+{
+	if (ExpeditionInteractionBindingHandle.IsSet())
+	{
+		if (auto* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent))
+		{
+			EnhancedInput->RemoveBindingByHandle(ExpeditionInteractionBindingHandle.GetValue());
+		}
+		if (auto* Subsystem = RegisteredInputSubsystem.Get())
+		{
+			Subsystem->RemoveMappingContext(ExpeditionInteractionMappingContext);
+		}
+		ExpeditionInteractionBindingHandle.Reset();
+	}
+	InteractionRoute.Reset();
+}
+
+void AGirlSaviorPlayerController::InteractWithExpedition()
+{
+	auto* Hero = Cast<AGirlSaviorCharacter>(GetPawn());
+	if (auto* Route = InteractionRoute.Get(); Route && Hero && CanUseGameplayInput())
+	{
+		FText Error;
+		Route->TryInteract(*Hero, Error);
+	}
+}
+
 void AGirlSaviorPlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
@@ -98,6 +148,13 @@ void AGirlSaviorPlayerController::OnPossess(APawn* InPawn)
 		if (Hero->GetFireComponent()->HasBoundWeaponInput())
 		{
 			RegisterWeaponInput();
+			if (const auto* Encounter = Hero->GetFireComponent()->GetBoundCombatEncounter())
+			{
+				if (auto* Route = Encounter->GetBoundExpeditionRoute())
+				{
+					RegisterExpeditionInteractionInput(*Route);
+				}
+			}
 		}
 		// Rebuild area permissions on possession, including a pawn spawned inside a zone.
 		SafeAreas.Empty();
@@ -155,6 +212,7 @@ void AGirlSaviorPlayerController::RegisterGameplayInput()
 
 void AGirlSaviorPlayerController::RemoveGameplayInput()
 {
+	RemoveExpeditionInteractionInput();
 	RemoveWeaponInput();
 	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = RegisteredInputSubsystem.Get())
 	{
@@ -194,6 +252,13 @@ FViewport* AGirlSaviorPlayerController::GetGameplayViewport() const
 bool AGirlSaviorPlayerController::CanUseGameplayInput() const
 {
 	const FViewport* Viewport = GetGameplayViewport();
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+	// The isolated expedition probe can dispatch viewport input on a desktop with no active native window.
+	if (bAllowBackgroundViewportInputForTest)
+	{
+		return Viewport && Viewport->HasFocus();
+	}
+#endif
 	return Viewport && Viewport->HasFocus() && Viewport->IsForegroundWindow();
 }
 

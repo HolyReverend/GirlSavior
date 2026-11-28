@@ -86,6 +86,15 @@ UCanvasPanelSlot* PlacePanel(UCanvasPanel& Canvas, UWidget* Panel, FVector2D Anc
     Slot->SetAutoSize(true);
     return Slot;
 }
+
+void ShowTextWhenPresent(UTextBlock& Widget, const FText& Text)
+{
+    if (!Widget.GetText().EqualTo(Text))
+    {
+        Widget.SetText(Text);
+    }
+    Widget.SetVisibility(Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
 }
 
 TSharedRef<SWidget> UGirlSaviorCombatVitalsWidget::RebuildWidget()
@@ -110,8 +119,42 @@ TSharedRef<SWidget> UGirlSaviorCombatVitalsWidget::RebuildWidget()
         Column->AddChildToVerticalBox(DashText.Get())->SetPadding(FMargin(0, 10, 0, 0));
         RefreshVitals();
         BuildWeaponStrip(*Root);
+        BuildExpeditionReadout(*Root);
     }
     return Super::RebuildWidget();
+}
+
+void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)
+{
+    ExpeditionPanel = MakePanel(*WidgetTree, FMargin(14, 10));
+    PlacePanel(Root, ExpeditionPanel.Get(), FVector2D(1, 0), FVector2D(1, 0))->SetPosition(FVector2D(-18, 16));
+    auto* Width = WidgetTree->ConstructWidget<USizeBox>();
+    Width->SetWidthOverride(282.f);
+    ExpeditionPanel->AddChild(Width);
+    auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
+    Width->AddChild(Column);
+    ExpeditionObjective = MakeText(*WidgetTree, FText::GetEmpty(), 15, TextColor, true);
+    ExpeditionPrompt = MakeText(*WidgetTree, FText::GetEmpty(), 14, TextColor);
+    ExpeditionStatus = MakeText(*WidgetTree, FText::GetEmpty(), 13, WarmColor);
+    for (UTextBlock* Line : {ExpeditionObjective.Get(), ExpeditionPrompt.Get(), ExpeditionStatus.Get()})
+    {
+        Line->SetAutoWrapText(true);
+        Column->AddChildToVerticalBox(Line)->SetPadding(FMargin(0, 2));
+    }
+    SetExpeditionReadout(FText::GetEmpty(), FText::GetEmpty(), FText::GetEmpty());
+}
+
+void UGirlSaviorCombatVitalsWidget::SetExpeditionReadout(const FText& Objective, const FText& Prompt, const FText& Status)
+{
+    if (!ExpeditionPanel)
+    {
+        return;
+    }
+    ShowTextWhenPresent(*ExpeditionObjective, Objective);
+    ShowTextWhenPresent(*ExpeditionPrompt, Prompt);
+    ShowTextWhenPresent(*ExpeditionStatus, Status);
+    const bool bHasReadout = !Objective.IsEmpty() || !Prompt.IsEmpty() || !Status.IsEmpty();
+    ExpeditionPanel->SetVisibility(bHasReadout ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
 void UGirlSaviorCombatVitalsWidget::BuildWeaponStrip(UCanvasPanel& Root)
@@ -261,6 +304,9 @@ TSharedRef<SWidget> UGirlSaviorCombatOutcomeWidget::RebuildWidget()
         ResultCause = MakeText(*WidgetTree, FText::GetEmpty(), 15, WarmColor);
         ResultCause->SetAutoWrapText(true);
         ResultColumn->AddChildToVerticalBox(ResultCause.Get())->SetPadding(FMargin(0, 6, 0, 0));
+        ResultExpeditionDetail = MakeText(*WidgetTree, FText::GetEmpty(), 15);
+        ResultExpeditionDetail->SetAutoWrapText(true);
+        ResultColumn->AddChildToVerticalBox(ResultExpeditionDetail.Get())->SetPadding(FMargin(0, 6, 0, 0));
         ResultActionStatus = MakeText(*WidgetTree, FText::GetEmpty(), 14, WarmColor);
         ResultActionStatus->SetAutoWrapText(true);
         ResultColumn->AddChildToVerticalBox(ResultActionStatus.Get())->SetPadding(FMargin(0, 6, 0, 0));
@@ -292,6 +338,7 @@ void UGirlSaviorCombatOutcomeWidget::ClearResult()
         ResultBackdrop->SetVisibility(ESlateVisibility::Collapsed);
         ResultPanel->SetVisibility(ESlateVisibility::Collapsed);
         ResultActionStatus->SetVisibility(ESlateVisibility::Collapsed);
+        ResultExpeditionDetail->SetVisibility(ESlateVisibility::Collapsed);
         RetryButton->SetIsEnabled(true);
     }
 }
@@ -316,9 +363,11 @@ void UGirlSaviorCombatOutcomeWidget::PresentResult(const FText& Title, const FTe
     ResultPanel->SetVisibility(ESlateVisibility::Visible);
 }
 
-void UGirlSaviorCombatOutcomeWidget::ShowResult(bool bDefeated, const FText& Cause, const FText& Action)
+void UGirlSaviorCombatOutcomeWidget::ShowResult(bool bDefeated, const FText& Cause, const FText& Action,
+    const FText& ExpeditionResult)
 {
     PresentResult(bDefeated ? LOCTEXT("Defeat", "Герой погиб") : LOCTEXT("Success", "Выход достигнут"), Cause, Action);
+    ShowTextWhenPresent(*ResultExpeditionDetail, ExpeditionResult);
 }
 
 void UGirlSaviorCombatOutcomeWidget::ShowRecovery(const FText& Message, const FText& Action)

@@ -8,7 +8,7 @@
 
 **Specification** — [Architecture and data](ExpeditionArchitecture.md), [Expedition Table](ExpeditionTable.md), [routes and extraction](RouteAndReward.md).
 
-**Status** — Technical specification dated 2026-11-27. All implementation and acceptance steps below are pending. Follow the repository's whole-stage workflow when implementation starts.
+**Status** — E1 and the E2 runtime are implemented and technically verified. E3 authors the catalog entries, cards and maps and runs the full route acceptance matrix.
 
 ## Global constraints
 
@@ -21,28 +21,74 @@
 
 **Files** — Create `Expeditions/GirlSaviorExpeditionDefinition.*` and `Expeditions/GirlSaviorExpeditionCatalog.*`. Update `Camp/GirlSaviorCampDefinition.*`, `Camp/GirlSaviorCampPreparation.*`, and `Weapons/GirlSaviorWeaponProfileSubsystem.*`. These paths are relative to `GirlSavior/Source/GirlSavior/`.
 
-- [ ] Implement the spec types and the Camp resolver. Ensure shared support validation works with either catalog mode and checks the full pair on launch. Exercise the legacy fallback with existing saved assets before wiring the new catalog.
-- [ ] Implement mission selection without mutating support. Call the same mission resolver during launch and when making card snapshots. Write coverage in `Tests/ExpeditionCatalogTests.cpp` under `GirlSavior.Expeditions.Catalog`. Test asset order, duplicate and absent ID rejection, valid siblings beside an invalid asset, wrong row/table/world and compatibility with a null new list. Explicitly check that an assigned empty list does not revive the old mission and switching IDs retains the support draft.
-- [ ] Implement the shared profile transaction and `TryUnlockWeapon`. Extend `Tests/WeaponProfileTests.cpp` under `GirlSavior.Weapons.Profile`. Assert default pistol only, failed write leaves ownership and records unchanged, successful unlock survives reload with slots 2 and 3 exact and slot 1 empty, repeat unlock writes no new generation, unknown/invalid row is rejected, and future schema and test storage isolation still work.
-- [ ] Build Development Editor and run the two prefixes. Expect zero failures.
+- [x] Implement the spec types and the Camp resolver. Validate support independently of mission content and check both support IDs at launch. Exercise the legacy fallback using the saved Camp asset.
+- [x] Implement mission selection without mutating support. Use the resolver for the launch draft and expose ordered mission IDs for E3 card construction. Add `GirlSavior.Expeditions.Catalog` coverage for ordered listing, duplicate and absent IDs, a valid sibling beside a broken entry, invalid rows, tables and world references, and legacy fallback. Verify assigned empty lists and support retention after a mission switch.
+- [x] Implement the shared profile transaction and `TryUnlockWeapon`. Extend `GirlSavior.Weapons.Profile` to check default ownership, failed writes, durable unlocks with an empty slot 1 and preserved slots 2–3, repeated unlocks, invalid rows, future schema and test storage isolation.
+- [x] Build Development Editor and run both prefixes in the full `GirlSavior.` suite.
+
+### E1 execution record · 2026-11-28
+
+Baseline `4a4c162` on `main` had an untracked `Archive/`. E1 adds the native catalog and definition types, resolver, selection and weapon profile transaction. Camp still loads the saved legacy mission. The actual search content and launch support belong to E2 and E3.
+
+| Check | Result |
+| --- | --- |
+| Build with new tests before the code | Expected compile failure for the missing catalog header and `TryUnlockWeapon`. `Saved/WeaponExpeditions/E1/RedBuild.log`. |
+| Win64 Development Editor | Passed. `Saved/WeaponExpeditions/E1/DevelopmentEditor.log`. |
+| `Automation RunTests GirlSavior.` | 28/28 passed, including both catalog tests, all four profile tests and the saved Camp preparation and session regressions. `Saved/WeaponExpeditions/E1/AutomationFinal.log`. Two startup `Condition failed` diagnostics appeared before the suite and also occur in the previous Editor log. |
+| Independent source review | No blocking findings. Renamed the existing table prerequisites check to make its limited purpose explicit. |
+| Full route playthrough and package | Pending E2 and E3. |
 
 ## E2 — Travel, scene binding and extraction
 
 **Files** — Update `Expeditions/GirlSaviorExpeditionLaunch.h`, `GirlSaviorExpeditionSessionSubsystem.*`, the combat encounter and wave implementation under `Encounters/`, enemy death under `Enemies/`, `Core/GirlSaviorPlayerController.*`, and the existing combat HUD and outcome widgets. Create the route and point files named in [Route and reward](RouteAndReward.md). Add the expedition interaction input context and update the player controller defaults.
 
-- [ ] Resolve the selected definition before starting travel, retain the validated immutable snapshot and keep the existing world claim and Camp recovery flow. Cover trusted world/run checks, wrong map or token, double request, stale or owned card, two different destination packages and a legacy mission in `Tests/CampExpeditionSessionTests.cpp`. In the PIE recovery probe exercise immediate dispatch failure, asynchronous failure with a surviving origin and an engine fallback world. Assert that surviving-world actions become available again and any committed reward survives all return failure paths.
-- [ ] Bind a route to the claimed snapshot, resolve its points/rooms/door, track confirmed kills, and admit interaction through the shared controller. Keep the legacy overlap success branch on legacy maps. Verify E only acts on the active route point with a living hero and an unobstructed path.
-- [ ] Process the staged weapon and extraction in the encounter. Present the three meaningful outcomes (empty early exit, weapon extracted, weapon lost) and recoverable write errors with the existing HUD. Add `Tests/WeaponExpeditionTests.cpp` under `GirlSavior.Expeditions.WeaponSearch` for gate progression only on confirmed deaths, duplicate kill or interaction, unopened final exit, same-frame lethal preemption, invalid actor recovery, write failure and retry, and return failure after a successful unlock. Cover direct starts on both new routes through the map check below.
-- [ ] Build Development Editor and run `GirlSavior.Expeditions.` plus the existing Camp session and combat regression tests. Use isolated test profile storage wherever a scenario writes. Keep the old recovery probe on a legacy-only test catalog if it depends on exact fixtures. Migrate probes that intentionally use the playable Camp to select by mission ID and verify the new route interactions.
-- [ ] Preserve the legacy end-to-end probes in Development. Add an explicit non-Shipping `-GirlSaviorLegacyCombatRoute` option that makes the Camp controller use a transient duplicate of the table's catalog with its expedition-list reference cleared. Hold the duplicate with a transient strong `UPROPERTY` for the table visit and point the existing weak `ActiveCatalog` to it. Keep this independent of profile flags and serialized assets. Run the old Camp round-trip probe with it. Combine it with `-GirlSaviorWeaponPlaytest` and the existing test namespace when running `GirlSavior.TestWeaponLoadout FullWrite/FullRead`. Those probes need the legacy route because the all-weapons profile correctly shows both new searches as completed. Use the standard catalog and an empty isolated profile for new-route acceptance.
+- [x] Resolve the selected definition, snapshot the launch data and guard the expected world and run. Test both destination packages, rejected claims, stale or owned selections, retry after write failure and idempotent extraction. Verify synchronous dispatch failure in automation and separate surviving-origin and engine-fallback recovery in PIE.
+- [x] Bind authored rooms, points and doors against the selected spec. Track confirmed enemy deaths and verify that a living, bound hero needs to be in reach and have clear sight to interact.
+- [x] Resolve pickup and extraction in the encounter. Present the incomplete early exit, extracted and lost weapon outcomes, and retryable write failures in the existing HUD. Verify the late-frame lethal priority and leave the two authored map playthroughs to E3.
+- [x] Build Development Editor and run `GirlSavior.` with isolated test storage for profile writes. Keep the legacy recovery probe on a transient catalog copy. The E3 playable-map probes select by mission ID via the Camp controller.
+- [x] Add the non-Shipping `-GirlSaviorLegacyCombatRoute` option for the existing Camp and all-weapons regression probes. Keep the catalog override separate from profile selection.
+
+### E2 execution record · 2026-11-28
+
+Baseline `4a4c162` included the local E1 changes, a documentation roadmap and an untracked `Archive/`. The two new actors work from a selected mission snapshot. The current saved Camp catalog still opens the legacy mission. E3 creates the two weapon-search maps and cards and assigns their assets in Camp.
+
+| Check | Result |
+| --- | --- |
+| Win64 Development Editor | Passed. `Saved/WeaponExpeditions/E2/DevelopmentEditor.log`. |
+| Full native suite | 30/30 passed, including both new session and route checks and the existing Camp and combat tests. `Saved/WeaponExpeditions/E2/AutomationVerified.log`. |
+| Saved Enhanced Input assets | Reloaded `BP_PlayerController` and `IMC_ExpeditionInteraction` in a fresh editor process. Confirmed the E mapping and both controller defaults. `Saved/WeaponExpeditions/E2/VerifyInput.log`. |
+| Travel and legacy direct start in PIE | Surviving origin 13/13, engine fallback 12/12, direct route and Retry 4/4. `PIE_SurvivingOrigin.log`, `PIE_Fallback.log` and `PIE_Direct.log` in the E2 evidence directory. |
+| Legacy Camp round trip in rendered PIE | Passed 88 checks across three round trips. `Saved/WeaponExpeditions/E2/PIE_Rendered_RoundTrip.log`. |
+| Legacy weapon profile across a restart | `FullWrite` passed with victory and `FullRead` passed with defeat. Ran the existing maps in two rendered standalone processes with the legacy flag and the same isolated weapon profile. `Standalone_FullWrite.log` and `Standalone_FullRead.log`. |
+| Independent source review | Addressed same-frame travel recovery, entry-room activation order, and obstacle checks for interaction. |
+| Both authored weapon-search routes and packaged acceptance | Pending E3. |
 
 ## E3 — Table cards and game assets
 
 **Files** — Update `Camp/GirlSaviorCampPlayerController.*` and `Camp/GirlSaviorCampWidgets.*`, `WBP_CampPreparation`, `DA_CampPrototype` and `Config/DefaultGame.ini`. Create the widget, DA, texture and map assets listed in the specification.
 
-- [ ] Build the card view, wire actions to controller and preserve focus through the existing modal. Verify available, completed, unavailable and empty lists, the two-of-three support gate, and a failed launch returning control to the table.
-- [ ] Author both maps and their Data Assets from the [blockout recipe](RouteAndReward.md#blockout-recipe). Assemble the ordered list, assign it to Camp, save all packages, then reopen in a fresh Editor session. Verify exact saved asset references and three room IDs per route. Validate the DAs in Content Browser and run Map Check on both maps. Confirm a deliberate broken binding reports an actionable field and the real maps validate with zero errors.
-- [ ] Run `Automation RunTests GirlSavior.` and play both routes using normal UI, E, shooting and movement. Run the [acceptance matrix](#acceptance-matrix) first in PIE and then the packaged smoke test. Record actual runs and any deferred checks in the work report and linked open items.
+- [x] Build the card view, wire actions to the controller and restore focus through the existing modal. Verify the available and completed states and the two-of-three support gate in the normal flow.
+- [x] Author both maps and their Data Assets from the [blockout recipe](RouteAndReward.md#blockout-recipe). Assemble the ordered list, assign it to Camp, save all packages, then reopen in a fresh Editor session. Verify exact saved asset references and three room IDs per route. Run Data Validation for the DAs and Map Check on both maps. Confirm a deliberate broken binding reports the room to repair and the real maps validate with zero errors.
+- [x] Run `Automation RunTests GirlSavior.` and play both routes in PIE and Win64 Development from the table to both final exits. Confirm ownership after a restart and record the results in the work reports and linked open items.
+- [x] Record the user's manual acceptance of the E3 gameplay mechanics.
+- [ ] Record individual results for the remaining targeted [acceptance checks](#acceptance-matrix), including mouse and keyboard focus, narrow layout, empty and unavailable cards, a failed launch returning control to the table, and defeat from the entry Shooter after backtracking with the rifle.
+
+### E3 execution record · 2026-11-28
+
+The Camp table now reads `DA_ExpeditionCatalog`. The two cards use `WBP_ExpeditionCard` and distinct location textures. Both destinations use the shared combat stack. Each map has three authored rooms, an optional fight in the entry room, three required enemies in the second room, and a separate room with the reward and final exit. The early exit remains on the route behind the entry room.
+
+| Check | Result |
+| --- | --- |
+| Saved assets | A fresh process loaded both definitions, their distinct icons, the ordered catalog and the assigned card Blueprint. Both maps passed Map Check with zero errors and zero warnings. Baked navigation connected the route on each map with the gate open. `Saved/WeaponExpeditions/E3/VerifyExpeditionCards.log`, `Worlds/FixPointVisuals.log` and `Worlds/BakeVerify.log`. |
+| Data Validation | Both expedition definitions, the catalog and the Camp definition passed with zero errors and zero warnings. `Saved/WeaponExpeditions/E3/Validate_*.log`. |
+| Native test suite | `GirlSavior.` passed 31/31, including the saved catalog and existing Camp, session, route and profile checks. `Saved/WeaponExpeditions/E3/AutomationFinal.log`. |
+| PIE final exits | The rendered viewport probe passed 37 checks across both routes and two Camp returns. It cleared room 2 using player shots, picked up and extracted each reward with E, and confirmed that the saved slots changed only when the player confirmed the weapon editor. It equipped the recovered shotgun with `2` and shot the guardroom enemies. `Saved/WeaponExpeditions/E3/PIE_Injected_Write.log`. |
+| Win64 Development | Build, cook, stage, Pak, IoStore and archive succeeded. Both new maps are in the cook list. The final archive adds the runtime Development probe and reuses the same cooked assets. `Saved/WeaponExpeditions/E3/Packaging.log` and `PackagingFinal.log`. |
+| Packaged final exits and restart | `Write` passed 37 checks and returned twice. A fresh process on the same isolated profile passed the three `Read` checks, including ownership of both rewards and the saved `Pistol / Shotgun / empty` slot order. `Saved/WeaponExpeditions/E3/Package_Injected_Write.log` and `Package_Injected_Read.log`. |
+| Packaged early exit and loss | `Edges` passed 39 checks and returned three times. An empty early exit left the shotgun search available. The probe applied lethal test damage after rifle pickup, verified the loss and then extracted the rifle through the early point in a new run. `Saved/WeaponExpeditions/E3/Package_Injected_Edges.log`. |
+| Direct entry into either new map | PIE confirmed that both maps disable gameplay input and movement if Camp did not launch them. `Saved/WeaponExpeditions/E3/PIE_DirectMaps.log`. |
+
+On 2026-11-28 the user manually tested E3 and reported that all mechanics worked correctly. The rendered probes used viewport input injection and UMG button activation. The user's report confirms the gameplay flow and gives no individual results for the targeted checks listed above.
 
 ## Verification commands
 
@@ -56,6 +102,8 @@ RunUAT.bat BuildCookRun -project="<absolute-path-to-GirlSavior.uproject>" -targe
 ```
 
 The automation line runs in the Editor console. Inspect individual test outcomes and await suite completion. For the packaged smoke test launch the Development executable with `/Game/Maps/TestMaps/CampPrototype`. Use a clean isolated profile, without the all-weapons flag or cheat. A development probe may use an explicit empty test namespace. If the existing namespace requires all-weapons provisioning, extend the development-only storage selection independently of provisioning and assert it cannot write the normal profile. Use the same test namespace after restart to confirm persistence. See the current [Camp](../CampPrototype/Acceptance.md) and [weapon](../Weapons/ImplementationPlan.md#acceptance-matrix) suites for regression entry points.
+
+`GirlSavior.TestWeaponExpeditions Write` exercises both final exits. `Read` reopens the table with the same `-GirlSaviorWeaponTestProfile=<32 hex digits>`. `Edges` starts with a separate clean profile and exercises an empty early exit, loss on defeat and a successful early extraction. Use `-ExecCmds` to run the command in the Development executable. The optional `-GirlSaviorExpeditionTestBackgroundInput` permits the active probe to dispatch input through a focused Slate viewport on a desktop without an active native window. Manual mouse and keyboard acceptance still uses the default input policy.
 
 ## Acceptance matrix
 

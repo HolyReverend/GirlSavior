@@ -162,17 +162,11 @@ bool UGirlSaviorWeaponProfileSubsystem::ValidateLoadout(const UDataTable& Table,
     return true;
 }
 
-// Write into the inactive record, then publish the candidate after the save succeeds.
 bool UGirlSaviorWeaponProfileSubsystem::TryConfirmLoadout(const UDataTable& Table,
     const FGirlSaviorWeaponLoadout& Draft, FText& OutError)
 {
-    if (!EnsureLoaded(Table, OutError))
+    if (!EnsureLoaded(Table, OutError) || !CanWriteProfile(OutError))
     {
-        return false;
-    }
-    if (bHasFutureSchema)
-    {
-        OutError = LOCTEXT("FutureProfile", "Профиль оружия создан в более новой версии игры.");
         return false;
     }
     TArray<FGirlSaviorResolvedWeaponSlot> Resolved;
@@ -180,7 +174,45 @@ bool UGirlSaviorWeaponProfileSubsystem::TryConfirmLoadout(const UDataTable& Tabl
     {
         return false;
     }
+    return TryWriteProfile(Draft, UnlockedWeaponIds,
+        LOCTEXT("WriteFailed", "Не удалось сохранить набор оружия. Попробуйте ещё раз."), OutError);
+}
 
+bool UGirlSaviorWeaponProfileSubsystem::TryUnlockWeapon(const UDataTable& Table, FName WeaponId, FText& OutError)
+{
+    if (!EnsureLoaded(Table, OutError) || !FindValidRow(Table, WeaponId, OutError))
+    {
+        return false;
+    }
+    if (UnlockedWeaponIds.Contains(WeaponId))
+    {
+        return true;
+    }
+    if (!CanWriteProfile(OutError))
+    {
+        return false;
+    }
+
+    TArray<FName> ExpandedOwnership = UnlockedWeaponIds;
+    ExpandedOwnership.Add(WeaponId);
+    return TryWriteProfile(ConfirmedLoadout, ExpandedOwnership,
+        LOCTEXT("UnlockWriteFailed", "Не удалось сохранить открытие оружия. Попробуйте ещё раз."), OutError);
+}
+
+bool UGirlSaviorWeaponProfileSubsystem::CanWriteProfile(FText& OutError) const
+{
+    if (bHasFutureSchema)
+    {
+        OutError = LOCTEXT("FutureProfile", "Профиль оружия создан в более новой версии игры.");
+        return false;
+    }
+    return true;
+}
+
+// The previous valid record stays active until the candidate has been written successfully.
+bool UGirlSaviorWeaponProfileSubsystem::TryWriteProfile(const FGirlSaviorWeaponLoadout& Loadout,
+    const TArray<FName>& OwnedWeaponIds, const FText& WriteFailureMessage, FText& OutError)
+{
     if (Generation == MAX_int64)
     {
         OutError = LOCTEXT("GenerationLimit", "Достигнут предел версий сохранения профиля оружия.");
@@ -188,18 +220,19 @@ bool UGirlSaviorWeaponProfileSubsystem::TryConfirmLoadout(const UDataTable& Tabl
     }
     auto* Candidate = NewObject<UGirlSaviorWeaponSaveGame>();
     Candidate->Generation = Generation + 1;
-    Candidate->UnlockedWeaponIds = UnlockedWeaponIds;
-    Candidate->ConfirmedLoadout = Draft;
+    Candidate->UnlockedWeaponIds = OwnedWeaponIds;
+    Candidate->ConfirmedLoadout = Loadout;
     const int32 TargetIndex = ActiveRecordIndex == 0 ? 1 : 0;
     if (!WriteRecord(*Candidate, TargetIndex))
     {
-        OutError = LOCTEXT("WriteFailed", "Не удалось сохранить набор оружия. Попробуйте ещё раз.");
+        OutError = WriteFailureMessage;
         return false;
     }
 
     ActiveRecordIndex = TargetIndex;
     Generation = Candidate->Generation;
     ConfirmedLoadout = Candidate->ConfirmedLoadout;
+    UnlockedWeaponIds = MoveTemp(Candidate->UnlockedWeaponIds);
     OutError = FText::GetEmpty();
     return true;
 }

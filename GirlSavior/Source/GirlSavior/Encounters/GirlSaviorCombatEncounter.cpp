@@ -15,7 +15,9 @@
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -85,8 +87,29 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
         return false;
     }
 
+    if (Claim == EGirlSaviorExpeditionClaim::Standalone && ExpeditionRoute)
+    {
+        bRequiresCampLaunch = true;
+        EnterCampRecovery(Pawn.GetController(), LOCTEXT("RequiresCampLaunch", "Запустите вылазку со Стола экспедиций."));
+        return false;
+    }
+
     if (Claim == EGirlSaviorExpeditionClaim::Claimed)
     {
+        const bool bWeaponSearch = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
+        const auto* RewardRow = bWeaponSearch && Launch.WeaponTable
+            ? Launch.WeaponTable->FindRow<FGirlSaviorWeaponRow>(Launch.MissionSpec.RewardWeaponId, TEXT("ExpeditionRoute"), false)
+            : nullptr;
+        if ((bWeaponSearch && (!IsValid(ExpeditionRoute) || !RewardRow
+                || !ExpeditionRoute->BindRoute(*this, Launch.MissionSpec, *RewardRow, Error)))
+            || (!bWeaponSearch && ExpeditionRoute))
+        {
+            UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Invalid expedition scene for %s: %s"),
+                *Launch.MissionId.ToString(), *Error.ToString());
+            EnterCampRecovery(Pawn.GetController(), LOCTEXT("InvalidExpeditionScene", "Не удалось настроить маршрут вылазки."));
+            return false;
+        }
+        bWeaponSearchBound = bWeaponSearch;
         RunWeaponSlots = MoveTemp(Launch.WeaponSlots);
         TArray<const UGirlSaviorSupportAbilityDefinition*, TInlineAllocator<2>> Abilities;
         for (const auto& Ability : Launch.Abilities)
@@ -130,6 +153,19 @@ bool AGirlSaviorCombatEncounter::InitializeCombat(AGirlSaviorCharacter& Pawn)
         return false;
     }
 
+    if (bWavesEnabled || bWeaponSearchBound)
+    {
+        for (const AGirlSaviorCombatRoom* Room : Rooms)
+        {
+            for (const FGirlSaviorRoomLink& Link : Room->Neighbors)
+            {
+                if (Link.Door)
+                {
+                    RouteDoors.AddUnique(TWeakObjectPtr<const AGirlSaviorCombatDoor>(Link.Door.Get()));
+                }
+            }
+        }
+    }
     SafeArea->SafeVolume->SetCollisionResponseToChannel(GirlSaviorCombatChannels::HeroProjectile, ECR_Block);
     SafeArea->SafeVolume->SetCollisionResponseToChannel(GirlSaviorCombatChannels::EnemyProjectile, ECR_Block);
     SafeArea->SafeVolume->SetCollisionResponseToChannel(GirlSaviorCombatChannels::Occluder, ECR_Block);
@@ -152,6 +188,11 @@ bool AGirlSaviorCombatEncounter::InitializeCombat(AGirlSaviorCharacter& Pawn)
         }
         if (!RegisterEnemy(*Enemy, FindRoomAt(Enemy->GetActorLocation()), true, 0))
         {
+            if (bWeaponSearchBound)
+            {
+                UE_LOG(LogGirlSaviorEncounter, Error, TEXT("Could not register expedition enemy %s."), *GetNameSafe(Enemy));
+                return false;
+            }
             UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Removing invalid fixture %s."), *Enemy->GetName());
             Enemy->Destroy();
             continue;
@@ -213,8 +254,10 @@ bool AGirlSaviorCombatEncounter::BindHero(AGirlSaviorCharacter& Pawn)
         }
     }
 
-    if (!Controller->RegisterWeaponInput())
+    if (!Controller->RegisterWeaponInput()
+        || (bWeaponSearchBound && !Controller->RegisterExpeditionInteractionInput(*ExpeditionRoute)))
     {
+        Controller->RemoveWeaponInput();
         if (SupportRun)
         {
             SupportRun->Detach();
@@ -260,6 +303,7 @@ void AGirlSaviorCombatEncounter::UnbindHero(bool bPreserveWeapons)
         if (auto* Controller = Cast<AGirlSaviorPlayerController>(Previous->GetController()))
         {
             Controller->RemoveWeaponInput();
+            Controller->RemoveExpeditionInteractionInput();
         }
         Previous->GetDamageReceiver()->OnDied.RemoveAll(this);
         Previous->GetDamageReceiver()->DamageAdmission.Unbind();
@@ -337,6 +381,12 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
 
     if (RunState == EGirlSaviorRunState::Waiting || RunState == EGirlSaviorRunState::Active)
     {
+        if (bWeaponSearchBound && (bRequiredEnemyRemoved || !IsValid(ExpeditionRoute)))
+        {
+            EnterCampRecovery(GetWorld()->GetFirstPlayerController(),
+                LOCTEXT("ExpeditionActorsRemoved", "Маршрут вылазки больше недоступен."));
+            return;
+        }
         APawn* Current = UGameplayStatics::GetPlayerPawn(this, 0);
         if (Current != Hero.Get() || (!Current && !Hero.IsExplicitlyNull()))
         {
@@ -370,8 +420,18 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
     switch (RunState)
     {
     case EGirlSaviorRunState::Waiting:
-        if (!IsHeroProtected() && (bWavesEnabled ? CurrentRoom.Get() == Rooms[0].Get()
-            : FirstRoomVolume->IsOverlappingActor(Hero.Get())))
+    {
+        bool bReachedEntry = false;
+        if (bWeaponSearchBound)
+        {
+            const auto* EntryRoom = ExpeditionRoute->GetEntryRoom();
+            bReachedEntry = EntryRoom && EntryRoom->ContainsPoint(Hero->GetActorLocation());
+        }
+        else
+        {
+            bReachedEntry = bWavesEnabled ? CurrentRoom.Get() == Rooms[0].Get() : FirstRoomVolume->IsOverlappingActor(Hero.Get());
+        }
+        if (!IsHeroProtected() && bReachedEntry)
         {
             RunState = EGirlSaviorRunState::Active;
             if (auto* Controller = Cast<AGirlSaviorPlayerController>(Hero->GetController()))
@@ -382,8 +442,13 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
             OnRunStateChanged.Broadcast(RunState);
         }
         break;
+    }
     case EGirlSaviorRunState::Active:
-        if (ExitVolume->IsOverlappingActor(Hero.Get()))
+        if (bWeaponSearchBound)
+        {
+            ResolvePendingExtraction(*Hero.Get());
+        }
+        else if (ExitVolume->IsOverlappingActor(Hero.Get()))
         {
             CloseRun(EGirlSaviorRunState::Succeeded);
         }
@@ -395,6 +460,37 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
     {
         UpdateWaves(GetWorld()->GetTimeSeconds());
     }
+}
+
+AGirlSaviorExpeditionRoute* AGirlSaviorCombatEncounter::GetBoundExpeditionRoute() const
+{
+    return bWeaponSearchBound && IsValid(ExpeditionRoute) ? ExpeditionRoute.Get() : nullptr;
+}
+
+void AGirlSaviorCombatEncounter::ResolvePendingExtraction(AGirlSaviorCharacter& Pawn)
+{
+    EGirlSaviorExpeditionInteractionKind ExitKind;
+    if (!ExpeditionRoute->TakeReadyExtractionRequest(Pawn, ExitKind))
+    {
+        return;
+    }
+    UWorld& World = *GetWorld();
+    auto* Session = GetExpeditionSession();
+    if (!Session || !Session->IsExpeditionActive(World, CampRunId))
+    {
+        EnterCampRecovery(Pawn.GetController(), LOCTEXT("LostExpeditionSession", "Сеанс вылазки больше недоступен."));
+        return;
+    }
+    const FName WeaponId = ExpeditionRoute->GetPendingWeaponId();
+    FText Error;
+    if (!WeaponId.IsNone() && !Session->TryCommitExtractedWeapon(World, CampRunId, WeaponId, Error))
+    {
+        UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Extraction save failed for %s: %s"), *WeaponId.ToString(), *Error.ToString());
+        ExpeditionRoute->RecordExtractionFailure();
+        return;
+    }
+    ExpeditionRoute->CompleteExtraction(ExitKind);
+    CloseRun(EGirlSaviorRunState::Succeeded);
 }
 
 void AGirlSaviorCombatEncounter::BindAdmission(UGirlSaviorDamageReceiverComponent& Receiver)
@@ -648,6 +744,12 @@ void AGirlSaviorCombatEncounter::UnregisterEnemy(AGirlSaviorEnemyCharacter* Enem
     FEnemyRecord Removed;
     if (Enemy && LiveEnemies.RemoveAndCopyValue(Enemy, Removed))
     {
+        if (const auto* Route = GetBoundExpeditionRoute(); Route && !GetWorld()->bIsTearingDown
+            && (RunState == EGirlSaviorRunState::Waiting || RunState == EGirlSaviorRunState::Active)
+            && Route->IsRequiredEnemy(*Enemy))
+        {
+            bRequiredEnemyRemoved = true;
+        }
         if (SupportRun)
         {
             SupportRun->ForgetEnemy(*Enemy);
@@ -656,6 +758,15 @@ void AGirlSaviorCombatEncounter::UnregisterEnemy(AGirlSaviorEnemyCharacter* Enem
         {
             OnEnemyRemoved.Broadcast(Enemy);
         }
+    }
+}
+
+void AGirlSaviorCombatEncounter::NotifyEnemyKilled(AGirlSaviorEnemyCharacter& Enemy)
+{
+    if (auto* Route = GetBoundExpeditionRoute(); Route && RunState == EGirlSaviorRunState::Active
+        && LiveEnemies.Contains(&Enemy) && !Enemy.GetDamageReceiver()->IsAlive())
+    {
+        Route->NotifyRequiredEnemyKilled(Enemy);
     }
 }
 
@@ -690,6 +801,10 @@ void AGirlSaviorCombatEncounter::OnHeroDied(const FGirlSaviorDamageResult& Resul
     if (RunState == EGirlSaviorRunState::Active)
     {
         DefeatResult = Result;
+        if (auto* Route = GetBoundExpeditionRoute())
+        {
+            Route->RecordDefeat();
+        }
         CloseRun(EGirlSaviorRunState::Defeated);
     }
 }
@@ -717,6 +832,7 @@ void AGirlSaviorCombatEncounter::CloseRun(EGirlSaviorRunState TerminalState)
         {
             Controller->SetGameplayInputAvailable(false);
             Controller->RemoveWeaponInput();
+            Controller->RemoveExpeditionInteractionInput();
         }
         BoundPawn->GetCharacterMovement()->DisableMovement();
     }
@@ -780,13 +896,18 @@ bool AGirlSaviorCombatEncounter::IsOutcomeVisible() const
 
 bool AGirlSaviorCombatEncounter::Retry()
 {
-    if (bCampOrigin || bRetryRequested || !IsOutcomeVisible())
+    if (!CanRetry())
     {
         return false;
     }
     bRetryRequested = true;
     UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
     return true;
+}
+
+bool AGirlSaviorCombatEncounter::CanRetry() const
+{
+    return !bCampOrigin && !bRequiresCampLaunch && !bRetryRequested && IsOutcomeVisible();
 }
 
 // Only the trusted route instance can return to its recorded Camp.

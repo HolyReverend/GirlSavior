@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class UGirlSaviorCampDefinition;
+struct FGirlSaviorExpeditionSpec;
 struct FGirlSaviorSupportOffer;
 
 enum class EGirlSaviorCampSelectionChange : uint8
@@ -19,9 +20,10 @@ struct GIRLSAVIOR_API FGirlSaviorCampPreparation
     static constexpr int32 SlotCount = 2;
 
     void Begin(const UGirlSaviorCampDefinition& Catalog, TConstArrayView<FName> ConfirmedIds = {});
+    bool SelectMission(FName RequestedMissionId, const UGirlSaviorCampDefinition& Catalog, FText& OutError);
     EGirlSaviorCampSelectionChange ToggleAbility(const UGirlSaviorCampDefinition& Catalog, FName AbilityId);
     bool ResolveForLaunch(const UGirlSaviorCampDefinition& Catalog, FGirlSaviorSupportOffer& OutFirst,
-        FGirlSaviorSupportOffer& OutSecond, FText& OutError) const;
+        FGirlSaviorSupportOffer& OutSecond, FText& OutError, FGirlSaviorExpeditionSpec* OutExpedition = nullptr) const;
 
     FName GetMissionId() const { return MissionId; }
     TConstArrayView<FName> GetAbilityIds() const { return AbilityIds; }

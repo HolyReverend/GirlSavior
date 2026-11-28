@@ -15,6 +15,7 @@ class GIRLSAVIOR_API UGirlSaviorWeaponProfileSubsystem : public UGameInstanceSub
 public:
     bool EnsureLoaded(const UDataTable& Table, FText& OutError);
     bool TryConfirmLoadout(const UDataTable& Table, const FGirlSaviorWeaponLoadout& Draft, FText& OutError);
+    bool TryUnlockWeapon(const UDataTable& Table, FName WeaponId, FText& OutError);
     bool ValidateLoadout(const UDataTable& Table, const FGirlSaviorWeaponLoadout& Draft,
         TArray<FGirlSaviorResolvedWeaponSlot>& OutSlots, FText& OutError) const;
 
@@ -29,6 +30,9 @@ public:
 
 private:
     bool SetupStorage(FText& OutError);
+    bool CanWriteProfile(FText& OutError) const;
+    bool TryWriteProfile(const FGirlSaviorWeaponLoadout& Loadout, const TArray<FName>& OwnedWeaponIds,
+        const FText& WriteFailureMessage, FText& OutError);
     void NormalizeLoadedProfile(const UDataTable& Table);
     FString GetSlotName(int32 SlotIndex) const;
     bool DoesRecordExist(int32 SlotIndex) const;

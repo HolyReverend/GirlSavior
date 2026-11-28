@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Kismet/GameplayStatics.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "UObject/Package.h"
@@ -99,11 +100,33 @@ bool FGirlSaviorExpeditionLaunch::ValidateWeapons(FText& OutError) const
     return true;
 }
 
+bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
+{
+    const bool bValidMode = MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
+    if (!bValidMode || MissionId.IsNone() || MissionSpec.MissionId != MissionId
+        || ExpeditionMap.IsNull() || ExpeditionMap != MissionSpec.DestinationMap || CampMap.IsNull()
+        || CampMap.ToSoftObjectPath().GetLongPackageFName() == ExpeditionMap.ToSoftObjectPath().GetLongPackageFName()
+        || !IsValid(WeaponTable)
+        || (MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch && MissionSpec.RewardWeaponId.IsNone()))
+    {
+        OutError = LOCTEXT("InvalidMissionSnapshot", "Данные выбранной вылазки недоступны.");
+        return false;
+    }
+    return true;
+}
+
 #if WITH_EDITOR
 void UGirlSaviorExpeditionSessionSubsystem::SetWeaponProfileForTest(UGirlSaviorWeaponProfileSubsystem* Profile)
 {
     check(!Profile || Profile->GetOuter() == GetGameInstance());
     WeaponProfileForTest = Profile;
+}
+
+void UGirlSaviorExpeditionSessionSubsystem::InjectSurvivingOriginTravelFailureForTest(UWorld& World)
+{
+    // Calling the global engine delegate would also schedule an actual disconnect.
+    HandleTravelFailure(&World, ETravelFailure::LoadMapFailure, TEXT("Injected surviving origin"));
 }
 #endif
 
@@ -141,6 +164,17 @@ bool UGirlSaviorExpeditionSessionSubsystem::OwnsWorld(const UWorld& World) const
     return World.IsGameWorld() && World.GetGameInstance() == GetGameInstance() && World.GetNetMode() == NM_Standalone;
 }
 
+UGirlSaviorWeaponProfileSubsystem* UGirlSaviorExpeditionSessionSubsystem::GetWeaponProfile() const
+{
+#if WITH_EDITOR
+    if (auto* TestProfile = WeaponProfileForTest.Get())
+    {
+        return TestProfile;
+    }
+#endif
+    return GetGameInstance()->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
+}
+
 // Confirm and retain the entire draft before queuing the one effective travel request.
 bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const UGirlSaviorCampDefinition& Catalog,
     const FGirlSaviorCampPreparation& Draft, FText& OutError)
@@ -153,13 +187,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
         return false;
     }
 
-    auto* Profile = GetGameInstance()->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
-#if WITH_EDITOR
-    if (WeaponProfileForTest.IsValid())
-    {
-        Profile = WeaponProfileForTest.Get();
-    }
-#endif
+    auto* Profile = GetWeaponProfile();
     if (!Profile || !IsValid(Catalog.WeaponTable))
     {
         OutError = LOCTEXT("WeaponsUnavailable", "Набор оружия недоступен.");
@@ -174,28 +202,37 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
 
     FGirlSaviorSupportOffer First;
     FGirlSaviorSupportOffer Second;
+    FGirlSaviorExpeditionSpec SelectedExpedition;
     FText ValidationError;
-    if (!Draft.ResolveForLaunch(Catalog, First, Second, ValidationError))
+    if (!Draft.ResolveForLaunch(Catalog, First, Second, ValidationError, &SelectedExpedition))
     {
         UE_LOG(LogGirlSaviorExpeditionSession, Warning, TEXT("Launch validation failed in %s: %s"),
             *MapPackage(World), *ValidationError.ToString());
         OutError = LOCTEXT("ValidateDraft", "Проверьте карты вылазки и выбранные умения.");
         return false;
     }
-    if (!CanOpenMap(Catalog.ExpeditionMap))
+    if (SelectedExpedition.Mode == EGirlSaviorExpeditionMode::WeaponSearch
+        && Profile->GetUnlockedWeaponIds().Contains(SelectedExpedition.RewardWeaponId))
+    {
+        OutError = LOCTEXT("RewardAlreadyOwned", "Это оружие уже вынесено.");
+        return false;
+    }
+    if (!CanOpenMap(SelectedExpedition.DestinationMap))
     {
         OutError = LOCTEXT("RouteUnavailable", "Карта боевого маршрута недоступна.");
         return false;
     }
 
     Launch.RunId = FGuid::NewGuid();
-    Launch.MissionId = Draft.GetMissionId();
+    Launch.MissionId = SelectedExpedition.MissionId;
     Launch.AbilityIds = {First.Ability->AbilityId, Second.Ability->AbilityId};
     Launch.Abilities = {First.Ability, Second.Ability};
     Launch.WeaponLoadout = Profile->GetConfirmedLoadout();
     Launch.WeaponSlots = MoveTemp(WeaponSlots);
+    Launch.WeaponTable = Catalog.WeaponTable;
     Launch.CampMap = Catalog.CampMap;
-    Launch.ExpeditionMap = Catalog.ExpeditionMap;
+    Launch.ExpeditionMap = SelectedExpedition.DestinationMap;
+    Launch.MissionSpec = MoveTemp(SelectedExpedition);
     Phase = EPhase::LaunchPending;
     OriginWorld = &World;
     UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Launch requested RunId=%s MissionId=%s AbilityIds=%s Map=%s"),
@@ -243,7 +280,7 @@ EGirlSaviorExpeditionClaim UGirlSaviorExpeditionSessionSubsystem::ClaimLaunch(UW
         && FGuid::ParseExact(UGameplayStatics::ParseOption(Options, RunOption), EGuidFormats::DigitsWithHyphens, IncomingId)
         && IncomingId.IsValid() && IncomingId == Launch.RunId;
     FText ValidationError;
-    if (!bTrustedDestination || !bMatchingToken || !Launch.ValidateAbilities(ValidationError)
+    if (!bTrustedDestination || !bMatchingToken || !Launch.ValidateMission(ValidationError) || !Launch.ValidateAbilities(ValidationError)
         || !Launch.ValidateWeapons(ValidationError))
     {
         OutError = LOCTEXT("RejectedClaim", "Не удалось подтвердить данные вылазки.");
@@ -269,7 +306,8 @@ EGirlSaviorExpeditionClaim UGirlSaviorExpeditionSessionSubsystem::ClaimLaunch(UW
 bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid RunId, FText& OutError)
 {
     if (Phase != EPhase::LaunchPending || ExpeditionWorld.Get() != &World || !OwnsWorld(World)
-        || bTravelFailed || !RunId.IsValid() || Launch.RunId != RunId || !Launch.ValidateAbilities(OutError)
+        || bTravelFailed || !RunId.IsValid() || Launch.RunId != RunId
+        || !Launch.ValidateMission(OutError) || !Launch.ValidateAbilities(OutError)
         || !Launch.ValidateWeapons(OutError))
     {
         if (OutError.IsEmpty())
@@ -284,6 +322,39 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
     OriginWorld.Reset();
     UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Launch committed RunId=%s Map=%s"),
         *RunId.ToString(), *GirlSavior::ExpeditionTravel::MapPackage(World));
+    return true;
+}
+
+bool UGirlSaviorExpeditionSessionSubsystem::IsExpeditionActive(const UWorld& World, FGuid RunId) const
+{
+    return Phase == EPhase::InExpedition && ExpeditionWorld.Get() == &World && OwnsWorld(World)
+        && RunId.IsValid() && Launch.RunId == RunId;
+}
+
+bool UGirlSaviorExpeditionSessionSubsystem::TryCommitExtractedWeapon(UWorld& World, FGuid RunId, FName WeaponId, FText& OutError)
+{
+    if (!IsExpeditionActive(World, RunId) || Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::WeaponSearch
+        || WeaponId.IsNone() || WeaponId != Launch.MissionSpec.RewardWeaponId || !IsValid(Launch.WeaponTable))
+    {
+        OutError = LOCTEXT("ExtractionRejected", "Не удалось подтвердить награду вылазки.");
+        return false;
+    }
+    if (bRewardCommitted)
+    {
+        OutError = FText::GetEmpty();
+        return true;
+    }
+    auto* Profile = GetWeaponProfile();
+    if (!Profile)
+    {
+        OutError = LOCTEXT("ProfileUnavailable", "Профиль оружия недоступен.");
+        return false;
+    }
+    if (!Profile->TryUnlockWeapon(*Launch.WeaponTable, WeaponId, OutError))
+    {
+        return false;
+    }
+    bRewardCommitted = true;
     return true;
 }
 
@@ -320,7 +391,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestReturn(UWorld& World, FText& 
         return false;
     }
 
-    const EPhase PreviousPhase = Phase;
+    PhaseBeforeReturn = Phase;
     Phase = EPhase::ReturnPending;
     OriginWorld = &World;
     UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Return requested RunId=%s Map=%s"),
@@ -329,8 +400,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestReturn(UWorld& World, FText& 
     {
         UE_LOG(LogGirlSaviorExpeditionSession, Warning, TEXT("Return dispatch did not leave origin RunId=%s Map=%s"),
             *Launch.RunId.ToString(), *MapPackage(World));
-        Phase = PreviousPhase;
-        OriginWorld.Reset();
+        RestorePhaseAfterFailedReturn();
         OutError = LOCTEXT("ReturnDispatchFailed", "Не удалось открыть лагерь. Попробуйте ещё раз.");
         return false;
     }
@@ -391,17 +461,32 @@ bool UGirlSaviorExpeditionSessionSubsystem::Dispatch(UWorld& World, const TSoftO
 // Discard travel ownership and references without changing the last committed pair.
 void UGirlSaviorExpeditionSessionSubsystem::ClearRun()
 {
+    if (TravelFailureTicker.IsValid())
+    {
+        FTSTicker::RemoveTicker(TravelFailureTicker);
+        TravelFailureTicker.Reset();
+    }
     Phase = EPhase::Idle;
+    PhaseBeforeReturn = EPhase::Idle;
     Launch = {};
     OriginWorld.Reset();
     ExpeditionWorld.Reset();
     bTravelFailed = false;
+    bRewardCommitted = false;
 }
 
-// Let the engine recover. The old widget may disappear even though the origin still exists here.
+void UGirlSaviorExpeditionSessionSubsystem::RestorePhaseAfterFailedReturn()
+{
+    Phase = PhaseBeforeReturn;
+    PhaseBeforeReturn = EPhase::Idle;
+    OriginWorld.Reset();
+    bTravelFailed = false;
+}
+
+// Let the engine settle on either the original world or a fallback before touching its UI.
 void UGirlSaviorExpeditionSessionSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type Failure, const FString& Error)
 {
-    if (!World || !OwnsWorld(*World) || OriginWorld.Get() != World
+    if (!World || !OwnsWorld(*World) || OriginWorld.Get() != World || bTravelFailed
         || (Phase != EPhase::LaunchPending && Phase != EPhase::ReturnPending))
     {
         return;
@@ -411,6 +496,50 @@ void UGirlSaviorExpeditionSessionSubsystem::HandleTravelFailure(UWorld* World, E
     UE_LOG(LogGirlSaviorExpeditionSession, Warning, TEXT("Engine travel failure RunId=%s Map=%s Type=%s Details=%s"),
         *Launch.RunId.ToString(), *GirlSavior::ExpeditionTravel::MapPackage(*World),
         ETravelFailure::ToString(Failure), *Error);
+    TravelFailureTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
+        [this, FailedOriginWorld = OriginWorld, FailedRunId = Launch.RunId, FailedPhase = Phase,
+            bWaitForWorldTick = true](float) mutable
+        {
+            // The Core ticker can first run later in the same engine frame as the failure.
+            if (bWaitForWorldTick)
+            {
+                bWaitForWorldTick = false;
+                return true;
+            }
+            TravelFailureTicker.Reset();
+            ResolveTravelFailure(FailedOriginWorld, FailedRunId, FailedPhase);
+            return false;
+        }));
+}
+
+void UGirlSaviorExpeditionSessionSubsystem::ResolveTravelFailure(TWeakObjectPtr<UWorld> FailedOriginWorld,
+    FGuid FailedRunId, EPhase FailedPhase)
+{
+    if (!bTravelFailed || Launch.RunId != FailedRunId || Phase != FailedPhase || OriginWorld != FailedOriginWorld)
+    {
+        return;
+    }
+    UWorld* World = FailedOriginWorld.Get();
+    const FWorldContext* Context = GetGameInstance()->GetWorldContext();
+    if (!World || !Context || Context->World() != World || World->bIsTearingDown)
+    {
+        ClearRun();
+        return;
+    }
+
+    const bool bFailedLaunch = FailedPhase == EPhase::LaunchPending;
+    if (bFailedLaunch)
+    {
+        ClearRun();
+    }
+    else
+    {
+        RestorePhaseAfterFailedReturn();
+    }
+    const FText Message = bFailedLaunch
+        ? LOCTEXT("EngineLaunchFailed", "Не удалось открыть боевой маршрут. Попробуйте ещё раз.")
+        : LOCTEXT("EngineReturnFailed", "Не удалось открыть лагерь. Попробуйте ещё раз.");
+    OnTravelRequestFailed.Broadcast(*World, Message);
 }
 
 // Ignore notifications from other PIE sessions. Allow the expected new world to finish its handshake.

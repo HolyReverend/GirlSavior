@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "Subsystems/GameInstanceSubsystem.h"
@@ -9,6 +10,8 @@
 class UGirlSaviorCampDefinition;
 class UGirlSaviorWeaponProfileSubsystem;
 struct FGirlSaviorCampPreparation;
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorTravelRequestFailed, UWorld&, const FText&);
 
 enum class EGirlSaviorExpeditionClaim : uint8
 {
@@ -33,6 +36,8 @@ public:
     EGirlSaviorExpeditionClaim ClaimLaunch(UWorld& World, const FString& Options,
         FGirlSaviorExpeditionLaunch& OutLaunch, FText& OutError);
     bool CommitLaunch(UWorld& World, FGuid RunId, FText& OutError);
+    bool IsExpeditionActive(const UWorld& World, FGuid RunId) const;
+    bool TryCommitExtractedWeapon(UWorld& World, FGuid RunId, FName WeaponId, FText& OutError);
     bool EnterRecovery(UWorld& World, FGuid RunId, const FText& Error);
     bool CanReturn(const UWorld& World) const;
     bool RequestReturn(UWorld& World, FText& OutError);
@@ -43,11 +48,14 @@ public:
     bool IsLaunchPendingFrom(const UWorld& World) const;
     bool IsReturnPendingFrom(const UWorld& World) const;
 
+    FGirlSaviorTravelRequestFailed OnTravelRequestFailed;
+
 #if WITH_EDITOR
     // Replace only the next dispatch in this instance to exercise failures without editing map packages.
     using FDispatchForTest = TFunction<bool(UWorld&, const TSoftObjectPtr<UWorld>&, const FString&)>;
     void SetNextDispatchForTest(FDispatchForTest Dispatch) { NextDispatchForTest = MoveTemp(Dispatch); }
     void SetWeaponProfileForTest(UGirlSaviorWeaponProfileSubsystem* Profile);
+    void InjectSurvivingOriginTravelFailureForTest(UWorld& World);
 #endif
 
 private:
@@ -61,9 +69,12 @@ private:
     };
 
     bool OwnsWorld(const UWorld& World) const;
+    UGirlSaviorWeaponProfileSubsystem* GetWeaponProfile() const;
     bool Dispatch(UWorld& World, const TSoftObjectPtr<UWorld>& Map, const FString& Options);
     void ClearRun();
+    void RestorePhaseAfterFailedReturn();
     void HandleTravelFailure(UWorld* World, ETravelFailure::Type Failure, const FString& Error);
+    void ResolveTravelFailure(TWeakObjectPtr<UWorld> FailedOriginWorld, FGuid FailedRunId, EPhase FailedPhase);
     void HandlePostLoadMap(UWorld* World);
 
     UPROPERTY(Transient)
@@ -73,9 +84,12 @@ private:
     TArray<FName> LastConfirmedAbilityIds;
 
     EPhase Phase = EPhase::Idle;
+    EPhase PhaseBeforeReturn = EPhase::Idle;
     TWeakObjectPtr<UWorld> OriginWorld;
     TWeakObjectPtr<UWorld> ExpeditionWorld;
+    FTSTicker::FDelegateHandle TravelFailureTicker;
     bool bTravelFailed = false;
+    bool bRewardCommitted = false;
 
 #if WITH_EDITOR
     FDispatchForTest NextDispatchForTest;

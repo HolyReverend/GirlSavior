@@ -11,8 +11,11 @@ class UGirlSaviorHeroineDefinition;
 class UGirlSaviorSupportAbilityDefinition;
 class UImage;
 class UHorizontalBox;
+class UScrollBox;
+class USizeBox;
 class UTextBlock;
 class UTexture2D;
+class UUniformGridPanel;
 class UWidgetSwitcher;
 class UVerticalBox;
 
@@ -124,6 +127,109 @@ struct FGirlSaviorCampCardView
     bool bSelected = false;
 };
 
+UENUM(BlueprintType)
+enum class EGirlSaviorExpeditionCardStatus : uint8
+{
+    Available,
+    Completed,
+    Unavailable
+};
+
+USTRUCT(BlueprintType)
+struct FGirlSaviorExpeditionCardView
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    FName MissionId;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    FText DisplayName;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    FText Description;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    TObjectPtr<UTexture2D> LocationIcon;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    TArray<FText> EnemyLabels;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    FText RewardName;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    TObjectPtr<UTexture2D> RewardIcon;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    FText StatusText;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    EGirlSaviorExpeditionCardStatus Status = EGirlSaviorExpeditionCardStatus::Unavailable;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorExpeditionCardActivated, FName);
+
+UCLASS(Blueprintable)
+class GIRLSAVIOR_API UGirlSaviorExpeditionCardWidget : public UUserWidget
+{
+    GENERATED_BODY()
+
+public:
+    void SetCardView(const FGirlSaviorExpeditionCardView& View, bool bSelected);
+    const FGirlSaviorExpeditionCardView& GetCardView() const { return CardView; }
+    UButton* GetActivationButton() const { return ActivationButton; }
+    FGirlSaviorExpeditionCardActivated OnActivated;
+
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeOnAddedToFocusPath(const FFocusEvent& FocusEvent) override;
+    virtual void NativeOnRemovedFromFocusPath(const FFocusEvent& FocusEvent) override;
+
+private:
+    UFUNCTION()
+    void ActivateCard();
+
+    void RefreshCardContent();
+    void RefreshOutline();
+
+    UPROPERTY(Transient)
+    FGirlSaviorExpeditionCardView CardView;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> ActivationButton;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UBorder> FocusOutline;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UBorder> SelectionOutline;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UImage> LocationImage;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UImage> RewardImage;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> CardTitle;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> CardDescription;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> CardEnemies;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> CardReward;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> CardStatus;
+
+    bool bIsSelected = false;
+    bool bHasKeyboardFocus = false;
+};
+
 UCLASS(Blueprintable)
 class GIRLSAVIOR_API UGirlSaviorCampPreparationWidget : public UGirlSaviorCampModalWidget
 {
@@ -131,16 +237,27 @@ class GIRLSAVIOR_API UGirlSaviorCampPreparationWidget : public UGirlSaviorCampMo
 
 public:
     // Render the controller's current page and draft from the read-only catalog.
-    void Refresh(const UGirlSaviorCampDefinition& Catalog, TConstArrayView<FName> SelectedIds,
+    void Refresh(const UGirlSaviorCampDefinition& Catalog, const FText& SelectedMissionName,
+        const FText& SelectedMissionDescription, TConstArrayView<FName> SelectedIds,
         bool bShowPreparation, bool bValidSelection, const FText& Status,
-        TConstArrayView<FText> WeaponSlots, bool bEnableWeaponPage, bool bValidCatalog);
+        TConstArrayView<FText> WeaponSlotLabels, bool bEnableWeaponPage, bool bValidCatalog);
+    void RefreshExpeditionCards(TConstArrayView<FGirlSaviorExpeditionCardView> Views, FName SelectedMissionId);
+    void FocusMissionSelection();
     void FocusAfterLaunchFailure();
     void FocusWeaponEntry(bool bShowPreparation);
     UButton* GetWeaponEntryButton(bool bShowPreparation) const;
     UButton* GetLaunchButton() const { return LaunchButton; }
+    UButton* GetConfigureButton() const { return ConfigureButton; }
+    UGirlSaviorExpeditionCardWidget* GetExpeditionCard(FName MissionId) const;
+    const TArray<FGirlSaviorExpeditionCardView>& GetExpeditionCardViews() const { return ExpeditionCardViews; }
+    FName GetSelectedExpeditionMissionId() const { return SelectedExpeditionMissionId; }
 
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeTick(const FGeometry& Geometry, float DeltaSeconds) override;
+
+    UPROPERTY(EditDefaultsOnly, Category="Camp")
+    TSubclassOf<UGirlSaviorExpeditionCardWidget> ExpeditionCardClass;
 
     UFUNCTION(BlueprintImplementableEvent, Category="Camp")
     void OnPreparationRefreshed(bool bShowPreparation, bool bValidSelection, const FText& Status);
@@ -174,6 +291,9 @@ protected:
 
 private:
     void RequestCard(int32 Index);
+    void ReconcileExpeditionCards();
+    void UpdateExpeditionCardColumns();
+    void HandleExpeditionCardActivated(FName MissionId);
 
     UFUNCTION()
     void HandleFirstCard();
@@ -188,10 +308,38 @@ private:
     TObjectPtr<UWidgetSwitcher> PageSwitcher;
 
     UPROPERTY(Transient)
+    TObjectPtr<USizeBox> MissionPageWidth;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UBorder> LegacyMissionPlate;
+
+    UPROPERTY(Transient)
     TObjectPtr<UTextBlock> MissionName;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> MissionDescription;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> PreparationMissionName;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UScrollBox> MissionScroll;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UUniformGridPanel> MissionGrid;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UGirlSaviorExpeditionCardWidget>> ExpeditionCards;
+
+    UPROPERTY(Transient)
+    TArray<FGirlSaviorExpeditionCardView> ExpeditionCardViews;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> MissionBackButton;
+
+    FName SelectedExpeditionMissionId;
+    int32 MissionColumns = 2;
+    float MissionCardAreaWidth = 860.f;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> MissionStatus;

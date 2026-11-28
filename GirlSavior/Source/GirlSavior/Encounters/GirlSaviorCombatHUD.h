@@ -49,6 +49,8 @@ private:
     void RefreshWeaponView();
     void HandleWeaponChanged(int32 ActiveIndex);
     void RefreshOutcome();
+    void RefreshExpeditionReadout();
+    void HandleTravelRequestFailed(UWorld& OriginWorld, const FText& Error);
     void FocusOutcome();
     void HandleBarrierChanged();
     void HandleRunStateChanged(EGirlSaviorRunState State);

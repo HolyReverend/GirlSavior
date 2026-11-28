@@ -58,7 +58,7 @@ bool FGirlSaviorCampFixtureTest::RunTest(const FString& Parameters)
     }
 
     FText Error;
-    if (!TestTrue(TEXT("Camp content validates"), Catalog->ValidateCatalog(Error)))
+    if (!TestTrue(TEXT("Camp content validates"), Catalog->ValidateTablePrerequisites(Error)))
     {
         AddError(Error.ToString());
         return false;
@@ -159,12 +159,13 @@ bool FGirlSaviorCampRejectionTest::RunTest(const FString& Parameters)
     }
 
     FText Error;
-    if (!TestTrue(TEXT("Baseline fixture validates before mutation"), SavedCatalog->ValidateCatalog(Error)))
+    if (!TestTrue(TEXT("Baseline fixture validates before mutation"), SavedCatalog->ValidateTablePrerequisites(Error)))
     {
         AddError(Error.ToString());
         return false;
     }
     auto* Catalog = DuplicateObject(SavedCatalog, GetTransientPackage());
+    Catalog->ExpeditionCatalog = nullptr;
     const auto OriginalRoster = Catalog->Roster;
     const auto OriginalOffers = Catalog->AvailableAbilityIds;
     const auto* SlowAbility = Catalog->FindOffer(TEXT("StaticTrace")).Ability;
@@ -188,25 +189,25 @@ bool FGirlSaviorCampRejectionTest::RunTest(const FString& Parameters)
 
     {
         TGuardValue<TObjectPtr<UGirlSaviorHeroineDefinition>> NullHeroine(Catalog->Roster[0], nullptr);
-        TestFalse(TEXT("Reject a null roster entry"), Catalog->ValidateCatalog(Error));
+        TestFalse(TEXT("Reject a null roster entry"), Catalog->ValidateTablePrerequisites(Error));
     }
     Catalog->Roster[1] = Catalog->Roster[0];
-    TestFalse(TEXT("Reject a repeated heroine ID"), Catalog->ValidateCatalog(Error));
+    TestFalse(TEXT("Reject a repeated heroine ID"), Catalog->ValidateTablePrerequisites(Error));
     Catalog->Roster = OriginalRoster;
 
     Catalog->AvailableAbilityIds[1] = Catalog->AvailableAbilityIds[0];
-    TestFalse(TEXT("Reject a repeated offer"), Catalog->ValidateCatalog(Error));
+    TestFalse(TEXT("Reject a repeated offer"), Catalog->ValidateTablePrerequisites(Error));
     Catalog->AvailableAbilityIds[1] = TEXT("Unowned");
-    TestFalse(TEXT("Reject an unowned offer"), Catalog->ValidateCatalog(Error));
+    TestFalse(TEXT("Reject an unowned offer"), Catalog->ValidateTablePrerequisites(Error));
     Catalog->AvailableAbilityIds = OriginalOffers;
 
     auto* Heroine = DuplicateObject(Catalog->Roster[1].Get(), GetTransientPackage());
     Catalog->Roster[1] = Heroine;
     Heroine->Abilities.Add(DuplicateObject(SlowAbility, Heroine));
-    TestFalse(TEXT("Reject an ability ID owned by multiple heroines"), Catalog->ValidateCatalog(Error));
+    TestFalse(TEXT("Reject an ability ID owned by multiple heroines"), Catalog->ValidateTablePrerequisites(Error));
     Heroine->Abilities.Pop();
     Heroine->Abilities.Add(nullptr);
-    TestFalse(TEXT("Reject a null owned ability"), Catalog->ValidateCatalog(Error));
+    TestFalse(TEXT("Reject a null owned ability"), Catalog->ValidateTablePrerequisites(Error));
     Catalog->Roster = OriginalRoster;
 
     auto* Rate = DuplicateObject(RateEffect, GetTransientPackage());

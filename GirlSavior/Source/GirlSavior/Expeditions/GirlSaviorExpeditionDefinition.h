@@ -1,0 +1,123 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Enemies/GirlSaviorEnemyDefinition.h"
+#include "Engine/DataAsset.h"
+#include "GirlSaviorExpeditionDefinition.generated.h"
+
+class UTexture2D;
+class UWorld;
+
+UENUM(BlueprintType)
+enum class EGirlSaviorExpeditionRoomRule : uint8
+{
+    PassThrough,
+    DefeatPlacedEnemies,
+    RewardRoom
+};
+
+USTRUCT(BlueprintType)
+struct GIRLSAVIOR_API FGirlSaviorExpeditionRoomStep
+{
+    GENERATED_BODY()
+
+    // Идентификатор комнаты на карте. По нему вылазка связывает шаг с размещённой комнатой.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    FName RoomId;
+
+    // Правило шага определяет проход, обязательный бой или размещение находки.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    EGirlSaviorExpeditionRoomRule Rule = EGirlSaviorExpeditionRoomRule::PassThrough;
+};
+
+UENUM()
+enum class EGirlSaviorExpeditionMode : uint8
+{
+    LegacyCombat,
+    WeaponSearch
+};
+
+USTRUCT()
+struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    EGirlSaviorExpeditionMode Mode = EGirlSaviorExpeditionMode::LegacyCombat;
+
+    UPROPERTY()
+    FName MissionId;
+
+    UPROPERTY()
+    FText DisplayName;
+
+    UPROPERTY()
+    FText Description;
+
+    UPROPERTY()
+    TObjectPtr<UTexture2D> LocationIcon = nullptr;
+
+    UPROPERTY()
+    TArray<EGirlSaviorEnemyRole> EnemyRoles;
+
+    UPROPERTY()
+    TSoftObjectPtr<UWorld> DestinationMap;
+
+    UPROPERTY()
+    FName RewardWeaponId;
+
+    UPROPERTY()
+    TArray<FGirlSaviorExpeditionRoomStep> Rooms;
+};
+
+UCLASS(BlueprintType)
+class GIRLSAVIOR_API UGirlSaviorExpeditionDefinition : public UDataAsset
+{
+    GENERATED_BODY()
+
+public:
+    // Постоянный ключ вылазки. Оставьте его прежним при переименовании карточки или ассета.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    FName MissionId;
+
+    // Название локации на карточке и экране подготовки.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    FText DisplayName;
+
+    // Краткое описание цели вылазки на карточке.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(MultiLine))
+    FText Description;
+
+    // Значок локации, по которому игрок узнаёт карточку.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    TObjectPtr<UTexture2D> LocationIcon;
+
+    // Известные типы противников в порядке показа на карточке.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    TArray<EGirlSaviorEnemyRole> EnemyRoles;
+
+    // Сохранённая карта, которую откроет запуск вылазки.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    TSoftObjectPtr<UWorld> DestinationMap;
+
+    // Ключ строки в общей таблице оружия. Определяет находку и награду на карточке.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    FName RewardWeaponId;
+
+    // Шаги в порядке прохождения. Последний шаг содержит находку.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(TitleProperty="RoomId"))
+    TArray<FGirlSaviorExpeditionRoomStep> Rooms;
+
+    bool ValidateDefinition(FText& OutError) const;
+    FGirlSaviorExpeditionSpec MakeSpec() const;
+
+#if WITH_EDITOR
+    virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+};
+
+namespace GirlSavior::ExpeditionValidation
+{
+bool ValidateSavedWorldReference(const UObject& Owner, const FString& Field,
+    const TSoftObjectPtr<UWorld>& Map, FText& OutError);
+}

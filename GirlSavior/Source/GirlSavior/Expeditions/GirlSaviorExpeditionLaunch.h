@@ -1,10 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "GirlSaviorExpeditionLaunch.generated.h"
 
 class UGirlSaviorSupportAbilityDefinition;
+class UDataTable;
 class UWorld;
 
 // Committed selections cross travel in a snapshot while the URL carries only the run ID.
@@ -20,6 +22,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
     FName MissionId;
 
     UPROPERTY(Transient)
+    FGirlSaviorExpeditionSpec MissionSpec;
+
+    UPROPERTY(Transient)
     TArray<FName> AbilityIds;
 
     UPROPERTY(Transient)
@@ -32,6 +37,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
     TArray<FGirlSaviorResolvedWeaponSlot> WeaponSlots;
 
     UPROPERTY(Transient)
+    TObjectPtr<const UDataTable> WeaponTable;
+
+    UPROPERTY(Transient)
     TSoftObjectPtr<UWorld> CampMap;
 
     UPROPERTY(Transient)
@@ -39,4 +47,5 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
 
     bool ValidateAbilities(FText& OutError) const;
     bool ValidateWeapons(FText& OutError) const;
+    bool ValidateMission(FText& OutError) const;
 };

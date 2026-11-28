@@ -16,6 +16,7 @@ class UGirlSaviorExpeditionSessionSubsystem;
 class UUserWidget;
 class UGirlSaviorWeaponLoadoutWidget;
 class UGirlSaviorWeaponProfileSubsystem;
+struct FGirlSaviorExpeditionSpec;
 
 enum class EGirlSaviorCampPage : uint8
 {
@@ -33,6 +34,7 @@ class GIRLSAVIOR_API AGirlSaviorCampPlayerController : public AGirlSaviorPlayerC
 
 public:
     void OpenExpeditionTable(const UGirlSaviorCampDefinition& Catalog);
+    bool TrySelectExpeditionMission(FName MissionId, FText& OutError);
     void OpenHeroineInfo(const UGirlSaviorHeroineDefinition& Heroine);
     void OpenPreparationPage();
     void ToggleAbility(FName AbilityId);
@@ -80,6 +82,9 @@ private:
     void OnInteractPressed();
     bool PresentModal(UUserWidget* Widget, EGirlSaviorCampPage NewPage);
     void RefreshPreparation(const FText& Status = FText::GetEmpty());
+    void SelectInitialExpedition(const UGirlSaviorCampDefinition& Catalog);
+    bool ResolvePreparableExpedition(FGirlSaviorExpeditionSpec& OutSpec, FText& OutError) const;
+    void HandleLaunchFailure(UWorld& OriginWorld, const FText& Error);
     void RefreshWeaponLoadout(const FText& Status = FText::GetEmpty());
     void CloseWeaponLoadout();
     UGirlSaviorWeaponProfileSubsystem* GetWeaponProfile() const;
@@ -98,12 +103,16 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UGirlSaviorCampPreparationWidget> TableWidget;
 
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorCampDefinition> LegacyProbeCatalog;
+
     TWeakObjectPtr<AGirlSaviorCampInteractable> DisplayedTarget;
     TWeakObjectPtr<AGirlSaviorExpeditionTable> ExpeditionTable;
     TWeakObjectPtr<const UGirlSaviorCampDefinition> ActiveCatalog;
     FTimerHandle InteractionPoll;
     EGirlSaviorCampPage Page = EGirlSaviorCampPage::Walking;
     FGirlSaviorCampPreparation Draft;
+    FName InspectedMissionId;
     EGirlSaviorCampPage WeaponReturnPage = EGirlSaviorCampPage::Missions;
     FGirlSaviorWeaponLoadout WeaponDraft;
     FName SelectedWeapon;

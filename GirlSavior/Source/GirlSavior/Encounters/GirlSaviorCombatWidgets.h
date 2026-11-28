@@ -23,6 +23,7 @@ public:
     void SetVitals(double Health, double HealthLimit, double Barrier, double InitialBarrier);
     void SetDash(const FText& Status, const FLinearColor& Color);
     void SetWeaponView(const FGirlSaviorWeaponView& InView);
+    void SetExpeditionReadout(const FText& Objective, const FText& Prompt, const FText& Status);
     const FGirlSaviorWeaponView& GetDisplayedWeaponView() const { return DisplayedWeaponView; }
 
     UFUNCTION(BlueprintPure, Category = "Combat HUD")
@@ -52,6 +53,7 @@ protected:
 private:
     void RefreshVitals();
     void BuildWeaponStrip(UCanvasPanel& Root);
+    void BuildExpeditionReadout(UCanvasPanel& Root);
     void RefreshWeaponStrip();
 
     UPROPERTY(Transient)
@@ -82,6 +84,18 @@ private:
     TObjectPtr<UTextBlock> DashText;
 
     UPROPERTY(Transient)
+    TObjectPtr<UBorder> ExpeditionPanel;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> ExpeditionObjective;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> ExpeditionPrompt;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> ExpeditionStatus;
+
+    UPROPERTY(Transient)
     TObjectPtr<UProgressBar> HealthBar;
 
     UPROPERTY(Transient)
@@ -105,7 +119,7 @@ class GIRLSAVIOR_API UGirlSaviorCombatOutcomeWidget : public UUserWidget
 
 public:
     void ShowDeathNotice(const FText& Cause);
-    void ShowResult(bool bDefeated, const FText& Cause, const FText& Action);
+    void ShowResult(bool bDefeated, const FText& Cause, const FText& Action, const FText& ExpeditionResult = FText());
     void ShowRecovery(const FText& Message, const FText& Action);
     void SetActionFailure(const FText& Message);
     void ClearResult();
@@ -152,6 +166,9 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> ResultCause;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> ResultExpeditionDetail;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> ResultActionStatus;

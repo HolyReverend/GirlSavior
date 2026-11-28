@@ -1,0 +1,39 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "GirlSaviorExpeditionInteractionPoint.generated.h"
+
+class UBoxComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+
+UENUM(BlueprintType)
+enum class EGirlSaviorExpeditionInteractionKind : uint8
+{
+    WeaponPickup,
+    EarlyExtraction,
+    FinalExtraction
+};
+
+UCLASS(Blueprintable)
+class GIRLSAVIOR_API AGirlSaviorExpeditionInteractionPoint : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    AGirlSaviorExpeditionInteractionPoint();
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
+    EGirlSaviorExpeditionInteractionKind InteractionKind = EGirlSaviorExpeditionInteractionKind::WeaponPickup;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Expedition")
+    TObjectPtr<UBoxComponent> InteractionVolume;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Expedition")
+    TObjectPtr<UStaticMeshComponent> VisualMesh;
+
+    void SetPickupMesh(UStaticMesh* Mesh);
+    void HideCollectedPickup();
+    bool IsPawnInReach(const APawn& Pawn) const;
+};

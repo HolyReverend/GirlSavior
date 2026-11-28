@@ -3,7 +3,10 @@
 #include "Camp/GirlSaviorCampPreparation.h"
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Engine/GameInstance.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
+#include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -28,6 +31,25 @@ UWorld* MakeSessionWorld(UGameInstance& Instance, const TSoftObjectPtr<UWorld>& 
     }
     return World;
 }
+
+UGirlSaviorExpeditionDefinition* MakeWeaponSearch(UGirlSaviorExpeditionCatalog& Catalog, FName MissionId,
+    FName RewardWeaponId, const TSoftObjectPtr<UWorld>& Map)
+{
+    auto* Expedition = NewObject<UGirlSaviorExpeditionDefinition>(&Catalog);
+    Expedition->MissionId = MissionId;
+    Expedition->DisplayName = FText::FromName(MissionId);
+    Expedition->Description = FText::FromString(TEXT("Reach the weapon cache."));
+    Expedition->LocationIcon = NewObject<UTexture2D>(Expedition);
+    Expedition->DestinationMap = Map;
+    Expedition->RewardWeaponId = RewardWeaponId;
+    Expedition->EnemyRoles = { EGirlSaviorEnemyRole::Pursuer };
+    Expedition->Rooms = {
+        { TEXT("Hall"), EGirlSaviorExpeditionRoomRule::DefeatPlacedEnemies },
+        { TEXT("Cache"), EGirlSaviorExpeditionRoomRule::RewardRoom }
+    };
+    Catalog.Expeditions.Add(Expedition);
+    return Expedition;
+}
 }
 
 // Drive failure and retry branches with synthetic worlds and the same dispatch gate the actual game uses.
@@ -35,12 +57,14 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
 {
     using namespace GirlSavior::ExpeditionSessionTests;
 
-    const auto* Catalog = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+    const auto* SavedCatalog = LoadObject<UGirlSaviorCampDefinition>(nullptr,
         TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
-    if (!TestNotNull(TEXT("Saved Camp catalog"), Catalog))
+    if (!TestNotNull(TEXT("Saved Camp catalog"), SavedCatalog))
     {
         return false;
     }
+    auto* Catalog = DuplicateObject(SavedCatalog, GetTransientPackage());
+    Catalog->ExpeditionCatalog = nullptr;
 
     auto* Instance = NewObject<UGameInstance>();
     auto* Session = NewObject<UGirlSaviorExpeditionSessionSubsystem>(Instance);
@@ -173,6 +197,154 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
     Session->NotifyCampReady(*Camp);
     TestTrue(TEXT("Ready Camp retires the run and retains its selection"),
         !Session->GetActiveRunId(*Route).IsValid() && Session->GetLastConfirmedAbilityIds().Num() == 2);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorWeaponSearchSessionTest, "GirlSavior.Expeditions.Session.WeaponSearch",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionSessionTests;
+
+    const auto* SavedCamp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+    if (!TestNotNull(TEXT("Saved Camp definition"), SavedCamp))
+    {
+        return false;
+    }
+    auto* CampDefinition = DuplicateObject(SavedCamp, GetTransientPackage());
+    auto* Catalog = NewObject<UGirlSaviorExpeditionCatalog>(CampDefinition);
+    CampDefinition->ExpeditionCatalog = Catalog;
+
+    const FName ShotgunId(TEXT("Shotgun"));
+    const FName RifleId(TEXT("AssaultRifle"));
+    const TSoftObjectPtr<UWorld> OtherMap(FSoftObjectPath(TEXT("/Game/Maps/Demo.Demo")));
+    auto* ShotgunSearch = MakeWeaponSearch(*Catalog, TEXT("WeaponSearch.Shotgun"), ShotgunId, SavedCamp->ExpeditionMap);
+    const auto* RifleSearch = MakeWeaponSearch(*Catalog, TEXT("WeaponSearch.Rifle"), RifleId, OtherMap);
+
+    auto* Instance = NewObject<UGameInstance>();
+    auto* Session = NewObject<UGirlSaviorExpeditionSessionSubsystem>(Instance);
+    auto* Profile = NewObject<UGirlSaviorWeaponProfileSubsystem>(Instance);
+    Profile->SetTestStorage(FGuid::NewGuid(), false, true);
+    Session->SetWeaponProfileForTest(Profile);
+    UWorld* Camp = MakeSessionWorld(*Instance, CampDefinition->CampMap);
+    UWorld* ShotgunRoute = MakeSessionWorld(*Instance, ShotgunSearch->DestinationMap);
+    UWorld* RifleRoute = MakeSessionWorld(*Instance, RifleSearch->DestinationMap);
+    UWorld* ForeignRoute = MakeSessionWorld(*NewObject<UGameInstance>(), ShotgunSearch->DestinationMap);
+    ON_SCOPE_EXIT
+    {
+        for (UWorld* World : { Camp, ShotgunRoute, RifleRoute, ForeignRoute })
+        {
+            if (World)
+            {
+                World->DestroyWorld(false);
+            }
+        }
+    };
+    if (!TestNotNull(TEXT("Camp world"), Camp) || !TestNotNull(TEXT("Shotgun route world"), ShotgunRoute)
+        || !TestNotNull(TEXT("Rifle route world"), RifleRoute) || !TestNotNull(TEXT("Foreign route world"), ForeignRoute))
+    {
+        return false;
+    }
+
+    FText Error;
+    FGirlSaviorCampPreparation Draft;
+    Draft.Begin(*CampDefinition);
+    Draft.ToggleAbility(*CampDefinition, TEXT("MechanismOverdrive"));
+    Draft.ToggleAbility(*CampDefinition, TEXT("StaticTrace"));
+    if (!TestTrue(TEXT("Select shotgun search"), Draft.SelectMission(ShotgunSearch->MissionId, *CampDefinition, Error)))
+    {
+        return false;
+    }
+    const auto OriginalEntries = Catalog->Expeditions;
+    Catalog->Expeditions.Remove(ShotgunSearch);
+    TestFalse(TEXT("Removing a selected entry before launch rejects the stale selection"),
+        Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error));
+    Catalog->Expeditions = OriginalEntries;
+
+    FString Options;
+    TSoftObjectPtr<UWorld> DispatchedMap;
+    const auto CaptureDispatch = [&Options, &DispatchedMap](
+        UWorld&, const TSoftObjectPtr<UWorld>& Map, const FString& TravelOptions)
+    {
+        Options = TEXT("?") + TravelOptions;
+        DispatchedMap = Map;
+        return true;
+    };
+    Session->SetNextDispatchForTest(CaptureDispatch);
+    if (!TestTrue(TEXT("Launch a selected weapon search"), Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error)))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Shotgun selection dispatches the shotgun destination"),
+        DispatchedMap == ShotgunSearch->DestinationMap && Options.StartsWith(TEXT("?CampRunId=")));
+    TestFalse(TEXT("One launch at a time"), Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error));
+
+    FGirlSaviorExpeditionLaunch Claim;
+    TestTrue(TEXT("A different authored route cannot claim the current request"),
+        Session->ClaimLaunch(*RifleRoute, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Rejected);
+    TestTrue(TEXT("A world in another game instance cannot claim the request"),
+        Session->ClaimLaunch(*ForeignRoute, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Rejected);
+    const FName OriginalRewardId = ShotgunSearch->RewardWeaponId;
+    ShotgunSearch->RewardWeaponId = RifleId;
+    if (!TestTrue(TEXT("Expected shotgun world claims the request"),
+        Session->ClaimLaunch(*ShotgunRoute, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Claimed))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Claim preserves the original weapon reward and room rules"),
+        Claim.MissionSpec.RewardWeaponId == OriginalRewardId && Claim.MissionSpec.Rooms.Num() == 2
+        && Claim.WeaponTable == CampDefinition->WeaponTable);
+    ShotgunSearch->RewardWeaponId = OriginalRewardId;
+
+    TestFalse(TEXT("Claim alone does not admit extraction"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error));
+    if (!TestTrue(TEXT("Claiming world commits setup"), Session->CommitLaunch(*ShotgunRoute, Claim.RunId, Error)))
+    {
+        return false;
+    }
+    TestFalse(TEXT("The wrong world cannot commit the reward"),
+        Session->TryCommitExtractedWeapon(*RifleRoute, Claim.RunId, ShotgunId, Error));
+    TestFalse(TEXT("The wrong run ID cannot commit the reward"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, FGuid::NewGuid(), ShotgunId, Error));
+    TestFalse(TEXT("A different weapon cannot be substituted for the mission reward"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, RifleId, Error));
+    Profile->SetTestWriteFailure(true);
+    TestFalse(TEXT("An unsuccessful profile write leaves the reward pending"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error));
+    TestFalse(TEXT("Failed extraction does not grant in-memory ownership"), Profile->GetUnlockedWeaponIds().Contains(ShotgunId));
+    Profile->SetTestWriteFailure(false);
+    TestTrue(TEXT("Retry commits the reward"), Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error));
+    TestTrue(TEXT("Only the committed reward becomes owned"),
+        Profile->GetUnlockedWeaponIds().Contains(ShotgunId) && !Profile->GetUnlockedWeaponIds().Contains(RifleId));
+    TestTrue(TEXT("Extraction preserves the confirmed pistol slot"),
+        Profile->GetConfirmedLoadout().Slot1 == TEXT("Pistol") && Profile->GetConfirmedLoadout().Slot2.IsNone());
+    Profile->SetTestWriteFailure(true);
+    TestTrue(TEXT("Repeated commit acknowledges the same unlock without writing again"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error));
+    Profile->SetTestWriteFailure(false);
+
+    Session->SetNextDispatchForTest([](UWorld&, const TSoftObjectPtr<UWorld>&, const FString&) { return false; });
+    TestFalse(TEXT("Return dispatch can fail after the extraction commit"), Session->RequestReturn(*ShotgunRoute, Error));
+    TestTrue(TEXT("A failed Camp return retains ownership and permits retry"),
+        Profile->GetUnlockedWeaponIds().Contains(ShotgunId) && Session->CanReturn(*ShotgunRoute));
+    Session->SetNextDispatchForTest(CaptureDispatch);
+    TestTrue(TEXT("Retry return to the original Camp"), Session->RequestReturn(*ShotgunRoute, Error));
+    Session->NotifyCampReady(*Camp);
+    TestFalse(TEXT("An already-owned reward cannot be launched"),
+        Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error));
+
+    if (!TestTrue(TEXT("Select the other search"), Draft.SelectMission(RifleSearch->MissionId, *CampDefinition, Error)))
+    {
+        return false;
+    }
+    Session->SetNextDispatchForTest(CaptureDispatch);
+    TestTrue(TEXT("The unowned rifle search can be launched"), Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error));
+    TestTrue(TEXT("Rifle selection dispatches the rifle destination"), DispatchedMap == OtherMap);
+    TestTrue(TEXT("Expected rifle world can claim its different launch"),
+        Session->ClaimLaunch(*RifleRoute, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Claimed
+        && Claim.MissionSpec.RewardWeaponId == RifleId);
     return true;
 }
 

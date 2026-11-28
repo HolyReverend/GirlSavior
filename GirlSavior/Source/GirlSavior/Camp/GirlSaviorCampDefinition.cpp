@@ -1,8 +1,9 @@
 #include "Camp/GirlSaviorCampDefinition.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/DataTable.h"
 #include "Engine/World.h"
-#include "Misc/PackageName.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
+#include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "Support/GirlSaviorSupportValidation.h"
@@ -16,32 +17,9 @@
 
 using GirlSavior::SupportValidation::Fail;
 
-namespace GirlSavior::CampValidation
-{
-// Map travel uses top-level world objects named after their packages.
-bool IsCanonicalMapPath(const FSoftObjectPath& Path)
-{
-    const FString PackageName = Path.GetLongPackageName();
-    return Path.GetSubPathString().IsEmpty()
-        && FPackageName::IsValidLongPackageName(PackageName)
-        && Path.GetAssetName() == FPackageName::GetShortName(PackageName);
-}
+DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorCampDefinition, Log, All);
 
-// Check the asset class without loading either world, including in cooked builds.
-bool MapPackageExists(const FSoftObjectPath& Path)
-{
-    if (!FPackageName::DoesPackageExist(Path.GetLongPackageName()))
-    {
-        return false;
-    }
-    const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-    const FAssetData Map = AssetRegistry.GetAssetByObjectPath(Path, /*bIncludeOnlyOnDiskAssets=*/true);
-    return Map.AssetClassPath == UWorld::StaticClass()->GetClassPathName();
-}
-}
-
-// Resolve the complete authored roster before looking at the subset advertised by Camp.
-bool UGirlSaviorCampDefinition::ValidateCatalog(FText& OutError) const
+bool UGirlSaviorCampDefinition::ValidateLegacyMissionText(FText& OutError) const
 {
     if (MissionId.IsNone())
     {
@@ -55,6 +33,17 @@ bool UGirlSaviorCampDefinition::ValidateCatalog(FText& OutError) const
     {
         return Fail(*this, TEXT("MissionDescription"), LOCTEXT("MissionDescriptionRequired", "The mission needs a description."), OutError);
     }
+    return true;
+}
+
+bool UGirlSaviorCampDefinition::ValidateTablePrerequisites(FText& OutError) const
+{
+    return (ExpeditionCatalog || ValidateLegacyMissionText(OutError)) && ValidateSupportRoster(OutError);
+}
+
+// Resolve the complete authored roster before looking at the subset advertised by Camp.
+bool UGirlSaviorCampDefinition::ValidateSupportRoster(FText& OutError) const
+{
     if (AvailableAbilityIds.Num() != 3 || Roster.Num() != 3)
     {
         return Fail(*this, TEXT("Roster / AvailableAbilityIds"),
@@ -124,52 +113,140 @@ bool UGirlSaviorCampDefinition::ValidateCatalog(FText& OutError) const
             }
         }
     }
+    OutError = FText::GetEmpty();
     return true;
 }
 
-// Launch requires a complete catalog and distinct map references. Travel preflights the destination.
-bool UGirlSaviorCampDefinition::Validate(FText& OutError) const
+bool UGirlSaviorCampDefinition::ValidateLaunchSettings(FText& OutError) const
 {
-    if (!ValidateCatalog(OutError))
-    {
-        return false;
-    }
     if (!IsValid(WeaponTable))
     {
         return Fail(*this, TEXT("WeaponTable"), LOCTEXT("MissingWeaponTable", "Таблица оружия недоступна."), OutError);
     }
     TArray<FGirlSaviorResolvedWeaponSlot> StarterSlots;
-    if (!ResolveWeaponLoadout(*WeaponTable, FGirlSaviorWeaponLoadout{}, StarterSlots, OutError))
+    return ResolveWeaponLoadout(*WeaponTable, FGirlSaviorWeaponLoadout{}, StarterSlots, OutError)
+        && GirlSavior::ExpeditionValidation::ValidateSavedWorldReference(*this, TEXT("CampMap"), CampMap, OutError);
+}
+
+bool UGirlSaviorCampDefinition::Validate(FText& OutError) const
+{
+    if (!ValidateSupportRoster(OutError) || !ValidateLaunchSettings(OutError))
     {
         return false;
     }
+    const TArray<FText> Errors = GatherExpeditionValidationErrors();
+    OutError = Errors.IsEmpty() ? FText::GetEmpty() : Errors[0];
+    return Errors.IsEmpty();
+}
 
-    const FSoftObjectPath ExpeditionPath = ExpeditionMap.ToSoftObjectPath();
-    const FSoftObjectPath CampPath = CampMap.ToSoftObjectPath();
-    const FText RequiredMap = LOCTEXT("RequiredMap", "Assign a top-level map asset.");
-    if (!GirlSavior::CampValidation::IsCanonicalMapPath(ExpeditionPath))
+TArray<FName> UGirlSaviorCampDefinition::GetListedMissionIds() const
+{
+    if (!ExpeditionCatalog)
     {
-        return Fail(*this, TEXT("ExpeditionMap"), RequiredMap, OutError);
+        return MissionId.IsNone() ? TArray<FName>{} : TArray<FName>{MissionId};
     }
-    if (!GirlSavior::CampValidation::IsCanonicalMapPath(CampPath))
+    TArray<FName> ListedMissionIds;
+    if (IsValid(ExpeditionCatalog))
     {
-        return Fail(*this, TEXT("CampMap"), RequiredMap, OutError);
+        TArray<FText> IdentityErrors;
+        ExpeditionCatalog->InspectMissionIds(ListedMissionIds, IdentityErrors);
+        for (const FText& Error : IdentityErrors)
+        {
+            UE_LOG(LogGirlSaviorCampDefinition, Log, TEXT("%s"), *Error.ToString());
+        }
     }
-    if (ExpeditionPath.GetLongPackageFName() == CampPath.GetLongPackageFName())
+    return ListedMissionIds;
+}
+
+bool UGirlSaviorCampDefinition::ResolveExpedition(FName RequestedMissionId, FGirlSaviorExpeditionSpec& OutSpec,
+    FText& OutError) const
+{
+    FGirlSaviorExpeditionSpec ResolvedSpec;
+    if (!ExpeditionCatalog)
     {
-        return Fail(*this, TEXT("CampMap"), LOCTEXT("SameMap", "Camp and expedition must use different map packages."), OutError);
+        if (!ValidateLegacyMissionText(OutError))
+        {
+            return false;
+        }
+        if (RequestedMissionId != MissionId)
+        {
+            return Fail(*this, TEXT("MissionId"), LOCTEXT("UnavailableMission", "Вылазка недоступна."), OutError);
+        }
+        if (!GirlSavior::ExpeditionValidation::ValidateSavedWorldReference(*this, TEXT("ExpeditionMap"), ExpeditionMap, OutError))
+        {
+            return false;
+        }
+        ResolvedSpec.MissionId = MissionId;
+        ResolvedSpec.DisplayName = MissionName;
+        ResolvedSpec.Description = MissionDescription;
+        ResolvedSpec.DestinationMap = ExpeditionMap;
+    }
+    else
+    {
+        if (!IsValid(ExpeditionCatalog))
+        {
+            return Fail(*this, TEXT("ExpeditionCatalog"), LOCTEXT("InvalidCatalog", "The expedition catalog is unavailable."), OutError);
+        }
+        const auto* Definition = ExpeditionCatalog->FindUniqueExpedition(RequestedMissionId, OutError);
+        if (!Definition || !Definition->ValidateDefinition(OutError))
+        {
+            return false;
+        }
+        const auto* RewardRow = IsValid(WeaponTable) && WeaponTable->GetRowStruct() == FGirlSaviorWeaponRow::StaticStruct()
+            ? WeaponTable->FindRow<FGirlSaviorWeaponRow>(Definition->RewardWeaponId, TEXT("ExpeditionReward"), false)
+            : nullptr;
+        const FString RewardField = FString::Printf(TEXT("RewardWeaponId [%s]"), *RequestedMissionId.ToString());
+        if (!RewardRow)
+        {
+            return Fail(*Definition, RewardField, FText::Format(
+                LOCTEXT("MissingRewardRow", "The shared weapon table must provide row {0}."),
+                FText::FromName(Definition->RewardWeaponId)), OutError);
+        }
+        FText RewardError;
+        if (!RewardRow->Validate(RewardError))
+        {
+            return Fail(*Definition, RewardField, RewardError, OutError);
+        }
+        ResolvedSpec = Definition->MakeSpec();
     }
 
-    const FText MissingMap = LOCTEXT("MissingMapPackage", "The reference must point to a saved world asset.");
-    if (!GirlSavior::CampValidation::MapPackageExists(ExpeditionPath))
+    if (ResolvedSpec.DestinationMap.ToSoftObjectPath().GetLongPackageFName() == CampMap.ToSoftObjectPath().GetLongPackageFName())
     {
-        return Fail(*this, TEXT("ExpeditionMap"), MissingMap, OutError);
+        const FString DestinationField = FString::Printf(TEXT("CampMap / DestinationMap [%s]"), *RequestedMissionId.ToString());
+        return Fail(*this, DestinationField, LOCTEXT("SameMap", "Camp and expedition must use different map packages."), OutError);
     }
-    if (!GirlSavior::CampValidation::MapPackageExists(CampPath))
-    {
-        return Fail(*this, TEXT("CampMap"), MissingMap, OutError);
-    }
+    OutSpec = MoveTemp(ResolvedSpec);
+    OutError = FText::GetEmpty();
     return true;
+}
+
+TArray<FText> UGirlSaviorCampDefinition::GatherExpeditionValidationErrors() const
+{
+    TArray<FText> Errors;
+    TArray<FName> ListedMissionIds;
+    if (!ExpeditionCatalog)
+    {
+        ListedMissionIds.Add(MissionId);
+    }
+    else if (IsValid(ExpeditionCatalog))
+    {
+        ExpeditionCatalog->InspectMissionIds(ListedMissionIds, Errors);
+    }
+    else
+    {
+        Fail(*this, TEXT("ExpeditionCatalog"), LOCTEXT("MissingCatalog", "Assign a valid expedition catalog."),
+            Errors.AddDefaulted_GetRef());
+    }
+    for (const FName ListedMissionId : ListedMissionIds)
+    {
+        FGirlSaviorExpeditionSpec Spec;
+        FText Error;
+        if (!ResolveExpedition(ListedMissionId, Spec, Error))
+        {
+            Errors.Add(MoveTemp(Error));
+        }
+    }
+    return Errors;
 }
 
 // Look up the card by stable ID in the authored owner list.
@@ -201,7 +278,7 @@ FGirlSaviorSupportOffer UGirlSaviorCampDefinition::FindOffer(FName AbilityId) co
 bool UGirlSaviorCampDefinition::ResolveLaunchPair(FName FirstId, FName SecondId,
     FGirlSaviorSupportOffer& OutFirst, FGirlSaviorSupportOffer& OutSecond, FText& OutError) const
 {
-    if (!Validate(OutError))
+    if (!ValidateSupportRoster(OutError))
     {
         return false;
     }
@@ -220,16 +297,23 @@ bool UGirlSaviorCampDefinition::ResolveLaunchPair(FName FirstId, FName SecondId,
 }
 
 #if WITH_EDITOR
-// The standard editor validation action becomes fully valid once Camp 2 assigns both maps.
 EDataValidationResult UGirlSaviorCampDefinition::IsDataValid(FDataValidationContext& Context) const
 {
+    TArray<FText> Errors = GatherExpeditionValidationErrors();
     FText Error;
-    if (!Validate(Error))
+    if (!ValidateSupportRoster(Error))
     {
-        Context.AddError(Error);
-        return EDataValidationResult::Invalid;
+        Errors.Add(Error);
     }
-    return EDataValidationResult::Valid;
+    if (!ValidateLaunchSettings(Error))
+    {
+        Errors.Add(Error);
+    }
+    for (const FText& ValidationError : Errors)
+    {
+        Context.AddError(ValidationError);
+    }
+    return Errors.IsEmpty() ? EDataValidationResult::Valid : EDataValidationResult::Invalid;
 }
 #endif
 

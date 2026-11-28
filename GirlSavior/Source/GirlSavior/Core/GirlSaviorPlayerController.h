@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GirlSaviorPlayerController.generated.h"
 
+class AGirlSaviorExpeditionRoute;
 class FViewport;
 class UEnhancedInputLocalPlayerSubsystem;
 class UInputAction;
@@ -41,6 +42,11 @@ public:
 	bool IsInSafeArea() const;
 	bool RegisterWeaponInput();
 	void RemoveWeaponInput();
+	bool RegisterExpeditionInteractionInput(AGirlSaviorExpeditionRoute& Route);
+	void RemoveExpeditionInteractionInput();
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+	void SetAllowBackgroundViewportInputForTest(bool bAllow) { bAllowBackgroundViewportInputForTest = bAllow; }
+#endif
 
 protected:
 	virtual void SetupInputComponent() override;
@@ -67,8 +73,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapons|Input")
 	TArray<TObjectPtr<UInputAction>> WeaponSlotActions;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Expedition|Input")
+	TObjectPtr<UInputMappingContext> ExpeditionInteractionMappingContext;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Expedition|Input")
+	TObjectPtr<UInputAction> ExpeditionInteractionAction;
+
 private:
 	void SelectWeaponSlot(int32 SlotIndex);
+	void InteractWithExpedition();
 	void RegisterGameplayInput();
 	void RemoveGameplayInput();
 	FViewport* GetGameplayViewport() const;
@@ -82,6 +95,9 @@ private:
 
 	bool bFireAllowed = true;
 	bool bDashRequested = false;
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+	bool bAllowBackgroundViewportInputForTest = false;
+#endif
 	TSet<TWeakObjectPtr<AActor>> SafeAreas;
 
 	bool bGameplayInputAvailable = true;
@@ -93,6 +109,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> RegisteredWeaponMappingContext;
+
+	TWeakObjectPtr<AGirlSaviorExpeditionRoute> InteractionRoute;
+	TOptional<uint32> ExpeditionInteractionBindingHandle;
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem> RegisteredInputSubsystem;

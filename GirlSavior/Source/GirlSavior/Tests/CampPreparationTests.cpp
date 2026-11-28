@@ -2,6 +2,7 @@
 
 #include "Camp/GirlSaviorCampPreparation.h"
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampDraftTest, "GirlSavior.Camp.Preparation",
@@ -10,19 +11,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampDraftTest, "GirlSavior.Camp.Prep
 // Exercise the same native draft functions used by the expedition table.
 bool FGirlSaviorCampDraftTest::RunTest(const FString& Parameters)
 {
-    const auto* Catalog = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+    const auto* SavedCatalog = LoadObject<UGirlSaviorCampDefinition>(nullptr,
         TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
-    if (!TestNotNull(TEXT("Camp catalog loads"), Catalog))
+    if (!TestNotNull(TEXT("Camp catalog loads"), SavedCatalog))
     {
         return false;
     }
 
     FText Error;
-    if (!TestTrue(TEXT("Both saved world references validate"), Catalog->Validate(Error)))
+    if (!TestTrue(TEXT("The saved Camp and authored expedition catalog validate"), SavedCatalog->Validate(Error)))
     {
         AddError(Error.ToString());
         return false;
     }
+    auto* Catalog = DuplicateObject(SavedCatalog, GetTransientPackage());
+    Catalog->ExpeditionCatalog = nullptr;
 
     const FName Slow(TEXT("StaticTrace"));
     const FName Rate(TEXT("MechanismOverdrive"));

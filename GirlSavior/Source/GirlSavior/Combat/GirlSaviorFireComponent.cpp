@@ -154,6 +154,11 @@ const FGirlSaviorWeaponRow* UGirlSaviorFireComponent::GetConfiguredWeaponDefinit
 	return Firearm ? &Firearm->GetDefinition() : nullptr;
 }
 
+const AGirlSaviorCombatEncounter* UGirlSaviorFireComponent::GetBoundCombatEncounter() const
+{
+	return CombatEncounter.Get();
+}
+
 bool UGirlSaviorFireComponent::HasBoundWeaponInput() const
 {
 	const auto* Encounter = CombatEncounter.Get();

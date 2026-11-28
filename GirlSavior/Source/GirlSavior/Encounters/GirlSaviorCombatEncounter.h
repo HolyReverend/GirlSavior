@@ -14,6 +14,7 @@ class AGirlSaviorCombatDoor;
 class AGirlSaviorCombatFeedbackPresenter;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
+class AGirlSaviorExpeditionRoute;
 class AGirlSaviorSafeArea;
 class AGirlSaviorTestProjectile;
 class UBoxComponent;
@@ -62,6 +63,9 @@ public:
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Combat")
     TArray<TObjectPtr<AGirlSaviorCombatTarget>> PlacedTargets;
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
+    TObjectPtr<AGirlSaviorExpeditionRoute> ExpeditionRoute;
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Combat|Waves")
     bool bWavesEnabled = false;
@@ -123,7 +127,9 @@ public:
     bool Retry();
 
     bool IsCampOrigin() const { return bCampOrigin; }
+    bool CanRetry() const;
     FGuid GetCampRunId() const { return CampRunId; }
+    AGirlSaviorExpeditionRoute* GetBoundExpeditionRoute() const;
     const FText& GetRecoveryMessage() const { return RecoveryMessage; }
     bool CanReturnToCamp() const;
     bool ReturnToCamp(FText& OutError);
@@ -148,6 +154,7 @@ public:
     bool TransferDangerousAttack(int64 AttackId, const UObject& Holder, UObject& NewHolder);
     void ReleaseDangerousAttack(int64 AttackId, const UObject& Holder);
     void UnregisterEnemy(AGirlSaviorEnemyCharacter* Enemy);
+    void NotifyEnemyKilled(AGirlSaviorEnemyCharacter& Enemy);
     bool RegisterProjectile(AGirlSaviorTestProjectile* Projectile);
     void UnregisterProjectile(AGirlSaviorTestProjectile* Projectile);
 
@@ -155,6 +162,10 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FGirlSaviorWeaponExpeditionRouteTest;
+#endif
+
     struct FEnemyRecord
     {
         EGirlSaviorEnemyRole Role = EGirlSaviorEnemyRole::Pursuer;
@@ -199,6 +210,7 @@ private:
     void CaptureView();
     bool ProjectIntoView(const FVector& Point, FVector2D& Pixel, bool bRequireClearRay) const;
     void OnHeroDied(const FGirlSaviorDamageResult& Result);
+    void ResolvePendingExtraction(AGirlSaviorCharacter& Pawn);
     void CloseRun(EGirlSaviorRunState TerminalState);
     bool IsHeroProtected() const;
     bool RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room, bool bFixture, int64 GroupId);
@@ -261,4 +273,7 @@ private:
     bool bCleanupPending = false;
     bool bRetryRequested = false;
     bool bCampOrigin = false;
+    bool bWeaponSearchBound = false;
+    bool bRequiresCampLaunch = false;
+    bool bRequiredEnemyRemoved = false;
 };

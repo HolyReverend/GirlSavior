@@ -75,6 +75,7 @@ public:
 		int32 PreferredIndex = INDEX_NONE, double Deadline = 0.0);
 	void SuspendCombatEncounter();
 	bool HasBoundWeaponInput() const;
+	const AGirlSaviorCombatEncounter* GetBoundCombatEncounter() const;
 	double GetNextShotGameTime() const { return Schedule.GetNextShotGameTime(); }
 	bool TrySelectWeaponSlot(int32 SlotIndex);
 	UFUNCTION(BlueprintPure, Category="Weapons")

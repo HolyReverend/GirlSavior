@@ -10,8 +10,11 @@
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatWidgets.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "TimerManager.h"
 #include "Widgets/SViewport.h"
@@ -35,6 +38,25 @@ FText GetDefeatCause(const AGirlSaviorCombatEncounter& Encounter)
 {
     const FText& Cause = Encounter.GetDefeatResult().Spec.Cause;
     return Cause.IsEmpty() ? LOCTEXT("UnknownCause", "Смертельное попадание") : Cause;
+}
+
+FText GetExpeditionResultText(const AGirlSaviorCombatEncounter& Encounter)
+{
+    const auto* Route = Encounter.GetBoundExpeditionRoute();
+    if (!Route)
+    {
+        return FText::GetEmpty();
+    }
+    const FGirlSaviorExpeditionOutcome& Outcome = Route->GetOutcome();
+    if (Outcome.WeaponStatus == EGirlSaviorExpeditionWeaponOutcome::Extracted)
+    {
+        return FText::Format(LOCTEXT("WeaponUnlocked", "Оружие открыто · {0}"), Outcome.WeaponName);
+    }
+    if (Outcome.WeaponStatus == EGirlSaviorExpeditionWeaponOutcome::Lost)
+    {
+        return FText::Format(LOCTEXT("WeaponLost", "Оружие потеряно · {0}"), Outcome.WeaponName);
+    }
+    return Outcome.bObjectiveCompleted ? FText::GetEmpty() : LOCTEXT("SearchIncomplete", "Цель не выполнена");
 }
 }
 
@@ -74,6 +96,10 @@ void AGirlSaviorCombatHUD::ConfigurePresentation(AGirlSaviorCombatEncounter& InE
     OutcomeClass = ResolvedOutcomeClass;
     InEncounter.OnHeroChanged.AddUObject(this, &ThisClass::BindHero);
     InEncounter.OnRunStateChanged.AddUObject(this, &ThisClass::HandleRunStateChanged);
+    if (auto* Session = UGameInstance::GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>(GetGameInstance()))
+    {
+        Session->OnTravelRequestFailed.AddUObject(this, &ThisClass::HandleTravelRequestFailed);
+    }
     RebuildPresentation();
 }
 
@@ -123,6 +149,10 @@ void AGirlSaviorCombatHUD::RemovePresentation()
 
 void AGirlSaviorCombatHUD::UnbindEncounter()
 {
+    if (auto* Session = UGameInstance::GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>(GetGameInstance()))
+    {
+        Session->OnTravelRequestFailed.RemoveAll(this);
+    }
     if (AGirlSaviorCombatEncounter* Current = Encounter.Get())
     {
         Current->OnHeroChanged.RemoveAll(this);
@@ -321,9 +351,15 @@ void AGirlSaviorCombatHUD::RefreshOutcome()
         return;
     }
     const auto State = Encounter->GetRunState();
-    const FText Action = Encounter->IsCampOrigin()
-        ? (Encounter->CanReturnToCamp() ? LOCTEXT("ReturnToCamp", "В лагерь") : FText::GetEmpty())
-        : LOCTEXT("Retry", "Повторить");
+    FText Action;
+    if (Encounter->CanReturnToCamp())
+    {
+        Action = LOCTEXT("ReturnToCamp", "В лагерь");
+    }
+    else if (Encounter->CanRetry())
+    {
+        Action = LOCTEXT("Retry", "Повторить");
+    }
     if (State == EGirlSaviorRunState::Recovery)
     {
         OutcomeWidget->ShowRecovery(Encounter->GetRecoveryMessage(), Action);
@@ -331,9 +367,39 @@ void AGirlSaviorCombatHUD::RefreshOutcome()
     else
     {
         const bool bDefeated = State == EGirlSaviorRunState::Defeated;
-        OutcomeWidget->ShowResult(bDefeated, bDefeated ? GetDefeatCause(*Encounter.Get()) : FText::GetEmpty(), Action);
+        OutcomeWidget->ShowResult(bDefeated, bDefeated ? GetDefeatCause(*Encounter.Get()) : FText::GetEmpty(), Action,
+            GetExpeditionResultText(*Encounter.Get()));
     }
     FocusOutcome();
+}
+
+void AGirlSaviorCombatHUD::RefreshExpeditionReadout()
+{
+    if (!VitalsWidget)
+    {
+        return;
+    }
+    FGirlSaviorExpeditionInteractionView View;
+    if (const auto* BoundEncounter = Encounter.Get(); BoundEncounter && BoundHero.IsValid()
+        && (BoundEncounter->GetRunState() == EGirlSaviorRunState::Waiting
+            || BoundEncounter->GetRunState() == EGirlSaviorRunState::Active))
+    {
+        if (const auto* Route = BoundEncounter->GetBoundExpeditionRoute())
+        {
+            View = Route->GetInteractionView(*BoundHero.Get());
+        }
+    }
+    VitalsWidget->SetExpeditionReadout(View.Objective, View.Prompt, View.Status);
+}
+
+void AGirlSaviorCombatHUD::HandleTravelRequestFailed(UWorld& OriginWorld, const FText& Error)
+{
+    if (&OriginWorld == GetWorld() && OutcomeWidget && OutcomeWidget->IsOutcomePanelVisible()
+        && Encounter.IsValid() && Encounter->CanReturnToCamp())
+    {
+        OutcomeWidget->SetActionFailure(Error);
+        FocusOutcome();
+    }
 }
 
 // The visible action owns focus. A token without a trusted return still has a diagnostic panel.
@@ -386,6 +452,7 @@ void AGirlSaviorCombatHUD::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     RefreshDash();
+    RefreshExpeditionReadout();
     RefreshOutcome();
 }
 

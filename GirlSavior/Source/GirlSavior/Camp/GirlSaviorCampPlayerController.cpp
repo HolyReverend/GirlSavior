@@ -12,10 +12,14 @@
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
+#include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PawnMovementComponent.h"
 #include "InputAction.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "SceneView.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
@@ -47,6 +51,83 @@ TArray<FText> BuildWeaponSlotLabels(const UDataTable* Table, const FGirlSaviorWe
         Labels.Add(FText::Format(LOCTEXT("WeaponSlotLabel", "Слот {0} · {1}"), FText::AsNumber(Index + 1), Name));
     }
     return Labels;
+}
+
+FText ExpeditionEnemyLabel(EGirlSaviorEnemyRole EnemyRole)
+{
+    switch (EnemyRole)
+    {
+    case EGirlSaviorEnemyRole::Pursuer:
+        return LOCTEXT("ExpeditionPursuer", "Преследователь");
+    case EGirlSaviorEnemyRole::Shooter:
+        return LOCTEXT("ExpeditionShooter", "Стрелок");
+    case EGirlSaviorEnemyRole::Charger:
+        return LOCTEXT("ExpeditionCharger", "Таранщик");
+    }
+    return FText::GetEmpty();
+}
+
+TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSaviorCampDefinition& Camp, bool bTablePrerequisitesMet,
+    const UGirlSaviorWeaponProfileSubsystem* LoadedProfile)
+{
+    TArray<FGirlSaviorExpeditionCardView> Cards;
+    if (!IsValid(Camp.ExpeditionCatalog))
+    {
+        return Cards;
+    }
+
+    for (const FName MissionId : Camp.GetListedMissionIds())
+    {
+        FText Error;
+        const auto* Definition = Camp.ExpeditionCatalog->FindUniqueExpedition(MissionId, Error);
+        if (!Definition || Definition->DisplayName.IsEmptyOrWhitespace())
+        {
+            continue;
+        }
+
+        FGirlSaviorExpeditionCardView& View = Cards.AddDefaulted_GetRef();
+        View.MissionId = MissionId;
+        View.DisplayName = Definition->DisplayName;
+        View.Description = Definition->Description;
+        View.LocationIcon = Definition->LocationIcon;
+        for (const EGirlSaviorEnemyRole EnemyRole : Definition->EnemyRoles)
+        {
+            const FText Label = ExpeditionEnemyLabel(EnemyRole);
+            if (!Label.IsEmpty())
+            {
+                View.EnemyLabels.Add(Label);
+            }
+        }
+
+        FGirlSaviorExpeditionSpec Spec;
+        if (!Camp.ResolveExpedition(MissionId, Spec, Error))
+        {
+            View.StatusText = LOCTEXT("InvalidExpeditionCard", "Вылазка недоступна");
+            UE_LOG(LogGirlSaviorCamp, Warning, TEXT("%s"), *Error.ToString());
+            continue;
+        }
+        if (const auto* Reward = Camp.WeaponTable->FindRow<FGirlSaviorWeaponRow>(Spec.RewardWeaponId,
+                TEXT("Expedition rewards"), false))
+        {
+            View.RewardName = Reward->DisplayName;
+            View.RewardIcon = Reward->Icon;
+        }
+
+        if (LoadedProfile && LoadedProfile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
+        {
+            View.Status = EGirlSaviorExpeditionCardStatus::Completed;
+            View.StatusText = LOCTEXT("CompletedExpeditionCard", "Завершена · оружие вынесено");
+        }
+        else if (LoadedProfile && bTablePrerequisitesMet)
+        {
+            View.Status = EGirlSaviorExpeditionCardStatus::Available;
+        }
+        else
+        {
+            View.StatusText = LOCTEXT("UnavailableExpeditionCard", "Вылазка недоступна");
+        }
+    }
+    return Cards;
 }
 }
 
@@ -80,6 +161,8 @@ void AGirlSaviorCampPlayerController::OnPossess(APawn* InPawn)
     if (auto* Session = GetExpeditionSession())
     {
         Session->NotifyCampReady(*GetWorld());
+        Session->OnTravelRequestFailed.RemoveAll(this);
+        Session->OnTravelRequestFailed.AddUObject(this, &ThisClass::HandleLaunchFailure);
     }
     if (!ValidateInteractionIds())
     {
@@ -114,6 +197,10 @@ void AGirlSaviorCampPlayerController::OnUnPossess()
 // Avoid changing viewport focus while the play world is being destroyed.
 void AGirlSaviorCampPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    if (auto* Session = GetExpeditionSession())
+    {
+        Session->OnTravelRequestFailed.RemoveAll(this);
+    }
     ResetCamp();
     Super::EndPlay(EndPlayReason);
 }
@@ -262,10 +349,73 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
     {
         TableWidget = Widget;
         ActiveCatalog = &Catalog;
+#if !UE_BUILD_SHIPPING
+        if (Catalog.ExpeditionCatalog && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLegacyCombatRoute")))
+        {
+            LegacyProbeCatalog = DuplicateObject(&Catalog, this);
+            LegacyProbeCatalog->SetFlags(RF_Transient);
+            LegacyProbeCatalog->ClearFlags(RF_Public | RF_Standalone);
+            LegacyProbeCatalog->ExpeditionCatalog = nullptr;
+            ActiveCatalog = LegacyProbeCatalog.Get();
+        }
+#endif
+        const auto& VisitCatalog = *ActiveCatalog.Get();
         const auto* Session = GetExpeditionSession();
-        Draft.Begin(Catalog, Session ? Session->GetLastConfirmedAbilityIds() : TConstArrayView<FName>());
+        Draft.Begin(VisitCatalog, Session ? Session->GetLastConfirmedAbilityIds() : TConstArrayView<FName>());
+        if (VisitCatalog.ExpeditionCatalog)
+        {
+            SelectInitialExpedition(VisitCatalog);
+        }
+        InspectedMissionId = Draft.GetMissionId();
         RefreshPreparation();
+        Widget->FocusMissionSelection();
     }
+}
+
+void AGirlSaviorCampPlayerController::SelectInitialExpedition(const UGirlSaviorCampDefinition& Catalog)
+{
+    FText Error;
+    auto* Profile = GetWeaponProfile();
+    if (!Profile || !Catalog.WeaponTable || !Catalog.ValidateTablePrerequisites(Error)
+        || !Profile->EnsureLoaded(*Catalog.WeaponTable, Error))
+    {
+        return;
+    }
+    for (const FName MissionId : Catalog.GetListedMissionIds())
+    {
+        FGirlSaviorExpeditionSpec Spec;
+        if (Catalog.ResolveExpedition(MissionId, Spec, Error) && !Profile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
+        {
+            Draft.SelectMission(MissionId, Catalog, Error);
+            return;
+        }
+    }
+}
+
+bool AGirlSaviorCampPlayerController::TrySelectExpeditionMission(FName MissionId, FText& OutError)
+{
+    const auto* Catalog = ActiveCatalog.Get();
+    if (Page != EGirlSaviorCampPage::Missions || !Catalog || IsLaunchInProgress())
+    {
+        OutError = LOCTEXT("SelectionUnavailable", "Сейчас выбрать вылазку нельзя.");
+        return false;
+    }
+    FText SelectionStatus;
+    if (!Draft.SelectMission(MissionId, *Catalog, OutError))
+    {
+        FText FindError;
+        const auto* Definition = Catalog->ExpeditionCatalog
+            ? Catalog->ExpeditionCatalog->FindUniqueExpedition(MissionId, FindError) : nullptr;
+        if (!Definition || Definition->DisplayName.IsEmptyOrWhitespace())
+        {
+            return false;
+        }
+        SelectionStatus = LOCTEXT("UnknownMission", "Вылазка недоступна.");
+    }
+    InspectedMissionId = MissionId;
+    OutError = FText::GetEmpty();
+    RefreshPreparation(SelectionStatus);
+    return true;
 }
 
 // The profile shows the skill this heroine actually offers in the table's catalog.
@@ -509,13 +659,53 @@ void AGirlSaviorCampPlayerController::OpenPreparationPage()
     if (Page == EGirlSaviorCampPage::Missions && Catalog && ModalWidget && !IsLaunchInProgress())
     {
         FText Error;
-        if (Catalog->ValidateCatalog(Error))
+        FGirlSaviorExpeditionSpec SelectedExpedition;
+        if (Catalog->ValidateTablePrerequisites(Error) && ResolvePreparableExpedition(SelectedExpedition, Error))
         {
             Page = EGirlSaviorCampPage::Preparation;
         }
-        RefreshPreparation();
+        RefreshPreparation(Error);
         ModalWidget->SetUserFocus(this);
     }
+}
+
+bool AGirlSaviorCampPlayerController::ResolvePreparableExpedition(FGirlSaviorExpeditionSpec& OutSpec, FText& OutError) const
+{
+    const auto* Catalog = ActiveCatalog.Get();
+    if (Catalog && InspectedMissionId != Draft.GetMissionId())
+    {
+        OutError = LOCTEXT("CannotPrepareInspectedExpedition", "Вылазка недоступна.");
+        return false;
+    }
+    if (!Catalog || Draft.GetMissionId().IsNone())
+    {
+        OutError = LOCTEXT("NoMissions", "Нет доступных вылазок.");
+        return false;
+    }
+    if (!Catalog->ResolveExpedition(Draft.GetMissionId(), OutSpec, OutError))
+    {
+        return false;
+    }
+    if (OutSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat)
+    {
+        return true;
+    }
+    auto* Profile = GetWeaponProfile();
+    if (!Profile || !Catalog->WeaponTable)
+    {
+        OutError = LOCTEXT("WeaponCatalogUnavailable", "Данные оружия недоступны.");
+        return false;
+    }
+    if (!Profile->EnsureLoaded(*Catalog->WeaponTable, OutError))
+    {
+        return false;
+    }
+    if (Profile->GetUnlockedWeaponIds().Contains(OutSpec.RewardWeaponId))
+    {
+        OutError = LOCTEXT("AlreadyExtracted", "Оружие из этой вылазки уже вынесено.");
+        return false;
+    }
+    return true;
 }
 
 // Apply a toggle by stable ID and keep any rejected selection feedback on the same page.
@@ -555,8 +745,12 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     FText Error;
     const bool bOnPreparation = Page == EGirlSaviorCampPage::Preparation;
     const bool bLaunchInProgress = IsLaunchInProgress();
-    const bool bValidCatalog = bOnPreparation || Catalog->ValidateCatalog(Error);
-    const bool bValidSupport = bOnPreparation && !bLaunchInProgress && Draft.ResolveForLaunch(*Catalog, First, Second, Error);
+    const bool bValidCatalog = bOnPreparation || Catalog->ValidateTablePrerequisites(Error);
+    FGirlSaviorExpeditionSpec SelectedExpedition;
+    FText MissionError;
+    const bool bCanPrepare = bValidCatalog && ResolvePreparableExpedition(SelectedExpedition, MissionError);
+    const bool bValidSupport = bCanPrepare && bOnPreparation && !bLaunchInProgress
+        && Draft.ResolveForLaunch(*Catalog, First, Second, Error);
     FText ProfileError;
     auto* Profile = GetWeaponProfile();
     const bool bProfileAvailable = Catalog->WeaponTable && Profile && Profile->EnsureLoaded(*Catalog->WeaponTable, ProfileError);
@@ -576,10 +770,20 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     {
         VisibleStatus = ProfileError.IsEmpty() ? LOCTEXT("WeaponCatalogUnavailable", "Данные оружия недоступны.") : ProfileError;
     }
+    if (!bCanPrepare && VisibleStatus.IsEmpty())
+    {
+        VisibleStatus = MissionError;
+    }
     const auto Labels = BuildWeaponSlotLabels(Catalog->WeaponTable.Get(),
         bProfileAvailable ? &Profile->GetConfirmedLoadout() : nullptr);
-    Widget->Refresh(*Catalog, Draft.GetAbilityIds(), bOnPreparation, bValidSupport && bProfileAvailable,
-        VisibleStatus, Labels, bProfileAvailable && !bLaunchInProgress, bValidCatalog && !bLaunchInProgress);
+    if (!bOnPreparation)
+    {
+        const auto Cards = BuildExpeditionCardViews(*Catalog, bValidCatalog, bProfileAvailable ? Profile : nullptr);
+        Widget->RefreshExpeditionCards(Cards, InspectedMissionId);
+    }
+    Widget->Refresh(*Catalog, SelectedExpedition.DisplayName, SelectedExpedition.Description, Draft.GetAbilityIds(),
+        bOnPreparation, bValidSupport && bProfileAvailable, VisibleStatus, Labels,
+        bProfileAvailable && !bLaunchInProgress, bCanPrepare && !bLaunchInProgress);
 }
 
 // The session validates and snapshots the draft before scheduling absolute map travel.
@@ -595,14 +799,23 @@ void AGirlSaviorCampPlayerController::RequestLaunch()
     auto* Session = GetExpeditionSession();
     if (!Session || !Session->RequestLaunch(*GetWorld(), *Catalog, Draft, Error))
     {
-        RefreshPreparation(Error.IsEmpty() ? LOCTEXT("InvalidLaunch", "Не удалось отправиться в вылазку.") : Error);
-        if (auto* Preparation = Cast<UGirlSaviorCampPreparationWidget>(ModalWidget))
-        {
-            Preparation->FocusAfterLaunchFailure();
-        }
+        HandleLaunchFailure(*GetWorld(), Error);
         return;
     }
     RefreshPreparation(LOCTEXT("TravelPending", "Загрузка боевого маршрута…"));
+}
+
+void AGirlSaviorCampPlayerController::HandleLaunchFailure(UWorld& OriginWorld, const FText& Error)
+{
+    if (&OriginWorld != GetWorld() || Page != EGirlSaviorCampPage::Preparation)
+    {
+        return;
+    }
+    RefreshPreparation(Error.IsEmpty() ? LOCTEXT("InvalidLaunch", "Не удалось отправиться в вылазку.") : Error);
+    if (auto* Preparation = Cast<UGirlSaviorCampPreparationWidget>(ModalWidget))
+    {
+        Preparation->FocusAfterLaunchFailure();
+    }
 }
 
 UGirlSaviorExpeditionSessionSubsystem* AGirlSaviorCampPlayerController::GetExpeditionSession() const
@@ -637,7 +850,10 @@ void AGirlSaviorCampPlayerController::RequestBack()
     {
         Page = EGirlSaviorCampPage::Missions;
         RefreshPreparation();
-        ModalWidget->SetUserFocus(this);
+        if (TableWidget)
+        {
+            TableWidget->FocusMissionSelection();
+        }
     }
     else if (Page != EGirlSaviorCampPage::Walking)
     {
@@ -670,7 +886,9 @@ void AGirlSaviorCampPlayerController::ResetPanel()
         ModalWidget = nullptr;
     }
     ActiveCatalog.Reset();
+    LegacyProbeCatalog = nullptr;
     Draft = {};
+    InspectedMissionId = NAME_None;
     WeaponDraft = {};
     SelectedWeapon = NAME_None;
     Page = EGirlSaviorCampPage::Walking;

@@ -4,10 +4,12 @@
 #include "Engine/DataAsset.h"
 #include "GirlSaviorCampDefinition.generated.h"
 
+class UGirlSaviorExpeditionCatalog;
 class UGirlSaviorHeroineDefinition;
 class UGirlSaviorSupportAbilityDefinition;
 class UDataTable;
 class UWorld;
+struct FGirlSaviorExpeditionSpec;
 
 // A catalog match carries the owner and the card data together.
 struct FGirlSaviorSupportOffer
@@ -29,6 +31,10 @@ public:
     // Идентификаторы доступных умений в порядке карточек на экране подготовки.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camp")
     TArray<FName> AvailableAbilityIds;
+
+    // Список вылазок для Стола. Пустая ссылка оставляет прежний боевой маршрут.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mission")
+    TObjectPtr<UGirlSaviorExpeditionCatalog> ExpeditionCatalog;
 
     // Постоянный идентификатор тестовой вылазки для проверки выбора и передачи в боевой маршрут.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mission")
@@ -54,18 +60,26 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mission")
     TSoftObjectPtr<UWorld> CampMap;
 
-    // Permit checking authored content during Camp 1, before either map is assigned.
-    bool ValidateCatalog(FText& OutError) const;
+    // The existing table can open before checking a selected map or reward.
+    bool ValidateTablePrerequisites(FText& OutError) const;
+    bool ValidateLaunchSettings(FText& OutError) const;
     bool Validate(FText& OutError) const;
+    TArray<FName> GetListedMissionIds() const;
+    bool ResolveExpedition(FName RequestedMissionId, FGirlSaviorExpeditionSpec& OutSpec, FText& OutError) const;
 
     // Read an offered card after validating the catalog.
     FGirlSaviorSupportOffer FindOffer(FName AbilityId) const;
 
-    // Resolve both IDs atomically in selection order after full launch validation.
+    // Output only a complete support pair, in the order requested by the player.
     bool ResolveLaunchPair(FName FirstId, FName SecondId,
         FGirlSaviorSupportOffer& OutFirst, FGirlSaviorSupportOffer& OutSecond, FText& OutError) const;
 
 #if WITH_EDITOR
     virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
+
+private:
+    bool ValidateSupportRoster(FText& OutError) const;
+    bool ValidateLegacyMissionText(FText& OutError) const;
+    TArray<FText> GatherExpeditionValidationErrors() const;
 };

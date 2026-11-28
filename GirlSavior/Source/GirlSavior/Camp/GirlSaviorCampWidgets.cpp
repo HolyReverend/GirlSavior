@@ -15,8 +15,11 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
+#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/UniformGridPanel.h"
+#include "Components/UniformGridSlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
@@ -256,6 +259,125 @@ void UGirlSaviorCampModalWidget::RequestBack()
     }
 }
 
+TSharedRef<SWidget> UGirlSaviorExpeditionCardWidget::RebuildWidget()
+{
+    using namespace GirlSavior::CampUI;
+    if (!WidgetTree || WidgetTree->RootWidget)
+    {
+        return Super::RebuildWidget();
+    }
+
+    UWidgetTree& Tree = *WidgetTree;
+    FocusOutline = Border(Tree, FMargin(2.f), FLinearColor::Transparent);
+    Tree.RootWidget = FocusOutline;
+    SelectionOutline = Border(Tree, FMargin(2.f), Muted);
+    FocusOutline->SetContent(SelectionOutline);
+    ActivationButton = Tree.ConstructWidget<UButton>();
+    StyleButton(*ActivationButton, Field);
+    ActivationButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ActivateCard);
+    SelectionOutline->SetContent(ActivationButton);
+    auto* Inset = Border(Tree, FMargin(12.f), FLinearColor::Transparent);
+    ActivationButton->SetContent(Inset);
+
+    auto* CardColumn = Tree.ConstructWidget<UVerticalBox>();
+    Inset->SetContent(CardColumn);
+    auto* Summary = Tree.ConstructWidget<UHorizontalBox>();
+    CardColumn->AddChildToVerticalBox(Summary);
+    LocationImage = AddImage(Tree, *Summary, 84.f);
+    auto* TitleColumn = Tree.ConstructWidget<UVerticalBox>();
+    auto* TitleSlot = Summary->AddChildToHorizontalBox(TitleColumn);
+    TitleSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
+    TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    CardTitle = Text(Tree, FText::GetEmpty(), 19, Ink, true);
+    TitleColumn->AddChildToVerticalBox(CardTitle);
+    CardDescription = Text(Tree, FText::GetEmpty(), 14, Ink);
+    TitleColumn->AddChildToVerticalBox(CardDescription)->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+
+    CardEnemies = Text(Tree, FText::GetEmpty(), 13, Muted);
+    CardColumn->AddChildToVerticalBox(CardEnemies)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+    auto* RewardRow = Tree.ConstructWidget<UHorizontalBox>();
+    CardColumn->AddChildToVerticalBox(RewardRow)->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+    RewardImage = AddImage(Tree, *RewardRow, 22.f);
+    CardReward = Text(Tree, FText::GetEmpty(), 14, Accent, true);
+    auto* RewardTextSlot = RewardRow->AddChildToHorizontalBox(CardReward);
+    RewardTextSlot->SetVerticalAlignment(VAlign_Center);
+    RewardTextSlot->SetPadding(FMargin(6.f, 0.f, 0.f, 0.f));
+    RewardTextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    CardStatus = Text(Tree, FText::GetEmpty(), 13, Accent, true);
+    CardColumn->AddChildToVerticalBox(CardStatus)->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+
+    for (UTextBlock* Label : {CardTitle.Get(), CardDescription.Get(), CardEnemies.Get(), CardReward.Get(), CardStatus.Get()})
+    {
+        Label->SetAutoWrapText(true);
+    }
+    RefreshCardContent();
+    return Super::RebuildWidget();
+}
+
+void UGirlSaviorExpeditionCardWidget::SetCardView(const FGirlSaviorExpeditionCardView& View, bool bSelected)
+{
+    CardView = View;
+    bIsSelected = bSelected;
+    RefreshCardContent();
+}
+
+void UGirlSaviorExpeditionCardWidget::RefreshCardContent()
+{
+    if (!CardTitle)
+    {
+        return;
+    }
+    const auto SetOptionalLabel = [](UTextBlock& Label, const FText& Value)
+    {
+        Label.SetText(Value);
+        Label.SetVisibility(Value.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    };
+    CardTitle->SetText(CardView.DisplayName);
+    SetOptionalLabel(*CardDescription, CardView.Description);
+    SetOptionalLabel(*CardEnemies, CardView.EnemyLabels.IsEmpty() ? FText::GetEmpty()
+        : FText::Format(LOCTEXT("ExpeditionEnemies", "Враги · {0}"), FText::Join(LOCTEXT("EnemySeparator", ", "), CardView.EnemyLabels)));
+    SetOptionalLabel(*CardReward, CardView.RewardName.IsEmpty() ? FText::GetEmpty()
+        : FText::Format(LOCTEXT("ExpeditionReward", "Награда · {0}"), CardView.RewardName));
+    SetOptionalLabel(*CardStatus, CardView.StatusText);
+    LocationImage->SetBrushFromTexture(CardView.LocationIcon);
+    RewardImage->SetBrushFromTexture(CardView.RewardIcon);
+    LocationImage->GetParent()->SetVisibility(CardView.LocationIcon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    RewardImage->GetParent()->SetVisibility(CardView.RewardIcon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    RefreshOutline();
+}
+
+void UGirlSaviorExpeditionCardWidget::RefreshOutline()
+{
+    using namespace GirlSavior::CampUI;
+    if (FocusOutline && SelectionOutline)
+    {
+        SelectionOutline->SetBrushColor(bIsSelected ? Accent : Field);
+        FocusOutline->SetBrushColor(bHasKeyboardFocus ? Ink : FLinearColor::Transparent);
+    }
+}
+
+void UGirlSaviorExpeditionCardWidget::NativeOnAddedToFocusPath(const FFocusEvent& FocusEvent)
+{
+    Super::NativeOnAddedToFocusPath(FocusEvent);
+    bHasKeyboardFocus = true;
+    RefreshOutline();
+}
+
+void UGirlSaviorExpeditionCardWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& FocusEvent)
+{
+    Super::NativeOnRemovedFromFocusPath(FocusEvent);
+    bHasKeyboardFocus = false;
+    RefreshOutline();
+}
+
+void UGirlSaviorExpeditionCardWidget::ActivateCard()
+{
+    if (!CardView.MissionId.IsNone())
+    {
+        OnActivated.Broadcast(CardView.MissionId);
+    }
+}
+
 // Build both table pages and bind their commands once for this widget instance.
 TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
 {
@@ -271,31 +393,51 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     MountModal(Tree, PageSwitcher);
 
     UVerticalBox* MissionColumn = nullptr;
-    PageSwitcher->AddChild(MakePage(Tree, 450.f, MissionColumn));
+    PageSwitcher->AddChild(MakePage(Tree, MissionCardAreaWidth, MissionColumn));
+    MissionPageWidth = CastChecked<USizeBox>(MissionColumn->GetParent());
     MissionColumn->AddChildToVerticalBox(Text(Tree, LOCTEXT("TableTitle", "Стол экспедиций"), 29, Ink, true));
-    auto* MissionPlate = Border(Tree, FMargin(15.f, 12.f), Field);
-    MissionColumn->AddChildToVerticalBox(MissionPlate)->SetPadding(FMargin(0.f, 13.f, 0.f, 0.f));
+    LegacyMissionPlate = Border(Tree, FMargin(15.f, 12.f), Field);
+    MissionColumn->AddChildToVerticalBox(LegacyMissionPlate)->SetPadding(FMargin(0.f, 13.f, 0.f, 0.f));
     auto* MissionBody = Tree.ConstructWidget<UVerticalBox>();
-    MissionPlate->SetContent(MissionBody);
+    LegacyMissionPlate->SetContent(MissionBody);
     MissionName = Text(Tree, FText::GetEmpty(), 19, Accent, true, 390.f, TEXT("CampMissionName"));
     MissionDescription = Text(Tree, FText::GetEmpty(), 14, Ink, false, 390.f);
     MissionBody->AddChildToVerticalBox(MissionName);
     MissionBody->AddChildToVerticalBox(MissionDescription)->SetPadding(FMargin(0.f, 5.f, 0.f, 0.f));
+    auto* ScrollHeight = Tree.ConstructWidget<USizeBox>();
+    ScrollHeight->SetMaxDesiredHeight(345.f);
+    MissionColumn->AddChildToVerticalBox(ScrollHeight)->SetPadding(FMargin(0.f, 13.f, 0.f, 0.f));
+    MissionScroll = Tree.ConstructWidget<UScrollBox>();
+    MissionScroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
+    MissionScroll->SetNavigationDestination(EDescendantScrollDestination::IntoView);
+    ScrollHeight->SetContent(MissionScroll);
+    MissionGrid = Tree.ConstructWidget<UUniformGridPanel>();
+    MissionGrid->SetSlotPadding(FMargin(4.f));
+    MissionScroll->AddChild(MissionGrid);
+    MissionScroll->SetVisibility(ESlateVisibility::Collapsed);
     MissionStatus = Text(Tree, FText::GetEmpty(), 13, Accent, false, 430.f, TEXT("CampMissionStatus"));
     MissionColumn->AddChildToVerticalBox(MissionStatus)->SetPadding(FMargin(0.f, 7.f, 0.f, 0.f));
     MissionStatus->SetVisibility(ESlateVisibility::Collapsed);
     MissionWeaponsButton = ActionButton(Tree, TEXT("MissionWeaponsButton"), LOCTEXT("WeaponLoadout", "Набор оружия"));
     MissionWeaponsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestWeaponLoadout);
-    MissionColumn->AddChildToVerticalBox(MissionWeaponsButton)->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
     ConfigureButton = ActionButton(Tree, TEXT("MissionConfigureButton"), LOCTEXT("Configure", "Настроить вылазку"), true);
-    auto* MissionBack = ActionButton(Tree, TEXT("MissionBackButton"), LOCTEXT("Back", "Назад"));
+    MissionBackButton = ActionButton(Tree, TEXT("MissionBackButton"), LOCTEXT("Back", "Назад"));
     ConfigureButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestPreparationPage);
-    MissionBack->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestBack);
-    AddActions(Tree, *MissionColumn, MissionBack, ConfigureButton);
+    MissionBackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestBack);
+    auto* MissionActions = Tree.ConstructWidget<UHorizontalBox>();
+    MissionActions->AddChildToHorizontalBox(MissionBackButton);
+    for (UButton* Action : {MissionWeaponsButton.Get(), ConfigureButton.Get()})
+    {
+        MissionActions->AddChildToHorizontalBox(Tree.ConstructWidget<USizeBox>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        MissionActions->AddChildToHorizontalBox(Action);
+    }
+    MissionColumn->AddChildToVerticalBox(MissionActions)->SetPadding(FMargin(0.f, 16.f, 0.f, 0.f));
 
     UVerticalBox* PreparationColumn = nullptr;
     PageSwitcher->AddChild(MakePage(Tree, 810.f, PreparationColumn));
     PreparationColumn->AddChildToVerticalBox(Text(Tree, LOCTEXT("PreparationTitle", "Подготовка вылазки"), 29, Ink, true));
+    PreparationMissionName = Text(Tree, FText::GetEmpty(), 17, Accent, true);
+    PreparationColumn->AddChildToVerticalBox(PreparationMissionName)->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
     auto* WeaponsRow = Tree.ConstructWidget<UHorizontalBox>();
     PreparationColumn->AddChildToVerticalBox(WeaponsRow)->SetPadding(FMargin(0.f, 11.f, 0.f, 0.f));
     PreparationWeaponsButton = ActionButton(Tree, TEXT("PreparationWeaponsButton"), LOCTEXT("WeaponLoadout", "Набор оружия"));
@@ -349,21 +491,23 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     LaunchButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestLaunch);
     LaunchButton->SetIsEnabled(false);
     AddActions(Tree, *PreparationColumn, PreparationBack, LaunchButton);
+    ReconcileExpeditionCards();
     return Super::RebuildWidget();
 }
 
 // Render ordered offers and selected slots from the controller's validated draft view.
 void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& Catalog,
+    const FText& SelectedMissionName, const FText& SelectedMissionDescription,
     TConstArrayView<FName> SelectedIds, bool bShowPreparation, bool bValidSelection, const FText& Status,
-    TConstArrayView<FText> WeaponSlots, bool bEnableWeaponPage, bool bValidCatalog)
+    TConstArrayView<FText> WeaponSlotLabels, bool bEnableWeaponPage, bool bValidCatalog)
 {
     using namespace GirlSavior::CampUI;
-    CurrentMissionName = Catalog.MissionName;
-    CurrentMissionDescription = Catalog.MissionDescription;
+    CurrentMissionName = SelectedMissionName;
+    CurrentMissionDescription = SelectedMissionDescription;
     CurrentSelection.Reset(SelectedIds.Num());
     CurrentSelection.Append(SelectedIds.GetData(), SelectedIds.Num());
-    CurrentWeaponSlots.Reset(WeaponSlots.Num());
-    CurrentWeaponSlots.Append(WeaponSlots.GetData(), WeaponSlots.Num());
+    CurrentWeaponSlots.Reset(WeaponSlotLabels.Num());
+    CurrentWeaponSlots.Append(WeaponSlotLabels.GetData(), WeaponSlotLabels.Num());
     CurrentOffers.Reset(Catalog.AvailableAbilityIds.Num());
     for (const FName AbilityId : Catalog.AvailableAbilityIds)
     {
@@ -383,6 +527,9 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     PageSwitcher->SetActiveWidgetIndex(bShowPreparation ? 1 : 0);
     MissionName->SetText(CurrentMissionName);
     MissionDescription->SetText(CurrentMissionDescription);
+    PreparationMissionName->SetText(CurrentMissionName);
+    LegacyMissionPlate->SetVisibility(!Catalog.ExpeditionCatalog && !CurrentMissionName.IsEmpty()
+        ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     const bool bMissionError = !bShowPreparation && !Status.IsEmpty();
     MissionStatus->SetText(Status);
     MissionStatus->SetVisibility(bMissionError ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -391,7 +538,7 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     PreparationWeaponsButton->SetIsEnabled(bEnableWeaponPage);
     for (int32 Index = 0; Index < WeaponSlotPreviews.Num(); ++Index)
     {
-        WeaponSlotPreviews[Index]->SetText(WeaponSlots.IsValidIndex(Index) ? WeaponSlots[Index] : FText::GetEmpty());
+        WeaponSlotPreviews[Index]->SetText(WeaponSlotLabels.IsValidIndex(Index) ? WeaponSlotLabels[Index] : FText::GetEmpty());
     }
     for (int32 Index = 0; Index < CardWidgets.Num(); ++Index)
     {
@@ -408,6 +555,127 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     SelectionStatus->SetText(Status);
     LaunchButton->SetIsEnabled(bValidSelection);
     OnPreparationRefreshed(bShowPreparation, bValidSelection, Status);
+}
+
+void UGirlSaviorCampPreparationWidget::RefreshExpeditionCards(TConstArrayView<FGirlSaviorExpeditionCardView> Views,
+    FName SelectedMissionId)
+{
+    ExpeditionCardViews.Reset(Views.Num());
+    ExpeditionCardViews.Append(Views.GetData(), Views.Num());
+    SelectedExpeditionMissionId = SelectedMissionId;
+    ReconcileExpeditionCards();
+}
+
+void UGirlSaviorCampPreparationWidget::ReconcileExpeditionCards()
+{
+    if (!MissionGrid)
+    {
+        return;
+    }
+    bool bSameCardOrder = ExpeditionCards.Num() == ExpeditionCardViews.Num();
+    for (int32 Index = 0; bSameCardOrder && Index < ExpeditionCards.Num(); ++Index)
+    {
+        bSameCardOrder = ExpeditionCards[Index]->GetCardView().MissionId == ExpeditionCardViews[Index].MissionId;
+    }
+    if (!bSameCardOrder)
+    {
+        MissionGrid->ClearChildren();
+        ExpeditionCards.Reset(ExpeditionCardViews.Num());
+        UClass* CardClass = ExpeditionCardClass.Get();
+        if (!CardClass)
+        {
+            CardClass = UGirlSaviorExpeditionCardWidget::StaticClass();
+        }
+        for (int32 Index = 0; Index < ExpeditionCardViews.Num(); ++Index)
+        {
+            auto* Card = CreateWidget<UGirlSaviorExpeditionCardWidget>(this, CardClass);
+            if (!ensure(Card))
+            {
+                break;
+            }
+            Card->OnActivated.AddUObject(this, &ThisClass::HandleExpeditionCardActivated);
+            ExpeditionCards.Add(Card);
+            auto* CardSlot = MissionGrid->AddChildToUniformGrid(Card, Index / MissionColumns, Index % MissionColumns);
+            CardSlot->SetHorizontalAlignment(HAlign_Fill);
+            CardSlot->SetVerticalAlignment(VAlign_Fill);
+        }
+    }
+    for (int32 Index = 0; Index < ExpeditionCards.Num(); ++Index)
+    {
+        const auto& View = ExpeditionCardViews[Index];
+        ExpeditionCards[Index]->SetCardView(View, View.MissionId == SelectedExpeditionMissionId);
+    }
+    MissionScroll->SetVisibility(ExpeditionCards.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+}
+
+void UGirlSaviorCampPreparationWidget::NativeTick(const FGeometry& Geometry, float DeltaSeconds)
+{
+    Super::NativeTick(Geometry, DeltaSeconds);
+    if (!MissionPageWidth || !PageSwitcher || PageSwitcher->GetActiveWidgetIndex() != 0)
+    {
+        return;
+    }
+    const float CardAreaWidth = ExpeditionCards.IsEmpty() ? 450.f
+        : FMath::Clamp(static_cast<float>(Geometry.GetLocalSize().X) - 104.f, 300.f, 860.f);
+    if (!FMath::IsNearlyEqual(MissionCardAreaWidth, CardAreaWidth, 0.5f))
+    {
+        MissionCardAreaWidth = CardAreaWidth;
+        MissionPageWidth->SetWidthOverride(MissionCardAreaWidth);
+        UpdateExpeditionCardColumns();
+    }
+}
+
+void UGirlSaviorCampPreparationWidget::UpdateExpeditionCardColumns()
+{
+    const int32 Columns = MissionCardAreaWidth >= 720.f ? 2 : 1;
+    if (Columns == MissionColumns)
+    {
+        return;
+    }
+    MissionColumns = Columns;
+    for (int32 Index = 0; Index < ExpeditionCards.Num(); ++Index)
+    {
+        auto* CardSlot = CastChecked<UUniformGridSlot>(ExpeditionCards[Index]->Slot);
+        CardSlot->SetRow(Index / MissionColumns);
+        CardSlot->SetColumn(Index % MissionColumns);
+    }
+}
+
+UGirlSaviorExpeditionCardWidget* UGirlSaviorCampPreparationWidget::GetExpeditionCard(FName MissionId) const
+{
+    const auto* Card = ExpeditionCards.FindByPredicate([MissionId](const UGirlSaviorExpeditionCardWidget* Candidate)
+    {
+        return Candidate && Candidate->GetCardView().MissionId == MissionId;
+    });
+    return Card ? Card->Get() : nullptr;
+}
+
+void UGirlSaviorCampPreparationWidget::FocusMissionSelection()
+{
+    auto* Card = GetExpeditionCard(SelectedExpeditionMissionId);
+    if (!Card && !ExpeditionCards.IsEmpty())
+    {
+        Card = ExpeditionCards[0];
+    }
+    if (auto* Owner = GetOwningPlayer())
+    {
+        auto* CardButton = Card ? Card->GetActivationButton() : nullptr;
+        UWidget* FocusTarget = CardButton ? CardButton : MissionBackButton.Get();
+        (FocusTarget ? FocusTarget : this)->SetUserFocus(Owner);
+        if (Card && MissionScroll)
+        {
+            MissionScroll->ScrollWidgetIntoView(Card, false, EDescendantScrollDestination::IntoView);
+        }
+    }
+}
+
+void UGirlSaviorCampPreparationWidget::HandleExpeditionCardActivated(FName MissionId)
+{
+    if (auto* Controller = Cast<AGirlSaviorCampPlayerController>(GetOwningPlayer()))
+    {
+        FText Error;
+        Controller->TrySelectExpeditionMission(MissionId, Error);
+    }
 }
 
 UButton* UGirlSaviorCampPreparationWidget::GetWeaponEntryButton(bool bShowPreparation) const

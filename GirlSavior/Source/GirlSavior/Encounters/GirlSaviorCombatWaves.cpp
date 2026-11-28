@@ -148,10 +148,6 @@ bool AGirlSaviorCombatEncounter::ValidateWaveRoute()
                 return false;
             }
             LinkedRooms.Add(Link.Room.Get());
-            if (Link.Door)
-            {
-                RouteDoors.AddUnique(TWeakObjectPtr<const AGirlSaviorCombatDoor>(Link.Door.Get()));
-            }
         }
     }
     return true;
@@ -251,6 +247,11 @@ bool AGirlSaviorCombatEncounter::CanTraverseCombatSegment(const FVector& Start, 
 
 void AGirlSaviorCombatEncounter::RefreshHeroRoom()
 {
+    if (bWeaponSearchBound)
+    {
+        CurrentRoom = IsHeroProtected() ? nullptr : FindRoomAt(Hero->GetActorLocation());
+        return;
+    }
     if (!bWavesEnabled || IsHeroProtected())
     {
         return;

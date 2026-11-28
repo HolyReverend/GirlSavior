@@ -6,6 +6,8 @@ Win64 Development passed one rendered Camp → combat route → Camp round trip 
 
 UE 5.9, CL 60738873. Paths below are relative to the Unreal project folder `GirlSavior/`.
 
+Pass `-GirlSaviorLegacyCombatRoute` when rerunning the Camp expedition and travel regression probes with the current catalog. The flag selects the original combat route in Development and Editor builds.
+
 | Check | Command or entry point | Result and evidence |
 | --- | --- | --- |
 | Win64 Development Editor and game | `RunUAT.bat BuildCookRun -project=<GirlSavior.uproject> -target=GirlSavior -platform=Win64 -clientconfig=Development -build -cook -stage -pak -iostore -package -archive -archivedirectory=<Saved/Camp4/Win64Development> -map=/Game/Maps/Demo+/Game/Maps/TestMaps/CombatPrototype+/Game/Maps/TestMaps/CombatPrototypeRoute+/Game/Maps/TestMaps/CampPrototype -skipdeploy -unattended -nop4 -utf8output` | Both targets built and all four maps cooked. Exit 0 in `Saved/Camp4/BuildCookRun.log`. Rebuilt and staged the Development probe with `-skipcook` against the same cooked content. Exit 0 in `Saved/Camp4/BuildAndRestage.log`. |
@@ -17,7 +19,7 @@ UE 5.9, CL 60738873. Paths below are relative to the Unreal project folder `Girl
 | Lethal hit with two barriers | From Camp PIE, `GirlSavior.TestCampRecovery StackedBarrier` | 12/12 passed. A temporary vitals fixture gave the live pawn 4 base barrier and 8 Saira barrier. The lethal hit committed HUD values, emitted the break and defeat cues, published the terminal notice, cleared support and threats, and still allowed return to Camp. |
 | Demo regression | From Demo PIE, `GirlSavior.TestCombat` and `GirlSavior.TestDemoLifetime` | 37/37 passed. The lifetime probe also passed, measuring 2502.05 cm at 1.25 s and expiry by 1.65 s. |
 | Combat route regression | With the combat route loaded, `Saved/Camp4/RunWavePIE.py` with `Route DefeatRetry` and `Saved/Camp4/RunFeedbackPIE.py` with `Barrier3 Barrier7 ProjectileContacts InputShots Pursuer SuccessRetry` | 8/8 passed. All five route rooms and exit, wave cleanup, real LMB fire and cooldown, projectile contacts, barrier feedback, lethal outcome and clean Retry. The route probe logged 10463.8 cm of swept walking. |
-| Packaged round trip | From the package root, run `GirlSavior/Binaries/Win64/GirlSavior.exe /Game/Maps/TestMaps/CampPrototype -windowed -ResX=1280 -ResY=720 -ExecCmds="GirlSavior.TestCampExpeditions"` | 28/28 passed in `Saved/Camp4/PackagedRoundTripVerified.log`. The launch and attachment matched the same run, mission and ordered abilities. The first attempt completed travel with one failed shot-cadence check after the window lost focus. An uninterrupted rerun passed. The first log is `Saved/Camp4/PackagedRoundTrip.log`. |
+| Packaged round trip | From the package root, run `GirlSavior/Binaries/Win64/GirlSavior.exe /Game/Maps/TestMaps/CampPrototype -GirlSaviorLegacyCombatRoute -windowed -ResX=1280 -ResY=720 -ExecCmds="GirlSavior.TestCampExpeditions"` | 28/28 passed in `Saved/Camp4/PackagedRoundTripVerified.log`. The launch and attachment matched the same run, mission and ordered abilities. The first attempt completed travel with one failed shot-cadence check after the window lost focus. An uninterrupted rerun passed. The first log is `Saved/Camp4/PackagedRoundTrip.log`. |
 
 All PIE rows use `Saved/Camp4/EditorAcceptance.log`. The wave and feedback runners also wrote JSON results in that folder.
 

@@ -16,7 +16,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorWeaponDefinition, Log, All);
 
 namespace
 {
-bool IsPositiveFinite(float Value)
+bool IsPositiveFiniteWeaponParameter(float Value)
 {
     return FMath::IsFinite(Value) && Value > 0.f;
 }
@@ -54,11 +54,11 @@ bool FGirlSaviorWeaponRow::Validate(FText& OutError) const
         && Require(IsValid(Icon.Get()), TEXT("Icon"))
         && Require(FirearmClass && !FirearmClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists), TEXT("FirearmClass"))
         && Require(ProjectileClass && !ProjectileClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists), TEXT("ProjectileClass"))
-        && Require(IsPositiveFinite(DamagePerProjectile), TEXT("DamagePerProjectile"))
-        && Require(IsPositiveFinite(ShotsPerSecond) && IsPositiveFinite(1.f / ShotsPerSecond), TEXT("ShotsPerSecond"))
-        && Require(IsPositiveFinite(ProjectileRadius), TEXT("ProjectileRadius"))
-        && Require(IsPositiveFinite(ProjectileSpeed), TEXT("ProjectileSpeed"))
-        && Require(IsPositiveFinite(MaxDistance) && IsPositiveFinite(4.f * (MaxDistance / ProjectileSpeed) + 0.25f), TEXT("MaxDistance"))
+        && Require(IsPositiveFiniteWeaponParameter(DamagePerProjectile), TEXT("DamagePerProjectile"))
+        && Require(IsPositiveFiniteWeaponParameter(ShotsPerSecond) && IsPositiveFiniteWeaponParameter(1.f / ShotsPerSecond), TEXT("ShotsPerSecond"))
+        && Require(IsPositiveFiniteWeaponParameter(ProjectileRadius), TEXT("ProjectileRadius"))
+        && Require(IsPositiveFiniteWeaponParameter(ProjectileSpeed), TEXT("ProjectileSpeed"))
+        && Require(IsPositiveFiniteWeaponParameter(MaxDistance) && IsPositiveFiniteWeaponParameter(4.f * (MaxDistance / ProjectileSpeed) + 0.25f), TEXT("MaxDistance"))
         && Require(IsNonnegativeFinite(FullDamageDistance) && FullDamageDistance <= MaxDistance, TEXT("FullDamageDistance"))
         && Require(ProjectileCount >= 1 && ProjectileCount <= 5, TEXT("ProjectileCount"))
         && Require(IsNonnegativeFinite(PelletStepDegrees) && (ProjectileCount - 1) * PelletStepDegrees <= 90.f, TEXT("PelletStepDegrees"))
@@ -71,13 +71,13 @@ bool FGirlSaviorWeaponRow::Validate(FText& OutError) const
             && Presentation.HeldMeshScale.GetMin() > 0.0, TEXT("Presentation.HeldMeshScale"))
         && Require(!Presentation.MuzzleOffset.ContainsNaN(), TEXT("Presentation.MuzzleOffset"))
         && Require(IsValid(Presentation.ShotSound.Get()), TEXT("Presentation.ShotSound"))
-        && Require(IsPositiveFinite(Presentation.FlashScale), TEXT("Presentation.FlashScale"))
-        && Require(IsPositiveFinite(Presentation.FlashSeconds), TEXT("Presentation.FlashSeconds"))
+        && Require(IsPositiveFiniteWeaponParameter(Presentation.FlashScale), TEXT("Presentation.FlashScale"))
+        && Require(IsPositiveFiniteWeaponParameter(Presentation.FlashSeconds), TEXT("Presentation.FlashSeconds"))
         && Require(IsNonnegativeFinite(Presentation.KickDistance), TEXT("Presentation.KickDistance"))
-        && Require(IsPositiveFinite(Presentation.KickRecoverSeconds), TEXT("Presentation.KickRecoverSeconds"))
-        && Require(IsPositiveFinite(Presentation.TrailLength), TEXT("Presentation.TrailLength"))
-        && Require(IsPositiveFinite(Presentation.TrailWidth), TEXT("Presentation.TrailWidth"))
-        && Require(IsPositiveFinite(Presentation.TrailFadeSeconds), TEXT("Presentation.TrailFadeSeconds"))
+        && Require(IsPositiveFiniteWeaponParameter(Presentation.KickRecoverSeconds), TEXT("Presentation.KickRecoverSeconds"))
+        && Require(IsPositiveFiniteWeaponParameter(Presentation.TrailLength), TEXT("Presentation.TrailLength"))
+        && Require(IsPositiveFiniteWeaponParameter(Presentation.TrailWidth), TEXT("Presentation.TrailWidth"))
+        && Require(IsPositiveFiniteWeaponParameter(Presentation.TrailFadeSeconds), TEXT("Presentation.TrailFadeSeconds"))
         && Require(FMath::IsFinite(Presentation.TrailColor.R) && FMath::IsFinite(Presentation.TrailColor.G)
             && FMath::IsFinite(Presentation.TrailColor.B) && FMath::IsFinite(Presentation.TrailColor.A), TEXT("Presentation.TrailColor"))
         && FirearmClass->GetDefaultObject<UGirlSaviorFirearm>()->ValidateBehavior(*this, OutError);
