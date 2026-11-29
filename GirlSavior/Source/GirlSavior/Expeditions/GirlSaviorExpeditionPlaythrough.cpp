@@ -27,12 +27,18 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Crc.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
+#include "Save/GirlSaviorCampaignSaveCodec.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Weapons/GirlSaviorWeaponLoadoutWidget.h"
 #include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Weapons/GirlSaviorWeaponSaveGame.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
 
@@ -45,13 +51,17 @@ const FName RifleMission(TEXT("WeaponSearch.AssaultRifle"));
 const FName ShotgunId(TEXT("Shotgun"));
 const FName RifleId(TEXT("AssaultRifle"));
 
-enum class EProbeMode : uint8 { Write, Read, Edges };
+enum class EProbeMode : uint8 { Write, Read, Edges, LegacyWrite, LegacyRead };
 enum class EScenario : uint8 { Final, EarlyEmpty, DefeatWithWeapon, EarlyWithWeapon };
 enum class EStep : uint8
 {
     CampArrival, TablePrompt, Cards, Loadout, Preparation, PendingLaunch, Entry, ClearRoom,
     Pickup, PickupPressed, WalkToExit, ExitPressed, Outcome
 };
+
+#if WITH_DEV_AUTOMATION_TESTS
+enum class ESaveRetryStep : uint8 { Disabled, ArmWriteFailure, VerifyWriteFailure, VerifyPendingWrite, Completed };
+#endif
 
 struct FSearch
 {
@@ -98,9 +108,28 @@ void FocusGameViewport(APlayerController& Player)
 class FPlaythrough
 {
 public:
-    FPlaythrough(UWorld& World, EProbeMode Mode) : Instance(World.GetGameInstance()), ProbeMode(Mode)
+    FPlaythrough(UWorld& World, EProbeMode Mode, FGuid ProfileId, FGuid SaveRetryNamespace)
+        : Instance(World.GetGameInstance()), ProbeMode(Mode)
     {
         bAllowBackgroundInput = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExpeditionTestBackgroundInput"));
+        if ((Mode == EProbeMode::LegacyWrite || Mode == EProbeMode::LegacyRead) && !PrepareLegacyFixture(ProfileId))
+        {
+            return;
+        }
+#if WITH_DEV_AUTOMATION_TESTS
+        if (SaveRetryNamespace.IsValid())
+        {
+            auto* Profile = Instance.IsValid() ? Instance->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>() : nullptr;
+            if (!Check(Profile != nullptr, TEXT("The extraction save probe has an isolated weapon profile")))
+            {
+                return;
+            }
+            Profile->SetTestStorage(SaveRetryNamespace, false, true);
+            SaveRetryStep = ESaveRetryStep::ArmWriteFailure;
+            SaveRetryTicker = FTSTicker::GetCoreTicker().AddTicker(
+                FTickerDelegate::CreateRaw(this, &FPlaythrough::TickPendingExtractionSave));
+        }
+#endif
         if (Mode == EProbeMode::Write)
         {
             Searches = {
@@ -123,10 +152,172 @@ public:
     ~FPlaythrough()
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
+#if WITH_DEV_AUTOMATION_TESTS
+        FTSTicker::RemoveTicker(SaveRetryTicker);
+#endif
         SetProbeInputController(nullptr);
     }
 
 private:
+    bool PrepareLegacyFixture(const FGuid& ProfileId)
+    {
+        using namespace GirlSavior::CampaignStorage;
+        const FString Suffix = ProfileId.ToString(EGuidFormats::Digits);
+        const FString CampaignPrefix = TEXT("CampaignTest_") + Suffix;
+        LegacySlotA = TEXT("WeaponProfileTest_") + Suffix + TEXT("_A");
+        LegacySlotB = TEXT("WeaponProfileTest_") + Suffix + TEXT("_B");
+        CampaignSlotA = CampaignPrefix + TEXT("_A");
+        CampaignSlotB = CampaignPrefix + TEXT("_B");
+
+        FText Error;
+        const auto Storage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, Error);
+        if (!Storage)
+        {
+            UE_LOG(LogWeaponExpeditionPlaythrough, Error, TEXT("Legacy fixture storage: %s"), *Error.ToString());
+            return Check(false, TEXT("Open the isolated legacy fixture namespace before using the table"));
+        }
+
+        auto CampaignA = Storage->Read(CampaignSlotA);
+        const auto CampaignB = Storage->Read(CampaignSlotB);
+        if (ProbeMode == EProbeMode::LegacyWrite)
+        {
+            if (!Check(CampaignA.Status == EGirlSaviorSlotReadStatus::Missing
+                && CampaignB.Status == EGirlSaviorSlotReadStatus::Missing
+                && Storage->Read(LegacySlotA).Status == EGirlSaviorSlotReadStatus::Missing
+                && Storage->Read(LegacySlotB).Status == EGirlSaviorSlotReadStatus::Missing,
+                TEXT("Both campaign banks and both legacy banks are missing before fixture seeding")))
+            {
+                return false;
+            }
+            auto* LegacySave = NewObject<UGirlSaviorWeaponSaveGame>();
+            LegacySave->Generation = 5;
+            LegacySave->UnlockedWeaponIds = {TEXT("Pistol")};
+            LegacySave->ConfirmedLoadout.Slot1 = TEXT("Pistol");
+            if (!Check(UGameplayStatics::SaveGameToMemory(LegacySave, LegacyBytesA)
+                && UGameplayStatics::SaveDataToSlot(LegacyBytesA, LegacySlotA, 0),
+                TEXT("Write the older legacy v1 bank A with only the pistol")))
+            {
+                return false;
+            }
+
+            LegacySave->Generation = 6;
+            LegacySave->UnlockedWeaponIds = {TEXT("Pistol"), ShotgunId, RifleId};
+            LegacySave->ConfirmedLoadout.Slot1 = NAME_None;
+            LegacySave->ConfirmedLoadout.Slot2 = RifleId;
+            LegacySave->ConfirmedLoadout.Slot3 = ShotgunId;
+            if (!Check(UGameplayStatics::SaveGameToMemory(LegacySave, LegacyBytesB)
+                && UGameplayStatics::SaveDataToSlot(LegacyBytesB, LegacySlotB, 0),
+                TEXT("Write the newest legacy v1 bank B with all three weapons and an empty slot one")))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            const FBank Campaign = DecodeCampaignBank(MoveTemp(CampaignA));
+            if (!Check(Campaign.Status == EBankStatus::Valid && Campaign.Generation == 1
+                && CampaignB.Status == EGirlSaviorSlotReadStatus::Missing,
+                TEXT("Restart finds only the imported generation-one campaign before opening the table")))
+            {
+                return false;
+            }
+            CampaignBytesBeforeRead = Campaign.Bytes;
+        }
+
+        FBank LegacyA = DecodeLegacyBank(Storage->Read(LegacySlotA));
+        FBank LegacyB = DecodeLegacyBank(Storage->Read(LegacySlotB));
+        if (!Check(LegacyA.Status == EBankStatus::Valid && LegacyA.Generation == 5
+            && LegacyB.Status == EBankStatus::Valid && LegacyB.Generation == 6,
+            TEXT("Both legacy v1 banks decode at their expected generations")))
+        {
+            return false;
+        }
+        if (ProbeMode == EProbeMode::LegacyWrite)
+        {
+            return Check(LegacyBytesA == LegacyA.Bytes && LegacyBytesB == LegacyB.Bytes,
+                TEXT("Both seeded legacy banks read back byte-for-byte before import"));
+        }
+        LegacyBytesA = MoveTemp(LegacyA.Bytes);
+        LegacyBytesB = MoveTemp(LegacyB.Bytes);
+        return true;
+    }
+
+    bool VerifyLegacyFixture(const UGirlSaviorCampPreparationWidget& Modal, const UGirlSaviorWeaponProfileSubsystem& Profile)
+    {
+        const auto& Owned = Profile.GetUnlockedWeaponIds();
+        const auto& Loadout = Profile.GetConfirmedLoadout();
+        const auto* Campaign = Instance->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+        const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+        if (!Check(Owned.Num() == 3 && Owned.Contains(TEXT("Pistol")) && Owned.Contains(RifleId) && Owned.Contains(ShotgunId)
+            && Loadout.Slot1.IsNone() && Loadout.Slot2 == RifleId && Loadout.Slot3 == ShotgunId
+            && !Modal.GetConfigureButton()->GetIsEnabled() && State && State->ExpeditionReceipts.IsEmpty()
+            && Campaign->GetGeneration() == 1,
+            TEXT("Both search cards are complete and generation one has all weapons, ordered slots and no expedition receipts")))
+        {
+            return false;
+        }
+
+        TArray<uint8> ReadA;
+        TArray<uint8> ReadB;
+        if (!Check(UGameplayStatics::LoadDataFromSlot(ReadA, LegacySlotA, 0) && ReadA == LegacyBytesA
+            && UGameplayStatics::LoadDataFromSlot(ReadB, LegacySlotB, 0) && ReadB == LegacyBytesB,
+            TEXT("Both legacy banks remain byte-for-byte unchanged after opening the table")))
+        {
+            return false;
+        }
+        UE_LOG(LogWeaponExpeditionPlaythrough, Display, TEXT("E3 LEGACY CRC32 A=%08X bytes=%d B=%08X bytes=%d"),
+            FCrc::MemCrc32(ReadA.GetData(), ReadA.Num()), ReadA.Num(),
+            FCrc::MemCrc32(ReadB.GetData(), ReadB.Num()), ReadB.Num());
+
+        TArray<uint8> CampaignBytes;
+        if (!Check(UGameplayStatics::LoadDataFromSlot(CampaignBytes, CampaignSlotA, 0)
+            && !UGameplayStatics::DoesSaveGameExist(CampaignSlotB, 0),
+            TEXT("Only campaign bank A exists after opening the table")))
+        {
+            return false;
+        }
+        return ProbeMode == EProbeMode::LegacyWrite || Check(CampaignBytes == CampaignBytesBeforeRead,
+            TEXT("Opening the table after restart leaves the imported campaign bytes unchanged"));
+    }
+
+    bool VerifyExtractionReceipts()
+    {
+        const auto* Campaign = Instance->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+        const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+        if (!Check(State && State->ExpeditionReceipts.Num() == 2,
+            TEXT("Restart restores exactly two durable expedition receipts")))
+        {
+            return false;
+        }
+
+        const auto* Shotgun = State->ExpeditionReceipts.FindByPredicate([](const FGirlSaviorExpeditionReceipt& Receipt)
+        {
+            return Receipt.MissionId == ShotgunMission && Receipt.ExtractedWeaponId == ShotgunId;
+        });
+        const auto* Rifle = State->ExpeditionReceipts.FindByPredicate([](const FGirlSaviorExpeditionReceipt& Receipt)
+        {
+            return Receipt.MissionId == RifleMission && Receipt.ExtractedWeaponId == RifleId;
+        });
+        return Check(Shotgun && Rifle && Shotgun->RunId.IsValid() && Rifle->RunId.IsValid() && Shotgun->RunId != Rifle->RunId,
+            TEXT("The shotgun and rifle receipts match their missions and have distinct run IDs"));
+    }
+
+    bool VerifyEdgeReceipts()
+    {
+        const auto* Campaign = Instance->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+        const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+        if (!Check(State && State->ExpeditionReceipts.Num() == 3, TEXT("All three terminal outcomes have durable receipts")))
+        {
+            return false;
+        }
+        const auto& Receipts = State->ExpeditionReceipts;
+        return Check(Receipts[0].MissionId == ShotgunMission && Receipts[0].Outcome == EGirlSaviorExpeditionOutcome::Extracted
+            && Receipts[0].ExtractedWeaponId.IsNone() && Receipts[1].MissionId == RifleMission
+            && Receipts[1].Outcome == EGirlSaviorExpeditionOutcome::Defeated && Receipts[1].ExtractedWeaponId.IsNone()
+            && Receipts[2].MissionId == RifleMission && Receipts[2].Outcome == EGirlSaviorExpeditionOutcome::Extracted
+            && Receipts[2].ExtractedWeaponId == RifleId, TEXT("Empty exit, defeat and rifle extraction persisted in order"));
+    }
+
     void Advance(EStep Next)
     {
         Step = Next;
@@ -152,6 +343,10 @@ private:
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
         TickHandle.Reset();
+#if WITH_DEV_AUTOMATION_TESTS
+        FTSTicker::RemoveTicker(SaveRetryTicker);
+        SaveRetryTicker.Reset();
+#endif
         SetProbeInputController(nullptr);
         UE_LOG(LogWeaponExpeditionPlaythrough, Display, TEXT("E3 RESULT %s mode=%d checks=%d returns=%d"),
             bPass ? TEXT("PASS") : TEXT("FAIL"), int32(ProbeMode), Checks, SearchIndex);
@@ -265,6 +460,14 @@ private:
             }
             if (!Search)
             {
+                if (ProbeMode == EProbeMode::LegacyWrite || ProbeMode == EProbeMode::LegacyRead)
+                {
+                    if (VerifyLegacyFixture(*Modal, Profile))
+                    {
+                        Finish(true);
+                    }
+                    return;
+                }
                 const auto& OwnedWeapons = Profile.GetUnlockedWeaponIds();
                 const auto& Loadout = Profile.GetConfirmedLoadout();
                 const bool bCanPrepare = Modal->GetConfigureButton()->GetIsEnabled();
@@ -274,7 +477,8 @@ private:
                     : Check(OwnedWeapons.Num() == 3 && OwnedWeapons.Contains(ShotgunId) && OwnedWeapons.Contains(RifleId)
                         && !bCanPrepare && Loadout.Slot1 == TEXT("Pistol") && Loadout.Slot2 == ShotgunId && Loadout.Slot3.IsNone(),
                         TEXT("Both cards are complete, both rewards are owned and the confirmed slot order is retained"));
-                if (bPassed)
+                if (bPassed && (ProbeMode != EProbeMode::Read || VerifyExtractionReceipts())
+                    && (ProbeMode != EProbeMode::Edges || VerifyEdgeReceipts()))
                 {
                     Finish(true);
                 }
@@ -430,7 +634,7 @@ private:
     }
 
     void TickRoute(UWorld& World, AGirlSaviorPlayerController& Player, AGirlSaviorCharacter& Hero,
-        const UGirlSaviorWeaponProfileSubsystem& Profile)
+        UGirlSaviorWeaponProfileSubsystem& Profile)
     {
         TActorIterator<AGirlSaviorCombatEncounter> EncounterIt(&World);
         auto* Encounter = EncounterIt ? *EncounterIt : nullptr;
@@ -527,10 +731,20 @@ private:
         case EStep::WalkToExit:
         {
             auto* Point = Search.Scenario == EScenario::Final ? Route->FinalExtraction.Get() : Route->EarlyExtraction.Get();
-            if (MoveTo(World, Hero, Point->GetActorLocation(), 42.0) && Point->IsPawnInReach(Hero)
-                && SendViewportKey(Player, EKeys::E, IE_Pressed))
+            if (MoveTo(World, Hero, Point->GetActorLocation(), 42.0) && Point->IsPawnInReach(Hero))
             {
-                Advance(EStep::ExitPressed);
+#if WITH_DEV_AUTOMATION_TESTS
+                if (SaveRetryStep == ESaveRetryStep::ArmWriteFailure)
+                {
+                    Profile.SetTestWriteFailure(true);
+                    PriorExitStatus = Route->GetInteractionView(Hero).Status;
+                    SaveRetryStep = ESaveRetryStep::VerifyWriteFailure;
+                }
+#endif
+                if (SendViewportKey(Player, EKeys::E, IE_Pressed))
+                {
+                    Advance(EStep::ExitPressed);
+                }
             }
             break;
         }
@@ -539,12 +753,88 @@ private:
             Advance(EStep::Outcome);
             break;
         case EStep::Outcome:
+#if WITH_DEV_AUTOMATION_TESTS
+            if (SaveRetryStep == ESaveRetryStep::VerifyWriteFailure)
+            {
+                if (!PriorExitStatus.EqualTo(Route->GetInteractionView(Hero).Status)
+                    || Encounter->GetRunState() != EGirlSaviorRunState::Active)
+                {
+                    if (Check(Encounter->GetRunState() == EGirlSaviorRunState::Active && !World.IsPaused()
+                        && Route->GetPendingWeaponId() == Search.RewardId
+                        && !Profile.GetUnlockedWeaponIds().Contains(Search.RewardId) && IsLoadoutUnchanged(Profile),
+                        TEXT("A verified failed write leaves active gameplay, the carried item and ownership unchanged")))
+                    {
+                        Profile.SetTestWriteFailure(false);
+                        Profile.SetTestReadbackUnavailable(true);
+                        SaveRetryStep = ESaveRetryStep::VerifyPendingWrite;
+                        Advance(EStep::WalkToExit);
+                    }
+                }
+                break;
+            }
+            if (SaveRetryStep == ESaveRetryStep::VerifyPendingWrite)
+            {
+                break;
+            }
+#endif
             CheckOutcome(Player, *Encounter, *Route, Profile, Search);
             break;
         default:
             break;
         }
     }
+
+#if WITH_DEV_AUTOMATION_TESTS
+    bool TickPendingExtractionSave(float)
+    {
+        if (SaveRetryStep != ESaveRetryStep::VerifyPendingWrite || Step != EStep::Outcome)
+        {
+            return true;
+        }
+        // The normal world probe stops ticking while the outcome panel owns the pause.
+
+        auto* GameInstance = Instance.Get();
+        auto* World = GameInstance ? GameInstance->GetWorld() : nullptr;
+        auto* Player = World ? Cast<AGirlSaviorPlayerController>(World->GetFirstPlayerController()) : nullptr;
+        auto* HUD = Player ? Cast<AGirlSaviorCombatHUD>(Player->GetHUD()) : nullptr;
+        auto* OutcomeWidget = HUD ? HUD->GetOutcomeWidget() : nullptr;
+        if (!World || !OutcomeWidget || !OutcomeWidget->IsOutcomePanelVisible())
+        {
+            if (FPlatformTime::Seconds() <= Deadline)
+            {
+                return true;
+            }
+            SaveRetryTicker.Reset();
+            return Check(false, TEXT("The extraction write retry panel appears"));
+        }
+
+        SaveRetryTicker.Reset();
+        TActorIterator<AGirlSaviorCombatEncounter> EncounterIt(World);
+        auto* Encounter = EncounterIt ? *EncounterIt : nullptr;
+        auto* Route = Encounter ? Encounter->GetBoundExpeditionRoute() : nullptr;
+        auto* Profile = GameInstance->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
+        const FName RewardId = Searches[SearchIndex].RewardId;
+        if (!Check(Encounter && Route && Profile && World->IsPaused()
+            && Encounter->GetRunState() == EGirlSaviorRunState::ExtractionSavePending
+            && !Player->CanUseGameplayInput() && !Encounter->CanReturnToCamp()
+            && Route->GetPendingWeaponId() == RewardId && !Profile->GetUnlockedWeaponIds().Contains(RewardId)
+            && IsLoadoutUnchanged(*Profile), TEXT("Unknown extraction write pauses combat and keeps the carried item private")))
+        {
+            return false;
+        }
+
+        Profile->SetTestReadbackUnavailable(false);
+        if (!Click(OutcomeWidget->GetRetryButton(), TEXT("Verify the pending save through the extraction overlay")))
+        {
+            return false;
+        }
+        SaveRetryStep = ESaveRetryStep::Completed;
+        Check(!World->IsPaused() && Encounter->GetRunState() == EGirlSaviorRunState::Succeeded
+            && Route->GetPendingWeaponId().IsNone() && Profile->GetUnlockedWeaponIds().Contains(RewardId)
+            && IsLoadoutUnchanged(*Profile), TEXT("Verified extraction resumes the result flow and publishes the carried weapon once"));
+        return false;
+    }
+#endif
 
     void ClearRequiredEnemies(UWorld& World, AGirlSaviorPlayerController& Player, AGirlSaviorCharacter& Hero,
         AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route)
@@ -689,29 +979,41 @@ private:
     TArray<FVector> PathPoints;
     TSet<FKey> HeldMoveKeys;
     FGirlSaviorWeaponLoadout RunLoadout;
+    FString LegacySlotA;
+    FString LegacySlotB;
+    FString CampaignSlotA;
+    FString CampaignSlotB;
+    TArray<uint8> LegacyBytesA;
+    TArray<uint8> LegacyBytesB;
+    TArray<uint8> CampaignBytesBeforeRead;
+#if WITH_DEV_AUTOMATION_TESTS
+    ESaveRetryStep SaveRetryStep = ESaveRetryStep::Disabled;
+    FTSTicker::FDelegateHandle SaveRetryTicker;
+    FText PriorExitStatus;
+#endif
 };
 
 TUniquePtr<FPlaythrough> ActivePlaythrough;
 FTSTicker::FDelegateHandle StartupTicker;
 
-void StartWhenCampIsLoaded(UWorld* World, EProbeMode Mode)
+void StartWhenCampIsLoaded(UWorld* World, EProbeMode Mode, FGuid ProfileId, FGuid SaveRetryNamespace)
 {
     FTSTicker::RemoveTicker(StartupTicker);
     StartupTicker.Reset();
     ActivePlaythrough.Reset();
     if (World && World->IsGameWorld() && IsCampWorld(*World))
     {
-        ActivePlaythrough = MakeUnique<FPlaythrough>(*World, Mode);
+        ActivePlaythrough = MakeUnique<FPlaythrough>(*World, Mode, ProfileId, SaveRetryNamespace);
         return;
     }
     const double Deadline = FPlatformTime::Seconds() + 25.0;
-    StartupTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Mode, Deadline](float)
+    StartupTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Mode, Deadline, ProfileId, SaveRetryNamespace](float)
     {
         for (const auto& Context : GEngine->GetWorldContexts())
         {
             if (UWorld* Candidate = Context.World(); Candidate && Candidate->IsGameWorld() && IsCampWorld(*Candidate))
             {
-                ActivePlaythrough = MakeUnique<FPlaythrough>(*Candidate, Mode);
+                ActivePlaythrough = MakeUnique<FPlaythrough>(*Candidate, Mode, ProfileId, SaveRetryNamespace);
                 return false;
             }
         }
@@ -729,26 +1031,67 @@ void StartWhenCampIsLoaded(UWorld* World, EProbeMode Mode)
 }
 
 FAutoConsoleCommandWithWorldAndArgs RunWeaponExpeditionPlaythrough(TEXT("GirlSavior.TestWeaponExpeditions"),
-    TEXT("Exercise the authored weapon expeditions using a clean isolated profile. Modes: Write, Read, Edges."),
+    TEXT("Exercise weapon expeditions using an isolated profile. Modes: Write, Read, Edges, LegacyWrite, LegacyRead."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         FString ProfileNamespace;
         FGuid ProfileId;
-        if (Args.Num() != 1 || !FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorWeaponTestProfile="), ProfileNamespace)
-            || !FGuid::ParseExact(ProfileNamespace, EGuidFormats::Digits, ProfileId) || !ProfileId.IsValid()
+        const bool bHasNamespace = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorWeaponTestProfile="), ProfileNamespace);
+        const bool bValidNamespace = bHasNamespace && FGuid::ParseExact(ProfileNamespace, EGuidFormats::Digits, ProfileId)
+            && ProfileId.IsValid();
+        bool bIsolatedDefaultPIE = false;
+#if WITH_EDITOR
+        FString UserDirArgument;
+        if (!bHasNamespace && World && World->WorldType == EWorldType::PIE && Args.Num() == 1
+            && (Args[0] == TEXT("Write") || Args[0] == TEXT("Read") || Args[0] == TEXT("Edges"))
+            && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestPersistentPIE"))
+            && FParse::Value(FCommandLine::Get(), TEXT("UserDir="), UserDirArgument) && !UserDirArgument.IsEmpty())
+        {
+            const FString FixtureRoot = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()
+                / TEXT("Saved/SaveSystem/SessionPersistence/Fixtures"));
+            bIsolatedDefaultPIE = FPaths::IsUnderDirectory(
+                FPaths::ConvertRelativePathToFull(FPaths::ProjectUserDir()), FixtureRoot);
+        }
+#endif
+        if (Args.Num() != 1 || (!bValidNamespace && !bIsolatedDefaultPIE)
             || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWeaponPlaytest"))
             || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLegacyCombatRoute"))
-            || (Args[0] != TEXT("Write") && Args[0] != TEXT("Read") && Args[0] != TEXT("Edges")))
+            || (Args[0] != TEXT("Write") && Args[0] != TEXT("Read") && Args[0] != TEXT("Edges")
+                && Args[0] != TEXT("LegacyWrite") && Args[0] != TEXT("LegacyRead")))
         {
-            UE_LOG(LogWeaponExpeditionPlaythrough, Error, TEXT("E3 RESULT FAIL use Write, Read or Edges and an isolated profile GUID"));
+            UE_LOG(LogWeaponExpeditionPlaythrough, Error,
+                TEXT("E3 RESULT FAIL use Write, Read, Edges, LegacyWrite or LegacyRead and an isolated profile GUID"));
             if (!GIsEditor)
             {
                 FPlatformMisc::RequestExitWithStatus(false, 1, TEXT("WeaponExpeditionPlaythroughArguments"));
             }
             return;
         }
-        StartWhenCampIsLoaded(World, Args[0] == TEXT("Read") ? EProbeMode::Read
-            : Args[0] == TEXT("Edges") ? EProbeMode::Edges : EProbeMode::Write);
+        FGuid SaveRetryNamespace;
+#if WITH_DEV_AUTOMATION_TESTS
+        if (Args[0] == TEXT("Write") && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestExtractionSaveRetry")))
+        {
+            SaveRetryNamespace = ProfileId;
+        }
+#endif
+        EProbeMode Mode = EProbeMode::Write;
+        if (Args[0] == TEXT("Read"))
+        {
+            Mode = EProbeMode::Read;
+        }
+        else if (Args[0] == TEXT("Edges"))
+        {
+            Mode = EProbeMode::Edges;
+        }
+        else if (Args[0] == TEXT("LegacyWrite"))
+        {
+            Mode = EProbeMode::LegacyWrite;
+        }
+        else if (Args[0] == TEXT("LegacyRead"))
+        {
+            Mode = EProbeMode::LegacyRead;
+        }
+        StartWhenCampIsLoaded(World, Mode, ProfileId, SaveRetryNamespace);
     }));
 }
 

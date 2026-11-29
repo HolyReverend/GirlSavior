@@ -19,7 +19,7 @@ Use one authored UWorld per route. The expedition definition orders room IDs and
 | `UGirlSaviorExpeditionSessionSubsystem` and `FGirlSaviorExpeditionLaunch` | Existing travel handshake, immutable launch snapshot and trusted route ownership across world changes. Authorizes the final profile write for a resolved extraction. |
 | `AGirlSaviorExpeditionRoute` | One route actor in the destination world. Resolves room IDs and receives the encounter's confirmed kills. Owns the room gate, single pending weapon and the authored interaction points. |
 | `AGirlSaviorCombatEncounter` | Existing hero, enemies, admission, support and cleanup. Owns the terminal result and arbitrates lethal damage and extraction before publishing the outcome. |
-| `UGirlSaviorWeaponProfileSubsystem` | Owns the confirmed slot order and durable set of unlocked weapon IDs. Persists changes through the current alternating save records. |
+| `UGirlSaviorWeaponProfileSubsystem` | Reads confirmed weapon slots and ownership from the campaign subsystem and forwards typed slot and extraction commands. |
 | UMG and visual Blueprint children | Render localized view data and forward interactions. Author meshes, icons, styling and scene composition here. The native actors and subsystems enforce all gameplay decisions. |
 
 ```mermaid

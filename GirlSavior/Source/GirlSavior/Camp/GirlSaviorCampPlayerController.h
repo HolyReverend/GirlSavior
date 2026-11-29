@@ -2,6 +2,7 @@
 
 #include "Camp/GirlSaviorCampPreparation.h"
 #include "Core/GirlSaviorPlayerController.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "GirlSaviorCampPlayerController.generated.h"
 
@@ -24,7 +25,8 @@ enum class EGirlSaviorCampPage : uint8
     Missions,
     Preparation,
     Heroine,
-    Weapons
+    Weapons,
+    CampaignRecovery
 };
 
 UCLASS(Blueprintable)
@@ -45,6 +47,7 @@ public:
     void PlaceSelectedWeapon(int32 SlotIndex);
     void RemoveWeapon(int32 SlotIndex);
     void ConfirmWeapons();
+    void ConfirmCampaignRecovery();
 
     EGirlSaviorCampPage GetCurrentPage() const { return Page; }
     const FGirlSaviorCampPreparation& GetDraft() const { return Draft; }
@@ -82,11 +85,15 @@ private:
     void OnInteractPressed();
     bool PresentModal(UUserWidget* Widget, EGirlSaviorCampPage NewPage);
     void RefreshPreparation(const FText& Status = FText::GetEmpty());
-    void SelectInitialExpedition(const UGirlSaviorCampDefinition& Catalog);
+    bool TryLoadWeaponProfile();
+    void SelectInitialExpedition(const UGirlSaviorCampDefinition& Catalog, const UGirlSaviorWeaponProfileSubsystem& Profile);
     bool ResolvePreparableExpedition(FGirlSaviorExpeditionSpec& OutSpec, FText& OutError) const;
     void HandleLaunchFailure(UWorld& OriginWorld, const FText& Error);
     void RefreshWeaponLoadout(const FText& Status = FText::GetEmpty());
     void CloseWeaponLoadout();
+    bool PresentCampaignRecovery(const UGirlSaviorWeaponProfileSubsystem& Profile, const FText& Status);
+    void CloseCampaignRecovery(const FText& Status = FText::GetEmpty());
+    void ReturnToTable(const FText& Status);
     UGirlSaviorWeaponProfileSubsystem* GetWeaponProfile() const;
     void CloseModal();
     void ResetPanel();
@@ -113,7 +120,13 @@ private:
     EGirlSaviorCampPage Page = EGirlSaviorCampPage::Walking;
     FGirlSaviorCampPreparation Draft;
     FName InspectedMissionId;
-    EGirlSaviorCampPage WeaponReturnPage = EGirlSaviorCampPage::Missions;
+    EGirlSaviorCampPage TableReturnPage = EGirlSaviorCampPage::Missions;
+    TOptional<FGirlSaviorCampaignRecoveryOffer> PresentedRecoveryOffer;
+    // An uncertain write must be retried with the same slots, even after leaving the table.
+    TOptional<FGirlSaviorWeaponLoadout> PendingWeaponLoadout;
+    FText PendingWeaponWriteStatus;
+    FText WeaponProfileLoadStatus;
+    bool bWeaponProfileLoaded = false;
     FGirlSaviorWeaponLoadout WeaponDraft;
     FName SelectedWeapon;
 };

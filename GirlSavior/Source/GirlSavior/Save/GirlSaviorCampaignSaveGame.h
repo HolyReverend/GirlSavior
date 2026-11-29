@@ -1,0 +1,82 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/SaveGame.h"
+#include "Weapons/GirlSaviorWeaponDefinition.h"
+#include "GirlSaviorCampaignSaveGame.generated.h"
+
+UENUM()
+enum class EGirlSaviorResumeDestination : uint8
+{
+    Camp,
+    Expedition,
+    Story
+};
+
+UENUM()
+enum class EGirlSaviorExpeditionOutcome : uint8
+{
+    Extracted,
+    Defeated
+};
+
+USTRUCT()
+struct GIRLSAVIOR_API FGirlSaviorExpeditionReceipt
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FGuid RunId;
+
+    UPROPERTY()
+    FName MissionId;
+
+    UPROPERTY()
+    EGirlSaviorExpeditionOutcome Outcome = EGirlSaviorExpeditionOutcome::Extracted;
+
+    UPROPERTY()
+    FName ExtractedWeaponId;
+
+    UPROPERTY()
+    TMap<FName, int32> ResourceCredits;
+};
+
+USTRUCT()
+struct GIRLSAVIOR_API FGirlSaviorCampaignState
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    EGirlSaviorResumeDestination ResumeDestination = EGirlSaviorResumeDestination::Camp;
+
+    UPROPERTY()
+    TArray<FName> UnlockedWeaponIds = { FName(TEXT("Pistol")) };
+
+    UPROPERTY()
+    FGirlSaviorWeaponLoadout ConfirmedLoadout;
+
+    UPROPERTY()
+    TMap<FName, int32> Warehouse;
+
+    UPROPERTY()
+    TArray<FGirlSaviorExpeditionReceipt> ExpeditionReceipts;
+};
+
+UCLASS()
+class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
+{
+    GENERATED_BODY()
+
+public:
+    static constexpr int32 CurrentSchemaVersion = 1;
+
+    UPROPERTY()
+    FGirlSaviorCampaignState Campaign;
+
+    bool HasArchiveError() const { return bArchiveError; }
+    virtual void Serialize(FArchive& Ar) override;
+
+private:
+    UPROPERTY(Transient)
+    bool bArchiveError = false;
+};

@@ -375,6 +375,12 @@ void UGirlSaviorCombatOutcomeWidget::ShowRecovery(const FText& Message, const FT
     PresentResult(LOCTEXT("RecoveryTitle", "Вылазка прервана"), Message, Action);
 }
 
+void UGirlSaviorCombatOutcomeWidget::ShowExtractionSavePending(const FText& Message)
+{
+    PresentResult(LOCTEXT("ExtractionSaveTitle", "Сохранение итога вылазки"), Message,
+        LOCTEXT("RetryExtractionSave", "Проверить запись"));
+}
+
 // Keep the result and its cause visible when an action can be retried from the origin.
 void UGirlSaviorCombatOutcomeWidget::SetActionFailure(const FText& Message)
 {

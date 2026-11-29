@@ -334,7 +334,7 @@ void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
         {
             OutcomeWidget->ShowDeathNotice(GetDefeatCause(*Encounter.Get()));
         }
-        else if (State != EGirlSaviorRunState::Succeeded)
+        else
         {
             OutcomeWidget->ClearResult();
         }
@@ -360,7 +360,11 @@ void AGirlSaviorCombatHUD::RefreshOutcome()
     {
         Action = LOCTEXT("Retry", "Повторить");
     }
-    if (State == EGirlSaviorRunState::Recovery)
+    if (State == EGirlSaviorRunState::ExtractionSavePending)
+    {
+        OutcomeWidget->ShowExtractionSavePending(Encounter->GetExtractionSaveMessage());
+    }
+    else if (State == EGirlSaviorRunState::Recovery)
     {
         OutcomeWidget->ShowRecovery(Encounter->GetRecoveryMessage(), Action);
     }
@@ -425,8 +429,10 @@ void AGirlSaviorCombatHUD::HandleRetry()
     if (Encounter.IsValid() && OutcomeWidget)
     {
         FText Error;
-        const bool bRequested = Encounter->IsCampOrigin() ? Encounter->ReturnToCamp(Error) : Encounter->Retry();
-        if (!bRequested)
+        const bool bRequested = Encounter->GetRunState() == EGirlSaviorRunState::ExtractionSavePending
+            ? Encounter->RetryExtractionSave(Error)
+            : (Encounter->IsCampOrigin() ? Encounter->ReturnToCamp(Error) : Encounter->Retry());
+        if (!bRequested && OutcomeWidget->IsOutcomePanelVisible())
         {
             OutcomeWidget->SetActionFailure(Error);
             FocusOutcome();

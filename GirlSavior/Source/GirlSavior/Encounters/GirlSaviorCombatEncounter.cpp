@@ -1,5 +1,6 @@
 #include "Encounters/GirlSaviorCombatEncounter.h"
 
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorCombatChannels.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
@@ -27,6 +28,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Support/GirlSaviorSupportRun.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCombatEncounter"
@@ -483,14 +486,106 @@ void AGirlSaviorCombatEncounter::ResolvePendingExtraction(AGirlSaviorCharacter& 
     }
     const FName WeaponId = ExpeditionRoute->GetPendingWeaponId();
     FText Error;
-    if (!WeaponId.IsNone() && !Session->TryCommitExtractedWeapon(World, CampRunId, WeaponId, Error))
+    TryFinishWeaponSearch(ExitKind, WeaponId, Error);
+}
+
+bool AGirlSaviorCombatEncounter::TryFinishWeaponSearch(TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind,
+    FName WeaponId, FText& OutError)
+{
+    using FResult = EGirlSaviorCampaignCommitResult;
+    const bool bDefeated = !ExitKind.IsSet();
+    const auto Outcome = bDefeated ? EGirlSaviorExpeditionOutcome::Defeated : EGirlSaviorExpeditionOutcome::Extracted;
+    FResult Result = FResult::Uncertain;
+    if (auto* Session = GetExpeditionSession(); Session && Session->IsExpeditionActive(*GetWorld(), CampRunId))
     {
-        UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Extraction save failed for %s: %s"), *WeaponId.ToString(), *Error.ToString());
-        ExpeditionRoute->RecordExtractionFailure();
-        return;
+        Result = Session->TryCommitWeaponSearchResult(*GetWorld(), CampRunId, Outcome, WeaponId, OutError);
     }
-    ExpeditionRoute->CompleteExtraction(ExitKind);
-    CloseRun(EGirlSaviorRunState::Succeeded);
+    else
+    {
+        OutError = LOCTEXT("UnverifiedSettlement", "Не удалось проверить сохранение итога вылазки.");
+    }
+    auto* Controller = Hero.IsValid() ? Cast<AGirlSaviorPlayerController>(Hero->GetController()) : nullptr;
+    const bool bCommitted = Result == FResult::Applied || Result == FResult::AlreadyApplied;
+    if (Result == FResult::Uncertain || (bDefeated && !bCommitted))
+    {
+        ExtractionSaveMessage = OutError;
+        if (!PendingExtractionSave.IsSet())
+        {
+            // A possible commit must be reconciled, and a defeated hero cannot return to combat.
+            PendingExtractionSave.Emplace(FPendingExtractionSave{ExitKind, WeaponId});
+            RunState = EGirlSaviorRunState::ExtractionSavePending;
+            if (Controller)
+            {
+                Controller->SetGameplayInputAvailable(false);
+            }
+            bOwnsExtractionPause = !UGameplayStatics::IsGamePaused(this) && UGameplayStatics::SetGamePaused(this, true);
+            OnRunStateChanged.Broadcast(RunState);
+        }
+        return false;
+    }
+
+    const bool bWasPending = PendingExtractionSave.IsSet();
+    if (bWasPending)
+    {
+        PendingExtractionSave.Reset();
+        ExtractionSaveMessage = FText::GetEmpty();
+        ReleaseExtractionPause();
+        RunState = EGirlSaviorRunState::Active;
+    }
+    auto* Route = GetBoundExpeditionRoute();
+    if (!Route)
+    {
+        EnterCampRecovery(Controller, LOCTEXT("ExtractionRouteGone", "Маршрут вылазки больше недоступен."));
+        return false;
+    }
+    if (!bCommitted)
+    {
+        UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Extraction save failed for %s: %s"), *WeaponId.ToString(),
+            *OutError.ToString());
+        Route->RecordExtractionFailure();
+        if (bWasPending)
+        {
+            if (Controller)
+            {
+                Controller->FlushPressedKeys();
+                Controller->RestoreGameplayInputMode();
+                UWidgetBlueprintLibrary::SetFocusToGameViewport();
+                Controller->SetGameplayInputAvailable(true);
+            }
+            OnRunStateChanged.Broadcast(RunState);
+        }
+        return false;
+    }
+    if (bDefeated)
+    {
+        Route->RecordDefeat();
+        CloseRun(EGirlSaviorRunState::Defeated);
+    }
+    else
+    {
+        Route->CompleteExtraction(ExitKind.GetValue());
+        CloseRun(EGirlSaviorRunState::Succeeded);
+    }
+    return true;
+}
+
+bool AGirlSaviorCombatEncounter::RetryExtractionSave(FText& OutError)
+{
+    if (RunState != EGirlSaviorRunState::ExtractionSavePending || !PendingExtractionSave.IsSet())
+    {
+        return false;
+    }
+    const FPendingExtractionSave Pending = *PendingExtractionSave;
+    return TryFinishWeaponSearch(Pending.ExitKind, Pending.WeaponId, OutError);
+}
+
+void AGirlSaviorCombatEncounter::ReleaseExtractionPause()
+{
+    if (bOwnsExtractionPause)
+    {
+        bOwnsExtractionPause = false;
+        UGameplayStatics::SetGamePaused(this, false);
+    }
 }
 
 void AGirlSaviorCombatEncounter::BindAdmission(UGirlSaviorDamageReceiverComponent& Receiver)
@@ -803,6 +898,12 @@ void AGirlSaviorCombatEncounter::OnHeroDied(const FGirlSaviorDamageResult& Resul
         DefeatResult = Result;
         if (auto* Route = GetBoundExpeditionRoute())
         {
+            if (bCampOrigin)
+            {
+                FText Error;
+                TryFinishWeaponSearch({}, NAME_None, Error);
+                return;
+            }
             Route->RecordDefeat();
         }
         CloseRun(EGirlSaviorRunState::Defeated);
@@ -889,9 +990,10 @@ UGirlSaviorExpeditionSessionSubsystem* AGirlSaviorCombatEncounter::GetExpedition
 
 bool AGirlSaviorCombatEncounter::IsOutcomeVisible() const
 {
-    return (RunState == EGirlSaviorRunState::Defeated || RunState == EGirlSaviorRunState::Succeeded
+    return RunState == EGirlSaviorRunState::ExtractionSavePending
+        || ((RunState == EGirlSaviorRunState::Defeated || RunState == EGirlSaviorRunState::Succeeded
         || RunState == EGirlSaviorRunState::Recovery)
-        && GetWorld()->GetTimeSeconds() >= OutcomeVisibleAt;
+        && GetWorld()->GetTimeSeconds() >= OutcomeVisibleAt);
 }
 
 bool AGirlSaviorCombatEncounter::Retry()
@@ -914,13 +1016,14 @@ bool AGirlSaviorCombatEncounter::CanRetry() const
 bool AGirlSaviorCombatEncounter::CanReturnToCamp() const
 {
     const auto* Session = GetExpeditionSession();
-    return bCampOrigin && IsOutcomeVisible() && Session && Session->CanReturn(*GetWorld());
+    return bCampOrigin && RunState != EGirlSaviorRunState::ExtractionSavePending
+        && IsOutcomeVisible() && Session && Session->CanReturn(*GetWorld());
 }
 
 bool AGirlSaviorCombatEncounter::ReturnToCamp(FText& OutError)
 {
     auto* Session = GetExpeditionSession();
-    if (!IsOutcomeVisible() || !bCampOrigin || !Session)
+    if (!CanReturnToCamp() || !Session)
     {
         OutError = LOCTEXT("ReturnUnavailable", "Возвращение в лагерь недоступно.");
         return false;
@@ -930,6 +1033,7 @@ bool AGirlSaviorCombatEncounter::ReturnToCamp(FText& OutError)
 
 void AGirlSaviorCombatEncounter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    ReleaseExtractionPause();
     CancelReservation(TEXT("end-play"));
     UnbindHero();
     LiveProjectiles.Reset();

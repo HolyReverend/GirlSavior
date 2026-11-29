@@ -1,145 +1,176 @@
 #include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
 
-#include "Kismet/GameplayStatics.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
-#include "Weapons/GirlSaviorWeaponSaveGame.h"
+#include "Engine/GameInstance.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Save/GirlSaviorCampaignSlotStorage.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "GirlSaviorWeaponProfile"
 
+#if WITH_DEV_AUTOMATION_TESTS
+struct FGirlSaviorWeaponProfileTestFaults
+{
+    bool bFailWrite = false;
+    bool bLoseReadback = false;
+    FString UnreadableSlot;
+};
+
 namespace
 {
-const FName PistolId(TEXT("Pistol"));
-constexpr int32 UserIndex = 0;
-
-const FGirlSaviorWeaponRow* FindValidRow(const UDataTable& Table, FName Id, FText& OutError)
+class FFaultableWeaponProfileStorage final : public IGirlSaviorCampaignSlotStorage
 {
-    if (Table.GetRowStruct() != FGirlSaviorWeaponRow::StaticStruct())
+public:
+    FFaultableWeaponProfileStorage(TUniquePtr<IGirlSaviorCampaignSlotStorage> InStorage,
+        TSharedRef<FGirlSaviorWeaponProfileTestFaults> InFaults)
+        : Storage(MoveTemp(InStorage)), Faults(MoveTemp(InFaults))
     {
-        OutError = LOCTEXT("WrongTableType", "Таблица использует неверный тип строки.");
-        return nullptr;
     }
-    const auto* Row = Table.FindRow<FGirlSaviorWeaponRow>(Id, TEXT("WeaponProfile"), false);
-    if (!Row)
+
+    FGirlSaviorSlotRead Read(const FString& SlotName) override
     {
-        OutError = LOCTEXT("MissingRow", "Строка отсутствует в таблице оружия.");
-        return nullptr;
+        if (Faults->bLoseReadback && SlotName == Faults->UnreadableSlot)
+        {
+            return {EGirlSaviorSlotReadStatus::Unavailable, {}};
+        }
+        return Storage->Read(SlotName);
     }
-    return Row->Validate(OutError) ? Row : nullptr;
+
+    bool Write(const FString& SlotName, const TArray<uint8>& Bytes) override
+    {
+        if (Faults->bFailWrite || !Storage->Write(SlotName, Bytes))
+        {
+            return false;
+        }
+        if (Faults->bLoseReadback)
+        {
+            Faults->UnreadableSlot = SlotName;
+        }
+        return true;
+    }
+
+#if !UE_BUILD_SHIPPING
+    bool DeleteForReset(const FString& SlotName) override
+    {
+        return Storage->DeleteForReset(SlotName);
+    }
+#endif
+
+private:
+    TUniquePtr<IGirlSaviorCampaignSlotStorage> Storage;
+    TSharedRef<FGirlSaviorWeaponProfileTestFaults> Faults;
+};
 }
+#endif
+
+void UGirlSaviorWeaponProfileSubsystem::Deinitialize()
+{
+#if WITH_DEV_AUTOMATION_TESTS
+    if (TestCampaign)
+    {
+        TestCampaign->Deinitialize();
+        TestCampaign.Reset();
+    }
+    TestFaults.Reset();
+    TestStorageError = FText::GetEmpty();
+#endif
+    Super::Deinitialize();
+}
+
+UGirlSaviorCampaignSaveSubsystem* UGirlSaviorWeaponProfileSubsystem::GetCampaignSave() const
+{
+#if WITH_DEV_AUTOMATION_TESTS
+    if (TestFaults)
+    {
+        return TestCampaign.Get();
+    }
+#endif
+    return UGameInstance::GetSubsystem<UGirlSaviorCampaignSaveSubsystem>(GetGameInstance());
+}
+
+const FGirlSaviorCampaignState* UGirlSaviorWeaponProfileSubsystem::GetCommittedCampaign() const
+{
+    const auto* Campaign = GetCampaignSave();
+    return Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
 }
 
 bool UGirlSaviorWeaponProfileSubsystem::EnsureLoaded(const UDataTable& Table, FText& OutError)
 {
-    FText RowError;
-    if (!FindValidRow(Table, PistolId, RowError))
+    if (auto* Campaign = GetCampaignSave())
     {
-        OutError = FText::Format(LOCTEXT("InvalidPistol", "Ошибка каталога оружия. Пистолет недоступен. {0}"), RowError);
+        return Campaign->EnsureCampaignLoaded(Table, OutError) == EGirlSaviorCampaignLoadStatus::Ready;
+    }
+#if WITH_DEV_AUTOMATION_TESTS
+    if (!TestStorageError.IsEmpty())
+    {
+        OutError = TestStorageError;
         return false;
     }
-    if (bLoaded)
-    {
-        OutError = FText::GetEmpty();
-        return true;
-    }
-    if (!SetupStorage(OutError))
-    {
-        return false;
-    }
-
-    bool bAnyRecordExists = false;
-    bHasFutureSchema = false;
-    const UGirlSaviorWeaponSaveGame* Newest = nullptr;
-    int32 NewestIndex = INDEX_NONE;
-    for (int32 Index = 0; Index < 2; ++Index)
-    {
-        if (!DoesRecordExist(Index))
-        {
-            continue;
-        }
-        bAnyRecordExists = true;
-        const auto* Record = ReadRecord(Index);
-        if (!Record)
-        {
-            continue;
-        }
-        if (Record->SchemaVersion > UGirlSaviorWeaponSaveGame::CurrentSchemaVersion)
-        {
-            bHasFutureSchema = true;
-            continue;
-        }
-        if (Record->SchemaVersion == UGirlSaviorWeaponSaveGame::CurrentSchemaVersion && Record->Generation > 0
-            && (!Newest || Record->Generation > Newest->Generation))
-        {
-            Newest = Record;
-            NewestIndex = Index;
-        }
-    }
-
-    if (Newest)
-    {
-        Generation = Newest->Generation;
-        ActiveRecordIndex = NewestIndex;
-        ConfirmedLoadout = Newest->ConfirmedLoadout;
-        UnlockedWeaponIds = Newest->UnlockedWeaponIds;
-    }
-    else if (bAnyRecordExists)
-    {
-        OutError = bHasFutureSchema
-            ? LOCTEXT("FutureProfile", "Профиль оружия создан в более новой версии игры.")
-            : LOCTEXT("UnreadableProfile", "Не удалось прочитать профиль оружия. Сохранения оставлены для восстановления.");
-        return false;
-    }
-    else if (bPlaytestProfile)
-    {
-        UnlockedWeaponIds = { PistolId, FName(TEXT("Shotgun")), FName(TEXT("AssaultRifle")) };
-    }
-
-    NormalizeLoadedProfile(Table);
-    bLoaded = true;
-    OutError = FText::GetEmpty();
-    return true;
+#endif
+    OutError = LOCTEXT("ProfileUnavailable", "Профиль оружия недоступен.");
+    return false;
 }
 
-// Preserve stable ownership IDs and the positions of valid equipped rows.
-void UGirlSaviorWeaponProfileSubsystem::NormalizeLoadedProfile(const UDataTable& Table)
+const FGirlSaviorWeaponLoadout& UGirlSaviorWeaponProfileSubsystem::GetConfirmedLoadout() const
 {
-    TSet<FName> Owned;
-    UnlockedWeaponIds.RemoveAll([&Owned](FName Id)
-    {
-        if (Id.IsNone() || Owned.Contains(Id))
-        {
-            return true;
-        }
-        Owned.Add(Id);
-        return false;
-    });
-    UnlockedWeaponIds.AddUnique(PistolId);
+    static const FGirlSaviorWeaponLoadout StarterLoadout;
+    const auto* Campaign = GetCommittedCampaign();
+    return Campaign ? Campaign->ConfirmedLoadout : StarterLoadout;
+}
 
-    TSet<FName> Equipped;
-    FName* Slots[] = { &ConfirmedLoadout.Slot1, &ConfirmedLoadout.Slot2, &ConfirmedLoadout.Slot3 };
-    for (FName* Slot : Slots)
+const TArray<FName>& UGirlSaviorWeaponProfileSubsystem::GetUnlockedWeaponIds() const
+{
+    static const TArray<FName> NoOwnedWeapons;
+    const auto* Campaign = GetCommittedCampaign();
+    return Campaign ? Campaign->UnlockedWeaponIds : NoOwnedWeapons;
+}
+
+FGuid UGirlSaviorWeaponProfileSubsystem::GetCampaignId() const
+{
+    const auto* Campaign = GetCampaignSave();
+    return Campaign ? Campaign->GetCampaignId() : FGuid();
+}
+
+bool UGirlSaviorWeaponProfileSubsystem::HasUncertainWrite() const
+{
+    const auto* Campaign = GetCampaignSave();
+    return Campaign && Campaign->HasUncertainWrite();
+}
+
+bool UGirlSaviorWeaponProfileSubsystem::VerifyPendingWrite(FText& OutError)
+{
+    if (auto* Campaign = GetCampaignSave())
     {
-        const FName Id = *Slot;
-        FText IgnoredError;
-        if (Id.IsNone() || Equipped.Contains(Id) || !UnlockedWeaponIds.Contains(Id)
-            || !FindValidRow(Table, Id, IgnoredError))
-        {
-            *Slot = NAME_None;
-            continue;
-        }
-        Equipped.Add(Id);
+        return Campaign->VerifyPendingWrite(OutError);
     }
-    if (Equipped.IsEmpty())
+    OutError = LOCTEXT("ProfileUnavailable", "Профиль оружия недоступен.");
+    return false;
+}
+
+const FGirlSaviorCampaignRecoveryOffer* UGirlSaviorWeaponProfileSubsystem::GetRecoveryOffer() const
+{
+    const auto* Campaign = GetCampaignSave();
+    return Campaign ? Campaign->GetRecoveryOffer() : nullptr;
+}
+
+bool UGirlSaviorWeaponProfileSubsystem::ConfirmRecovery(const UDataTable& Table,
+    const FGirlSaviorCampaignRecoveryOffer& Offer, FText& OutError)
+{
+    if (auto* Campaign = GetCampaignSave())
     {
-        ConfirmedLoadout.Slot1 = PistolId;
+        return Campaign->ConfirmCampaignRecovery(Table, Offer, OutError);
     }
+    OutError = LOCTEXT("ProfileUnavailable", "Профиль оружия недоступен.");
+    return false;
 }
 
 bool UGirlSaviorWeaponProfileSubsystem::ValidateLoadout(const UDataTable& Table, const FGirlSaviorWeaponLoadout& Draft,
     TArray<FGirlSaviorResolvedWeaponSlot>& OutSlots, FText& OutError) const
 {
-    if (!bLoaded)
+    const auto* Campaign = GetCommittedCampaign();
+    if (!Campaign)
     {
         OutError = LOCTEXT("ProfileNotLoaded", "Профиль оружия ещё не загружен.");
         return false;
@@ -151,174 +182,79 @@ bool UGirlSaviorWeaponProfileSubsystem::ValidateLoadout(const UDataTable& Table,
     }
     for (const FGirlSaviorResolvedWeaponSlot& Slot : Resolved)
     {
-        if (!Slot.WeaponId.IsNone() && !UnlockedWeaponIds.Contains(Slot.WeaponId))
+        if (!Slot.WeaponId.IsNone() && !Campaign->UnlockedWeaponIds.Contains(Slot.WeaponId))
         {
             OutError = FText::Format(LOCTEXT("WeaponLocked", "Оружие «{0}» ещё не получено."), Slot.Row.DisplayName);
             return false;
         }
     }
     OutSlots = MoveTemp(Resolved);
-    OutError = FText::GetEmpty();
     return true;
 }
 
-bool UGirlSaviorWeaponProfileSubsystem::TryConfirmLoadout(const UDataTable& Table,
-    const FGirlSaviorWeaponLoadout& Draft, FText& OutError)
+bool UGirlSaviorWeaponProfileSubsystem::TryConfirmLoadout(const UDataTable& Table, const FGirlSaviorWeaponLoadout& Draft,
+    FText& OutError)
 {
-    if (!EnsureLoaded(Table, OutError) || !CanWriteProfile(OutError))
+    if (!EnsureLoaded(Table, OutError))
     {
         return false;
     }
-    TArray<FGirlSaviorResolvedWeaponSlot> Resolved;
-    if (!ValidateLoadout(Table, Draft, Resolved, OutError))
-    {
-        return false;
-    }
-    return TryWriteProfile(Draft, UnlockedWeaponIds,
-        LOCTEXT("WriteFailed", "Не удалось сохранить набор оружия. Попробуйте ещё раз."), OutError);
+    auto& Campaign = *GetCampaignSave();
+    const auto Result = Campaign.TryCommitWeaponLoadout(Table, Campaign.GetCampaignId(), Draft, OutError);
+    return Result == EGirlSaviorCampaignCommitResult::Applied || Result == EGirlSaviorCampaignCommitResult::NoChange;
 }
 
-bool UGirlSaviorWeaponProfileSubsystem::TryUnlockWeapon(const UDataTable& Table, FName WeaponId, FText& OutError)
+EGirlSaviorCampaignCommitResult UGirlSaviorWeaponProfileSubsystem::TryCommitExtractedWeapon(const UDataTable& Table,
+    FGuid ExpectedCampaignId, FGuid RunId, FName MissionId, FName WeaponId, FText& OutError)
 {
-    if (!EnsureLoaded(Table, OutError) || !FindValidRow(Table, WeaponId, OutError))
+    if (!EnsureLoaded(Table, OutError))
     {
-        return false;
+        return HasUncertainWrite() ? EGirlSaviorCampaignCommitResult::Uncertain : EGirlSaviorCampaignCommitResult::Rejected;
     }
-    if (UnlockedWeaponIds.Contains(WeaponId))
-    {
-        return true;
-    }
-    if (!CanWriteProfile(OutError))
-    {
-        return false;
-    }
-
-    TArray<FName> ExpandedOwnership = UnlockedWeaponIds;
-    ExpandedOwnership.Add(WeaponId);
-    return TryWriteProfile(ConfirmedLoadout, ExpandedOwnership,
-        LOCTEXT("UnlockWriteFailed", "Не удалось сохранить открытие оружия. Попробуйте ещё раз."), OutError);
+    return GetCampaignSave()->TryCommitExtractedWeapon(Table, ExpectedCampaignId, RunId, MissionId, WeaponId, OutError);
 }
 
-bool UGirlSaviorWeaponProfileSubsystem::CanWriteProfile(FText& OutError) const
+EGirlSaviorCampaignCommitResult UGirlSaviorWeaponProfileSubsystem::TryCommitExpeditionSettlement(const UDataTable& Table,
+    FGuid ExpectedCampaignId, const FGirlSaviorExpeditionReceipt& Settlement, FText& OutError)
 {
-    if (bHasFutureSchema)
+    if (!EnsureLoaded(Table, OutError))
     {
-        OutError = LOCTEXT("FutureProfile", "Профиль оружия создан в более новой версии игры.");
-        return false;
+        return HasUncertainWrite() ? EGirlSaviorCampaignCommitResult::Uncertain : EGirlSaviorCampaignCommitResult::Rejected;
     }
-    return true;
-}
-
-// The previous valid record stays active until the candidate has been written successfully.
-bool UGirlSaviorWeaponProfileSubsystem::TryWriteProfile(const FGirlSaviorWeaponLoadout& Loadout,
-    const TArray<FName>& OwnedWeaponIds, const FText& WriteFailureMessage, FText& OutError)
-{
-    if (Generation == MAX_int64)
-    {
-        OutError = LOCTEXT("GenerationLimit", "Достигнут предел версий сохранения профиля оружия.");
-        return false;
-    }
-    auto* Candidate = NewObject<UGirlSaviorWeaponSaveGame>();
-    Candidate->Generation = Generation + 1;
-    Candidate->UnlockedWeaponIds = OwnedWeaponIds;
-    Candidate->ConfirmedLoadout = Loadout;
-    const int32 TargetIndex = ActiveRecordIndex == 0 ? 1 : 0;
-    if (!WriteRecord(*Candidate, TargetIndex))
-    {
-        OutError = WriteFailureMessage;
-        return false;
-    }
-
-    ActiveRecordIndex = TargetIndex;
-    Generation = Candidate->Generation;
-    ConfirmedLoadout = Candidate->ConfirmedLoadout;
-    UnlockedWeaponIds = MoveTemp(Candidate->UnlockedWeaponIds);
-    OutError = FText::GetEmpty();
-    return true;
-}
-
-bool UGirlSaviorWeaponProfileSubsystem::SetupStorage(FText& OutError)
-{
-    if (!SlotPrefix.IsEmpty())
-    {
-        return true;
-    }
-#if !UE_BUILD_SHIPPING
-    bPlaytestProfile = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWeaponPlaytest"));
-#endif
-#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
-    FString Namespace;
-    if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorWeaponTestProfile="), Namespace))
-    {
-        FGuid Id;
-        if (!FGuid::ParseExact(Namespace, EGuidFormats::Digits, Id) || !Id.IsValid())
-        {
-            OutError = LOCTEXT("InvalidTestProfile", "Неверный идентификатор тестового профиля оружия.");
-            return false;
-        }
-        SlotPrefix = FString(TEXT("WeaponProfileTest_")) + Id.ToString(EGuidFormats::Digits);
-        return true;
-    }
-#endif
-    SlotPrefix = bPlaytestProfile ? TEXT("WeaponPlaytest") : TEXT("WeaponProfile");
-    return true;
-}
-
-FString UGirlSaviorWeaponProfileSubsystem::GetSlotName(int32 SlotIndex) const
-{
-    return SlotPrefix + (SlotIndex == 0 ? TEXT("_A") : TEXT("_B"));
-}
-
-bool UGirlSaviorWeaponProfileSubsystem::DoesRecordExist(int32 SlotIndex) const
-{
-#if WITH_DEV_AUTOMATION_TESTS
-    if (bTestInMemory)
-    {
-        return !TestRecords[SlotIndex].IsEmpty();
-    }
-#endif
-    return UGameplayStatics::DoesSaveGameExist(GetSlotName(SlotIndex), UserIndex);
-}
-
-UGirlSaviorWeaponSaveGame* UGirlSaviorWeaponProfileSubsystem::ReadRecord(int32 SlotIndex) const
-{
-#if WITH_DEV_AUTOMATION_TESTS
-    if (bTestInMemory)
-    {
-        return Cast<UGirlSaviorWeaponSaveGame>(UGameplayStatics::LoadGameFromMemory(TestRecords[SlotIndex]));
-    }
-#endif
-    return Cast<UGirlSaviorWeaponSaveGame>(UGameplayStatics::LoadGameFromSlot(GetSlotName(SlotIndex), UserIndex));
-}
-
-bool UGirlSaviorWeaponProfileSubsystem::WriteRecord(UGirlSaviorWeaponSaveGame& Record, int32 SlotIndex)
-{
-#if WITH_DEV_AUTOMATION_TESTS
-    if (bTestWriteFailure)
-    {
-        return false;
-    }
-    if (bTestInMemory)
-    {
-        TArray<uint8> Bytes;
-        if (!UGameplayStatics::SaveGameToMemory(&Record, Bytes))
-        {
-            return false;
-        }
-        TestRecords[SlotIndex] = MoveTemp(Bytes);
-        return true;
-    }
-#endif
-    return UGameplayStatics::SaveGameToSlot(&Record, GetSlotName(SlotIndex), UserIndex);
+    return GetCampaignSave()->TryCommitExpeditionSettlement(Table, ExpectedCampaignId, Settlement, {}, OutError);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
 void UGirlSaviorWeaponProfileSubsystem::SetTestStorage(const FGuid& Namespace, bool bPlaytest, bool bInMemory)
 {
-    check(Namespace.IsValid() && SlotPrefix.IsEmpty());
-    SlotPrefix = FString(TEXT("WeaponProfileTest_")) + Namespace.ToString(EGuidFormats::Digits);
-    bPlaytestProfile = bPlaytest;
-    bTestInMemory = bInMemory;
+    check(Namespace.IsValid() && !TestFaults);
+    auto Faults = MakeShared<FGirlSaviorWeaponProfileTestFaults>();
+    TestFaults = Faults;
+    auto Storage = bInMemory ? MakeGirlSaviorMemoryCampaignSlotStorage()
+        : MakeGirlSaviorLocalCampaignSlotStorage(TEXT("CampaignTest_") + Namespace.ToString(EGuidFormats::Digits),
+            TestStorageError, TEXT("WeaponProfileTest_") + Namespace.ToString(EGuidFormats::Digits));
+    if (Storage)
+    {
+        TestCampaign.Reset(NewObject<UGirlSaviorCampaignSaveSubsystem>(GetGameInstance()));
+        TestCampaign->SetStorageForTests(MakeUnique<FFaultableWeaponProfileStorage>(MoveTemp(Storage), MoveTemp(Faults)),
+            Namespace, bPlaytest);
+    }
+}
+
+void UGirlSaviorWeaponProfileSubsystem::SetTestWriteFailure(bool bFail)
+{
+    check(TestFaults);
+    TestFaults->bFailWrite = bFail;
+}
+
+void UGirlSaviorWeaponProfileSubsystem::SetTestReadbackUnavailable(bool bUnavailable)
+{
+    check(TestFaults);
+    TestFaults->bLoseReadback = bUnavailable;
+    if (!bUnavailable)
+    {
+        TestFaults->UnreadableSlot.Reset();
+    }
 }
 #endif
 

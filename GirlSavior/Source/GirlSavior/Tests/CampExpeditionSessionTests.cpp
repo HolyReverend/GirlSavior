@@ -13,6 +13,7 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionSessionTest, "GirlSavior.Camp.ExpeditionSession",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -298,31 +299,39 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
         && Claim.WeaponTable == CampDefinition->WeaponTable);
     ShotgunSearch->RewardWeaponId = OriginalRewardId;
 
-    TestFalse(TEXT("Claim alone does not admit extraction"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error));
+    using FCommit = EGirlSaviorCampaignCommitResult;
+    TestEqual(TEXT("Claim alone does not admit extraction"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::Rejected);
     if (!TestTrue(TEXT("Claiming world commits setup"), Session->CommitLaunch(*ShotgunRoute, Claim.RunId, Error)))
     {
         return false;
     }
-    TestFalse(TEXT("The wrong world cannot commit the reward"),
-        Session->TryCommitExtractedWeapon(*RifleRoute, Claim.RunId, ShotgunId, Error));
-    TestFalse(TEXT("The wrong run ID cannot commit the reward"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, FGuid::NewGuid(), ShotgunId, Error));
-    TestFalse(TEXT("A different weapon cannot be substituted for the mission reward"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, RifleId, Error));
+    TestEqual(TEXT("The wrong world cannot commit the reward"),
+        Session->TryCommitExtractedWeapon(*RifleRoute, Claim.RunId, ShotgunId, Error), FCommit::Rejected);
+    TestEqual(TEXT("The wrong run ID cannot commit the reward"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, FGuid::NewGuid(), ShotgunId, Error), FCommit::Rejected);
+    TestEqual(TEXT("A different weapon cannot be substituted for the mission reward"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, RifleId, Error), FCommit::Rejected);
     Profile->SetTestWriteFailure(true);
-    TestFalse(TEXT("An unsuccessful profile write leaves the reward pending"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error));
+    TestEqual(TEXT("An unsuccessful profile write leaves the reward pending"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::FailedUnchanged);
     TestFalse(TEXT("Failed extraction does not grant in-memory ownership"), Profile->GetUnlockedWeaponIds().Contains(ShotgunId));
     Profile->SetTestWriteFailure(false);
-    TestTrue(TEXT("Retry commits the reward"), Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error));
+    Profile->SetTestReadbackUnavailable(true);
+    TestEqual(TEXT("Unavailable read-back keeps extraction uncertain"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::Uncertain);
+    TestFalse(TEXT("Uncertain extraction cannot return to Camp"), Session->CanReturn(*ShotgunRoute));
+    TestFalse(TEXT("Uncertain extraction does not publish ownership"), Profile->GetUnlockedWeaponIds().Contains(ShotgunId));
+    Profile->SetTestReadbackUnavailable(false);
+    Profile->SetTestWriteFailure(true);
+    TestEqual(TEXT("Retry adopts the already-written reward even when another write cannot run"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::Applied);
     TestTrue(TEXT("Only the committed reward becomes owned"),
         Profile->GetUnlockedWeaponIds().Contains(ShotgunId) && !Profile->GetUnlockedWeaponIds().Contains(RifleId));
     TestTrue(TEXT("Extraction preserves the confirmed pistol slot"),
         Profile->GetConfirmedLoadout().Slot1 == TEXT("Pistol") && Profile->GetConfirmedLoadout().Slot2.IsNone());
-    Profile->SetTestWriteFailure(true);
-    TestTrue(TEXT("Repeated commit acknowledges the same unlock without writing again"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error));
+    TestEqual(TEXT("Repeated commit acknowledges the same unlock without writing again"),
+        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::AlreadyApplied);
     Profile->SetTestWriteFailure(false);
 
     Session->SetNextDispatchForTest([](UWorld&, const TSoftObjectPtr<UWorld>&, const FString&) { return false; });

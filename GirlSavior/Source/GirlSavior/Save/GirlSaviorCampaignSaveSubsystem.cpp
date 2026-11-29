@@ -1,0 +1,836 @@
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
+
+#include "Camp/GirlSaviorCampDefinition.h"
+#include "Containers/StaticArray.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Save/GirlSaviorCampaignSaveCodec.h"
+
+#define LOCTEXT_NAMESPACE "GirlSaviorCampaignSave"
+DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorCampaignSave, Log, All);
+
+namespace
+{
+using GirlSavior::CampaignStorage::EBankStatus;
+using GirlSavior::CampaignStorage::FBank;
+using FLoadStatus = EGirlSaviorCampaignLoadStatus;
+using FCommitResult = EGirlSaviorCampaignCommitResult;
+
+const FName StarterWeaponId(TEXT("Pistol"));
+constexpr int32 BankCount = 2;
+
+struct FBankSelection
+{
+    FLoadStatus Status;
+    int32 SlotIndex = INDEX_NONE;
+};
+
+struct FRecoveryCandidate
+{
+    FGirlSaviorCampaignRecoveryOffer Offer;
+    TArray<uint8> VerifiedBytes;
+};
+
+enum class ECampaignWriteKind : uint8
+{
+    LegacyImport,
+    WeaponLoadout,
+    ExpeditionSettlement
+};
+
+struct FPendingCampaignWrite
+{
+    FBank Candidate;
+    FBank PreviousTarget;
+    int32 TargetIndex;
+    ECampaignWriteKind Kind;
+    bool bWriteAttempted = false;
+    bool bOutcomeUncertain = false;
+};
+
+bool EqualExpeditionSettlements(const FGirlSaviorExpeditionReceipt& Left, const FGirlSaviorExpeditionReceipt& Right)
+{
+    return Left.RunId == Right.RunId && Left.MissionId == Right.MissionId && Left.Outcome == Right.Outcome
+        && Left.ExtractedWeaponId == Right.ExtractedWeaponId
+        && Left.ResourceCredits.OrderIndependentCompareEqual(Right.ResourceCredits);
+}
+
+bool EqualLoadouts(const FGirlSaviorWeaponLoadout& Left, const FGirlSaviorWeaponLoadout& Right)
+{
+    return Left.Slot1 == Right.Slot1 && Left.Slot2 == Right.Slot2 && Left.Slot3 == Right.Slot3;
+}
+
+bool MatchesBank(const FGirlSaviorSlotRead& Slot, const FBank& Bank)
+{
+    if (Bank.Status == EBankStatus::Missing)
+    {
+        return Slot.Status == EGirlSaviorSlotReadStatus::Missing;
+    }
+    return Slot.Status == EGirlSaviorSlotReadStatus::Present && Bank.Bytes == Slot.Bytes;
+}
+
+FBankSelection SelectBank(const TStaticArray<FBank, BankCount>& Banks, bool bLegacy)
+{
+    const FBank& A = Banks[0];
+    const FBank& B = Banks[1];
+    if (A.Status == EBankStatus::FutureSchema || B.Status == EBankStatus::FutureSchema)
+    {
+        return {FLoadStatus::FutureSchema};
+    }
+    if (A.Status == EBankStatus::Unavailable || B.Status == EBankStatus::Unavailable)
+    {
+        return {FLoadStatus::Unavailable};
+    }
+    if (A.Status == EBankStatus::Valid && B.Status == EBankStatus::Valid)
+    {
+        if (!bLegacy && (A.CampaignId != B.CampaignId || (A.Generation == B.Generation && A.Bytes != B.Bytes)))
+        {
+            return {FLoadStatus::Conflict};
+        }
+        return {FLoadStatus::Ready, A.Generation >= B.Generation ? 0 : 1};
+    }
+    for (int32 Index = 0; Index < BankCount; ++Index)
+    {
+        if (Banks[Index].Status == EBankStatus::Valid)
+        {
+            return {Banks[1 - Index].Status == EBankStatus::Damaged
+                ? FLoadStatus::RecoveryRequired : FLoadStatus::Ready, Index};
+        }
+    }
+    if (A.Status == EBankStatus::Damaged || B.Status == EBankStatus::Damaged)
+    {
+        return {FLoadStatus::Damaged};
+    }
+    return {FLoadStatus::Ready};
+}
+
+FText DescribeLoadStatus(FLoadStatus Status)
+{
+    switch (Status)
+    {
+    case FLoadStatus::RecoveryRequired:
+        return LOCTEXT("RecoveryRequired", "Одна запись повреждена. Можно восстановить предыдущую исправную запись.");
+    case FLoadStatus::Damaged:
+        return LOCTEXT("Damaged", "Не удалось прочитать сохранение кампании. Исходные файлы оставлены для восстановления.");
+    case FLoadStatus::Conflict:
+        return LOCTEXT("ConflictingBanks", "Две записи кампании противоречат друг другу. Исходные файлы оставлены для восстановления.");
+    case FLoadStatus::FutureSchema:
+        return LOCTEXT("FutureSchema", "Сохранение создано в более новой версии игры.");
+    case FLoadStatus::Unavailable:
+        return LOCTEXT("Unavailable", "Нет доступа к сохранению кампании. Проверьте доступ к файлам и повторите попытку.");
+    default:
+        return FText::GetEmpty();
+    }
+}
+
+bool HasValidWeaponRow(const UDataTable& Table, FName WeaponId)
+{
+    if (Table.GetRowStruct() != FGirlSaviorWeaponRow::StaticStruct())
+    {
+        return false;
+    }
+    const auto* Row = Table.FindRow<FGirlSaviorWeaponRow>(WeaponId, TEXT("CampaignSave"), false);
+    FText RowError;
+    return Row && Row->Validate(RowError);
+}
+
+bool ValidateExpeditionRewards(const UDataTable& WeaponTable, const FGirlSaviorExpeditionReceipt& Settlement,
+    const TSet<FName>& KnownResourceIds, FText& OutError)
+{
+    if (!Settlement.ExtractedWeaponId.IsNone()
+        && (Settlement.Outcome != EGirlSaviorExpeditionOutcome::Extracted
+            || !HasValidWeaponRow(WeaponTable, Settlement.ExtractedWeaponId)))
+    {
+        OutError = LOCTEXT("InvalidExtractedWeapon", "Награда вылазки недоступна в каталоге оружия.");
+        return false;
+    }
+    for (const auto& Credit : Settlement.ResourceCredits)
+    {
+        if (Credit.Key.IsNone() || !KnownResourceIds.Contains(Credit.Key) || Credit.Value <= 0)
+        {
+            OutError = LOCTEXT("InvalidExpeditionCredit", "В итогах вылазки указан неизвестный ресурс или неверное количество.");
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ValidateCampaignWeaponContent(const UDataTable& Table, const FGirlSaviorCampaignState& State, FText& OutError)
+{
+    if (!HasValidWeaponRow(Table, StarterWeaponId))
+    {
+        OutError = LOCTEXT("MissingStarterWeapon", "В каталоге оружия нет пригодной записи для стартового пистолета.");
+        return false;
+    }
+    TArray<FGirlSaviorResolvedWeaponSlot> ResolvedSlots;
+    return ResolveWeaponLoadout(Table, State.ConfirmedLoadout, ResolvedSlots, OutError);
+}
+
+void NormalizeLegacyWeapons(const UDataTable& Table, FGirlSaviorCampaignState& State)
+{
+    TSet<FName> OwnedWeapons;
+    State.UnlockedWeaponIds.RemoveAll([&OwnedWeapons](FName Id)
+    {
+        if (Id.IsNone() || OwnedWeapons.Contains(Id))
+        {
+            return true;
+        }
+        OwnedWeapons.Add(Id);
+        return false;
+    });
+    State.UnlockedWeaponIds.AddUnique(StarterWeaponId);
+
+    TSet<FName> EquippedWeapons;
+    FName* Slots[] = { &State.ConfirmedLoadout.Slot1, &State.ConfirmedLoadout.Slot2, &State.ConfirmedLoadout.Slot3 };
+    for (FName* Slot : Slots)
+    {
+        if (Slot->IsNone() || EquippedWeapons.Contains(*Slot) || !State.UnlockedWeaponIds.Contains(*Slot)
+            || !HasValidWeaponRow(Table, *Slot))
+        {
+            *Slot = NAME_None;
+            continue;
+        }
+        EquippedWeapons.Add(*Slot);
+    }
+    if (EquippedWeapons.IsEmpty())
+    {
+        State.ConfirmedLoadout.Slot1 = StarterWeaponId;
+    }
+}
+
+FText DescribeCommitFailure(FCommitResult Result)
+{
+    if (Result == FCommitResult::FailedUnchanged)
+    {
+        return LOCTEXT("WriteFailed", "Не удалось записать кампанию. Предыдущая запись сохранена. Попробуйте ещё раз.");
+    }
+    return LOCTEXT("WriteUncertain", "Не удалось проверить результат записи кампании. Проверьте доступ к файлам и повторите попытку.");
+}
+}
+
+struct FGirlSaviorCampaignStorageState
+{
+    TUniquePtr<IGirlSaviorCampaignSlotStorage> Storage;
+    FString CampaignPrefix = TEXT("Campaign");
+    FString LegacyPrefix = TEXT("WeaponProfile");
+    bool bPlaytestProfile = false;
+    bool bAllowLegacyImport = true;
+    int32 ActiveSlotIndex = INDEX_NONE;
+    TOptional<FBank> Committed;
+    TOptional<FRecoveryCandidate> Recovery;
+    TOptional<FPendingCampaignWrite> Pending;
+#if !UE_BUILD_SHIPPING
+    bool bResetOnSessionEnd = false;
+#endif
+
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT || WITH_DEV_AUTOMATION_TESTS
+    void UseTestNamespace(const FGuid& Namespace)
+    {
+        const FString Suffix = Namespace.ToString(EGuidFormats::Digits);
+        CampaignPrefix = TEXT("CampaignTest_") + Suffix;
+        LegacyPrefix = TEXT("WeaponProfileTest_") + Suffix;
+    }
+#endif
+
+    bool EnsureStorage(UGameInstance* GameInstance, FText& OutError)
+    {
+        if (Storage)
+        {
+            return true;
+        }
+#if !UE_BUILD_SHIPPING
+        bPlaytestProfile = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWeaponPlaytest"));
+#endif
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+        FString TestNamespace;
+        if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorWeaponTestProfile="), TestNamespace))
+        {
+            FGuid Namespace;
+            if (!FGuid::ParseExact(TestNamespace, EGuidFormats::Digits, Namespace) || !Namespace.IsValid())
+            {
+                OutError = LOCTEXT("InvalidTestNamespace", "Неверный идентификатор тестового сохранения.");
+                return false;
+            }
+            UseTestNamespace(Namespace);
+            Storage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, OutError, LegacyPrefix);
+            return Storage.IsValid();
+        }
+        if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWeaponTestProfile")))
+        {
+            OutError = LOCTEXT("InvalidTestNamespace", "Неверный идентификатор тестового сохранения.");
+            return false;
+        }
+#endif
+        const FWorldContext* Context = GameInstance ? GameInstance->GetWorldContext() : nullptr;
+        if (Context && Context->WorldType == EWorldType::PIE)
+        {
+            bAllowLegacyImport = false;
+            CampaignPrefix = bPlaytestProfile ? TEXT("CampaignPIEPlaytest") : TEXT("CampaignPIE");
+            if (Context->PIEInstance > 0)
+            {
+                CampaignPrefix += FString::Printf(TEXT("_%d"), Context->PIEInstance);
+            }
+            Storage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, OutError);
+            return Storage.IsValid();
+        }
+        if (bPlaytestProfile)
+        {
+            CampaignPrefix = TEXT("CampaignPlaytest");
+            LegacyPrefix = TEXT("WeaponPlaytest");
+        }
+        Storage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, OutError, LegacyPrefix);
+        return Storage.IsValid();
+    }
+
+    FString GetSlotName(bool bLegacy, int32 Index) const
+    {
+        return (bLegacy ? LegacyPrefix : CampaignPrefix) + (Index == 0 ? TEXT("_A") : TEXT("_B"));
+    }
+
+#if !UE_BUILD_SHIPPING
+    bool DeleteProgressForReset()
+    {
+        // Clear the legacy source first so a reset cannot import it on the next launch.
+        if (bAllowLegacyImport)
+        {
+            for (int32 Index = 0; Index < BankCount; ++Index)
+            {
+                if (!Storage->DeleteForReset(GetSlotName(true, Index)))
+                {
+                    return false;
+                }
+            }
+        }
+        const int32 LastIndex = ActiveSlotIndex == 1 ? 1 : 0;
+        return Storage->DeleteForReset(GetSlotName(false, 1 - LastIndex))
+            && Storage->DeleteForReset(GetSlotName(false, LastIndex));
+    }
+#endif
+
+    TStaticArray<FBank, BankCount> ReadBanks(bool bLegacy) const
+    {
+        TStaticArray<FBank, BankCount> Banks;
+        for (int32 Index = 0; Index < BankCount; ++Index)
+        {
+            FGirlSaviorSlotRead Slot = Storage->Read(GetSlotName(bLegacy, Index));
+            Banks[Index] = bLegacy ? GirlSavior::CampaignStorage::DecodeLegacyBank(MoveTemp(Slot))
+                : GirlSavior::CampaignStorage::DecodeCampaignBank(MoveTemp(Slot));
+        }
+        return Banks;
+    }
+
+    void Publish(FBank Bank, int32 BankIndex)
+    {
+        Committed.Emplace(MoveTemp(Bank));
+        ActiveSlotIndex = BankIndex;
+        Recovery.Reset();
+        Pending.Reset();
+    }
+
+    FCommitResult ReconcilePendingWrite()
+    {
+        Pending->bOutcomeUncertain = true;
+        const int32 TargetIndex = Pending->TargetIndex;
+        const FGirlSaviorSlotRead Base = Storage->Read(GetSlotName(false, 1 - TargetIndex));
+        const bool bBaseIsUnchanged = Committed.IsSet() ? MatchesBank(Base, *Committed)
+            : Base.Status == EGirlSaviorSlotReadStatus::Missing;
+        if (!bBaseIsUnchanged)
+        {
+            return FCommitResult::Uncertain;
+        }
+
+        FGirlSaviorSlotRead Target = Storage->Read(GetSlotName(false, TargetIndex));
+        if (MatchesBank(Target, Pending->Candidate))
+        {
+            Publish(MoveTemp(Pending->Candidate), TargetIndex);
+            return FCommitResult::Applied;
+        }
+        if (MatchesBank(Target, Pending->PreviousTarget) || Target.Status == EGirlSaviorSlotReadStatus::Missing
+            || GirlSavior::CampaignStorage::DecodeCampaignBank(MoveTemp(Target)).Status == EBankStatus::Damaged)
+        {
+            Pending->bOutcomeUncertain = false;
+            return FCommitResult::FailedUnchanged;
+        }
+        return FCommitResult::Uncertain;
+    }
+
+    FCommitResult WritePendingCandidate(const UDataTable* RetryTable, FText& OutError,
+        const TSet<FName>& RetryResourceIds = {})
+    {
+        if (Pending->bWriteAttempted)
+        {
+            const FCommitResult Reconciled = ReconcilePendingWrite();
+            if (Reconciled != FCommitResult::FailedUnchanged)
+            {
+                OutError = Reconciled == FCommitResult::Applied ? FText::GetEmpty() : DescribeCommitFailure(Reconciled);
+                return Reconciled;
+            }
+            check(RetryTable);
+            if (!ValidateCampaignWeaponContent(*RetryTable, Pending->Candidate.State, OutError))
+            {
+                return FCommitResult::Rejected;
+            }
+            if (Pending->Kind == ECampaignWriteKind::ExpeditionSettlement
+                && !ValidateExpeditionRewards(*RetryTable, Pending->Candidate.State.ExpeditionReceipts.Last(),
+                    RetryResourceIds, OutError))
+            {
+                return FCommitResult::Rejected;
+            }
+        }
+        Pending->bWriteAttempted = true;
+        // Even a failed backend write may have installed the full record. The bytes decide the outcome.
+        Storage->Write(GetSlotName(false, Pending->TargetIndex), Pending->Candidate.Bytes);
+        const FCommitResult Result = ReconcilePendingWrite();
+        OutError = Result == FCommitResult::Applied ? FText::GetEmpty() : DescribeCommitFailure(Result);
+        return Result;
+    }
+
+    // An exact retry owns the prior result. A different command can proceed only from a verified unchanged base.
+    TOptional<FCommitResult> ResolvePendingForCommand(const UDataTable& WeaponTable, bool bIsExactRetry, FText& OutError,
+        const TSet<FName>& RetryResourceIds = {})
+    {
+        if (bIsExactRetry)
+        {
+            return WritePendingCandidate(&WeaponTable, OutError, RetryResourceIds);
+        }
+        const FCommitResult Result = ReconcilePendingWrite();
+        if (Result == FCommitResult::FailedUnchanged)
+        {
+            Pending.Reset();
+            return {};
+        }
+        if (Result == FCommitResult::Applied)
+        {
+            OutError = LOCTEXT("PreviousCommitApplied", "Предыдущая запись завершилась. Повторите действие с обновлёнными данными кампании.");
+            return FCommitResult::Rejected;
+        }
+        OutError = DescribeCommitFailure(Result);
+        return Result;
+    }
+
+    FCommitResult BeginCommit(FBank Candidate, ECampaignWriteKind Kind, FText& OutError)
+    {
+        const int32 TargetIndex = ActiveSlotIndex == 0 ? 1 : 0;
+        const FGirlSaviorSlotRead Base = Storage->Read(GetSlotName(false, 1 - TargetIndex));
+        FBank Target = GirlSavior::CampaignStorage::DecodeCampaignBank(Storage->Read(GetSlotName(false, TargetIndex)));
+        const int64 BaseGeneration = Committed.IsSet() ? Committed->Generation : 0;
+        const bool bBaseIsUnchanged = Committed.IsSet() ? MatchesBank(Base, *Committed)
+            : Base.Status == EGirlSaviorSlotReadStatus::Missing;
+        const bool bKnownOlderTarget = BaseGeneration > 0 && Target.Status == EBankStatus::Valid
+            && Target.CampaignId == Candidate.CampaignId
+            && (Target.Generation < BaseGeneration || Target.Bytes == Committed->Bytes);
+        const bool bSafeTarget = Target.Status == EBankStatus::Missing || bKnownOlderTarget
+            || (BaseGeneration > 0 && Target.Status == EBankStatus::Damaged);
+        if (!bBaseIsUnchanged || !bSafeTarget)
+        {
+            OutError = DescribeCommitFailure(FCommitResult::Uncertain);
+            return FCommitResult::Uncertain;
+        }
+        if (BaseGeneration == MAX_int64)
+        {
+            OutError = LOCTEXT("GenerationLimit", "Достигнут предел версий сохранения кампании.");
+            return FCommitResult::Rejected;
+        }
+        Candidate.Generation = BaseGeneration + 1;
+        if (!GirlSavior::CampaignStorage::EncodeCampaignBank(Candidate))
+        {
+            OutError = LOCTEXT("EncodeFailed", "Не удалось подготовить запись кампании.");
+            return FCommitResult::FailedUnchanged;
+        }
+        Pending.Emplace(FPendingCampaignWrite{MoveTemp(Candidate), MoveTemp(Target), TargetIndex, Kind});
+        return WritePendingCandidate(nullptr, OutError);
+    }
+
+    FLoadStatus Load(const UDataTable& Table, FText& OutError);
+    FLoadStatus ApplySelection(const UDataTable& Table, FBank Bank, FBankSelection Selection, bool bLegacy,
+        FText& OutError);
+};
+
+FLoadStatus FGirlSaviorCampaignStorageState::ApplySelection(const UDataTable& Table, FBank Bank,
+    FBankSelection Selection, bool bLegacy, FText& OutError)
+{
+    if (bLegacy)
+    {
+        NormalizeLegacyWeapons(Table, Bank.State);
+    }
+    if (!ValidateCampaignWeaponContent(Table, Bank.State, OutError))
+    {
+        Recovery.Reset();
+        return FLoadStatus::ContentError;
+    }
+    if (Selection.Status == FLoadStatus::RecoveryRequired)
+    {
+        const auto Source = bLegacy ? EGirlSaviorRecoverySource::LegacyWeaponProfile : EGirlSaviorRecoverySource::Campaign;
+        if (!Recovery.IsSet() || Recovery->Offer.Source != Source || Recovery->Offer.SlotIndex != Selection.SlotIndex
+            || Recovery->VerifiedBytes != Bank.Bytes)
+        {
+            Recovery.Emplace(FRecoveryCandidate{
+                {FGuid::NewGuid(), Source, Bank.CampaignId, Selection.SlotIndex, Bank.Generation}, MoveTemp(Bank.Bytes)});
+        }
+        OutError = DescribeLoadStatus(Selection.Status);
+        return Selection.Status;
+    }
+    if (bLegacy)
+    {
+        Recovery.Reset();
+        FBank Imported;
+        Imported.CampaignId = FGuid::NewGuid();
+        Imported.State = MoveTemp(Bank.State);
+        return BeginCommit(MoveTemp(Imported), ECampaignWriteKind::LegacyImport, OutError) == FCommitResult::Applied
+            ? FLoadStatus::Ready : FLoadStatus::Unavailable;
+    }
+    Publish(MoveTemp(Bank), Selection.SlotIndex);
+    OutError = FText::GetEmpty();
+    return FLoadStatus::Ready;
+}
+
+FLoadStatus FGirlSaviorCampaignStorageState::Load(const UDataTable& Table, FText& OutError)
+{
+    if (Committed.IsSet())
+    {
+        OutError = FText::GetEmpty();
+        return FLoadStatus::Ready;
+    }
+    if (Pending.IsSet())
+    {
+        if (!ValidateCampaignWeaponContent(Table, Pending->Candidate.State, OutError))
+        {
+            return FLoadStatus::ContentError;
+        }
+        const FCommitResult Result = WritePendingCandidate(&Table, OutError);
+        if (Result == FCommitResult::Rejected)
+        {
+            return FLoadStatus::ContentError;
+        }
+        return Result == FCommitResult::Applied ? FLoadStatus::Ready : FLoadStatus::Unavailable;
+    }
+
+    for (const bool bLegacy : {false, true})
+    {
+        if (bLegacy && !bAllowLegacyImport)
+        {
+            break;
+        }
+        auto Banks = ReadBanks(bLegacy);
+        const FBankSelection Selection = SelectBank(Banks, bLegacy);
+        if (Selection.SlotIndex != INDEX_NONE)
+        {
+            return ApplySelection(Table, MoveTemp(Banks[Selection.SlotIndex]), Selection, bLegacy, OutError);
+        }
+        if (Selection.Status != FLoadStatus::Ready)
+        {
+            Recovery.Reset();
+            OutError = DescribeLoadStatus(Selection.Status);
+            return Selection.Status;
+        }
+    }
+
+    FBank Fresh;
+    Fresh.CampaignId = FGuid::NewGuid();
+    if (bPlaytestProfile)
+    {
+        Fresh.State.UnlockedWeaponIds.Append({FName(TEXT("Shotgun")), FName(TEXT("AssaultRifle"))});
+    }
+    return ApplySelection(Table, MoveTemp(Fresh), {FLoadStatus::Ready}, false, OutError);
+}
+
+void FGirlSaviorCampaignStorageStateDeleter::operator()(FGirlSaviorCampaignStorageState* State) const
+{
+    delete State;
+}
+
+UGirlSaviorCampaignSaveSubsystem::UGirlSaviorCampaignSaveSubsystem() = default;
+UGirlSaviorCampaignSaveSubsystem::~UGirlSaviorCampaignSaveSubsystem() = default;
+
+void UGirlSaviorCampaignSaveSubsystem::Deinitialize()
+{
+#if !UE_BUILD_SHIPPING
+    if (StorageState && StorageState->bResetOnSessionEnd)
+    {
+        if (StorageState->DeleteProgressForReset())
+        {
+            UE_LOG(LogGirlSaviorCampaignSave, Display, TEXT("Deferred campaign reset completed for %s."),
+                *StorageState->CampaignPrefix);
+        }
+        else
+        {
+            UE_LOG(LogGirlSaviorCampaignSave, Error, TEXT("Deferred campaign reset could not clear all banks for %s."),
+                *StorageState->CampaignPrefix);
+        }
+    }
+#endif
+    StorageState.Reset();
+    Super::Deinitialize();
+}
+
+#if !UE_BUILD_SHIPPING
+bool UGirlSaviorCampaignSaveSubsystem::RequestResetOnSessionEnd(FText& OutError)
+{
+    check(IsInGameThread());
+    if (!StorageState)
+    {
+        StorageState.Reset(new FGirlSaviorCampaignStorageState);
+    }
+    if (!StorageState->EnsureStorage(GetGameInstance(), OutError))
+    {
+        return false;
+    }
+    StorageState->bResetOnSessionEnd = true;
+    OutError = FText::GetEmpty();
+    return true;
+}
+#endif
+
+FLoadStatus UGirlSaviorCampaignSaveSubsystem::EnsureCampaignLoaded(const UGirlSaviorCampDefinition& Camp, FText& OutError)
+{
+    if (!Camp.WeaponTable)
+    {
+        if (StorageState)
+        {
+            StorageState->Recovery.Reset();
+        }
+        OutError = LOCTEXT("MissingWeaponTable", "Для лагеря не назначена таблица оружия.");
+        return FLoadStatus::ContentError;
+    }
+    return EnsureCampaignLoaded(*Camp.WeaponTable, OutError);
+}
+
+FLoadStatus UGirlSaviorCampaignSaveSubsystem::EnsureCampaignLoaded(const UDataTable& WeaponTable, FText& OutError)
+{
+    check(IsInGameThread());
+    if (!StorageState)
+    {
+        StorageState.Reset(new FGirlSaviorCampaignStorageState);
+    }
+    return StorageState->EnsureStorage(GetGameInstance(), OutError)
+        ? StorageState->Load(WeaponTable, OutError) : FLoadStatus::Unavailable;
+}
+
+bool UGirlSaviorCampaignSaveSubsystem::ConfirmCampaignRecovery(const UDataTable& WeaponTable,
+    const FGirlSaviorCampaignRecoveryOffer& ExpectedOffer, FText& OutError)
+{
+    check(IsInGameThread());
+    if (!StorageState || !StorageState->Recovery.IsSet()
+        || StorageState->Recovery->Offer.OfferId != ExpectedOffer.OfferId)
+    {
+        OutError = LOCTEXT("NoRecoveryOffer", "Нет записи, которую можно восстановить.");
+        return false;
+    }
+    const FRecoveryCandidate Offer = *StorageState->Recovery;
+    StorageState->Recovery.Reset();
+
+    const bool bLegacy = Offer.Offer.Source == EGirlSaviorRecoverySource::LegacyWeaponProfile;
+    auto Banks = StorageState->ReadBanks(false);
+    if (bLegacy && Banks[0].Status == EBankStatus::Missing && Banks[1].Status == EBankStatus::Missing)
+    {
+        Banks = StorageState->ReadBanks(true);
+    }
+    else if (bLegacy)
+    {
+        OutError = LOCTEXT("CampaignAppeared", "Записи кампании изменились. Повторите загрузку.");
+        return false;
+    }
+
+    FBankSelection Selection = SelectBank(Banks, bLegacy);
+    if (Selection.Status != FLoadStatus::RecoveryRequired || Selection.SlotIndex != Offer.Offer.SlotIndex
+        || Banks[Selection.SlotIndex].Bytes != Offer.VerifiedBytes)
+    {
+        OutError = LOCTEXT("RecoveryChanged", "Записи изменились после предложения восстановления. Повторите загрузку.");
+        return false;
+    }
+    Selection.Status = FLoadStatus::Ready;
+    return StorageState->ApplySelection(WeaponTable, MoveTemp(Banks[Selection.SlotIndex]), Selection, bLegacy, OutError)
+        == FLoadStatus::Ready;
+}
+
+const FGirlSaviorCampaignRecoveryOffer* UGirlSaviorCampaignSaveSubsystem::GetRecoveryOffer() const
+{
+    return StorageState && StorageState->Recovery.IsSet() ? &StorageState->Recovery->Offer : nullptr;
+}
+
+const FGirlSaviorCampaignState* UGirlSaviorCampaignSaveSubsystem::GetCommittedCampaignState() const
+{
+    return StorageState && StorageState->Committed.IsSet() ? &StorageState->Committed->State : nullptr;
+}
+
+FGuid UGirlSaviorCampaignSaveSubsystem::GetCampaignId() const
+{
+    return GetCommittedCampaignState() ? StorageState->Committed->CampaignId : FGuid();
+}
+
+int64 UGirlSaviorCampaignSaveSubsystem::GetGeneration() const
+{
+    return GetCommittedCampaignState() ? StorageState->Committed->Generation : 0;
+}
+
+bool UGirlSaviorCampaignSaveSubsystem::HasUncertainWrite() const
+{
+    return StorageState && StorageState->Pending.IsSet() && StorageState->Pending->bOutcomeUncertain;
+}
+
+bool UGirlSaviorCampaignSaveSubsystem::VerifyPendingWrite(FText& OutError)
+{
+    check(IsInGameThread());
+    if (HasUncertainWrite())
+    {
+        const FCommitResult Result = StorageState->ReconcilePendingWrite();
+        if (Result == FCommitResult::Uncertain)
+        {
+            OutError = DescribeCommitFailure(Result);
+            return false;
+        }
+        if (Result == FCommitResult::FailedUnchanged)
+        {
+            StorageState->Pending.Reset();
+        }
+    }
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitWeaponLoadout(const UDataTable& WeaponTable,
+    FGuid ExpectedCampaignId, const FGirlSaviorWeaponLoadout& Draft, FText& OutError)
+{
+    check(IsInGameThread());
+    if (!GetCommittedCampaignState() || ExpectedCampaignId != GetCampaignId())
+    {
+        OutError = LOCTEXT("CampaignChanged", "Кампания не загружена или успела измениться.");
+        return FCommitResult::Rejected;
+    }
+
+    if (StorageState->Pending.IsSet())
+    {
+        const auto& Pending = *StorageState->Pending;
+        const bool bIsExactRetry = Pending.Kind == ECampaignWriteKind::WeaponLoadout
+            && EqualLoadouts(Draft, Pending.Candidate.State.ConfirmedLoadout);
+        if (const auto Result = StorageState->ResolvePendingForCommand(WeaponTable, bIsExactRetry, OutError); Result.IsSet())
+        {
+            return *Result;
+        }
+    }
+    if (EqualLoadouts(Draft, StorageState->Committed->State.ConfirmedLoadout))
+    {
+        OutError = FText::GetEmpty();
+        return FCommitResult::NoChange;
+    }
+
+    FBank Candidate;
+    Candidate.CampaignId = ExpectedCampaignId;
+    Candidate.State = StorageState->Committed->State;
+    Candidate.State.ConfirmedLoadout = Draft;
+    for (const FName WeaponId : {Draft.Slot1, Draft.Slot2, Draft.Slot3})
+    {
+        if (!WeaponId.IsNone() && !Candidate.State.UnlockedWeaponIds.Contains(WeaponId))
+        {
+            OutError = LOCTEXT("WeaponNotOwned", "Выбранное оружие ещё не открыто.");
+            return FCommitResult::Rejected;
+        }
+    }
+    return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
+        ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::WeaponLoadout, OutError) : FCommitResult::Rejected;
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExtractedWeapon(const UDataTable& WeaponTable,
+    FGuid ExpectedCampaignId, FGuid RunId, FName MissionId, FName WeaponId, FText& OutError)
+{
+    if (WeaponId.IsNone())
+    {
+        OutError = LOCTEXT("InvalidExtraction", "Не удалось определить вылазку или вынесенное оружие.");
+        return FCommitResult::Rejected;
+    }
+    FGirlSaviorExpeditionReceipt Settlement;
+    Settlement.RunId = RunId;
+    Settlement.MissionId = MissionId;
+    Settlement.ExtractedWeaponId = WeaponId;
+    return TryCommitExpeditionSettlement(WeaponTable, ExpectedCampaignId, Settlement, {}, OutError);
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionSettlement(const UDataTable& WeaponTable,
+    FGuid ExpectedCampaignId, const FGirlSaviorExpeditionReceipt& Settlement, const TSet<FName>& KnownResourceIds,
+    FText& OutError)
+{
+    check(IsInGameThread());
+    const auto* CommittedState = GetCommittedCampaignState();
+    if (!CommittedState || ExpectedCampaignId != GetCampaignId())
+    {
+        OutError = LOCTEXT("CampaignChanged", "Кампания не загружена или успела измениться.");
+        return FCommitResult::Rejected;
+    }
+    if (!Settlement.RunId.IsValid() || Settlement.MissionId.IsNone()
+        || (Settlement.Outcome != EGirlSaviorExpeditionOutcome::Extracted
+            && Settlement.Outcome != EGirlSaviorExpeditionOutcome::Defeated))
+    {
+        OutError = LOCTEXT("InvalidSettlement", "Не удалось определить вылазку или её исход.");
+        return FCommitResult::Rejected;
+    }
+
+    const auto* Receipt = CommittedState->ExpeditionReceipts.FindByPredicate([RunId = Settlement.RunId](const auto& Entry)
+    {
+        return Entry.RunId == RunId;
+    });
+    if (Receipt)
+    {
+        if (EqualExpeditionSettlements(*Receipt, Settlement))
+        {
+            OutError = FText::GetEmpty();
+            return FCommitResult::AlreadyApplied;
+        }
+        OutError = LOCTEXT("ConflictingExtraction", "Для этой вылазки уже сохранён другой результат.");
+        return FCommitResult::Rejected;
+    }
+
+    if (StorageState->Pending.IsSet())
+    {
+        const auto& Pending = *StorageState->Pending;
+        const auto* PendingReceipt = Pending.Kind == ECampaignWriteKind::ExpeditionSettlement
+            ? &Pending.Candidate.State.ExpeditionReceipts.Last() : nullptr;
+        const bool bIsExactRetry = PendingReceipt && EqualExpeditionSettlements(*PendingReceipt, Settlement);
+        if (const auto Result = StorageState->ResolvePendingForCommand(WeaponTable, bIsExactRetry, OutError,
+            KnownResourceIds); Result.IsSet())
+        {
+            return *Result;
+        }
+    }
+
+    if (!ValidateExpeditionRewards(WeaponTable, Settlement, KnownResourceIds, OutError))
+    {
+        return FCommitResult::Rejected;
+    }
+    FBank Candidate;
+    Candidate.CampaignId = ExpectedCampaignId;
+    Candidate.State = *CommittedState;
+    for (const auto& Credit : Settlement.ResourceCredits)
+    {
+        int32& WarehouseCount = Candidate.State.Warehouse.FindOrAdd(Credit.Key);
+        if (Credit.Value > MAX_int32 - WarehouseCount)
+        {
+            OutError = LOCTEXT("ExpeditionCreditOverflow", "Достигнут предел количества ресурса на складе.");
+            return FCommitResult::Rejected;
+        }
+        WarehouseCount += Credit.Value;
+    }
+    if (!Settlement.ExtractedWeaponId.IsNone())
+    {
+        Candidate.State.UnlockedWeaponIds.AddUnique(Settlement.ExtractedWeaponId);
+    }
+    Candidate.State.ExpeditionReceipts.Add(Settlement);
+    return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
+        ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::ExpeditionSettlement, OutError)
+        : FCommitResult::Rejected;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void UGirlSaviorCampaignSaveSubsystem::SetStorageForTests(TUniquePtr<IGirlSaviorCampaignSlotStorage> InStorage,
+    const FGuid& Namespace, bool bPlaytest)
+{
+    check(IsInGameThread() && !StorageState && InStorage && Namespace.IsValid());
+    StorageState.Reset(new FGirlSaviorCampaignStorageState);
+    StorageState->UseTestNamespace(Namespace);
+    StorageState->bPlaytestProfile = bPlaytest;
+    StorageState->Storage = MoveTemp(InStorage);
+}
+#endif
+
+#undef LOCTEXT_NAMESPACE

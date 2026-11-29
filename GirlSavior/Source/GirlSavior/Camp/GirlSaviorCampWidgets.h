@@ -32,7 +32,8 @@ UBorder* Border(UWidgetTree& Tree, const FMargin& Padding, const FLinearColor& C
 void MountModal(UWidgetTree& Tree, UWidget* Content);
 UBorder* MakePage(UWidgetTree& Tree, float Width, UVerticalBox*& Column);
 void StyleButton(UButton& Button, const FLinearColor& Color);
-UButton* ActionButton(UWidgetTree& Tree, FName Name, const FText& Label, bool bPrimary = false);
+UButton* ActionButton(UWidgetTree& Tree, FName Name, const FText& Label, bool bPrimary = false,
+    TObjectPtr<UTextBlock>* OutLabel = nullptr);
 UImage* AddImage(UWidgetTree& Tree, UHorizontalBox& Row, float Size);
 void AddActions(UWidgetTree& Tree, UVerticalBox& Column, UButton* Back, UButton* Forward);
 }
@@ -240,7 +241,7 @@ public:
     void Refresh(const UGirlSaviorCampDefinition& Catalog, const FText& SelectedMissionName,
         const FText& SelectedMissionDescription, TConstArrayView<FName> SelectedIds,
         bool bShowPreparation, bool bValidSelection, const FText& Status,
-        TConstArrayView<FText> WeaponSlotLabels, bool bEnableWeaponPage, bool bValidCatalog);
+        TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare);
     void RefreshExpeditionCards(TConstArrayView<FGirlSaviorExpeditionCardView> Views, FName SelectedMissionId);
     void FocusMissionSelection();
     void FocusAfterLaunchFailure();
@@ -357,6 +358,12 @@ private:
     TArray<TObjectPtr<UTextBlock>> WeaponSlotPreviews;
 
     UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> MissionWeaponActionLabel;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> PreparationWeaponActionLabel;
+
+    UPROPERTY(Transient)
     TArray<FGirlSaviorCampCardWidgets> CardWidgets;
 
     UPROPERTY(Transient)
@@ -370,6 +377,28 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UButton> LaunchButton;
+};
+
+UCLASS()
+class GIRLSAVIOR_API UGirlSaviorCampRecoveryWidget : public UGirlSaviorCampModalWidget
+{
+    GENERATED_BODY()
+
+public:
+    void ShowOffer(const FText& Status);
+
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+
+private:
+    UFUNCTION()
+    void RequestRecovery();
+
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> CancelButton;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> OfferStatus;
 };
 
 UCLASS(Blueprintable)

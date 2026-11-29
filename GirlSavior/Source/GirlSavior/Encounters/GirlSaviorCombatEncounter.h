@@ -22,6 +22,7 @@ class UGirlSaviorDamageReceiverComponent;
 class UGirlSaviorExpeditionSessionSubsystem;
 class UGirlSaviorFireComponent;
 class UGirlSaviorSupportRun;
+enum class EGirlSaviorExpeditionInteractionKind : uint8;
 struct FGirlSaviorWeaponShotCue;
 struct FGirlSaviorWaveEntrance;
 
@@ -32,7 +33,8 @@ enum class EGirlSaviorRunState : uint8
     Active,
     Succeeded,
     Defeated,
-    Recovery
+    Recovery,
+    ExtractionSavePending
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGirlSaviorCombatantEvent, AGirlSaviorEnemyCharacter*, Enemy);
@@ -131,6 +133,8 @@ public:
     FGuid GetCampRunId() const { return CampRunId; }
     AGirlSaviorExpeditionRoute* GetBoundExpeditionRoute() const;
     const FText& GetRecoveryMessage() const { return RecoveryMessage; }
+    const FText& GetExtractionSaveMessage() const { return ExtractionSaveMessage; }
+    bool RetryExtractionSave(FText& OutError);
     bool CanReturnToCamp() const;
     bool ReturnToCamp(FText& OutError);
     void NotifyHeroWeaponDamage(AActor* HitActor, const FGirlSaviorDamageResult& Result);
@@ -211,6 +215,8 @@ private:
     bool ProjectIntoView(const FVector& Point, FVector2D& Pixel, bool bRequireClearRay) const;
     void OnHeroDied(const FGirlSaviorDamageResult& Result);
     void ResolvePendingExtraction(AGirlSaviorCharacter& Pawn);
+    bool TryFinishWeaponSearch(TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind, FName WeaponId, FText& OutError);
+    void ReleaseExtractionPause();
     void CloseRun(EGirlSaviorRunState TerminalState);
     bool IsHeroProtected() const;
     bool RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room, bool bFixture, int64 GroupId);
@@ -256,6 +262,14 @@ private:
 
     EGirlSaviorRunState RunState = EGirlSaviorRunState::Waiting;
     double OutcomeVisibleAt = 0.0;
+    struct FPendingExtractionSave
+    {
+        TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind;
+        FName WeaponId;
+    };
+    TOptional<FPendingExtractionSave> PendingExtractionSave;
+    FText ExtractionSaveMessage;
+    bool bOwnsExtractionPause = false;
     int64 LastAttackId = 0;
     int64 DangerousAttackId = 0;
     TWeakObjectPtr<UObject> DangerousAttackHolder;

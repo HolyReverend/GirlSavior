@@ -9,6 +9,8 @@
 
 class UGirlSaviorCampDefinition;
 class UGirlSaviorWeaponProfileSubsystem;
+enum class EGirlSaviorCampaignCommitResult : uint8;
+enum class EGirlSaviorExpeditionOutcome : uint8;
 struct FGirlSaviorCampPreparation;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorTravelRequestFailed, UWorld&, const FText&);
@@ -37,7 +39,10 @@ public:
         FGirlSaviorExpeditionLaunch& OutLaunch, FText& OutError);
     bool CommitLaunch(UWorld& World, FGuid RunId, FText& OutError);
     bool IsExpeditionActive(const UWorld& World, FGuid RunId) const;
-    bool TryCommitExtractedWeapon(UWorld& World, FGuid RunId, FName WeaponId, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitExtractedWeapon(UWorld& World, FGuid RunId, FName WeaponId,
+        FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitWeaponSearchResult(UWorld& World, FGuid RunId,
+        EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId, FText& OutError);
     bool EnterRecovery(UWorld& World, FGuid RunId, const FText& Error);
     bool CanReturn(const UWorld& World) const;
     bool RequestReturn(UWorld& World, FText& OutError);
@@ -80,6 +85,8 @@ private:
     UPROPERTY(Transient)
     FGirlSaviorExpeditionLaunch Launch;
 
+    FGuid LaunchCampaignId;
+
     UPROPERTY(Transient)
     TArray<FName> LastConfirmedAbilityIds;
 
@@ -89,7 +96,7 @@ private:
     TWeakObjectPtr<UWorld> ExpeditionWorld;
     FTSTicker::FDelegateHandle TravelFailureTicker;
     bool bTravelFailed = false;
-    bool bRewardCommitted = false;
+    bool bTerminalWriteBlocksReturn = false;
 
 #if WITH_EDITOR
     FDispatchForTest NextDispatchForTest;

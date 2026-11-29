@@ -7,10 +7,12 @@
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Kismet/GameplayStatics.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionSession"
 
@@ -199,6 +201,11 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     {
         return false;
     }
+    if (Profile->HasUncertainWrite())
+    {
+        OutError = LOCTEXT("LoadoutWritePending", "Сначала проверьте сохранение набора оружия.");
+        return false;
+    }
 
     FGirlSaviorSupportOffer First;
     FGirlSaviorSupportOffer Second;
@@ -224,6 +231,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     }
 
     Launch.RunId = FGuid::NewGuid();
+    LaunchCampaignId = Profile->GetCampaignId();
     Launch.MissionId = SelectedExpedition.MissionId;
     Launch.AbilityIds = {First.Ability->AbilityId, Second.Ability->AbilityId};
     Launch.Abilities = {First.Ability, Second.Ability};
@@ -331,37 +339,57 @@ bool UGirlSaviorExpeditionSessionSubsystem::IsExpeditionActive(const UWorld& Wor
         && RunId.IsValid() && Launch.RunId == RunId;
 }
 
-bool UGirlSaviorExpeditionSessionSubsystem::TryCommitExtractedWeapon(UWorld& World, FGuid RunId, FName WeaponId, FText& OutError)
+EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommitExtractedWeapon(
+    UWorld& World, FGuid RunId, FName WeaponId, FText& OutError)
 {
-    if (!IsExpeditionActive(World, RunId) || Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::WeaponSearch
-        || WeaponId.IsNone() || WeaponId != Launch.MissionSpec.RewardWeaponId || !IsValid(Launch.WeaponTable))
+    if (WeaponId.IsNone())
     {
         OutError = LOCTEXT("ExtractionRejected", "Не удалось подтвердить награду вылазки.");
-        return false;
+        return EGirlSaviorCampaignCommitResult::Rejected;
     }
-    if (bRewardCommitted)
+    return TryCommitWeaponSearchResult(World, RunId, EGirlSaviorExpeditionOutcome::Extracted, WeaponId, OutError);
+}
+
+EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommitWeaponSearchResult(
+    UWorld& World, FGuid RunId, EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId, FText& OutError)
+{
+    using FResult = EGirlSaviorCampaignCommitResult;
+    const bool bDefeated = Outcome == EGirlSaviorExpeditionOutcome::Defeated;
+    if (!IsExpeditionActive(World, RunId) || Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::WeaponSearch
+        || !IsValid(Launch.WeaponTable) || (Outcome != EGirlSaviorExpeditionOutcome::Extracted && !bDefeated)
+        || (!ExtractedWeaponId.IsNone() && (bDefeated || ExtractedWeaponId != Launch.MissionSpec.RewardWeaponId)))
     {
-        OutError = FText::GetEmpty();
-        return true;
+        OutError = LOCTEXT("SettlementRejected", "Не удалось подтвердить итог вылазки.");
+        return FResult::Rejected;
     }
     auto* Profile = GetWeaponProfile();
     if (!Profile)
     {
         OutError = LOCTEXT("ProfileUnavailable", "Профиль оружия недоступен.");
-        return false;
+        if (bTerminalWriteBlocksReturn)
+        {
+            return FResult::Uncertain;
+        }
+        bTerminalWriteBlocksReturn = bDefeated;
+        return FResult::Rejected;
     }
-    if (!Profile->TryUnlockWeapon(*Launch.WeaponTable, WeaponId, OutError))
-    {
-        return false;
-    }
-    bRewardCommitted = true;
-    return true;
+    FGirlSaviorExpeditionReceipt Receipt;
+    Receipt.RunId = RunId;
+    Receipt.MissionId = Launch.MissionId;
+    Receipt.Outcome = Outcome;
+    Receipt.ExtractedWeaponId = ExtractedWeaponId;
+    const FResult Result = Profile->TryCommitExpeditionSettlement(*Launch.WeaponTable, LaunchCampaignId, Receipt, OutError);
+    const bool bCommitted = Result == FResult::Applied || Result == FResult::AlreadyApplied;
+    const bool bWriteUncertain = Result == FResult::Uncertain || (!bCommitted && Profile->HasUncertainWrite());
+    bTerminalWriteBlocksReturn = bWriteUncertain || (bDefeated && !bCommitted);
+    return bWriteUncertain ? FResult::Uncertain : Result;
 }
 
 // Recovery is available only to a world that received this session's trusted launch.
 bool UGirlSaviorExpeditionSessionSubsystem::EnterRecovery(UWorld& World, FGuid RunId, const FText& Error)
 {
-    if (!OwnsWorld(World) || ExpeditionWorld.Get() != &World || !RunId.IsValid() || Launch.RunId != RunId
+    if (bTerminalWriteBlocksReturn || !OwnsWorld(World) || ExpeditionWorld.Get() != &World
+        || !RunId.IsValid() || Launch.RunId != RunId
         || (Phase != EPhase::LaunchPending && Phase != EPhase::InExpedition && Phase != EPhase::Recovery))
     {
         return false;
@@ -377,7 +405,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::EnterRecovery(UWorld& World, FGuid R
 // The encounter owns outcome admission. The session separately checks who owns the active run.
 bool UGirlSaviorExpeditionSessionSubsystem::CanReturn(const UWorld& World) const
 {
-    return (Phase == EPhase::InExpedition || Phase == EPhase::Recovery) && ExpeditionWorld.Get() == &World && OwnsWorld(World);
+    return !bTerminalWriteBlocksReturn && (Phase == EPhase::InExpedition || Phase == EPhase::Recovery)
+        && ExpeditionWorld.Get() == &World && OwnsWorld(World);
 }
 
 // Schedule an absolute return so the Camp world cannot inherit the expedition URL's token.
@@ -469,10 +498,11 @@ void UGirlSaviorExpeditionSessionSubsystem::ClearRun()
     Phase = EPhase::Idle;
     PhaseBeforeReturn = EPhase::Idle;
     Launch = {};
+    LaunchCampaignId = {};
     OriginWorld.Reset();
     ExpeditionWorld.Reset();
     bTravelFailed = false;
-    bRewardCommitted = false;
+    bTerminalWriteBlocksReturn = false;
 }
 
 void UGirlSaviorExpeditionSessionSubsystem::RestorePhaseAfterFailedReturn()

@@ -6,6 +6,7 @@
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorCampWidgets.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
+#include "Components/Button.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/GameInstance.h"
@@ -362,31 +363,62 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
         const auto& VisitCatalog = *ActiveCatalog.Get();
         const auto* Session = GetExpeditionSession();
         Draft.Begin(VisitCatalog, Session ? Session->GetLastConfirmedAbilityIds() : TConstArrayView<FName>());
-        if (VisitCatalog.ExpeditionCatalog)
-        {
-            SelectInitialExpedition(VisitCatalog);
-        }
         InspectedMissionId = Draft.GetMissionId();
+        auto* Profile = GetWeaponProfile();
+        TryLoadWeaponProfile();
         RefreshPreparation();
-        Widget->FocusMissionSelection();
+        if (bWeaponProfileLoaded && !PendingWeaponLoadout.IsSet())
+        {
+            Widget->FocusMissionSelection();
+        }
+        else if (!Profile || bWeaponProfileLoaded || !PresentCampaignRecovery(*Profile, WeaponProfileLoadStatus))
+        {
+            Widget->FocusWeaponEntry(false);
+        }
     }
 }
 
-void AGirlSaviorCampPlayerController::SelectInitialExpedition(const UGirlSaviorCampDefinition& Catalog)
+bool AGirlSaviorCampPlayerController::TryLoadWeaponProfile()
+{
+    const auto* Catalog = ActiveCatalog.Get();
+    auto* Profile = GetWeaponProfile();
+    WeaponProfileLoadStatus = FText::GetEmpty();
+    const bool bWasLoaded = bWeaponProfileLoaded;
+    bWeaponProfileLoaded = Catalog && Catalog->WeaponTable && Profile
+        && Profile->EnsureLoaded(*Catalog->WeaponTable, WeaponProfileLoadStatus);
+    if (!bWeaponProfileLoaded && WeaponProfileLoadStatus.IsEmpty())
+    {
+        WeaponProfileLoadStatus = LOCTEXT("WeaponCatalogUnavailable", "Данные оружия недоступны.");
+    }
+    if (bWeaponProfileLoaded && !bWasLoaded && Catalog->ExpeditionCatalog)
+    {
+        SelectInitialExpedition(*Catalog, *Profile);
+    }
+    return bWeaponProfileLoaded;
+}
+
+void AGirlSaviorCampPlayerController::SelectInitialExpedition(const UGirlSaviorCampDefinition& Catalog,
+    const UGirlSaviorWeaponProfileSubsystem& Profile)
 {
     FText Error;
-    auto* Profile = GetWeaponProfile();
-    if (!Profile || !Catalog.WeaponTable || !Catalog.ValidateTablePrerequisites(Error)
-        || !Profile->EnsureLoaded(*Catalog.WeaponTable, Error))
+    if (PendingWeaponLoadout.IsSet() || !Catalog.ValidateTablePrerequisites(Error))
+    {
+        return;
+    }
+    FGirlSaviorExpeditionSpec Current;
+    if (ResolvePreparableExpedition(Current, Error))
     {
         return;
     }
     for (const FName MissionId : Catalog.GetListedMissionIds())
     {
         FGirlSaviorExpeditionSpec Spec;
-        if (Catalog.ResolveExpedition(MissionId, Spec, Error) && !Profile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
+        if (Catalog.ResolveExpedition(MissionId, Spec, Error) && !Profile.GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
         {
-            Draft.SelectMission(MissionId, Catalog, Error);
+            if (Draft.SelectMission(MissionId, Catalog, Error))
+            {
+                InspectedMissionId = MissionId;
+            }
             return;
         }
     }
@@ -485,10 +517,23 @@ void AGirlSaviorCampPlayerController::OpenWeaponLoadout()
     {
         return;
     }
-    FText Error;
-    if (!Catalog->WeaponTable || !Profile || !Profile->EnsureLoaded(*Catalog->WeaponTable, Error))
+    if (!Catalog->WeaponTable || !Profile)
     {
-        RefreshPreparation(Error.IsEmpty() ? LOCTEXT("WeaponCatalogUnavailable", "Данные оружия недоступны.") : Error);
+        RefreshPreparation(LOCTEXT("WeaponCatalogUnavailable", "Данные оружия недоступны."));
+        return;
+    }
+    if (!PendingWeaponLoadout.IsSet() && !TryLoadWeaponProfile())
+    {
+        if (!PresentCampaignRecovery(*Profile, WeaponProfileLoadStatus))
+        {
+            RefreshPreparation(WeaponProfileLoadStatus);
+        }
+        return;
+    }
+    FText VerificationError;
+    if (!PendingWeaponLoadout.IsSet() && Profile->HasUncertainWrite() && !Profile->VerifyPendingWrite(VerificationError))
+    {
+        RefreshPreparation(VerificationError);
         return;
     }
 
@@ -498,12 +543,19 @@ void AGirlSaviorCampPlayerController::OpenWeaponLoadout()
     const EGirlSaviorCampPage ReturnPage = Page;
     if (PresentModal(Widget, EGirlSaviorCampPage::Weapons))
     {
-        WeaponReturnPage = ReturnPage;
+        TableReturnPage = ReturnPage;
         TableWidget->SetVisibility(ESlateVisibility::Collapsed);
-        WeaponDraft = Profile->GetConfirmedLoadout();
+        WeaponDraft = PendingWeaponLoadout.IsSet() ? *PendingWeaponLoadout : Profile->GetConfirmedLoadout();
         SelectedWeapon = NAME_None;
         RefreshWeaponLoadout();
-        Widget->FocusInitialAction();
+        if (PendingWeaponLoadout.IsSet() && Widget->GetConfirmButton())
+        {
+            Widget->GetConfirmButton()->SetUserFocus(this);
+        }
+        else
+        {
+            Widget->FocusInitialAction();
+        }
     }
 }
 
@@ -512,7 +564,8 @@ void AGirlSaviorCampPlayerController::SelectWeaponCard(FName WeaponId)
 {
     const auto* Catalog = ActiveCatalog.Get();
     const auto* Profile = GetWeaponProfile();
-    if (Page != EGirlSaviorCampPage::Weapons || !Catalog || !Catalog->WeaponTable || !Profile || IsLaunchInProgress())
+    if (Page != EGirlSaviorCampPage::Weapons || PendingWeaponLoadout.IsSet()
+        || !Catalog || !Catalog->WeaponTable || !Profile || IsLaunchInProgress())
     {
         return;
     }
@@ -529,7 +582,7 @@ void AGirlSaviorCampPlayerController::SelectWeaponCard(FName WeaponId)
 // Move or swap an equipped weapon; a newly selected weapon replaces the destination.
 void AGirlSaviorCampPlayerController::PlaceSelectedWeapon(int32 SlotIndex)
 {
-    if (Page != EGirlSaviorCampPage::Weapons || SlotIndex < 0
+    if (Page != EGirlSaviorCampPage::Weapons || PendingWeaponLoadout.IsSet() || SlotIndex < 0
         || SlotIndex >= UE_ARRAY_COUNT(WeaponSlots) || SelectedWeapon.IsNone() || IsLaunchInProgress())
     {
         return;
@@ -556,7 +609,7 @@ void AGirlSaviorCampPlayerController::PlaceSelectedWeapon(int32 SlotIndex)
 // Allow temporary empty drafts; only confirmation requires an occupied slot.
 void AGirlSaviorCampPlayerController::RemoveWeapon(int32 SlotIndex)
 {
-    if (Page == EGirlSaviorCampPage::Weapons && SlotIndex >= 0
+    if (Page == EGirlSaviorCampPage::Weapons && !PendingWeaponLoadout.IsSet() && SlotIndex >= 0
         && SlotIndex < UE_ARRAY_COUNT(WeaponSlots) && !IsLaunchInProgress())
     {
         WeaponDraft.*WeaponSlots[SlotIndex] = NAME_None;
@@ -580,11 +633,34 @@ void AGirlSaviorCampPlayerController::ConfirmWeapons()
     FText Error;
     if (Profile->TryConfirmLoadout(*Catalog->WeaponTable, WeaponDraft, Error))
     {
+        PendingWeaponLoadout.Reset();
+        PendingWeaponWriteStatus = FText::GetEmpty();
         CloseWeaponLoadout();
     }
     else
     {
-        RefreshWeaponLoadout(Error.IsEmpty() ? LOCTEXT("WeaponConfirmFailed", "Не удалось сохранить набор оружия. Попробуйте ещё раз.") : Error);
+        const FText Failure = Error.IsEmpty()
+            ? LOCTEXT("WeaponConfirmFailed", "Не удалось сохранить набор оружия. Попробуйте ещё раз.") : Error;
+        if (Profile->HasUncertainWrite())
+        {
+            PendingWeaponLoadout = WeaponDraft;
+            PendingWeaponWriteStatus = FText::Format(
+                LOCTEXT("RetryUncertainWeaponWrite", "{0} Чтобы проверить этот набор снова, нажмите «Подтвердить»."),
+                Failure);
+        }
+        else
+        {
+            PendingWeaponLoadout.Reset();
+            PendingWeaponWriteStatus = FText::GetEmpty();
+        }
+        RefreshWeaponLoadout(Failure);
+        if (const auto* Widget = Cast<UGirlSaviorWeaponLoadoutWidget>(ModalWidget))
+        {
+            if (auto* Button = Widget->GetConfirmButton())
+            {
+                Button->SetUserFocus(this);
+            }
+        }
     }
 }
 
@@ -620,30 +696,108 @@ void AGirlSaviorCampPlayerController::RefreshWeaponLoadout(const FText& Status)
     TArray<FGirlSaviorResolvedWeaponSlot> Resolved;
     FText Error;
     const bool bEmpty = WeaponDraft.Slot1.IsNone() && WeaponDraft.Slot2.IsNone() && WeaponDraft.Slot3.IsNone();
-    const bool bCanConfirm = !bEmpty && Profile->ValidateLoadout(Table, WeaponDraft, Resolved, Error);
+    const bool bPendingWrite = PendingWeaponLoadout.IsSet();
+    const bool bCanConfirm = bPendingWrite || (!bEmpty && Profile->ValidateLoadout(Table, WeaponDraft, Resolved, Error));
     if (bEmpty)
     {
         Error = LOCTEXT("ChooseWeapon", "Добавьте хотя бы одно оружие.");
     }
+    const FText VisibleStatus = bPendingWrite ? PendingWeaponWriteStatus : (Status.IsEmpty() ? Error : Status);
     Widget->Refresh(Cards, BuildWeaponSlotLabels(&Table, &WeaponDraft), SlotIds, !SelectedWeapon.IsNone(),
-        bCanConfirm, Status.IsEmpty() ? Error : Status);
+        bCanConfirm, VisibleStatus);
+    if (bPendingWrite)
+    {
+        for (const auto& Card : Cards)
+        {
+            if (auto* Button = Widget->GetCardButton(Card.WeaponId))
+            {
+                Button->SetIsEnabled(false);
+            }
+        }
+        for (int32 Index = 0; Index < FGirlSaviorWeaponLoadout::SlotCount; ++Index)
+        {
+            if (auto* Button = Widget->GetSlotButton(Index))
+            {
+                Button->SetIsEnabled(false);
+            }
+            if (auto* Button = Widget->GetRemoveButton(Index))
+            {
+                Button->SetIsEnabled(false);
+            }
+        }
+    }
+}
+
+void AGirlSaviorCampPlayerController::CloseWeaponLoadout()
+{
+    WeaponDraft = {};
+    SelectedWeapon = NAME_None;
+    ReturnToTable(FText::GetEmpty());
+}
+
+bool AGirlSaviorCampPlayerController::PresentCampaignRecovery(const UGirlSaviorWeaponProfileSubsystem& Profile,
+    const FText& Status)
+{
+    const auto* Offer = Profile.GetRecoveryOffer();
+    if (!Offer || !TableWidget)
+    {
+        return false;
+    }
+    const FGirlSaviorCampaignRecoveryOffer OfferToPresent = *Offer;
+    const EGirlSaviorCampPage ReturnPage = Page;
+    auto* Widget = CreateWidget<UGirlSaviorCampRecoveryWidget>(this, UGirlSaviorCampRecoveryWidget::StaticClass());
+    if (!PresentModal(Widget, EGirlSaviorCampPage::CampaignRecovery))
+    {
+        return false;
+    }
+    PresentedRecoveryOffer = OfferToPresent;
+    TableReturnPage = ReturnPage;
+    TableWidget->SetVisibility(ESlateVisibility::Collapsed);
+    Widget->ShowOffer(Status.IsEmpty()
+        ? LOCTEXT("RecoveryOffer", "Одна запись повреждена. Восстановить предыдущую исправную запись?") : Status);
+    return true;
+}
+
+void AGirlSaviorCampPlayerController::ConfirmCampaignRecovery()
+{
+    const auto* Catalog = ActiveCatalog.Get();
+    auto* Profile = GetWeaponProfile();
+    if (Page != EGirlSaviorCampPage::CampaignRecovery || !PresentedRecoveryOffer.IsSet()
+        || !Catalog || !Catalog->WeaponTable || !Profile)
+    {
+        return;
+    }
+    const FGirlSaviorCampaignRecoveryOffer Offer = *PresentedRecoveryOffer;
+    FText Error;
+    bWeaponProfileLoaded = Profile->ConfirmRecovery(*Catalog->WeaponTable, Offer, Error);
+    WeaponProfileLoadStatus = bWeaponProfileLoaded ? FText::GetEmpty()
+        : (Error.IsEmpty() ? LOCTEXT("CampaignRecoveryFailed", "Не удалось восстановить сохранение. Повторите загрузку.") : Error);
+    if (bWeaponProfileLoaded && Catalog->ExpeditionCatalog)
+    {
+        SelectInitialExpedition(*Catalog, *Profile);
+    }
+    CloseCampaignRecovery(bWeaponProfileLoaded ? LOCTEXT("CampaignRecovered", "Сохранение восстановлено.") : WeaponProfileLoadStatus);
+}
+
+void AGirlSaviorCampPlayerController::CloseCampaignRecovery(const FText& Status)
+{
+    PresentedRecoveryOffer.Reset();
+    ReturnToTable(Status);
 }
 
 // Return to the exact view and action that opened the page.
-void AGirlSaviorCampPlayerController::CloseWeaponLoadout()
+void AGirlSaviorCampPlayerController::ReturnToTable(const FText& Status)
 {
     if (ModalWidget)
     {
         ModalWidget->RemoveFromParent();
     }
     ModalWidget = TableWidget;
-    Page = WeaponReturnPage;
-    WeaponDraft = {};
-    SelectedWeapon = NAME_None;
+    Page = TableReturnPage;
     if (TableWidget)
     {
         TableWidget->SetVisibility(ESlateVisibility::Visible);
-        RefreshPreparation();
+        RefreshPreparation(Status);
         FInputModeUIOnly InputMode;
         InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
         InputMode.SetWidgetToFocus(TableWidget->TakeWidget());
@@ -656,7 +810,7 @@ void AGirlSaviorCampPlayerController::CloseWeaponLoadout()
 void AGirlSaviorCampPlayerController::OpenPreparationPage()
 {
     const auto* Catalog = ActiveCatalog.Get();
-    if (Page == EGirlSaviorCampPage::Missions && Catalog && ModalWidget && !IsLaunchInProgress())
+    if (Page == EGirlSaviorCampPage::Missions && bWeaponProfileLoaded && Catalog && ModalWidget && !IsLaunchInProgress())
     {
         FText Error;
         FGirlSaviorExpeditionSpec SelectedExpedition;
@@ -691,13 +845,9 @@ bool AGirlSaviorCampPlayerController::ResolvePreparableExpedition(FGirlSaviorExp
         return true;
     }
     auto* Profile = GetWeaponProfile();
-    if (!Profile || !Catalog->WeaponTable)
+    if (!bWeaponProfileLoaded || !Profile)
     {
-        OutError = LOCTEXT("WeaponCatalogUnavailable", "Данные оружия недоступны.");
-        return false;
-    }
-    if (!Profile->EnsureLoaded(*Catalog->WeaponTable, OutError))
-    {
+        OutError = WeaponProfileLoadStatus;
         return false;
     }
     if (Profile->GetUnlockedWeaponIds().Contains(OutSpec.RewardWeaponId))
@@ -751,9 +901,11 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     const bool bCanPrepare = bValidCatalog && ResolvePreparableExpedition(SelectedExpedition, MissionError);
     const bool bValidSupport = bCanPrepare && bOnPreparation && !bLaunchInProgress
         && Draft.ResolveForLaunch(*Catalog, First, Second, Error);
-    FText ProfileError;
-    auto* Profile = GetWeaponProfile();
-    const bool bProfileAvailable = Catalog->WeaponTable && Profile && Profile->EnsureLoaded(*Catalog->WeaponTable, ProfileError);
+    const auto* Profile = GetWeaponProfile();
+    const bool bProfileAvailable = bWeaponProfileLoaded && Profile;
+    const bool bPendingLoadout = PendingWeaponLoadout.IsSet();
+    const bool bWriteUncertain = Profile && Profile->HasUncertainWrite();
+    const bool bCanLaunch = bValidSupport && bProfileAvailable && !bPendingLoadout && !bWriteUncertain;
     FText VisibleStatus = Status;
     if (!bValidCatalog)
     {
@@ -768,7 +920,15 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     }
     if (!bProfileAvailable && VisibleStatus.IsEmpty())
     {
-        VisibleStatus = ProfileError.IsEmpty() ? LOCTEXT("WeaponCatalogUnavailable", "Данные оружия недоступны.") : ProfileError;
+        VisibleStatus = WeaponProfileLoadStatus;
+    }
+    if (bPendingLoadout)
+    {
+        VisibleStatus = PendingWeaponWriteStatus;
+    }
+    else if (bProfileAvailable && bWriteUncertain && VisibleStatus.IsEmpty())
+    {
+        VisibleStatus = LOCTEXT("CampaignWriteUncertain", "Не удалось проверить результат записи кампании.");
     }
     if (!bCanPrepare && VisibleStatus.IsEmpty())
     {
@@ -781,9 +941,26 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
         const auto Cards = BuildExpeditionCardViews(*Catalog, bValidCatalog, bProfileAvailable ? Profile : nullptr);
         Widget->RefreshExpeditionCards(Cards, InspectedMissionId);
     }
+    FText WeaponActionLabel = LOCTEXT("WeaponLoadout", "Набор оружия");
+    if (bPendingLoadout)
+    {
+        WeaponActionLabel = LOCTEXT("RetryWeaponWrite", "Повторить сохранение");
+    }
+    else if (!bProfileAvailable && Profile && Profile->GetRecoveryOffer())
+    {
+        WeaponActionLabel = LOCTEXT("OpenCampaignRecovery", "Восстановить сохранение");
+    }
+    else if (bWriteUncertain && bProfileAvailable)
+    {
+        WeaponActionLabel = LOCTEXT("VerifyCampaignWrite", "Проверить запись");
+    }
+    else if (!bProfileAvailable)
+    {
+        WeaponActionLabel = LOCTEXT("RetryCampaignLoad", "Повторить загрузку");
+    }
     Widget->Refresh(*Catalog, SelectedExpedition.DisplayName, SelectedExpedition.Description, Draft.GetAbilityIds(),
-        bOnPreparation, bValidSupport && bProfileAvailable, VisibleStatus, Labels,
-        bProfileAvailable && !bLaunchInProgress, bCanPrepare && !bLaunchInProgress);
+        bOnPreparation, bCanLaunch, VisibleStatus, Labels, WeaponActionLabel,
+        Catalog->WeaponTable && Profile && !bLaunchInProgress, bCanPrepare && bProfileAvailable && !bLaunchInProgress);
 }
 
 // The session validates and snapshots the draft before scheduling absolute map travel.
@@ -796,6 +973,12 @@ void AGirlSaviorCampPlayerController::RequestLaunch()
     }
 
     FText Error;
+    const auto* Profile = GetWeaponProfile();
+    if (!bWeaponProfileLoaded || PendingWeaponLoadout.IsSet() || !Profile || Profile->HasUncertainWrite())
+    {
+        RefreshPreparation();
+        return;
+    }
     auto* Session = GetExpeditionSession();
     if (!Session || !Session->RequestLaunch(*GetWorld(), *Catalog, Draft, Error))
     {
@@ -846,6 +1029,10 @@ void AGirlSaviorCampPlayerController::RequestBack()
     {
         CloseWeaponLoadout();
     }
+    else if (Page == EGirlSaviorCampPage::CampaignRecovery)
+    {
+        CloseCampaignRecovery();
+    }
     else if (Page == EGirlSaviorCampPage::Preparation && ModalWidget)
     {
         Page = EGirlSaviorCampPage::Missions;
@@ -891,6 +1078,9 @@ void AGirlSaviorCampPlayerController::ResetPanel()
     InspectedMissionId = NAME_None;
     WeaponDraft = {};
     SelectedWeapon = NAME_None;
+    PresentedRecoveryOffer.Reset();
+    WeaponProfileLoadStatus = FText::GetEmpty();
+    bWeaponProfileLoaded = false;
     Page = EGirlSaviorCampPage::Walking;
 }
 

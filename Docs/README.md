@@ -16,6 +16,7 @@ Use this index when you need to find a document. Start with the file and section
 | Walkable Camp, two-of-three skill preparation and the linked combat route | [Camp prototype plan](Technical/CampPrototype/ImplementationPlan.md) |
 | Three playable weapons, slot selection at the Expedition Table and in-combat switching | [Weapon system plan](Technical/Weapons/ImplementationPlan.md) |
 | Weapon searches, mission cards, authored routes, and extracting weapons into the Camp profile | [Weapon expeditions plan](Technical/WeaponExpeditions/ImplementationPlan.md) |
+| Campaign persistence, weapon profile import, recovery, and resume | [Save system plan](Technical/SaveSystem/ImplementationPlan.md) |
 | In-game console cheats | [Gameplay cheats](Technical/Cheats.md) |
 
 ## Prototype 1 technical tasks

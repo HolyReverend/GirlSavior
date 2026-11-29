@@ -1,0 +1,975 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Combat/GirlSaviorTestProjectile.h"
+#include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Crc.h"
+#include "Misc/ScopeExit.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#include "Save/GirlSaviorCampaignSlotStorage.h"
+#include "Serialization/MemoryReader.h"
+#include "Sound/SoundWave.h"
+#include "Weapons/GirlSaviorPistol.h"
+#include "Weapons/GirlSaviorWeaponSaveGame.h"
+
+namespace
+{
+const FName CampaignTestPistol(TEXT("Pistol"));
+const FName CampaignTestShotgun(TEXT("Shotgun"));
+const FName CampaignTestRifle(TEXT("AssaultRifle"));
+
+enum class ECampaignTestWriteFault : uint8
+{
+    None,
+    KeepPriorBytes,
+    WritePartialRecord,
+    LoseReadback
+};
+
+struct FCampaignTestBanks
+{
+    TMap<FString, TArray<uint8>> BytesBySlot;
+    TSet<FString> UnavailableSlots;
+    ECampaignTestWriteFault WriteFault = ECampaignTestWriteFault::None;
+    int32 WriteAttempts = 0;
+};
+
+class FCampaignTestStorage final : public IGirlSaviorCampaignSlotStorage
+{
+public:
+    explicit FCampaignTestStorage(TSharedRef<FCampaignTestBanks> InBanks) : Banks(MoveTemp(InBanks)) {}
+
+    virtual FGirlSaviorSlotRead Read(const FString& SlotName) override
+    {
+        if (Banks->UnavailableSlots.Contains(SlotName))
+        {
+            return {EGirlSaviorSlotReadStatus::Unavailable, {}};
+        }
+        if (const TArray<uint8>* Bytes = Banks->BytesBySlot.Find(SlotName))
+        {
+            return {EGirlSaviorSlotReadStatus::Present, *Bytes};
+        }
+        return {EGirlSaviorSlotReadStatus::Missing, {}};
+    }
+
+    virtual bool Write(const FString& SlotName, const TArray<uint8>& Bytes) override
+    {
+        ++Banks->WriteAttempts;
+        switch (Banks->WriteFault)
+        {
+        case ECampaignTestWriteFault::KeepPriorBytes:
+            return false;
+        case ECampaignTestWriteFault::WritePartialRecord:
+            Banks->BytesBySlot.Add(SlotName, TArray<uint8>{Bytes[0]});
+            return false;
+        case ECampaignTestWriteFault::LoseReadback:
+            Banks->UnavailableSlots.Add(SlotName);
+            break;
+        default:
+            break;
+        }
+        Banks->BytesBySlot.Add(SlotName, Bytes);
+        return true;
+    }
+
+private:
+    TSharedRef<FCampaignTestBanks> Banks;
+};
+
+struct FCampaignSaveFixture
+{
+    const FGuid Namespace = FGuid::NewGuid();
+    const TSharedRef<FCampaignTestBanks> Banks = MakeShared<FCampaignTestBanks>();
+    UDataTable* const Table = NewObject<UDataTable>();
+
+    FCampaignSaveFixture()
+    {
+        FGirlSaviorWeaponRow Row;
+        Row.DisplayName = FText::FromString(TEXT("Weapon"));
+        Row.Description = FText::FromString(TEXT("Test row"));
+        Row.DamageCause = FText::FromString(TEXT("Shot"));
+        Row.Icon = NewObject<UTexture2D>();
+        Row.FirearmClass = UGirlSaviorPistol::StaticClass();
+        Row.ProjectileClass = AGirlSaviorTestProjectile::StaticClass();
+        Row.Presentation.HeldMesh = NewObject<UStaticMesh>();
+        Row.Presentation.ShotSound = NewObject<USoundWave>();
+        Row.DamagePerProjectile = 10.f;
+        Row.ShotsPerSecond = 4.f;
+        Row.ProjectileRadius = 6.f;
+        Row.ProjectileSpeed = 2000.f;
+        Row.FullDamageDistance = Row.MaxDistance = 1400.f;
+        Table->RowStruct = FGirlSaviorWeaponRow::StaticStruct();
+        Table->AddRow(CampaignTestPistol, Row);
+        Table->AddRow(CampaignTestShotgun, Row);
+        Table->AddRow(CampaignTestRifle, Row);
+    }
+
+    UGirlSaviorCampaignSaveSubsystem* NewCampaign() const
+    {
+        auto* Campaign = NewObject<UGirlSaviorCampaignSaveSubsystem>(NewObject<UGameInstance>());
+        Campaign->SetStorageForTests(MakeUnique<FCampaignTestStorage>(Banks), Namespace);
+        return Campaign;
+    }
+
+    FString SlotName(bool bLegacy, TCHAR Bank) const
+    {
+        return FString::Printf(TEXT("%s%s_%c"), bLegacy ? TEXT("WeaponProfileTest_") : TEXT("CampaignTest_"),
+            *Namespace.ToString(EGuidFormats::Digits), Bank);
+    }
+
+    bool SeedLegacy(TCHAR Bank, int64 Generation, const TArray<FName>& OwnedWeapons,
+        const FGirlSaviorWeaponLoadout& Loadout) const
+    {
+        auto* Legacy = NewObject<UGirlSaviorWeaponSaveGame>();
+        Legacy->Generation = Generation;
+        Legacy->UnlockedWeaponIds = OwnedWeapons;
+        Legacy->ConfirmedLoadout = Loadout;
+        TArray<uint8> Bytes;
+        if (!UGameplayStatics::SaveGameToMemory(Legacy, Bytes))
+        {
+            return false;
+        }
+        Banks->BytesBySlot.Add(SlotName(true, Bank), MoveTemp(Bytes));
+        return true;
+    }
+
+    EGirlSaviorCampaignCommitResult CommitLoadout(UGirlSaviorCampaignSaveSubsystem& Campaign,
+        const FGirlSaviorWeaponLoadout& Loadout, FText& Error) const
+    {
+        return Campaign.TryCommitWeaponLoadout(*Table, Campaign.GetCampaignId(), Loadout, Error);
+    }
+};
+
+FGirlSaviorWeaponLoadout PistolInLaterSlot(bool bThirdSlot)
+{
+    FGirlSaviorWeaponLoadout Loadout;
+    Loadout.Slot1 = NAME_None;
+    (bThirdSlot ? Loadout.Slot3 : Loadout.Slot2) = CampaignTestPistol;
+    return Loadout;
+}
+
+void MakeFutureSchemaEnvelope(TArray<uint8>& Bytes)
+{
+    constexpr int32 SchemaOffset = 4;
+    constexpr int32 ChecksumOffset = 36;
+    constexpr int32 PayloadOffset = 40;
+    constexpr uint32 FutureSchema = 0x7FFFFFFF;
+    for (int32 ByteIndex = 0; ByteIndex < 4; ++ByteIndex)
+    {
+        Bytes[SchemaOffset + ByteIndex] = static_cast<uint8>(FutureSchema >> (ByteIndex * 8));
+    }
+    const uint32 HeaderChecksum = FCrc::MemCrc32(Bytes.GetData(), ChecksumOffset);
+    const uint32 Checksum = FCrc::MemCrc32(Bytes.GetData() + PayloadOffset, Bytes.Num() - PayloadOffset, HeaderChecksum);
+    for (int32 ByteIndex = 0; ByteIndex < 4; ++ByteIndex)
+    {
+        Bytes[ChecksumOffset + ByteIndex] = static_cast<uint8>(Checksum >> (ByteIndex * 8));
+    }
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignFreshTest, "GirlSavior.Save.Campaign.FreshWithoutWrite",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignFreshTest::RunTest(const FString& Parameters)
+{
+    FCampaignSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("Two missing pairs open a fresh campaign"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+    const auto* State = Campaign->GetCommittedCampaignState();
+    if (!TestNotNull(TEXT("Fresh defaults are available to gameplay"), State))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Fresh campaign owns only Pistol"), State->UnlockedWeaponIds == TArray<FName>{CampaignTestPistol});
+    TestEqual(TEXT("Pistol starts in slot one"), State->ConfirmedLoadout.Slot1, CampaignTestPistol);
+    TestEqual(TEXT("Slot two starts empty"), State->ConfirmedLoadout.Slot2, NAME_None);
+    TestEqual(TEXT("Slot three starts empty"), State->ConfirmedLoadout.Slot3, NAME_None);
+    TestEqual(TEXT("Opening fresh defaults does not advance a generation"), Campaign->GetGeneration(), int64{0});
+    TestEqual(TEXT("Fresh defaults do not write a save"), Fixture.Banks->WriteAttempts, 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignLegacyTest, "GirlSavior.Save.Campaign.LegacyImport",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignLegacyTest::RunTest(const FString& Parameters)
+{
+    FCampaignSaveFixture Fixture;
+    FGirlSaviorWeaponLoadout LatestLoadout;
+    LatestLoadout.Slot1 = NAME_None;
+    LatestLoadout.Slot2 = CampaignTestRifle;
+    LatestLoadout.Slot3 = CampaignTestShotgun;
+    const FName HistoricalWeapon(TEXT("RetiredWeapon"));
+    if (!TestTrue(TEXT("Create the newest legacy record in A"),
+            Fixture.SeedLegacy(TEXT('A'), 9, {CampaignTestRifle, HistoricalWeapon, CampaignTestShotgun,
+                CampaignTestRifle, NAME_None}, LatestLoadout))
+        || !TestTrue(TEXT("Create the older legacy record in B"),
+            Fixture.SeedLegacy(TEXT('B'), 8, {CampaignTestPistol}, FGirlSaviorWeaponLoadout{})))
+    {
+        return false;
+    }
+    const auto LegacyBytes = Fixture.Banks->BytesBySlot;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Import opens the newest legacy generation"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    TestTrue(TEXT("Import creates a campaign identity"), CampaignId.IsValid());
+    TestEqual(TEXT("Import creates campaign generation one"), Campaign->GetGeneration(), int64{1});
+    auto* Reloaded = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Campaign reopens with the legacy files still present"),
+        Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Reopen keeps the imported identity"), Reloaded->GetCampaignId(), CampaignId);
+    const auto* State = Reloaded->GetCommittedCampaignState();
+    if (!TestNotNull(TEXT("Imported state is available"), State))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Empty leading slot remains empty"), State->ConfirmedLoadout.Slot1, NAME_None);
+    TestEqual(TEXT("Rifle remains in slot two"), State->ConfirmedLoadout.Slot2, CampaignTestRifle);
+    TestEqual(TEXT("Shotgun remains in slot three"), State->ConfirmedLoadout.Slot3, CampaignTestShotgun);
+    TestEqual(TEXT("Import drops empty and duplicate ownership entries"), State->UnlockedWeaponIds.Num(), 4);
+    TestTrue(TEXT("Import restores required Pistol ownership"), State->UnlockedWeaponIds.Contains(CampaignTestPistol));
+    TestTrue(TEXT("Import retains unknown historical ownership"), State->UnlockedWeaponIds.Contains(HistoricalWeapon));
+    TestTrue(TEXT("Both imported weapons remain owned"),
+        State->UnlockedWeaponIds.Contains(CampaignTestRifle) && State->UnlockedWeaponIds.Contains(CampaignTestShotgun));
+    TestEqual(TEXT("Reopening does not repeat the import"), Fixture.Banks->WriteAttempts, 1);
+    for (const auto& LegacySlot : LegacyBytes)
+    {
+        TestTrue(TEXT("Legacy files remain byte-for-byte unchanged"),
+            Fixture.Banks->BytesBySlot.FindRef(LegacySlot.Key) == LegacySlot.Value);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignInterruptedWriteTest, "GirlSavior.Save.Campaign.InterruptedWrite",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignInterruptedWriteTest::RunTest(const FString& Parameters)
+{
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    const auto PistolInSlotTwo = PistolInLaterSlot(false);
+    const auto PistolInSlotThree = PistolInLaterSlot(true);
+    if (!TestEqual(TEXT("Fresh campaign loads"),
+            Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready)
+        || !TestEqual(TEXT("First confirmation writes a generation"),
+            Fixture.CommitLoadout(*Campaign, PistolInSlotTwo, Error), EGirlSaviorCampaignCommitResult::Applied)
+        || !TestEqual(TEXT("Second confirmation leaves an older valid partner"),
+            Fixture.CommitLoadout(*Campaign, PistolInSlotThree, Error), EGirlSaviorCampaignCommitResult::Applied))
+    {
+        return false;
+    }
+    const auto BeforeFailure = Fixture.Banks->BytesBySlot;
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("A failed write can verify the previous partner bytes"),
+        Fixture.CommitLoadout(*Campaign, PistolInSlotTwo, Error), EGirlSaviorCampaignCommitResult::FailedUnchanged);
+    TestTrue(TEXT("Both previous copies survive the failed write"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeFailure));
+    TestEqual(TEXT("Failed write retains the active generation"), Campaign->GetGeneration(), int64{2});
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::WritePartialRecord;
+    TestEqual(TEXT("A partial write keeps the verified generation active"),
+        Fixture.CommitLoadout(*Campaign, PistolInSlotTwo, Error), EGirlSaviorCampaignCommitResult::FailedUnchanged);
+    TestEqual(TEXT("Partial write retains the active generation"), Campaign->GetGeneration(), int64{2});
+    const FString ActiveSlot = Fixture.SlotName(false, TEXT('B'));
+    TestTrue(TEXT("Partial write leaves the active bank untouched"),
+        Fixture.Banks->BytesBySlot.FindRef(ActiveSlot) == BeforeFailure.FindRef(ActiveSlot));
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    TestEqual(TEXT("The original command can retry after the partial write"),
+        Fixture.CommitLoadout(*Campaign, PistolInSlotTwo, Error), EGirlSaviorCampaignCommitResult::Applied);
+    TestEqual(TEXT("Successful retry advances once"), Campaign->GetGeneration(), int64{3});
+    const int32 WritesAfterRetry = Fixture.Banks->WriteAttempts;
+    TestEqual(TEXT("Confirming the same loadout is a no-op"),
+        Fixture.CommitLoadout(*Campaign, PistolInSlotTwo, Error), EGirlSaviorCampaignCommitResult::NoChange);
+    TestEqual(TEXT("No-op does not write"), Fixture.Banks->WriteAttempts, WritesAfterRetry);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignRecoveryTest, "GirlSavior.Save.Campaign.ExplicitRecovery",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignRecoveryTest::RunTest(const FString& Parameters)
+{
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Fresh campaign loads"),
+            Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready)
+        || !TestEqual(TEXT("First generation commits"),
+            Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(false), Error), EGirlSaviorCampaignCommitResult::Applied)
+        || !TestEqual(TEXT("Second generation commits"),
+            Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(true), Error), EGirlSaviorCampaignCommitResult::Applied))
+    {
+        return false;
+    }
+    const FString NewerSlot = Fixture.SlotName(false, TEXT('B'));
+    auto* NewerBytes = Fixture.Banks->BytesBySlot.Find(NewerSlot);
+    if (!TestNotNull(TEXT("Newest bank exists"), NewerBytes) || !TestTrue(TEXT("Newest bank has a payload"), NewerBytes->Num() > 40))
+    {
+        return false;
+    }
+    NewerBytes->Last() ^= 1;
+    const auto BeforeRecovery = Fixture.Banks->BytesBySlot;
+    auto* Reloaded = Fixture.NewCampaign();
+    TestEqual(TEXT("Corrupt checksum requires explicit recovery"),
+        Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::RecoveryRequired);
+    TestNull(TEXT("The recovery offer does not publish the old loadout"), Reloaded->GetCommittedCampaignState());
+    TestEqual(TEXT("Commits remain blocked until recovery"),
+        Fixture.CommitLoadout(*Reloaded, PistolInLaterSlot(true), Error), EGirlSaviorCampaignCommitResult::Rejected);
+    TestTrue(TEXT("Offering recovery preserves both banks"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeRecovery));
+    const auto* CurrentOffer = Reloaded->GetRecoveryOffer();
+    if (!TestNotNull(TEXT("Recovery has a specific offer to confirm"), CurrentOffer))
+    {
+        return false;
+    }
+    const FGirlSaviorCampaignRecoveryOffer Offer = *CurrentOffer;
+    if (!TestTrue(TEXT("Explicitly confirm recovery"), Reloaded->ConfirmCampaignRecovery(*Fixture.Table, Offer, Error)))
+    {
+        return false;
+    }
+    const auto* State = Reloaded->GetCommittedCampaignState();
+    if (!TestNotNull(TEXT("Recovered generation publishes its loadout"), State))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Recovered loadout is the known-good older snapshot"), State->ConfirmedLoadout.Slot2, CampaignTestPistol);
+    TestEqual(TEXT("Damaged newer loadout is not published"), State->ConfirmedLoadout.Slot3, NAME_None);
+    const FString KnownGoodSlot = Fixture.SlotName(false, TEXT('A'));
+    TestEqual(TEXT("Next confirmation can replace the damaged bank"),
+        Fixture.CommitLoadout(*Reloaded, PistolInLaterSlot(true), Error), EGirlSaviorCampaignCommitResult::Applied);
+    TestTrue(TEXT("Recovery and the next confirmation preserve the known-good bank"),
+        Fixture.Banks->BytesBySlot.FindRef(KnownGoodSlot) == BeforeRecovery.FindRef(KnownGoodSlot));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignUnsafeBanksTest, "GirlSavior.Save.Campaign.BlocksUnsafeBanks",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignUnsafeBanksTest::RunTest(const FString& Parameters)
+{
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Fresh campaign loads"),
+            Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready)
+        || !TestEqual(TEXT("First generation commits"),
+            Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(false), Error), EGirlSaviorCampaignCommitResult::Applied)
+        || !TestEqual(TEXT("Second generation commits"),
+            Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(true), Error), EGirlSaviorCampaignCommitResult::Applied)
+        || !TestTrue(TEXT("A valid legacy profile still exists"),
+            Fixture.SeedLegacy(TEXT('A'), 15, {CampaignTestPistol}, FGirlSaviorWeaponLoadout{})))
+    {
+        return false;
+    }
+
+    const FString OlderSlot = Fixture.SlotName(false, TEXT('A'));
+    const FString NewerSlot = Fixture.SlotName(false, TEXT('B'));
+    Fixture.Banks->UnavailableSlots.Add(OlderSlot);
+    auto* WithUnavailablePartner = Fixture.NewCampaign();
+    const auto BeforeUnavailable = Fixture.Banks->BytesBySlot;
+    TestEqual(TEXT("One unreadable bank blocks selection of the readable partner"),
+        WithUnavailablePartner->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Unavailable);
+    TestNull(TEXT("Unavailable pair publishes no campaign"), WithUnavailablePartner->GetCommittedCampaignState());
+    TestTrue(TEXT("Unavailable load preserves each campaign and legacy bank"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeUnavailable));
+
+    Fixture.Banks->UnavailableSlots.Reset();
+    auto* OlderBytes = Fixture.Banks->BytesBySlot.Find(OlderSlot);
+    if (!TestNotNull(TEXT("Older bank exists"), OlderBytes) || !TestTrue(TEXT("Older bank has a payload"), OlderBytes->Num() > 40))
+    {
+        return false;
+    }
+    MakeFutureSchemaEnvelope(*OlderBytes);
+    const auto BeforeFuture = Fixture.Banks->BytesBySlot;
+    auto* WithFutureSchema = Fixture.NewCampaign();
+    TestEqual(TEXT("A verified future schema blocks even a newer supported generation"),
+        WithFutureSchema->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::FutureSchema);
+    TestNull(TEXT("Future schema publishes no supported campaign"), WithFutureSchema->GetCommittedCampaignState());
+    TestTrue(TEXT("Future schema load preserves each campaign and legacy bank"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeFuture));
+
+    Fixture.Banks->BytesBySlot.Add(OlderSlot, TArray<uint8>{1});
+    Fixture.Banks->BytesBySlot.Add(NewerSlot, TArray<uint8>{2});
+    const auto BeforeDamage = Fixture.Banks->BytesBySlot;
+    auto* WithDamagedBanks = Fixture.NewCampaign();
+    TestEqual(TEXT("Two damaged campaign banks block a fresh legacy import"),
+        WithDamagedBanks->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Damaged);
+    TestNull(TEXT("Damaged banks publish no campaign"), WithDamagedBanks->GetCommittedCampaignState());
+    TestTrue(TEXT("Damaged load preserves each campaign and legacy bank"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeDamage));
+    TestEqual(TEXT("Unsafe banks caused no writes"), Fixture.Banks->WriteAttempts, 2);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignReadbackTest, "GirlSavior.Save.Campaign.AdoptsAmbiguousWrite",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignReadbackTest::RunTest(const FString& Parameters)
+{
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Fresh campaign loads"),
+            Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready)
+        || !TestEqual(TEXT("First confirmation commits"),
+            Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(false), Error), EGirlSaviorCampaignCommitResult::Applied))
+    {
+        return false;
+    }
+    const auto PendingLoadout = PistolInLaterSlot(true);
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("A complete write with unavailable readback is uncertain"),
+        Fixture.CommitLoadout(*Campaign, PendingLoadout, Error), EGirlSaviorCampaignCommitResult::Uncertain);
+    TestEqual(TEXT("Unverified writes do not publish their generation"), Campaign->GetGeneration(), int64{1});
+    const auto* BeforeAdoption = Campaign->GetCommittedCampaignState();
+    if (!TestNotNull(TEXT("The last verified state remains available"), BeforeAdoption))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Unverified writes do not publish their loadout"), BeforeAdoption->ConfirmedLoadout.Slot2, CampaignTestPistol);
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    const int32 WritesBeforeAdoption = Fixture.Banks->WriteAttempts;
+    TestEqual(TEXT("Retry is blocked while its candidate cannot be read"),
+        Fixture.CommitLoadout(*Campaign, PendingLoadout, Error), EGirlSaviorCampaignCommitResult::Uncertain);
+    TestEqual(TEXT("Blocked retry does not start a write"), Fixture.Banks->WriteAttempts, WritesBeforeAdoption);
+    Fixture.Banks->UnavailableSlots.Reset();
+
+    auto* Reloaded = Fixture.NewCampaign();
+    TestEqual(TEXT("A fresh owner discovers the verified on-disk candidate"),
+        Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready);
+    TestEqual(TEXT("The fresh owner accepts the candidate's generation"), Reloaded->GetGeneration(), int64{2});
+    TestEqual(TEXT("The original owner adopts the exact candidate on retry"),
+        Fixture.CommitLoadout(*Campaign, PendingLoadout, Error), EGirlSaviorCampaignCommitResult::Applied);
+    TestEqual(TEXT("Candidate adoption does not advance an extra generation"), Campaign->GetGeneration(), int64{2});
+    TestEqual(TEXT("Candidate adoption does not write again"), Fixture.Banks->WriteAttempts, WritesBeforeAdoption);
+    const auto* Adopted = Campaign->GetCommittedCampaignState();
+    if (!TestNotNull(TEXT("The adopted candidate is available to gameplay"), Adopted))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Adoption publishes the requested loadout"), Adopted->ConfirmedLoadout.Slot3, CampaignTestPistol);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignExtractionReceiptTest, "GirlSavior.Save.Campaign.ExtractionReceipt",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignExtractionReceiptTest::RunTest(const FString& Parameters)
+{
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Fresh campaign loads"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const FGuid RunId = FGuid::NewGuid();
+    const FName MissionId(TEXT("ShotgunSearch"));
+    TestEqual(TEXT("First extraction commits"),
+        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
+        ECommit::Applied);
+    TestEqual(TEXT("A distinct run gets a receipt even when the weapon is owned"),
+        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, FGuid::NewGuid(), MissionId, CampaignTestShotgun, Error),
+        ECommit::Applied);
+
+    auto* Reloaded = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Campaign reloads from another owner"),
+        Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+    const auto& State = *Reloaded->GetCommittedCampaignState();
+    TestTrue(TEXT("Reload preserves the extracted weapon"), State.UnlockedWeaponIds.Contains(CampaignTestShotgun));
+    TestEqual(TEXT("Reload preserves both receipts"), State.ExpeditionReceipts.Num(), 2);
+    TestEqual(TEXT("Extraction keeps the starter equipped"), State.ConfirmedLoadout.Slot1, CampaignTestPistol);
+    TestEqual(TEXT("Extraction leaves the second slot empty"), State.ConfirmedLoadout.Slot2, NAME_None);
+    TestEqual(TEXT("Extraction leaves the third slot empty"), State.ConfirmedLoadout.Slot3, NAME_None);
+    const int32 WritesBeforeRetry = Fixture.Banks->WriteAttempts;
+    TestEqual(TEXT("Exact retry after reload is already applied"),
+        Reloaded->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
+        ECommit::AlreadyApplied);
+    TestEqual(TEXT("Reusing a run with a different weapon is rejected"),
+        Reloaded->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestRifle, Error),
+        ECommit::Rejected);
+    TestEqual(TEXT("Reusing a run with a different mission is rejected"),
+        Reloaded->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, TEXT("OtherMission"), CampaignTestShotgun, Error),
+        ECommit::Rejected);
+    TestEqual(TEXT("Receipt replay and conflicts skip storage writes"), Fixture.Banks->WriteAttempts, WritesBeforeRetry);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignExtractionReadbackTest,
+    "GirlSavior.Save.Campaign.ExtractionAdoptsAmbiguousWrite",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignExtractionReadbackTest::RunTest(const FString& Parameters)
+{
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Fresh campaign loads"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const FGuid RunId = FGuid::NewGuid();
+    const FName MissionId(TEXT("ShotgunSearch"));
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("Lost readback leaves extraction uncertain"),
+        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
+        ECommit::Uncertain);
+    TestTrue(TEXT("Campaign writes are blocked while the outcome is unknown"), Campaign->HasUncertainWrite());
+    TestFalse(TEXT("Reward remains unpublished"), Campaign->GetCommittedCampaignState()->UnlockedWeaponIds.Contains(CampaignTestShotgun));
+    TestEqual(TEXT("An unrelated loadout cannot replace the pending extraction"),
+        Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(false), Error), ECommit::Uncertain);
+
+    const int32 WritesBeforeRetry = Fixture.Banks->WriteAttempts;
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    Fixture.Banks->UnavailableSlots.Reset();
+    const FGirlSaviorWeaponLoadout ConfirmedLoadout = Campaign->GetCommittedCampaignState()->ConfirmedLoadout;
+    TestEqual(TEXT("Matching slots do not make loadout confirmation an extraction retry"),
+        Fixture.CommitLoadout(*Campaign, ConfirmedLoadout, Error), ECommit::Rejected);
+    TestFalse(TEXT("Readback verification clears uncertainty"), Campaign->HasUncertainWrite());
+    TestEqual(TEXT("The original extraction sees its adopted receipt"),
+        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
+        ECommit::AlreadyApplied);
+    TestEqual(TEXT("Adoption and receipt replay do not write again"), Fixture.Banks->WriteAttempts, WritesBeforeRetry);
+
+    const FGuid NextRunId = FGuid::NewGuid();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("A second extraction can lose readback"),
+        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, NextRunId, MissionId, CampaignTestRifle, Error),
+        ECommit::Uncertain);
+    const int32 WritesBeforeExactRetry = Fixture.Banks->WriteAttempts;
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    Fixture.Banks->UnavailableSlots.Reset();
+    TestEqual(TEXT("The identical extraction adopts the pending candidate"),
+        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, NextRunId, MissionId, CampaignTestRifle, Error),
+        ECommit::Applied);
+    TestEqual(TEXT("The same command after adoption returns the receipt"),
+        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, NextRunId, MissionId, CampaignTestRifle, Error),
+        ECommit::AlreadyApplied);
+    TestEqual(TEXT("Exact retry adopts the candidate without another write"),
+        Fixture.Banks->WriteAttempts, WritesBeforeExactRetry);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignSettlementRetryTest, "GirlSavior.Save.Campaign.SettlementRetry",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignSettlementRetryTest::RunTest(const FString& Parameters)
+{
+    using FResult = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("The isolated campaign starts fresh"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+
+    const FName SupplyId(TEXT("TestSupply"));
+    const FName SalvageId(TEXT("TestSalvage"));
+    const TSet<FName> ResourceCatalog{SupplyId, SalvageId};
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    FGirlSaviorExpeditionReceipt Settlement;
+    Settlement.RunId = FGuid::NewGuid();
+    Settlement.MissionId = TEXT("TestSettlement");
+    Settlement.ExtractedWeaponId = CampaignTestShotgun;
+    Settlement.ResourceCredits.Add(SupplyId, 7);
+    Settlement.ResourceCredits.Add(SalvageId, 3);
+    const auto Commit = [&](const FGirlSaviorExpeditionReceipt& Command, const TSet<FName>& ApprovedResourceIds)
+    {
+        return Campaign->TryCommitExpeditionSettlement(*Fixture.Table, CampaignId, Command, ApprovedResourceIds, Error);
+    };
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("A write that leaves the target unchanged fails safely"), Commit(Settlement, ResourceCatalog),
+        FResult::FailedUnchanged);
+    const int32 WritesAfterFailure = Fixture.Banks->WriteAttempts;
+    TestEqual(TEXT("Retry revalidates resources before dispatching another write"),
+        Commit(Settlement, TSet<FName>{SupplyId}), FResult::Rejected);
+    TestEqual(TEXT("An invalid retry does not write"), Fixture.Banks->WriteAttempts, WritesAfterFailure);
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("The valid retry writes and loses readback"), Commit(Settlement, ResourceCatalog), FResult::Uncertain);
+    const FGirlSaviorCampaignState* BeforeVerification = Campaign->GetCommittedCampaignState();
+    TestEqual(TEXT("Both failure paths keep the verified generation"), Campaign->GetGeneration(), int64{0});
+    TestTrue(TEXT("Unverified settlement publishes no warehouse, receipt, or weapon"),
+        BeforeVerification->Warehouse.IsEmpty() && BeforeVerification->ExpeditionReceipts.IsEmpty()
+        && !BeforeVerification->UnlockedWeaponIds.Contains(CampaignTestShotgun));
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    Fixture.Banks->UnavailableSlots.Reset();
+    const int32 WritesBeforeVerification = Fixture.Banks->WriteAttempts;
+    FGirlSaviorExpeditionReceipt Reordered = Settlement;
+    Reordered.ResourceCredits.Reset();
+    Reordered.ResourceCredits.Add(SalvageId, 3);
+    Reordered.ResourceCredits.Add(SupplyId, 7);
+    TestEqual(TEXT("The same credits in a different order adopt the accepted pending write"),
+        Commit(Reordered, TSet<FName>{}), FResult::Applied);
+    TestEqual(TEXT("Adopting the accepted write advances one generation"), Campaign->GetGeneration(), int64{1});
+
+    auto* Reloaded = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("A new GameInstance loads the settlement"),
+        Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+    const auto& State = *Reloaded->GetCommittedCampaignState();
+    TestEqual(TEXT("Reload preserves the first resource credit"), State.Warehouse.FindRef(SupplyId), 7);
+    TestEqual(TEXT("Reload preserves the second resource credit"), State.Warehouse.FindRef(SalvageId), 3);
+    TestTrue(TEXT("Weapon ownership is part of the same generation"), State.UnlockedWeaponIds.Contains(CampaignTestShotgun));
+    if (TestEqual(TEXT("There is exactly one receipt"), State.ExpeditionReceipts.Num(), 1))
+    {
+        TestEqual(TEXT("The receipt belongs to the settled run"), State.ExpeditionReceipts[0].RunId, Settlement.RunId);
+        TestEqual(TEXT("The receipt stores the final credit"), State.ExpeditionReceipts[0].ResourceCredits.FindRef(SupplyId), 7);
+    }
+    TestEqual(TEXT("A replay after reload returns the existing receipt"),
+        Reloaded->TryCommitExpeditionSettlement(*Fixture.Table, CampaignId, Reordered, {}, Error), FResult::AlreadyApplied);
+    Reordered.ResourceCredits[SupplyId] = 8;
+    TestEqual(TEXT("Different values under the same run ID conflict"),
+        Reloaded->TryCommitExpeditionSettlement(*Fixture.Table, CampaignId, Reordered, ResourceCatalog, Error),
+        FResult::Rejected);
+    TestEqual(TEXT("Retry, replay and conflict dispatch no further writes"), Fixture.Banks->WriteAttempts,
+        WritesBeforeVerification);
+    TestEqual(TEXT("Replay and conflict leave the generation unchanged"), Reloaded->GetGeneration(), int64{1});
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignSettlementValidationTest,
+    "GirlSavior.Save.Campaign.SettlementValidation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignSettlementValidationTest::RunTest(const FString& Parameters)
+{
+    using FResult = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("The isolated campaign starts fresh"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+
+    const FName ResourceId(TEXT("TestSupply"));
+    const TSet<FName> ResourceCatalog{ResourceId};
+    FGirlSaviorExpeditionReceipt Settlement;
+    Settlement.RunId = FGuid::NewGuid();
+    Settlement.MissionId = TEXT("TestSettlement");
+    Settlement.Outcome = EGirlSaviorExpeditionOutcome::Defeated;
+    const auto Commit = [&]()
+    {
+        return Campaign->TryCommitExpeditionSettlement(*Fixture.Table, Campaign->GetCampaignId(), Settlement,
+            ResourceCatalog, Error);
+    };
+
+    Settlement.ResourceCredits.Add(TEXT("Unknown"), 1);
+    TestEqual(TEXT("Reject unknown resources"), Commit(), FResult::Rejected);
+    Settlement.ResourceCredits.Reset();
+    Settlement.ResourceCredits.Add(ResourceId, 0);
+    TestEqual(TEXT("Reject zero credits"), Commit(), FResult::Rejected);
+    Settlement.ResourceCredits[ResourceId] = -1;
+    TestEqual(TEXT("Reject negative credits"), Commit(), FResult::Rejected);
+    Settlement.ResourceCredits[ResourceId] = MAX_int32;
+    Settlement.ExtractedWeaponId = CampaignTestShotgun;
+    TestEqual(TEXT("Defeat cannot extract a weapon"), Commit(), FResult::Rejected);
+    Settlement.Outcome = EGirlSaviorExpeditionOutcome::Extracted;
+    Settlement.ExtractedWeaponId = TEXT("Unknown");
+    TestEqual(TEXT("Extraction cannot grant an unknown weapon"), Commit(), FResult::Rejected);
+    TestEqual(TEXT("Rejected settlements dispatch no writes"), Fixture.Banks->WriteAttempts, 0);
+
+    Settlement.Outcome = EGirlSaviorExpeditionOutcome::Defeated;
+    Settlement.ExtractedWeaponId = NAME_None;
+    TestEqual(TEXT("Resource-only defeat credits the approved final amount"), Commit(), FResult::Applied);
+    Settlement.RunId = FGuid::NewGuid();
+    Settlement.ResourceCredits[ResourceId] = 1;
+    TestEqual(TEXT("Reject credit that would overflow the warehouse"), Commit(), FResult::Rejected);
+    const auto& State = *Campaign->GetCommittedCampaignState();
+    TestEqual(TEXT("Warehouse keeps the verified amount"), State.Warehouse.FindRef(ResourceId), MAX_int32);
+    TestEqual(TEXT("Overflow does not create a receipt"), State.ExpeditionReceipts.Num(), 1);
+    TestEqual(TEXT("Overflow does not dispatch a write"), Fixture.Banks->WriteAttempts, 1);
+    TestEqual(TEXT("Overflow does not advance the generation"), Campaign->GetGeneration(), int64{1});
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignNewestContentTest, "GirlSavior.Save.Campaign.NewestContentError",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignNewestContentTest::RunTest(const FString& Parameters)
+{
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    FGirlSaviorWeaponLoadout ShotgunLoadout;
+    ShotgunLoadout.Slot1 = CampaignTestShotgun;
+    if (!TestTrue(TEXT("Seed ownership with the starter equipped"),
+            Fixture.SeedLegacy(TEXT('A'), 1, {CampaignTestPistol, CampaignTestShotgun}, FGirlSaviorWeaponLoadout{}))
+        || !TestEqual(TEXT("Import creates a valid older generation"),
+            Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready)
+        || !TestEqual(TEXT("The newest generation equips the Shotgun"),
+            Fixture.CommitLoadout(*Campaign, ShotgunLoadout, Error), EGirlSaviorCampaignCommitResult::Applied))
+    {
+        return false;
+    }
+    const auto BeforeLoad = Fixture.Banks->BytesBySlot;
+    const int32 WritesBeforeLoad = Fixture.Banks->WriteAttempts;
+    Fixture.Table->RemoveRow(CampaignTestShotgun);
+    auto* Reloaded = Fixture.NewCampaign();
+    TestEqual(TEXT("The newest verified record reports its missing required row"),
+        Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::ContentError);
+    TestNull(TEXT("The older starter loadout is not published"), Reloaded->GetCommittedCampaignState());
+    TestEqual(TEXT("Content error does not write"), Fixture.Banks->WriteAttempts, WritesBeforeLoad);
+    TestTrue(TEXT("Content error preserves both campaign banks and the legacy bank"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeLoad));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignMalformedLegacyTest, "GirlSavior.Save.Campaign.MalformedLegacyHeader",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignMalformedLegacyTest::RunTest(const FString& Parameters)
+{
+    FCampaignSaveFixture Fixture;
+    if (!TestTrue(TEXT("Write the older legacy fixture"),
+            Fixture.SeedLegacy(TEXT('A'), 1, {CampaignTestPistol}, FGirlSaviorWeaponLoadout{}))
+        || !TestTrue(TEXT("Write the newer legacy fixture"),
+            Fixture.SeedLegacy(TEXT('B'), 2, {CampaignTestPistol}, FGirlSaviorWeaponLoadout{})))
+    {
+        return false;
+    }
+    auto& Bytes = Fixture.Banks->BytesBySlot.FindChecked(Fixture.SlotName(true, TEXT('B')));
+    // UE's GVAS v3 header stores the engine branch FString length at byte 26.
+    constexpr int32 EngineBranchOffset = 26;
+    FMemoryReader Header(Bytes);
+    int32 Magic = 0;
+    int32 FileVersion = 0;
+    Header << Magic << FileVersion;
+    if (!TestEqual(TEXT("Fixture uses a GVAS header"), Magic, int32{0x53415647})
+        || !TestEqual(TEXT("Fixture uses header v3"), FileVersion, 3))
+    {
+        return false;
+    }
+    Header.Seek(EngineBranchOffset);
+    int32 BranchLength = 0;
+    Header << BranchLength;
+    const int64 BranchBytes = BranchLength < 0 ? -int64{BranchLength} * 2 : BranchLength;
+    const int64 FormatOffset = Header.Tell() + BranchBytes;
+    if (!TestTrue(TEXT("Fixture has a custom version format field"), !Header.IsError() && FormatOffset + 4 <= Bytes.Num()))
+    {
+        return false;
+    }
+    Bytes[static_cast<int32>(FormatOffset)] = 0xFF;
+
+    const auto BeforeLoad = Fixture.Banks->BytesBySlot;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    TestEqual(TEXT("Invalid legacy header needs recovery from the surviving bank"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::RecoveryRequired);
+    TestNull(TEXT("Legacy recovery offer does not publish a campaign"), Campaign->GetCommittedCampaignState());
+    TestEqual(TEXT("Malformed legacy header does not trigger an import write"), Fixture.Banks->WriteAttempts, 0);
+    TestTrue(TEXT("Both legacy banks stay unchanged"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeLoad));
+    return true;
+}
+
+#if PLATFORM_WINDOWS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignDiskLeaseTest, "GirlSavior.Save.Campaign.Win64DiskLease",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignDiskLeaseTest::RunTest(const FString& Parameters)
+{
+    FCampaignSaveFixture Fixture;
+    const FString Prefix = FString(TEXT("CampaignTest_")) + Fixture.Namespace.ToString(EGuidFormats::Digits);
+    const FString SlotA = Fixture.SlotName(false, TEXT('A'));
+    const FString SlotB = Fixture.SlotName(false, TEXT('B'));
+    FText Error;
+    auto Storage = MakeGirlSaviorLocalCampaignSlotStorage(Prefix, Error);
+    if (!TestNotNull(TEXT("Acquire the disposable namespace lease"), Storage.Get())
+        || !TestEqual(TEXT("Fixture slot A must be absent"), Storage->Read(SlotA).Status, EGirlSaviorSlotReadStatus::Missing)
+        || !TestEqual(TEXT("Fixture slot B must be absent"), Storage->Read(SlotB).Status, EGirlSaviorSlotReadStatus::Missing)
+        || !TestFalse(TEXT("No legacy profile shares the disposable namespace"),
+            UGameplayStatics::DoesSaveGameExist(Fixture.SlotName(true, TEXT('A')), 0)
+                || UGameplayStatics::DoesSaveGameExist(Fixture.SlotName(true, TEXT('B')), 0)))
+    {
+        return false;
+    }
+
+    auto* Campaign = NewObject<UGirlSaviorCampaignSaveSubsystem>(NewObject<UGameInstance>());
+    auto* Reloaded = NewObject<UGirlSaviorCampaignSaveSubsystem>(NewObject<UGameInstance>());
+    ON_SCOPE_EXIT
+    {
+        if (UGameplayStatics::DoesSaveGameExist(SlotA, 0))
+        {
+            TestTrue(TEXT("Remove the test's slot A"), UGameplayStatics::DeleteGameInSlot(SlotA, 0));
+        }
+        if (UGameplayStatics::DoesSaveGameExist(SlotB, 0))
+        {
+            TestTrue(TEXT("Remove the test's slot B"), UGameplayStatics::DeleteGameInSlot(SlotB, 0));
+        }
+        if (Campaign)
+        {
+            Campaign->Deinitialize();
+        }
+        Reloaded->Deinitialize();
+    };
+    auto SecondStorage = MakeGirlSaviorLocalCampaignSlotStorage(Prefix, Error);
+    TestNull(TEXT("A second owner on the same thread cannot acquire the namespace"), SecondStorage.Get());
+    SecondStorage.Reset();
+
+    Campaign->SetStorageForTests(MoveTemp(Storage), Fixture.Namespace);
+    if (!TestEqual(TEXT("Disk fixture starts fresh"),
+            Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready)
+        || !TestEqual(TEXT("Store a loadout through the real disk backend"),
+            Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(true), Error), EGirlSaviorCampaignCommitResult::Applied))
+    {
+        return false;
+    }
+    const FGuid SavedCampaignId = Campaign->GetCampaignId();
+    Campaign->Deinitialize();
+    Campaign = nullptr;
+
+    auto ReopenedStorage = MakeGirlSaviorLocalCampaignSlotStorage(Prefix, Error);
+    if (!TestNotNull(TEXT("The namespace can be opened after the first owner releases it"), ReopenedStorage.Get()))
+    {
+        return false;
+    }
+    Reloaded->SetStorageForTests(MoveTemp(ReopenedStorage), Fixture.Namespace);
+    if (!TestEqual(TEXT("Reopened disk fixture loads the saved generation"),
+        Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Disk reload preserves campaign identity"), Reloaded->GetCampaignId(), SavedCampaignId);
+    TestEqual(TEXT("Disk reload preserves generation"), Reloaded->GetGeneration(), int64{1});
+    const auto* State = Reloaded->GetCommittedCampaignState();
+    if (!TestNotNull(TEXT("Saved loadout is available"), State))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Disk reload preserves the leading gap"), State->ConfirmedLoadout.Slot1, NAME_None);
+    TestEqual(TEXT("Disk reload preserves the confirmed slot"), State->ConfirmedLoadout.Slot3, CampaignTestPistol);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorDeferredDiskResetTest, "GirlSavior.Save.Campaign.DeferredDiskReset",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorDeferredDiskResetTest::RunTest(const FString& Parameters)
+{
+    FCampaignSaveFixture Fixture;
+    const FString Guid = Fixture.Namespace.ToString(EGuidFormats::Digits);
+    const FString CampaignPrefix = TEXT("CampaignTest_") + Guid;
+    const FString LegacyPrefix = TEXT("WeaponProfileTest_") + Guid;
+    const TArray<FString> Slots = {Fixture.SlotName(false, TEXT('A')), Fixture.SlotName(false, TEXT('B')),
+        Fixture.SlotName(true, TEXT('A')), Fixture.SlotName(true, TEXT('B'))};
+    FText Error;
+    auto Storage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, Error, LegacyPrefix);
+    if (!TestNotNull(TEXT("Acquire isolated reset fixture"), Storage.Get()))
+    {
+        return false;
+    }
+    for (const FString& Slot : Slots)
+    {
+        if (!TestEqual(TEXT("Only previously absent fixture slots may be used"), Storage->Read(Slot).Status,
+            EGirlSaviorSlotReadStatus::Missing))
+        {
+            return false;
+        }
+    }
+    auto* Campaign = NewObject<UGirlSaviorCampaignSaveSubsystem>(NewObject<UGameInstance>());
+    auto* Reloaded = NewObject<UGirlSaviorCampaignSaveSubsystem>(NewObject<UGameInstance>());
+    ON_SCOPE_EXIT
+    {
+        Campaign->Deinitialize();
+        Reloaded->Deinitialize();
+        for (const FString& Slot : Slots)
+        {
+            if (UGameplayStatics::DoesSaveGameExist(Slot, 0))
+            {
+                UGameplayStatics::DeleteGameInSlot(Slot, 0);
+            }
+        }
+    };
+    Campaign->SetStorageForTests(MoveTemp(Storage), Fixture.Namespace);
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    if (!TestEqual(TEXT("Start the disk campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready)
+        || !TestEqual(TEXT("Record shotgun extraction"), Campaign->TryCommitExtractedWeapon(*Fixture.Table,
+            Campaign->GetCampaignId(), FGuid::NewGuid(), TEXT("WeaponSearch.Shotgun"), CampaignTestShotgun, Error),
+            ECommit::Applied)
+        || !TestEqual(TEXT("Create the second bank"), Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(true), Error),
+            ECommit::Applied))
+    {
+        return false;
+    }
+    auto* Legacy = NewObject<UGirlSaviorWeaponSaveGame>();
+    Legacy->Generation = 1;
+    Legacy->UnlockedWeaponIds = {CampaignTestPistol, CampaignTestShotgun};
+    TestTrue(TEXT("Seed the old profile's first bank"), UGameplayStatics::SaveGameToSlot(Legacy, Slots[2], 0));
+    Legacy->Generation = 2;
+    TestTrue(TEXT("Seed the old profile's second bank"), UGameplayStatics::SaveGameToSlot(Legacy, Slots[3], 0));
+    if (!TestTrue(TEXT("Request a reset at shutdown"), Campaign->RequestResetOnSessionEnd(Error)))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Queued reset leaves current ownership available"),
+        Campaign->GetCommittedCampaignState()->UnlockedWeaponIds.Contains(CampaignTestShotgun));
+    for (const FString& Slot : Slots)
+    {
+        TestTrue(TEXT("Queued reset keeps all four banks during play"), UGameplayStatics::DoesSaveGameExist(Slot, 0));
+    }
+    Campaign->Deinitialize();
+    for (const FString& Slot : Slots)
+    {
+        TestFalse(TEXT("Shutdown removed the fixture bank"), UGameplayStatics::DoesSaveGameExist(Slot, 0));
+    }
+    auto FreshStorage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, Error, LegacyPrefix);
+    if (!TestNotNull(TEXT("Next session acquires the cleared namespace"), FreshStorage.Get()))
+    {
+        return false;
+    }
+    Reloaded->SetStorageForTests(MoveTemp(FreshStorage), Fixture.Namespace);
+    if (!TestEqual(TEXT("Next session loads defaults"), Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const auto& State = *Reloaded->GetCommittedCampaignState();
+    TestTrue(TEXT("Next session starts with only the pistol"), State.UnlockedWeaponIds == TArray<FName>{CampaignTestPistol}
+        && State.ConfirmedLoadout.Slot1 == CampaignTestPistol);
+    TestTrue(TEXT("Next session has no recorded outcomes"), State.ExpeditionReceipts.IsEmpty());
+    TestEqual(TEXT("Opening defaults does not create a new save"), Reloaded->GetGeneration(), int64{0});
+    return true;
+}
+#endif
+
+#endif

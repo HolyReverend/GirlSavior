@@ -3,9 +3,17 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "UObject/StrongObjectPtrTemplates.h"
+#endif
 #include "GirlSaviorWeaponProfileSubsystem.generated.h"
 
-class UGirlSaviorWeaponSaveGame;
+class UGirlSaviorCampaignSaveSubsystem;
+enum class EGirlSaviorCampaignCommitResult : uint8;
+struct FGirlSaviorCampaignRecoveryOffer;
+struct FGirlSaviorCampaignState;
+struct FGirlSaviorExpeditionReceipt;
+struct FGirlSaviorWeaponProfileTestFaults;
 
 UCLASS()
 class GIRLSAVIOR_API UGirlSaviorWeaponProfileSubsystem : public UGameInstanceSubsystem
@@ -13,44 +21,39 @@ class GIRLSAVIOR_API UGirlSaviorWeaponProfileSubsystem : public UGameInstanceSub
     GENERATED_BODY()
 
 public:
+    virtual void Deinitialize() override;
+
     bool EnsureLoaded(const UDataTable& Table, FText& OutError);
     bool TryConfirmLoadout(const UDataTable& Table, const FGirlSaviorWeaponLoadout& Draft, FText& OutError);
-    bool TryUnlockWeapon(const UDataTable& Table, FName WeaponId, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitExtractedWeapon(const UDataTable& Table, FGuid ExpectedCampaignId,
+        FGuid RunId, FName MissionId, FName WeaponId, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitExpeditionSettlement(const UDataTable& Table, FGuid ExpectedCampaignId,
+        const FGirlSaviorExpeditionReceipt& Settlement, FText& OutError);
     bool ValidateLoadout(const UDataTable& Table, const FGirlSaviorWeaponLoadout& Draft,
         TArray<FGirlSaviorResolvedWeaponSlot>& OutSlots, FText& OutError) const;
 
-    const FGirlSaviorWeaponLoadout& GetConfirmedLoadout() const { return ConfirmedLoadout; }
-    const TArray<FName>& GetUnlockedWeaponIds() const { return UnlockedWeaponIds; }
+    const FGirlSaviorWeaponLoadout& GetConfirmedLoadout() const;
+    const TArray<FName>& GetUnlockedWeaponIds() const;
+    FGuid GetCampaignId() const;
+    bool HasUncertainWrite() const;
+    bool VerifyPendingWrite(FText& OutError);
+    const FGirlSaviorCampaignRecoveryOffer* GetRecoveryOffer() const;
+    bool ConfirmRecovery(const UDataTable& Table, const FGirlSaviorCampaignRecoveryOffer& Offer, FText& OutError);
 
 #if WITH_DEV_AUTOMATION_TESTS
-    // Select isolated storage before loading, with optional in-memory saves and write failure injection.
+    // Select isolated campaign storage before loading.
     void SetTestStorage(const FGuid& Namespace, bool bPlaytest, bool bInMemory = false);
-    void SetTestWriteFailure(bool bFail) { bTestWriteFailure = bFail; }
+    void SetTestWriteFailure(bool bFail);
+    void SetTestReadbackUnavailable(bool bUnavailable);
 #endif
 
 private:
-    bool SetupStorage(FText& OutError);
-    bool CanWriteProfile(FText& OutError) const;
-    bool TryWriteProfile(const FGirlSaviorWeaponLoadout& Loadout, const TArray<FName>& OwnedWeaponIds,
-        const FText& WriteFailureMessage, FText& OutError);
-    void NormalizeLoadedProfile(const UDataTable& Table);
-    FString GetSlotName(int32 SlotIndex) const;
-    bool DoesRecordExist(int32 SlotIndex) const;
-    UGirlSaviorWeaponSaveGame* ReadRecord(int32 SlotIndex) const;
-    bool WriteRecord(UGirlSaviorWeaponSaveGame& Record, int32 SlotIndex);
-
-    FGirlSaviorWeaponLoadout ConfirmedLoadout;
-    TArray<FName> UnlockedWeaponIds;
-    FString SlotPrefix;
-    int64 Generation = 0;
-    int32 ActiveRecordIndex = INDEX_NONE;
-    bool bLoaded = false;
-    bool bPlaytestProfile = false;
-    bool bHasFutureSchema = false;
+    UGirlSaviorCampaignSaveSubsystem* GetCampaignSave() const;
+    const FGirlSaviorCampaignState* GetCommittedCampaign() const;
 
 #if WITH_DEV_AUTOMATION_TESTS
-    bool bTestWriteFailure = false;
-    bool bTestInMemory = false;
-    TArray<uint8> TestRecords[2];
+    TStrongObjectPtr<UGirlSaviorCampaignSaveSubsystem> TestCampaign;
+    TSharedPtr<FGirlSaviorWeaponProfileTestFaults> TestFaults;
+    FText TestStorageError;
 #endif
 };

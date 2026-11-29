@@ -121,6 +121,7 @@ public:
     void ShowDeathNotice(const FText& Cause);
     void ShowResult(bool bDefeated, const FText& Cause, const FText& Action, const FText& ExpeditionResult = FText());
     void ShowRecovery(const FText& Message, const FText& Action);
+    void ShowExtractionSavePending(const FText& Message);
     void SetActionFailure(const FText& Message);
     void ClearResult();
     UButton* GetRetryButton() const { return RetryButton; }

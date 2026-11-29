@@ -1,0 +1,75 @@
+# Save ownership and data model
+
+The campaign holds one committed snapshot. A snapshot contains permanent Camp progress, optional expedition and story positions, and a destination for Continue. User preferences live in the engine's user settings. Campaign progress is authoritative in memory after load and after each successful commit. [Game design](../../GameDesign/Mechanics/Progression/SaveProgress.md)
+
+## Lifetimes and ownership
+
+| Lifetime | Owner | Responsibility |
+| --- | --- | --- |
+| Application and local user | `UGirlSaviorGameUserSettings : UGameUserSettings` in step 20 | Confirmed graphics, audio, input and reading preferences, shared across campaigns. |
+| One GameInstance, across `OpenLevel` | New `UGirlSaviorCampaignSaveSubsystem` | Loaded committed snapshot, read-only views, candidate transaction, generation, load status, storage namespace and the durable result receipts. |
+| One GameInstance, across `OpenLevel` | Existing `UGirlSaviorExpeditionSessionSubsystem` | Trusted launch snapshot, pending destination and token, active run ID, travel attempts and recovery phase. Keeps the existing session-only remembered support pair until step 5 changes support. Rebuilds transient handoffs after restart from saved IDs. |
+| One GameInstance | Existing `UGirlSaviorWeaponProfileSubsystem` | Typed facade for inventory, slot confirmation, loadout validation and extraction. Read the campaign snapshot on demand. |
+| One map | Existing `AGirlSaviorGameMode` and its Camp/combat Blueprint children | Orchestrate map readiness, initial safe spawn, capture/restore gates, local phase and gameplay release. Keep the existing pawn/controller defaults. Use the existing encounter and route as map coordinators. |
+| One map or pawn | Encounter, Route, room actors, pawn and its components | Own active enemies and waves, doors, pickups, objective state, health, weapon instances, current slot and timers. Supply typed values when the map coordinator captures a checkpoint. |
+| One view or scene visit | Camp controller, scene controller and widgets | Own focus, draft selections, input mode and presentation. Read committed state and call typed gameplay operations. |
+| Content packages | Data Tables, Data Assets and authored map references | Define IDs, tuning, visuals, assets and defaults. Runtime consumers resolve IDs after load. |
+
+Use `GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>()` at the GameInstance boundary. No custom `UGameInstance` class is needed. Declare an initialization dependency only when one subsystem actually uses another during `Initialize`. Store world links used by travel as weak, check world and run identity before applying callbacks, and release bindings on teardown. Fresh GameModes and actors reconstruct their state after travel. [Epic subsystem lifecycle](https://dev.epicgames.com/documentation/en-us/unreal-engine/programming-subsystems-in-unreal-engine) · [Current project architecture](../Architecture.md)
+
+```mermaid
+flowchart LR
+  Catalog["Data Tables and Data Assets"] --> Systems["Camp, combat and story systems"]
+  Systems -->|Typed command or checkpoint| Campaign["Campaign subsystem in GameInstance"]
+  Campaign -->|Committed snapshot| Systems
+  Campaign -->|A/B platform slots| Disk["Campaign storage"]
+  Campaign -->|Saved destination and IDs| Travel["Expedition session in GameInstance"]
+  Travel -->|Trusted handoff| Map["GameMode and map coordinators"]
+  Menu["Settings panel"] --> User["Game User Settings"]
+  User --> Config["GameUserSettings.ini"]
+```
+
+## Campaign schema
+
+`UGirlSaviorCampaignSaveGame` is the serialization object. Its `UPROPERTY()` data is a reflected `FGirlSaviorCampaignState`. Start schema v1 with the Step 2 fields below, including the warehouse state exercised by the S3 fixture. Add later blocks when their systems arrive, with explicit migration and defaults. The fixed outer record supplies campaign identity, schema version and generation. [Implementation plan](ImplementationPlan.md) · [Record format](Storage.md#record-format)
+
+| Block | Saved values | Stage |
+| --- | --- | --- |
+| Resume | `ResumeDestination` enum `Camp`, `Expedition`, `Story`. The destination selects a restore path. Camp shows a pending result first. | Step 2 uses `Camp`. Later stages enable the other values. |
+| Permanent weapons | Owned weapon row IDs and existing `FGirlSaviorWeaponLoadout` with its three ordered slots and valid gaps. Defaults own only `Pistol` and equip it in slot 1. | Step 2 |
+| Warehouse | `TMap<FName, int32>` counts for stackable resources, with absent entries meaning zero. Later store unique finds separately, using a stable instance ID and definition ID when individual identity matters. | Step 2 test credit. Live rules in steps 3–4. |
+| Receipts | Typed operation kind and stable occurrence ID, with the canonical request fields needed to detect conflicts and an immutable applied outcome. Begin with extracted-weapon and test/settlement data. Retain durable keys after UI dismissal. | Step 2 and extension by domain. |
+| Permanent progression | Hero XP total within the design cap, purchased hero/weapon/support ranks, rescued heroine IDs, construction levels, permanent region and route flags when they have independent state. Derive levels, stats and access conditions where existing rules can compute them. | Steps 6, 12, 15–16 and 19 |
+| Last expedition result | Optional summary plus pending display state, keyed to the committed run. Store historical totals, awarded/lost entries, cause of death, levels before/after, source XP and unlocks so reopening the report shows what happened at commit. | Step 4, extend with each mechanic. |
+| Expedition | Optional `FGirlSaviorExpeditionCheckpoint` with the original `RunId`, mission, route, marker and coordinated snapshot. Use an explicit presence flag with the struct for reflected storage. | Step 13 |
+| Story | Optional `FGirlSaviorStoryCheckpoint` with scene, line and typed draft choices. Persist read line IDs, completed outcomes, heroine relationships and request state under Camp progress. Use scoped line IDs in each scene. | Steps 17–19 |
+
+Store enums, counts, IDs, value structs, transforms where required and bounded remaining durations. Keep live actor and UObject references, widgets, timer handles, delegates, cached stats, camera transitions and draft Camp UI out of the payload. Persistent fields require reflection in every nested struct. Unreal's standard SaveGame serialization includes non-transient reflected fields. [Epic SaveGame API](https://dev.epicgames.com/documentation/en-us/unreal-engine/saving-and-loading-your-game-in-unreal-engine)
+
+## C++ entry points
+
+| Entry point | Contract |
+| --- | --- |
+| `EnsureCampaignLoaded` | Resolve the requested namespace once, load and validate the selected catalog data, then return the current load status. A repeat on a ready campaign reads its existing state. |
+| `ConfirmCampaignRecovery` | Accept a specific recovery offer, re-check its source and generation, and publish the recovered campaign or import the recovered legacy profile. |
+| `GetCommittedCampaignState` | Provide a const view or value copy to ready C++ callers. UI receives read-only projections and localized status. |
+| `TryCommitWeaponLoadout` | Accept the proposed ordered slots and the expected campaign ID. Validate and commit only the slot block. Called via the existing weapons facade. |
+| `TryCommitExpeditionSettlement` | Accept the campaign ID, a typed receipt with the final reward values, and the set of resource IDs approved by the caller's catalog. Match a saved receipt by run ID, compare reward maps by key and quantity, and commit warehouse credits, the optional weapon and the receipt in one candidate. Step 2 uses this for live weapon grants and isolated resource tests. |
+
+Keep candidate mutations and the common commit routine private. Expose presentation and button actions through existing controllers or their Blueprint-facing APIs. A widget cannot set a field in the campaign or trigger a general-purpose save.
+
+## Data-driven content
+
+Use the existing weapon row names in `DT_Weapons`, mission IDs in `DA_ExpeditionCatalog`, and explicit heroine and ability IDs in their definition assets. Use a regular Data Table row key for uniform item or resource data. Use explicit IDs for authored rooms, doors, markers, rewards and lines where existing assets gain saved state. Route-local keys resolve within their saved route or room scope. Placed objects use designer-assigned IDs, and spawned instances that must survive restore use IDs allocated once by the owning system and included in the checkpoint. Validate uniqueness, required references and cooking during content authoring. Do not use actor labels, display text, pointer values or array offsets as identity.
+
+Use a correctly configured existing table or catalog at each validation boundary. Renaming a display name or moving an asset keeps its saved ID. Renaming or removing a shipped ID requires an old-to-new mapping or an explicit retirement rule in that domain's migration. A required unresolved ID, for example the route marker of an active checkpoint, produces a load error. A deliberately retired optional definition is handled by that migration, preserving recoverable ownership where appropriate. Preserve the old record while diagnosing missing content.
+
+To add a weapon with an existing firing class, add a row to `DT_Weapons`, select its class and parameters, and reference the row ID in the authored reward. The extracted ID goes into the existing ownership array and a later confirmation can place it in any legal slot. Restart resolves that same row. The save schema, writer and Camp widget use the same path. A new stackable resource follows the same pattern through its catalog and the quantity map.
+
+For a new persistent mechanic, define a small typed record in its owning domain, its default and validation, the events that commit it, and how the owner captures or restores it. Add that record to the campaign or checkpoint and supply a migration if its schema changes. Keep storage and recovery unchanged. Central save code never has to inspect a weapon subclass, room Blueprint, item actor, or scene widget to serialize another entry of an existing type. [Project data authoring rules](../../../Codex/DataDriven.md)
+
+## User settings
+
+In step 20 add `UGirlSaviorGameUserSettings`, register `GameUserSettingsClassName=/Script/GirlSavior.GirlSaviorGameUserSettings` under `[/Script/Engine.Engine]` and obtain the engine-owned instance via `UGameUserSettings::GetGameUserSettings()`. Use the built-in window mode, resolution and framerate limit and typed `UPROPERTY(Config)` fields for master/music/SFX volumes, reading speed including instant text, auto-read delay and the reduced-motion option if enabled. Store the confirmed key overrides by stable mapping ID and slot. At startup, apply those overrides through the Enhanced Input local-player path once its mapping contexts are registered. Choose one disk owner for bindings. With this settings record as the owner, do not also persist the Enhanced Input runtime profile.
+
+Sound and reading changes save immediately. Binding changes use a draft, validate conflicting bindings and preserve the escape/back action before applying the confirmed values. For video preview call `ApplyResolutionSettings` without calling `ApplySettings`, which saves. Use a 15-second real-time confirmation so pause cannot freeze the timer. On confirmation use `ConfirmVideoMode` and save. On cancel or timeout restore the previous confirmed display state via `RevertVideoMode` and apply it without saving the preview. Skip writes of other preferences while a resolution preview is active or save only after reverting or confirming that preview. Load and validate settings independently. Campaign commits, New Game and recovery leave settings untouched. [Settings behavior](../../GameDesign/Mechanics/Interface/GameMenus.md#настройки)

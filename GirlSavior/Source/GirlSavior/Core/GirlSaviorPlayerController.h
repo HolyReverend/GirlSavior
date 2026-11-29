@@ -30,6 +30,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Prototype|Input")
 	bool GetGameplayInputAvailable() const { return bGameplayInputAvailable; }
 
+	void RestoreGameplayInputMode();
+
 	// Ordered physical button edges feed firing and dash requests.
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual bool SetPause(bool bPause, FCanUnpause CanUnpauseDelegate = FCanUnpause()) override;
@@ -55,7 +57,6 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PostProcessInput(float DeltaTime, bool bGamePaused) override;
 	virtual bool IsDashAllowed() const { return true; }
-	void RestoreGameplayInputMode();
 
 	UPROPERTY(EditDefaultsOnly, Category = "Prototype|Input")
 	TObjectPtr<UInputAction> MoveAction;

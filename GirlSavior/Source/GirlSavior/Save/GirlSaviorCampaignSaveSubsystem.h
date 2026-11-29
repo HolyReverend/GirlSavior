@@ -1,0 +1,100 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "GirlSaviorCampaignSaveSubsystem.generated.h"
+
+class IGirlSaviorCampaignSlotStorage;
+class UDataTable;
+class UGirlSaviorCampDefinition;
+struct FGirlSaviorCampaignState;
+struct FGirlSaviorCampaignStorageState;
+struct FGirlSaviorExpeditionReceipt;
+struct FGirlSaviorWeaponLoadout;
+
+struct FGirlSaviorCampaignStorageStateDeleter
+{
+    void operator()(FGirlSaviorCampaignStorageState* State) const;
+};
+
+enum class EGirlSaviorCampaignLoadStatus : uint8
+{
+    Ready,
+    RecoveryRequired,
+    Damaged,
+    Conflict,
+    FutureSchema,
+    Unavailable,
+    ContentError
+};
+
+enum class EGirlSaviorCampaignCommitResult : uint8
+{
+    Applied,
+    AlreadyApplied,
+    NoChange,
+    Rejected,
+    FailedUnchanged,
+    Uncertain
+};
+
+enum class EGirlSaviorRecoverySource : uint8
+{
+    Campaign,
+    LegacyWeaponProfile
+};
+
+struct FGirlSaviorCampaignRecoveryOffer
+{
+    FGuid OfferId;
+    EGirlSaviorRecoverySource Source = EGirlSaviorRecoverySource::Campaign;
+    FGuid CampaignId;
+    int32 SlotIndex = INDEX_NONE;
+    int64 Generation = 0;
+};
+
+UCLASS()
+class GIRLSAVIOR_API UGirlSaviorCampaignSaveSubsystem : public UGameInstanceSubsystem
+{
+    GENERATED_BODY()
+
+public:
+    UGirlSaviorCampaignSaveSubsystem();
+    virtual ~UGirlSaviorCampaignSaveSubsystem() override;
+    virtual void Deinitialize() override;
+
+    EGirlSaviorCampaignLoadStatus EnsureCampaignLoaded(const UGirlSaviorCampDefinition& Camp, FText& OutError);
+    EGirlSaviorCampaignLoadStatus EnsureCampaignLoaded(const UDataTable& WeaponTable, FText& OutError);
+    // The offer is rechecked against storage before it can be applied.
+    bool ConfirmCampaignRecovery(const UDataTable& WeaponTable, const FGirlSaviorCampaignRecoveryOffer& Offer,
+        FText& OutError);
+    const FGirlSaviorCampaignRecoveryOffer* GetRecoveryOffer() const;
+
+    // The view remains valid until the next successful commit or deinitialization.
+    const FGirlSaviorCampaignState* GetCommittedCampaignState() const;
+    FGuid GetCampaignId() const;
+    int64 GetGeneration() const;
+    bool HasUncertainWrite() const;
+    // Recheck disk after losing the local caller. This operation never dispatches a new write.
+    bool VerifyPendingWrite(FText& OutError);
+
+    EGirlSaviorCampaignCommitResult TryCommitWeaponLoadout(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
+        const FGirlSaviorWeaponLoadout& Draft, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitExtractedWeapon(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
+        FGuid RunId, FName MissionId, FName WeaponId, FText& OutError);
+    // Settlement contains the final credits after the expedition has applied its reward and loss rules.
+    EGirlSaviorCampaignCommitResult TryCommitExpeditionSettlement(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
+        const FGirlSaviorExpeditionReceipt& Settlement, const TSet<FName>& KnownResourceIds, FText& OutError);
+
+#if !UE_BUILD_SHIPPING
+    bool RequestResetOnSessionEnd(FText& OutError);
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+    void SetStorageForTests(TUniquePtr<IGirlSaviorCampaignSlotStorage> InStorage, const FGuid& Namespace,
+        bool bPlaytest = false);
+#endif
+
+private:
+    TUniquePtr<FGirlSaviorCampaignStorageState, FGirlSaviorCampaignStorageStateDeleter> StorageState;
+};

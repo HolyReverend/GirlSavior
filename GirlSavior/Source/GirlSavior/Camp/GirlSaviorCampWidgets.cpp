@@ -113,12 +113,18 @@ void StyleButton(UButton& Button, const FLinearColor& Color)
 }
 
 // Give action buttons stable names for editor inspection and PIE tests.
-UButton* ActionButton(UWidgetTree& Tree, FName Name, const FText& Label, bool bPrimary)
+UButton* ActionButton(UWidgetTree& Tree, FName Name, const FText& Label, bool bPrimary,
+    TObjectPtr<UTextBlock>* OutLabel)
 {
     auto* Button = Tree.ConstructWidget<UButton>(UButton::StaticClass(), Name);
     StyleButton(*Button, bPrimary ? Primary : Field);
     auto* Inset = Border(Tree, FMargin(14.f, 8.f), FLinearColor::Transparent);
-    Inset->SetContent(Text(Tree, Label, 14, Ink, true));
+    auto* LabelWidget = Text(Tree, Label, 14, Ink, true);
+    Inset->SetContent(LabelWidget);
+    if (OutLabel)
+    {
+        *OutLabel = LabelWidget;
+    }
     Button->SetContent(Inset);
     return Button;
 }
@@ -418,7 +424,7 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     MissionStatus = Text(Tree, FText::GetEmpty(), 13, Accent, false, 430.f, TEXT("CampMissionStatus"));
     MissionColumn->AddChildToVerticalBox(MissionStatus)->SetPadding(FMargin(0.f, 7.f, 0.f, 0.f));
     MissionStatus->SetVisibility(ESlateVisibility::Collapsed);
-    MissionWeaponsButton = ActionButton(Tree, TEXT("MissionWeaponsButton"), LOCTEXT("WeaponLoadout", "Набор оружия"));
+    MissionWeaponsButton = ActionButton(Tree, TEXT("MissionWeaponsButton"), FText::GetEmpty(), false, &MissionWeaponActionLabel);
     MissionWeaponsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestWeaponLoadout);
     ConfigureButton = ActionButton(Tree, TEXT("MissionConfigureButton"), LOCTEXT("Configure", "Настроить вылазку"), true);
     MissionBackButton = ActionButton(Tree, TEXT("MissionBackButton"), LOCTEXT("Back", "Назад"));
@@ -440,7 +446,8 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     PreparationColumn->AddChildToVerticalBox(PreparationMissionName)->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
     auto* WeaponsRow = Tree.ConstructWidget<UHorizontalBox>();
     PreparationColumn->AddChildToVerticalBox(WeaponsRow)->SetPadding(FMargin(0.f, 11.f, 0.f, 0.f));
-    PreparationWeaponsButton = ActionButton(Tree, TEXT("PreparationWeaponsButton"), LOCTEXT("WeaponLoadout", "Набор оружия"));
+    PreparationWeaponsButton = ActionButton(Tree, TEXT("PreparationWeaponsButton"), FText::GetEmpty(), false,
+        &PreparationWeaponActionLabel);
     PreparationWeaponsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestWeaponLoadout);
     WeaponsRow->AddChildToHorizontalBox(PreparationWeaponsButton)->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
     WeaponSlotPreviews.SetNum(3);
@@ -499,7 +506,7 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
 void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& Catalog,
     const FText& SelectedMissionName, const FText& SelectedMissionDescription,
     TConstArrayView<FName> SelectedIds, bool bShowPreparation, bool bValidSelection, const FText& Status,
-    TConstArrayView<FText> WeaponSlotLabels, bool bEnableWeaponPage, bool bValidCatalog)
+    TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare)
 {
     using namespace GirlSavior::CampUI;
     CurrentMissionName = SelectedMissionName;
@@ -533,9 +540,11 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     const bool bMissionError = !bShowPreparation && !Status.IsEmpty();
     MissionStatus->SetText(Status);
     MissionStatus->SetVisibility(bMissionError ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-    ConfigureButton->SetIsEnabled(bValidCatalog);
-    MissionWeaponsButton->SetIsEnabled(bEnableWeaponPage);
-    PreparationWeaponsButton->SetIsEnabled(bEnableWeaponPage);
+    ConfigureButton->SetIsEnabled(bCanPrepare);
+    MissionWeaponActionLabel->SetText(WeaponActionLabel);
+    PreparationWeaponActionLabel->SetText(WeaponActionLabel);
+    MissionWeaponsButton->SetIsEnabled(bEnableWeaponAction);
+    PreparationWeaponsButton->SetIsEnabled(bEnableWeaponAction);
     for (int32 Index = 0; Index < WeaponSlotPreviews.Num(); ++Index)
     {
         WeaponSlotPreviews[Index]->SetText(WeaponSlotLabels.IsValidIndex(Index) ? WeaponSlotLabels[Index] : FText::GetEmpty());
@@ -767,6 +776,43 @@ void UGirlSaviorCampPreparationWidget::HandleSecondCard()
 void UGirlSaviorCampPreparationWidget::HandleThirdCard()
 {
     RequestCard(2);
+}
+
+TSharedRef<SWidget> UGirlSaviorCampRecoveryWidget::RebuildWidget()
+{
+    using namespace GirlSavior::CampUI;
+    SetIsFocusable(true);
+    if (!WidgetTree || WidgetTree->RootWidget)
+    {
+        return Super::RebuildWidget();
+    }
+
+    UWidgetTree& Tree = *WidgetTree;
+    UVerticalBox* Column = nullptr;
+    MountModal(Tree, MakePage(Tree, 455.f, Column));
+    Column->AddChildToVerticalBox(Text(Tree, LOCTEXT("RecoveryTitle", "Восстановление сохранения"), 25, Ink, true));
+    OfferStatus = Text(Tree, FText::GetEmpty(), 16, Ink, false, 455.f, TEXT("CampRecoveryStatus"));
+    Column->AddChildToVerticalBox(OfferStatus)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+    CancelButton = ActionButton(Tree, TEXT("CampCancelRecoveryButton"), LOCTEXT("CancelRecovery", "Отмена"));
+    CancelButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestBack);
+    auto* RecoverButton = ActionButton(Tree, TEXT("CampConfirmRecoveryButton"), LOCTEXT("ConfirmRecovery", "Восстановить"), true);
+    RecoverButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestRecovery);
+    AddActions(Tree, *Column, CancelButton, RecoverButton);
+    return Super::RebuildWidget();
+}
+
+void UGirlSaviorCampRecoveryWidget::ShowOffer(const FText& Status)
+{
+    OfferStatus->SetText(Status);
+    CancelButton->SetUserFocus(GetOwningPlayer());
+}
+
+void UGirlSaviorCampRecoveryWidget::RequestRecovery()
+{
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+    {
+        Controller->ConfirmCampaignRecovery();
+    }
 }
 
 // The profile keeps the same focus and back behavior as the table without any loadout actions.
