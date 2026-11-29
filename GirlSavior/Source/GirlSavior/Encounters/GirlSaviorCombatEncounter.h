@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Combat/GirlSaviorDamageTypes.h"
 #include "Encounters/GirlSaviorWavePolicy.h"
+#include "Expeditions/GirlSaviorExpeditionSettlementTypes.h"
 #include "GameFramework/Actor.h"
 #include "SceneView.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -129,6 +130,8 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Combat")
     bool IsOutcomeVisible() const;
+    bool IsWaitingForAutomaticCampReturn() const;
+    bool IsSettlementRejected() const { return bSettlementRejected; }
 
     UFUNCTION(BlueprintCallable, Category = "Combat")
     bool Retry();
@@ -226,7 +229,8 @@ private:
     bool ProjectIntoView(const FVector& Point, FVector2D& Pixel, bool bRequireClearRay) const;
     void OnHeroDied(const FGirlSaviorDamageResult& Result);
     void ResolvePendingExtraction(AGirlSaviorCharacter& Pawn);
-    bool TryFinishWeaponSearch(TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind, FName WeaponId, FText& OutError);
+    FGirlSaviorExpeditionSettlementRequest CaptureSettlement(TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind);
+    bool TryFinishExpedition(TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind, FText& OutError);
     void ReleaseExtractionPause();
     void CloseRun(EGirlSaviorRunState TerminalState);
     bool IsHeroProtected() const;
@@ -280,13 +284,12 @@ private:
 
     EGirlSaviorRunState RunState = EGirlSaviorRunState::Waiting;
     double OutcomeVisibleAt = 0.0;
-    struct FPendingExtractionSave
-    {
-        TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind;
-        FName WeaponId;
-        TMap<FName, int32> ResourceCredits;
-    };
-    TOptional<FPendingExtractionSave> PendingExtractionSave;
+    TOptional<FGirlSaviorExpeditionSettlementRequest> PendingExtractionSave;
+    FText MissionName;
+    EGirlSaviorExpeditionResultRunType ResultRunType = EGirlSaviorExpeditionResultRunType::Weapon;
+    bool bSettlementRejected = false;
+    bool bResolvingSettlement = false;
+    bool bAutomaticCampReturnAttempted = false;
     FText ExtractionSaveMessage;
     bool bOwnsExtractionPause = false;
     int64 LastAttackId = 0;
@@ -306,7 +309,7 @@ private:
     bool bCleanupPending = false;
     bool bRetryRequested = false;
     bool bCampOrigin = false;
-    bool bWeaponSearchBound = false;
+    bool bSettlementRouteBound = false;
     bool bRequiresCampLaunch = false;
     bool bRequiredEnemyRemoved = false;
 };

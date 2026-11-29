@@ -77,14 +77,21 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     {
         return false;
     }
-    if (RewardWeaponId.IsNone() || RewardWeaponId == FName(TEXT("Pistol")))
+    const bool bWeaponSearch = Mode == EGirlSaviorExpeditionMode::WeaponSearch;
+    if (!bWeaponSearch && Mode != EGirlSaviorExpeditionMode::CombatClear)
     {
-        return Reject(TEXT("RewardWeaponId"), LOCTEXT("InvalidReward", "Assign a weapon ID other than the starter pistol."));
+        return Reject(TEXT("Mode"), LOCTEXT("InvalidMode", "Choose a supported authored mission mode."));
+    }
+    if (bWeaponSearch ? (RewardWeaponId.IsNone() || RewardWeaponId == FName(TEXT("Pistol"))) : !RewardWeaponId.IsNone())
+    {
+        return Reject(TEXT("RewardWeaponId"), LOCTEXT("InvalidReward", "Assign a weapon reward for a weapon search only."));
     }
 
-    if (Rooms.IsEmpty() || Rooms.Last().Rule != EGirlSaviorExpeditionRoomRule::RewardRoom)
+    const auto FinalRule = bWeaponSearch ? EGirlSaviorExpeditionRoomRule::RewardRoom
+        : EGirlSaviorExpeditionRoomRule::PassThrough;
+    if (Rooms.IsEmpty() || Rooms.Last().Rule != FinalRule)
     {
-        return Reject(TEXT("Rooms"), LOCTEXT("MissingFinalReward", "End the route with a reward room."));
+        return Reject(TEXT("Rooms"), LOCTEXT("MissingFinalRoom", "End with the room rule required by the mission mode."));
     }
     TSet<FName> RoomIds;
     bool bHasMandatoryCombat = false;
@@ -120,7 +127,7 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
 FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
 {
     FGirlSaviorExpeditionSpec Spec;
-    Spec.Mode = EGirlSaviorExpeditionMode::WeaponSearch;
+    Spec.Mode = Mode;
     Spec.MissionId = MissionId;
     Spec.DisplayName = DisplayName;
     Spec.Description = Description;

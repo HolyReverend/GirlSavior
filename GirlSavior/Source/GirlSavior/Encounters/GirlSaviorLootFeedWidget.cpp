@@ -24,8 +24,8 @@ namespace
 constexpr int32 MaxLiveEntries = 5;
 constexpr double RowLifetimeGameSeconds = 3.0;
 constexpr float DescriptorWidth = 200.f;
-const FLinearColor PanelColor(0.032f, 0.037f, 0.047f, 0.94f);
-const FLinearColor TextColor(0.91f, 0.92f, 0.94f);
+const FLinearColor LootFeedPanelColor(0.032f, 0.037f, 0.047f, 0.94f);
+const FLinearColor LootFeedTextColor(0.91f, 0.92f, 0.94f);
 const FLinearColor QuantityColor(0.96f, 0.78f, 0.51f);
 
 UTextBlock* MakeText(UWidgetTree& Tree, const FText& Value, const FLinearColor& Color, bool bBold = false)
@@ -41,7 +41,7 @@ UBorder* MakeRow(UWidgetTree& Tree, const FGirlSaviorLootFeedEntry& Entry)
 {
     auto* Panel = Tree.ConstructWidget<UBorder>();
     Panel->SetBrush(*FCoreStyle::Get().GetBrush("WhiteBrush"));
-    Panel->SetBrushColor(PanelColor);
+    Panel->SetBrushColor(LootFeedPanelColor);
     Panel->SetPadding(FMargin(10, 5));
     auto* Row = Tree.ConstructWidget<UHorizontalBox>();
     Panel->AddChild(Row);
@@ -62,7 +62,7 @@ UBorder* MakeRow(UWidgetTree& Tree, const FGirlSaviorLootFeedEntry& Entry)
         Tile->SetHeightOverride(8.f);
         auto* Fill = Tree.ConstructWidget<UBorder>();
         Fill->SetBrush(*FCoreStyle::Get().GetBrush("WhiteBrush"));
-        Fill->SetBrushColor(TextColor);
+        Fill->SetBrushColor(LootFeedTextColor);
         Tile->AddChild(Fill);
         auto* TileSlot = CastChecked<USizeBoxSlot>(IconBox->AddChild(Tile));
         TileSlot->SetHorizontalAlignment(HAlign_Center);
@@ -76,7 +76,7 @@ UBorder* MakeRow(UWidgetTree& Tree, const FGirlSaviorLootFeedEntry& Entry)
         ? FText::Format(LOCTEXT("ObjectiveCaption", "{0} · {1}"),
             Entry.DisplayName, UGirlSaviorLootFeedWidget::GetObjectiveLabel())
         : Entry.DisplayName;
-    auto* Description = MakeText(Tree, Caption, TextColor);
+    auto* Description = MakeText(Tree, Caption, LootFeedTextColor);
     Description->SetWrapTextAt(DescriptorWidth);
     auto* DescriptionSlot = Row->AddChildToHorizontalBox(Description);
     DescriptionSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));

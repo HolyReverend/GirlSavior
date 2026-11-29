@@ -24,6 +24,7 @@ struct FBank
 };
 
 bool EncodeCampaignBank(FBank& Bank);
+bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementRequest& Request);
 FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot);
 FBank DecodeLegacyBank(FGirlSaviorSlotRead Slot);
 }

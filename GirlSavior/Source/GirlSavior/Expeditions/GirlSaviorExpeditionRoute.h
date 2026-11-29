@@ -63,7 +63,12 @@ public:
     TArray<TObjectPtr<AGirlSaviorLootCache>> LootCaches;
 
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
-        const FGirlSaviorWeaponRow& RewardRow, bool bInResourceReplay, FText& OutError);
+        const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError);
+    bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
+        const FGirlSaviorWeaponRow& RewardRow, bool bInResourceReplay, FText& OutError)
+    {
+        return BindRoute(InEncounter, Spec, &RewardRow, bInResourceReplay, OutError);
+    }
     void PopulateLootSources(FGirlSaviorRunLootInit& Init) const;
     void BindLoot(UGirlSaviorExpeditionLootComponent& InLoot);
     void RefreshLootPresentation();
@@ -78,6 +83,10 @@ public:
     bool TakeReadyExtractionRequest(const AGirlSaviorCharacter& Hero, EGirlSaviorExpeditionInteractionKind& OutKind);
     FName GetPendingWeaponId() const;
     bool IsResourceReplay() const { return bResourceReplay; }
+    void CancelExtractionRequest() { ExtractionRequest.Reset(); }
+    bool IsObjectiveComplete() const;
+    int32 GetRequiredEnemyCount() const { return RequiredEnemyCount; }
+    int32 GetDefeatedRequiredEnemyCount() const;
     void CompleteExtraction(EGirlSaviorExpeditionInteractionKind Kind, int64 CreditedResourceUnits);
     void RecordExtractionFailure();
     void RecordDefeat(int64 CreditedResourceUnits = 0);
@@ -101,7 +110,6 @@ private:
 
     bool CanHeroInteract(const AGirlSaviorCharacter& Hero) const;
     bool AreProgressionGatesOpen() const;
-    bool IsObjectiveComplete() const;
     bool IsPointAvailable(const AGirlSaviorExpeditionInteractionPoint& Point) const;
     bool ValidateLootPoints(const FGirlSaviorExpeditionSpec& Spec, TConstArrayView<AGirlSaviorCombatRoom*> Rooms,
         const FBox& SafeBox, TArray<FBox> InteractionBoxes, FText& OutError) const;
@@ -119,5 +127,7 @@ private:
     FText InteractionStatus;
     FGirlSaviorExpeditionOutcome Outcome;
     bool bResourceReplay = false;
+    bool bCombatClear = false;
+    int32 RequiredEnemyCount = 0;
     bool bOutcomeFinalized = false;
 };

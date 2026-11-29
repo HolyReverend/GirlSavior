@@ -9,6 +9,8 @@
 class AGirlSaviorCampInteractable;
 class AGirlSaviorExpeditionTable;
 class UGirlSaviorCampHeroineInfoWidget;
+class UGirlSaviorCampPauseMenuWidget;
+class UGirlSaviorExpeditionResultsWidget;
 class UGirlSaviorCampPreparationWidget;
 class UGirlSaviorCampPromptWidget;
 class UGirlSaviorCampDefinition;
@@ -26,7 +28,11 @@ enum class EGirlSaviorCampPage : uint8
     Preparation,
     Heroine,
     Weapons,
-    CampaignRecovery
+    CampaignRecovery,
+    CampEntryRecovery,
+    CampEntryStatus,
+    Results,
+    ResultsPause
 };
 
 UCLASS(Blueprintable)
@@ -77,13 +83,19 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category="Camp|UI")
     TSubclassOf<UGirlSaviorCampHeroineInfoWidget> HeroineInfoWidgetClass;
 
+    UPROPERTY(EditDefaultsOnly, Category="Camp|UI")
+    TSubclassOf<UGirlSaviorExpeditionResultsWidget> ExpeditionResultsWidgetClass;
+
+    UPROPERTY(EditDefaultsOnly, Category="Camp|UI")
+    TSubclassOf<UGirlSaviorCampPauseMenuWidget> CampPauseMenuWidgetClass;
+
 private:
     bool ValidateInteractionIds();
     AGirlSaviorCampInteractable* PickInteractionTarget() const;
     void PollInteraction();
     void SetDisplayedTarget(AGirlSaviorCampInteractable* Target);
     void OnInteractPressed();
-    bool PresentModal(UUserWidget* Widget, EGirlSaviorCampPage NewPage);
+    bool PresentModal(UUserWidget* Widget, EGirlSaviorCampPage NewPage, int32 ZOrder = 10);
     void RefreshPreparation(const FText& Status = FText::GetEmpty());
     bool TryLoadWeaponProfile();
     void SelectInitialExpedition(const UGirlSaviorCampDefinition& Catalog, const UGirlSaviorWeaponProfileSubsystem& Profile);
@@ -91,11 +103,26 @@ private:
     void HandleLaunchFailure(UWorld& OriginWorld, const FText& Error);
     void RefreshWeaponLoadout(const FText& Status = FText::GetEmpty());
     void CloseWeaponLoadout();
-    bool PresentCampaignRecovery(const UGirlSaviorWeaponProfileSubsystem& Profile, const FText& Status);
+    bool PresentCampaignRecovery(const UGirlSaviorCampDefinition& Catalog, EGirlSaviorCampPage RecoveryPage, const FText& Status);
     void CloseCampaignRecovery(const FText& Status = FText::GetEmpty());
     void ReturnToTable(const FText& Status);
     UGirlSaviorWeaponProfileSubsystem* GetWeaponProfile() const;
     void CloseModal();
+    void ResumeCampWalking();
+    void ResolveCampArrival();
+    void PresentCampEntryStatus(const FText& Status);
+    bool PresentExpeditionResult(const FGirlSaviorExpeditionReceipt& Receipt, const UGirlSaviorCampDefinition& Catalog,
+        FGuid CampaignId);
+    void AcknowledgeExpeditionResult();
+    void OpenResultsPause();
+    void CloseResultsPause();
+    void QuitFromCampModal();
+    void DeferModalFocus();
+    void FocusCurrentCampModal();
+    void ReleaseResultsPause();
+    void ResetResultModals();
+    const UGirlSaviorCampDefinition* ResolveAuthoredCampCatalog() const;
+    UGirlSaviorCampaignSaveSubsystem* GetCampaignSave() const;
     void ResetPanel();
     void ResetCamp();
     UGirlSaviorExpeditionSessionSubsystem* GetExpeditionSession() const;
@@ -116,6 +143,18 @@ private:
     TWeakObjectPtr<AGirlSaviorCampInteractable> DisplayedTarget;
     TWeakObjectPtr<AGirlSaviorExpeditionTable> ExpeditionTable;
     TWeakObjectPtr<const UGirlSaviorCampDefinition> ActiveCatalog;
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorExpeditionResultsWidget> ResultsWidget;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorCampPauseMenuWidget> SecondaryModal;
+
+    FGuid ResultCampaignId;
+    FGuid ResultRunId;
+    bool bAcknowledgementInProgress = false;
+    bool bOwnsResultsPause = false;
+    FTimerHandle CampArrivalTimer;
+    FTimerHandle ModalFocusTimer;
     FTimerHandle InteractionPoll;
     EGirlSaviorCampPage Page = EGirlSaviorCampPage::Walking;
     FGirlSaviorCampPreparation Draft;

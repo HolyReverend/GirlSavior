@@ -107,7 +107,8 @@ bool FGirlSaviorExpeditionLaunch::ValidateWeapons(FText& OutError) const
 bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
 {
     const bool bValidMode = MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
-        || MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear;
     if (!bValidMode || MissionId.IsNone() || MissionSpec.MissionId != MissionId
         || ExpeditionMap.IsNull() || ExpeditionMap != MissionSpec.DestinationMap || CampMap.IsNull()
         || CampMap.ToSoftObjectPath().GetLongPackageFName() == ExpeditionMap.ToSoftObjectPath().GetLongPackageFName()
@@ -207,6 +208,11 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     if (Profile->HasUncertainWrite())
     {
         OutError = LOCTEXT("LoadoutWritePending", "Сначала проверьте сохранение набора оружия.");
+        return false;
+    }
+    if (const auto* Campaign = Profile->GetCampaignSave(); Campaign && Campaign->GetPendingExpeditionResult())
+    {
+        OutError = LOCTEXT("ExpeditionResultPending", "Сначала закройте итоги предыдущей вылазки.");
         return false;
     }
 
@@ -397,9 +403,66 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
     const FResult Result = Profile->TryCommitExpeditionSettlement(*Launch.WeaponTable, LaunchCampaignId, Receipt,
         KnownResourceIds, OutError);
     const bool bCommitted = Result == FResult::Applied || Result == FResult::AlreadyApplied;
+    bVerifiedExpeditionResult |= bCommitted;
     const bool bWriteUncertain = Result == FResult::Uncertain || (!bCommitted && Profile->HasUncertainWrite());
     bTerminalWriteBlocksReturn = bWriteUncertain || (bDefeated && !bCommitted);
     return bWriteUncertain ? FResult::Uncertain : Result;
+}
+
+EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommitExpeditionResult(
+    UWorld& World, const FGirlSaviorExpeditionSettlementRequest& Request, FText& OutError)
+{
+    using FResult = EGirlSaviorCampaignCommitResult;
+    const bool bWeaponFind = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
+        && !Launch.bReplayForResources;
+    const auto ExpectedRunType = bWeaponFind ? EGirlSaviorExpeditionResultRunType::Weapon
+        : (Launch.bReplayForResources ? EGirlSaviorExpeditionResultRunType::ResourceReplay
+            : EGirlSaviorExpeditionResultRunType::CombatClear);
+    if (!IsExpeditionActive(World, Request.RunId) || Request.MissionId != Launch.MissionId
+        || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
+        || Request.RunType != ExpectedRunType || !IsValid(Launch.WeaponTable)
+        || Request.BagRows.ContainsByPredicate([this, bWeaponFind](const FGirlSaviorExpeditionSettlementBagRow& Row)
+        {
+            return Row.MaterialId.IsNone() && (!bWeaponFind || Row.Find.DefinitionId != Launch.MissionSpec.RewardWeaponId);
+        }))
+    {
+        OutError = LOCTEXT("InvalidFullSettlement", "Не удалось подтвердить итог вылазки.");
+        return FResult::Rejected;
+    }
+    auto* Profile = GetWeaponProfile();
+    auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+    if (!Campaign)
+    {
+        OutError = LOCTEXT("SettlementStoreUnavailable", "Сохранение кампании недоступно.");
+        bTerminalWriteBlocksReturn = true;
+        return FResult::Uncertain;
+    }
+    TSet<FName> KnownResourceIds;
+    if (Launch.MissionSpec.CombatLootProfile && Launch.MissionSpec.CombatLootProfile->MaterialTable)
+    {
+        for (const FName Id : Launch.MissionSpec.CombatLootProfile->MaterialTable->GetRowNames())
+        {
+            KnownResourceIds.Add(Id);
+        }
+    }
+    const FResult Result = Campaign->TryCommitExpeditionResult(*Launch.WeaponTable, LaunchCampaignId,
+        Request, KnownResourceIds, OutError);
+    const bool bCommitted = Result == FResult::Applied || Result == FResult::AlreadyApplied;
+    bVerifiedExpeditionResult |= bCommitted;
+    const bool bUncertain = Result == FResult::Uncertain || (!bCommitted && Campaign->HasUncertainWrite());
+    bTerminalWriteBlocksReturn = bUncertain || (!bCommitted
+        && (Request.Ending == EGirlSaviorExpeditionEnding::Defeated || Result == FResult::Rejected));
+    return bUncertain ? FResult::Uncertain : Result;
+}
+
+const FGirlSaviorExpeditionReceipt* UGirlSaviorExpeditionSessionSubsystem::GetVerifiedExpeditionReceipt(
+    const UWorld& World, FGuid RunId) const
+{
+    const auto* Profile = GetWeaponProfile();
+    const auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+    const auto* Receipt = Campaign && IsExpeditionActive(World, RunId) && bVerifiedExpeditionResult
+        ? Campaign->GetPendingExpeditionResult() : nullptr;
+    return Receipt && Receipt->RunId == RunId ? Receipt : nullptr;
 }
 
 // Recovery is available only to a world that received this session's trusted launch.
@@ -423,6 +486,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::EnterRecovery(UWorld& World, FGuid R
 bool UGirlSaviorExpeditionSessionSubsystem::CanReturn(const UWorld& World) const
 {
     return !bTerminalWriteBlocksReturn && (Phase == EPhase::InExpedition || Phase == EPhase::Recovery)
+        && (Phase == EPhase::Recovery || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
+            || bVerifiedExpeditionResult)
         && ExpeditionWorld.Get() == &World && OwnsWorld(World);
 }
 
@@ -520,6 +585,7 @@ void UGirlSaviorExpeditionSessionSubsystem::ClearRun()
     ExpeditionWorld.Reset();
     bTravelFailed = false;
     bTerminalWriteBlocksReturn = false;
+    bVerifiedExpeditionResult = false;
 }
 
 void UGirlSaviorExpeditionSessionSubsystem::RestorePhaseAfterFailedReturn()

@@ -112,14 +112,17 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
             UE_LOG(LogGirlSaviorCamp, Warning, TEXT("%s"), *Error.ToString());
             continue;
         }
-        if (const auto* Reward = Camp.WeaponTable->FindRow<FGirlSaviorWeaponRow>(Spec.RewardWeaponId,
-                TEXT("Expedition rewards"), false))
+        const auto* Reward = Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch && Camp.WeaponTable
+            ? Camp.WeaponTable->FindRow<FGirlSaviorWeaponRow>(Spec.RewardWeaponId, TEXT("Expedition rewards"), false)
+            : nullptr;
+        if (Reward)
         {
             View.RewardName = Reward->DisplayName;
             View.RewardIcon = Reward->Icon;
         }
 
-        if (LoadedProfile && LoadedProfile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
+        if (Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch && LoadedProfile
+            && LoadedProfile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
         {
             View.Status = EGirlSaviorExpeditionCardStatus::Completed;
             if (Spec.CanReplayForResources() && bTablePrerequisitesMet)
@@ -165,7 +168,7 @@ void AGirlSaviorCampPlayerController::OnPossess(APawn* InPawn)
 {
     Super::OnPossess(InPawn);
     SetFireAllowed(false);
-    SetGameplayInputAvailable(true);
+    SetGameplayInputAvailable(false);
 
     auto* CampPawn = Cast<ACharacter>(GetPawn());
     if (!IsLocalController() || !CampPawn)
@@ -178,27 +181,18 @@ void AGirlSaviorCampPlayerController::OnPossess(APawn* InPawn)
         Session->OnTravelRequestFailed.RemoveAll(this);
         Session->OnTravelRequestFailed.AddUObject(this, &ThisClass::HandleLaunchFailure);
     }
+    ResetCamp();
     if (!ValidateInteractionIds())
     {
-        return;
+        ExpeditionTable.Reset();
     }
 
     UCapsuleComponent* Capsule = CampPawn->GetCapsuleComponent();
     Capsule->SetGenerateOverlapEvents(true);
     Capsule->UpdateOverlaps();
 
-    if (PromptWidgetClass)
-    {
-        PromptWidget = CreateWidget<UGirlSaviorCampPromptWidget>(this, PromptWidgetClass);
-        if (PromptWidget && PromptWidget->AddToPlayerScreen())
-        {
-            PromptWidget->SetPrompt(FText::GetEmpty());
-            GetWorldTimerManager().SetTimer(InteractionPoll, this, &ThisClass::PollInteraction, 0.1f, true);
-            return;
-        }
-    }
-    UE_LOG(LogGirlSaviorCamp, Error, TEXT("%s could not create the Camp prompt."), *GetName());
-    PromptWidget = nullptr;
+    Page = EGirlSaviorCampPage::CampEntryStatus;
+    CampArrivalTimer = GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::ResolveCampArrival);
 }
 
 // A fresh possession must not inherit widgets, overlaps or a draft from an earlier pawn.
@@ -372,6 +366,27 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
             LegacyProbeCatalog->ExpeditionCatalog = nullptr;
             ActiveCatalog = LegacyProbeCatalog.Get();
         }
+        else if (Catalog.ExpeditionCatalog && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorSettlementTrial")))
+        {
+            auto* Trial = LoadObject<UGirlSaviorExpeditionDefinition>(nullptr,
+                TEXT("/Game/Data/DataAssets/Expeditions/DA_Expedition_SettlementTrial.DA_Expedition_SettlementTrial"));
+            if (Trial)
+            {
+                LegacyProbeCatalog = DuplicateObject(&Catalog, this);
+                LegacyProbeCatalog->SetFlags(RF_Transient);
+                LegacyProbeCatalog->ClearFlags(RF_Public | RF_Standalone);
+                auto* ProbeExpeditions = DuplicateObject(Catalog.ExpeditionCatalog.Get(), LegacyProbeCatalog.Get());
+                ProbeExpeditions->SetFlags(RF_Transient);
+                ProbeExpeditions->ClearFlags(RF_Public | RF_Standalone);
+                ProbeExpeditions->Expeditions.Insert(Trial, 0);
+                LegacyProbeCatalog->ExpeditionCatalog = ProbeExpeditions;
+                ActiveCatalog = LegacyProbeCatalog.Get();
+            }
+            else
+            {
+                UE_LOG(LogGirlSaviorCamp, Error, TEXT("Settlement trial expedition asset is missing."));
+            }
+        }
 #endif
         const auto& VisitCatalog = *ActiveCatalog.Get();
         const auto* Session = GetExpeditionSession();
@@ -384,7 +399,7 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
         {
             Widget->FocusMissionSelection();
         }
-        else if (!Profile || bWeaponProfileLoaded || !PresentCampaignRecovery(*Profile, WeaponProfileLoadStatus))
+        else if (!Profile || bWeaponProfileLoaded || !PresentCampaignRecovery(VisitCatalog, EGirlSaviorCampPage::CampaignRecovery, WeaponProfileLoadStatus))
         {
             Widget->FocusWeaponEntry(false);
         }
@@ -431,7 +446,8 @@ void AGirlSaviorCampPlayerController::SelectInitialExpedition(const UGirlSaviorC
         {
             continue;
         }
-        if (!Profile.GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
+        if (Spec.Mode != EGirlSaviorExpeditionMode::WeaponSearch
+            || !Profile.GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
         {
             if (Draft.SelectMission(MissionId, Catalog, Error))
             {
@@ -507,9 +523,9 @@ void AGirlSaviorCampPlayerController::OpenHeroineInfo(const UGirlSaviorHeroineDe
 }
 
 // Stop inherited movement immediately and give the unpaused modal exclusive input.
-bool AGirlSaviorCampPlayerController::PresentModal(UUserWidget* Widget, EGirlSaviorCampPage NewPage)
+bool AGirlSaviorCampPlayerController::PresentModal(UUserWidget* Widget, EGirlSaviorCampPage NewPage, int32 ZOrder)
 {
-    if (!Widget || !Widget->AddToPlayerScreen(10))
+    if (!Widget || !Widget->AddToPlayerScreen(ZOrder))
     {
         return false;
     }
@@ -550,7 +566,7 @@ void AGirlSaviorCampPlayerController::OpenWeaponLoadout()
     }
     if (!PendingWeaponLoadout.IsSet() && !TryLoadWeaponProfile())
     {
-        if (!PresentCampaignRecovery(*Profile, WeaponProfileLoadStatus))
+        if (!PresentCampaignRecovery(*Catalog, EGirlSaviorCampPage::CampaignRecovery, WeaponProfileLoadStatus))
         {
             RefreshPreparation(WeaponProfileLoadStatus);
         }
@@ -761,53 +777,88 @@ void AGirlSaviorCampPlayerController::CloseWeaponLoadout()
     ReturnToTable(FText::GetEmpty());
 }
 
-bool AGirlSaviorCampPlayerController::PresentCampaignRecovery(const UGirlSaviorWeaponProfileSubsystem& Profile,
-    const FText& Status)
+bool AGirlSaviorCampPlayerController::PresentCampaignRecovery(const UGirlSaviorCampDefinition& Catalog,
+    EGirlSaviorCampPage RecoveryPage, const FText& Status)
 {
-    const auto* Offer = Profile.GetRecoveryOffer();
-    if (!Offer || !TableWidget)
+    const bool bReturningToTable = RecoveryPage == EGirlSaviorCampPage::CampaignRecovery;
+    const auto* Save = GetCampaignSave();
+    const auto* Offer = Save ? Save->GetRecoveryOffer() : nullptr;
+    if (!Offer || !Catalog.WeaponTable || (bReturningToTable && !TableWidget))
     {
         return false;
     }
     const FGirlSaviorCampaignRecoveryOffer OfferToPresent = *Offer;
     const EGirlSaviorCampPage ReturnPage = Page;
+    UUserWidget* PreviousModal = ModalWidget;
     auto* Widget = CreateWidget<UGirlSaviorCampRecoveryWidget>(this, UGirlSaviorCampRecoveryWidget::StaticClass());
-    if (!PresentModal(Widget, EGirlSaviorCampPage::CampaignRecovery))
+    if (!PresentModal(Widget, RecoveryPage))
     {
         return false;
     }
     PresentedRecoveryOffer = OfferToPresent;
     TableReturnPage = ReturnPage;
-    TableWidget->SetVisibility(ESlateVisibility::Collapsed);
+    if (bReturningToTable)
+    {
+        TableWidget->SetVisibility(ESlateVisibility::Collapsed);
+    }
+    else if (PreviousModal)
+    {
+        PreviousModal->RemoveFromParent();
+        SecondaryModal = nullptr;
+    }
     Widget->ShowOffer(Status.IsEmpty()
         ? LOCTEXT("RecoveryOffer", "Одна запись повреждена. Восстановить предыдущую исправную запись?") : Status);
+    if (!bReturningToTable)
+    {
+        DeferModalFocus();
+    }
     return true;
 }
 
 void AGirlSaviorCampPlayerController::ConfirmCampaignRecovery()
 {
-    const auto* Catalog = ActiveCatalog.Get();
-    auto* Profile = GetWeaponProfile();
-    if (Page != EGirlSaviorCampPage::CampaignRecovery || !PresentedRecoveryOffer.IsSet()
-        || !Catalog || !Catalog->WeaponTable || !Profile)
+    const bool bCampArrival = Page == EGirlSaviorCampPage::CampEntryRecovery;
+    const auto* Catalog = bCampArrival ? ResolveAuthoredCampCatalog() : ActiveCatalog.Get();
+    auto* Save = GetCampaignSave();
+    if ((!bCampArrival && Page != EGirlSaviorCampPage::CampaignRecovery) || !PresentedRecoveryOffer.IsSet()
+        || !Catalog || !Catalog->WeaponTable || !Save)
     {
         return;
     }
     const FGirlSaviorCampaignRecoveryOffer Offer = *PresentedRecoveryOffer;
     FText Error;
-    bWeaponProfileLoaded = Profile->ConfirmRecovery(*Catalog->WeaponTable, Offer, Error);
-    WeaponProfileLoadStatus = bWeaponProfileLoaded ? FText::GetEmpty()
+    const bool bRecovered = Save->ConfirmCampaignRecovery(*Catalog->WeaponTable, Offer, Error);
+    if (bCampArrival)
+    {
+        PresentedRecoveryOffer.Reset();
+        if (bRecovered)
+        {
+            ResolveCampArrival();
+        }
+        else
+        {
+            PresentCampEntryStatus(Error);
+        }
+        return;
+    }
+    bWeaponProfileLoaded = bRecovered;
+    WeaponProfileLoadStatus = bRecovered ? FText::GetEmpty()
         : (Error.IsEmpty() ? LOCTEXT("CampaignRecoveryFailed", "Не удалось восстановить сохранение. Повторите загрузку.") : Error);
-    if (bWeaponProfileLoaded && Catalog->ExpeditionCatalog)
+    if (const auto* Profile = GetWeaponProfile(); bRecovered && Catalog->ExpeditionCatalog && Profile)
     {
         SelectInitialExpedition(*Catalog, *Profile);
     }
-    CloseCampaignRecovery(bWeaponProfileLoaded ? LOCTEXT("CampaignRecovered", "Сохранение восстановлено.") : WeaponProfileLoadStatus);
+    CloseCampaignRecovery(bRecovered ? LOCTEXT("CampaignRecovered", "Сохранение восстановлено.") : WeaponProfileLoadStatus);
 }
 
 void AGirlSaviorCampPlayerController::CloseCampaignRecovery(const FText& Status)
 {
     PresentedRecoveryOffer.Reset();
+    if (Page == EGirlSaviorCampPage::CampEntryRecovery)
+    {
+        PresentCampEntryStatus(LOCTEXT("CampEntryRecoveryCancelled", "Восстановление отменено. Повторите загрузку кампании."));
+        return;
+    }
     ReturnToTable(Status);
 }
 
@@ -876,7 +927,8 @@ bool AGirlSaviorCampPlayerController::ResolvePreparableExpedition(FGirlSaviorExp
         OutError = WeaponProfileLoadStatus;
         return false;
     }
-    if (Profile->GetUnlockedWeaponIds().Contains(OutSpec.RewardWeaponId) && !OutSpec.CanReplayForResources())
+    if (OutSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
+        && Profile->GetUnlockedWeaponIds().Contains(OutSpec.RewardWeaponId) && !OutSpec.CanReplayForResources())
     {
         OutError = LOCTEXT("AlreadyExtracted", "Оружие из этой вылазки уже вынесено.");
         return false;
@@ -1057,11 +1109,23 @@ void AGirlSaviorCampPlayerController::RequestBack()
     {
         return;
     }
-    if (Page == EGirlSaviorCampPage::Weapons)
+    if (Page == EGirlSaviorCampPage::ResultsPause)
+    {
+        CloseResultsPause();
+    }
+    else if (Page == EGirlSaviorCampPage::Results)
+    {
+        OpenResultsPause();
+    }
+    else if (Page == EGirlSaviorCampPage::CampEntryStatus)
+    {
+        return;
+    }
+    else if (Page == EGirlSaviorCampPage::Weapons)
     {
         CloseWeaponLoadout();
     }
-    else if (Page == EGirlSaviorCampPage::CampaignRecovery)
+    else if (Page == EGirlSaviorCampPage::CampaignRecovery || Page == EGirlSaviorCampPage::CampEntryRecovery)
     {
         CloseCampaignRecovery();
     }
@@ -1083,17 +1147,42 @@ void AGirlSaviorCampPlayerController::RequestBack()
 // Restore gameplay only after clearing held keys and returning keyboard focus to the viewport.
 void AGirlSaviorCampPlayerController::CloseModal()
 {
+    if (Page == EGirlSaviorCampPage::CampEntryStatus || Page == EGirlSaviorCampPage::CampEntryRecovery
+        || Page == EGirlSaviorCampPage::Results || Page == EGirlSaviorCampPage::ResultsPause)
+    {
+        return;
+    }
+    ResumeCampWalking();
+}
+
+void AGirlSaviorCampPlayerController::ResumeCampWalking()
+{
     ResetPanel();
     FlushPressedKeys();
     RestoreGameplayInputMode();
     UWidgetBlueprintLibrary::SetFocusToGameViewport();
     SetGameplayInputAvailable(true);
+    if (PromptWidgetClass && !PromptWidget)
+    {
+        PromptWidget = CreateWidget<UGirlSaviorCampPromptWidget>(this, PromptWidgetClass);
+        if (PromptWidget && PromptWidget->AddToPlayerScreen())
+        {
+            PromptWidget->SetPrompt(FText::GetEmpty());
+            GetWorldTimerManager().SetTimer(InteractionPoll, this, &ThisClass::PollInteraction, 0.1f, true);
+        }
+        else
+        {
+            UE_LOG(LogGirlSaviorCamp, Error, TEXT("%s could not create the Camp prompt."), *GetName());
+            PromptWidget = nullptr;
+        }
+    }
     PollInteraction();
 }
 
 // Dismiss the modal and discard visit state without touching the input mode.
 void AGirlSaviorCampPlayerController::ResetPanel()
 {
+    ResetResultModals();
     if (TableWidget && TableWidget.Get() != ModalWidget.Get())
     {
         TableWidget->RemoveFromParent();
@@ -1119,6 +1208,7 @@ void AGirlSaviorCampPlayerController::ResetPanel()
 // Clear timers and widget references when leaving or replacing the Camp pawn.
 void AGirlSaviorCampPlayerController::ResetCamp()
 {
+    GetWorldTimerManager().ClearTimer(CampArrivalTimer);
     GetWorldTimerManager().ClearTimer(InteractionPoll);
     ResetPanel();
     DisplayedTarget.Reset();

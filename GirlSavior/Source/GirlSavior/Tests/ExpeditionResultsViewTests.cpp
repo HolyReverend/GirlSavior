@@ -1,0 +1,77 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Camp/GirlSaviorCampDefinition.h"
+#include "Camp/GirlSaviorExpeditionResultsWidget.h"
+#include "Misc/AutomationTest.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionResultsViewTest,
+    "GirlSavior.Camp.Results.CommittedPresentation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorExpeditionResultsViewTest::RunTest(const FString& Parameters)
+{
+    const auto* Camp = NewObject<UGirlSaviorCampDefinition>();
+    FGirlSaviorExpeditionReceipt Receipt;
+    Receipt.bHasFullReport = true;
+    auto& Report = Receipt.Report;
+    auto& Request = Report.Request;
+    Request.Ending = EGirlSaviorExpeditionEnding::Defeated;
+    Request.RunType = EGirlSaviorExpeditionResultRunType::Weapon;
+    Request.MissionName = FText::FromString(TEXT("Test weapon expedition"));
+    Request.DeathCause = FText::FromString(TEXT("Test lethal cause"));
+    Request.Objective.bCompleted = true;
+
+    auto& Resource = Request.BagRows.AddDefaulted_GetRef();
+    Resource.MaterialId = TEXT("TestMaterial");
+    Resource.DisplayName = FText::FromString(TEXT("Saved material name"));
+    Resource.OriginalCount = 1;
+    Report.RowResults.Add(CalculateExpeditionSettlementRow(Resource, Request.Ending));
+    auto& Find = Request.BagRows.AddDefaulted_GetRef();
+    Find.Find.DefinitionId = TEXT("TestWeapon");
+    Find.DisplayName = FText::FromString(TEXT("Saved find name"));
+    Report.RowResults.Add(CalculateExpeditionSettlementRow(Find, Request.Ending));
+
+    const auto Defeat = MakeExpeditionResultView(Receipt, *Camp);
+    TestTrue(TEXT("Death retains the independent completed objective"), Defeat.bObjectiveComplete);
+    TestTrue(TEXT("Death cause comes from the committed receipt"), Defeat.DeathCause.EqualTo(Request.DeathCause));
+    TestTrue(TEXT("A missing catalog definition keeps the persisted names"),
+        Defeat.Resources.Num() == 1 && Defeat.Resources[0].Name.EqualTo(Request.BagRows[0].DisplayName)
+        && Defeat.Finds.Num() == 1 && Defeat.Finds[0].Name.EqualTo(Find.DisplayName));
+    TestTrue(TEXT("A fully lost row still shows the original, zero award and loss"),
+        Defeat.Resources.Num() == 1 && Defeat.Resources[0].OriginalCount == 1
+        && Defeat.Resources[0].AwardedCount == 0 && Defeat.Resources[0].LostCount == 1);
+    TestTrue(TEXT("A lost find remains a row without an unlock"),
+        Defeat.Finds.Num() == 1 && Defeat.Finds[0].bLostFind && Defeat.Unlocks.IsEmpty());
+
+    Request.Ending = EGirlSaviorExpeditionEnding::FinalExit;
+    Report.RowResults[0] = CalculateExpeditionSettlementRow(Request.BagRows[0], Request.Ending);
+    Report.RowResults[1] = CalculateExpeditionSettlementRow(Find, Request.Ending);
+    Report.NewlyUnlockedWeaponId = Find.Find.DefinitionId;
+    const auto Success = MakeExpeditionResultView(Receipt, *Camp);
+    TestTrue(TEXT("Final exit shows zero loss and no cause"),
+        Success.Resources.Num() == 1 && Success.Resources[0].AwardedCount == 1
+        && Success.Resources[0].LostCount == 0 && Success.DeathCause.IsEmpty());
+    TestTrue(TEXT("Only a newly unlocked find appears in the unlock section"),
+        Success.Finds.Num() == 1 && !Success.Finds[0].bLostFind && Success.Unlocks.Num() == 1
+        && Success.Unlocks[0].Name.EqualTo(Find.DisplayName));
+
+    Request.Ending = EGirlSaviorExpeditionEnding::EarlyExit;
+    Request.RunType = EGirlSaviorExpeditionResultRunType::CombatClear;
+    Request.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::CombatClear;
+    Request.Objective.CurrentCount = 1;
+    Request.Objective.TargetCount = 3;
+    Request.Objective.bCompleted = false;
+    Request.BagRows.Empty();
+    Report.RowResults.Empty();
+    Report.NewlyUnlockedWeaponId = NAME_None;
+    const auto Early = MakeExpeditionResultView(Receipt, *Camp);
+    TestFalse(TEXT("Early return leaves an unfinished objective visible"), Early.bObjectiveComplete);
+    TestTrue(TEXT("Combat objective includes the persisted count and roster size"),
+        Early.ObjectiveDescription.ToString().Contains(TEXT("1")) && Early.ObjectiveDescription.ToString().Contains(TEXT("3")));
+    TestTrue(TEXT("Empty bag and future sections have no values"), Early.Resources.IsEmpty() && Early.Finds.IsEmpty()
+        && Early.Unlocks.IsEmpty() && !Early.Experience.IsSet() && Early.WarehouseStatus.IsEmpty());
+    return true;
+}
+
+#endif

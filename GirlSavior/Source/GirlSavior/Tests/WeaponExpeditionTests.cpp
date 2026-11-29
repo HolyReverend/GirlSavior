@@ -113,7 +113,7 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
     Encounter->RunState = EGirlSaviorRunState::Active;
     Encounter->CampRunId = FGuid::NewGuid();
     Encounter->ExpeditionRoute = Route;
-    Encounter->bWeaponSearchBound = true;
+    Encounter->bSettlementRouteBound = true;
 
     const auto MoveTo = [&](const AGirlSaviorExpeditionInteractionPoint& Point)
     {
@@ -178,6 +178,39 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Defeat clears the pending reward"), Route->GetPendingWeaponId().IsNone());
     TestTrue(TEXT("Death with a staged request closes the encounter as defeated"),
         Encounter->GetRunState() == EGirlSaviorRunState::Defeated);
+
+    Gate->SetOpen(false);
+    auto* CombatClearRoute = World->SpawnActor<AGirlSaviorExpeditionRoute>();
+    CombatClearRoute->MissionId = TEXT("CombatClear.Fixture");
+    CombatClearRoute->EarlyExtraction = Route->EarlyExtraction;
+    CombatClearRoute->FinalExtraction = Route->FinalExtraction;
+    Spec.MissionId = CombatClearRoute->MissionId;
+    Spec.Mode = EGirlSaviorExpeditionMode::CombatClear;
+    Spec.RewardWeaponId = NAME_None;
+    Spec.Rooms.Last().Rule = EGirlSaviorExpeditionRoomRule::PassThrough;
+    if (!TestTrue(TEXT("Combat Clear binds without a pickup or weapon row"),
+        CombatClearRoute->BindRoute(*Encounter, Spec, nullptr, false, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    Encounter->RunState = EGirlSaviorRunState::Active;
+    Encounter->ExpeditionRoute = CombatClearRoute;
+    MoveTo(*CombatClearRoute->FinalExtraction);
+    TestFalse(TEXT("Combat Clear final exit stays closed with an outstanding fight"),
+        CombatClearRoute->TryInteract(*Hero, Error));
+    MoveTo(*CombatClearRoute->EarlyExtraction);
+    TestTrue(TEXT("Combat Clear permits an early exit before the fight"), CombatClearRoute->TryInteract(*Hero, Error));
+    CombatClearRoute->CancelExtractionRequest();
+    CombatClearRoute->NotifyRequiredEnemyKilled(*FirstEnemy);
+    TestEqual(TEXT("Combat Clear captures the number of distinct credited objective enemies"),
+        CombatClearRoute->GetDefeatedRequiredEnemyCount(), 1);
+    CombatClearRoute->NotifyRequiredEnemyKilled(*SecondEnemy);
+    TestTrue(TEXT("Combat Clear completes when its required fight is cleared"), CombatClearRoute->IsObjectiveComplete());
+    TestTrue(TEXT("Early exit is still available after the objective"), CombatClearRoute->TryInteract(*Hero, Error));
+    CombatClearRoute->CancelExtractionRequest();
+    MoveTo(*CombatClearRoute->FinalExtraction);
+    TestTrue(TEXT("Combat Clear reaches its final point without a weapon"), CombatClearRoute->TryInteract(*Hero, Error));
     return true;
 }
 

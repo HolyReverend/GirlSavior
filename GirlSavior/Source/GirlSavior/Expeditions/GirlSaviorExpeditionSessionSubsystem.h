@@ -12,6 +12,8 @@ class UGirlSaviorWeaponProfileSubsystem;
 enum class EGirlSaviorCampaignCommitResult : uint8;
 enum class EGirlSaviorExpeditionOutcome : uint8;
 struct FGirlSaviorCampPreparation;
+struct FGirlSaviorExpeditionSettlementRequest;
+struct FGirlSaviorExpeditionReceipt;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorTravelRequestFailed, UWorld&, const FText&);
 
@@ -45,6 +47,9 @@ public:
         EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId,
         const TMap<FName, int32>& ResourceCredits, FText& OutError);
     bool EnterRecovery(UWorld& World, FGuid RunId, const FText& Error);
+    EGirlSaviorCampaignCommitResult TryCommitExpeditionResult(UWorld& World,
+        const FGirlSaviorExpeditionSettlementRequest& Request, FText& OutError);
+    const FGirlSaviorExpeditionReceipt* GetVerifiedExpeditionReceipt(const UWorld& World, FGuid RunId) const;
     bool CanReturn(const UWorld& World) const;
     bool RequestReturn(UWorld& World, FText& OutError);
     void NotifyCampReady(UWorld& World);
@@ -98,6 +103,7 @@ private:
     FTSTicker::FDelegateHandle TravelFailureTicker;
     bool bTravelFailed = false;
     bool bTerminalWriteBlocksReturn = false;
+    bool bVerifiedExpeditionResult = false;
 
 #if WITH_EDITOR
     FDispatchForTest NextDispatchForTest;

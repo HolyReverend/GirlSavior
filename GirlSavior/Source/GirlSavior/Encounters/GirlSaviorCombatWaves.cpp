@@ -163,7 +163,7 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
         return false;
     }
     if (ExpeditionLoot->HasActiveRun() && !ExpeditionLoot->HasRoom(LootRoomId)
-        && (!bFixture || Room || bWeaponSearchBound || !LootRoomId.IsNone()))
+        && (!bFixture || Room || bSettlementRouteBound || !LootRoomId.IsNone()))
     {
         UE_LOG(LogGirlSaviorWaves, Error, TEXT("Cannot register %s with unknown loot room %s."),
             *Enemy.GetName(), *LootRoomId.ToString());
@@ -256,7 +256,7 @@ bool AGirlSaviorCombatEncounter::CanTraverseCombatSegment(const FVector& Start, 
 
 void AGirlSaviorCombatEncounter::RefreshHeroRoom()
 {
-    if (bWeaponSearchBound)
+    if (bSettlementRouteBound)
     {
         CurrentRoom = IsHeroProtected() ? nullptr : FindRoomAt(Hero->GetActorLocation());
         return;

@@ -192,20 +192,23 @@ bool UGirlSaviorCampDefinition::ResolveExpedition(FName RequestedMissionId, FGir
         {
             return false;
         }
-        const auto* RewardRow = IsValid(WeaponTable) && WeaponTable->GetRowStruct() == FGirlSaviorWeaponRow::StaticStruct()
-            ? WeaponTable->FindRow<FGirlSaviorWeaponRow>(Definition->RewardWeaponId, TEXT("ExpeditionReward"), false)
-            : nullptr;
-        const FString RewardField = FString::Printf(TEXT("RewardWeaponId [%s]"), *RequestedMissionId.ToString());
-        if (!RewardRow)
+        if (Definition->Mode == EGirlSaviorExpeditionMode::WeaponSearch)
         {
-            return Fail(*Definition, RewardField, FText::Format(
-                LOCTEXT("MissingRewardRow", "The shared weapon table must provide row {0}."),
-                FText::FromName(Definition->RewardWeaponId)), OutError);
-        }
-        FText RewardError;
-        if (!RewardRow->Validate(RewardError))
-        {
-            return Fail(*Definition, RewardField, RewardError, OutError);
+            const auto* RewardRow = IsValid(WeaponTable) && WeaponTable->GetRowStruct() == FGirlSaviorWeaponRow::StaticStruct()
+                ? WeaponTable->FindRow<FGirlSaviorWeaponRow>(Definition->RewardWeaponId, TEXT("ExpeditionReward"), false)
+                : nullptr;
+            const FString RewardField = FString::Printf(TEXT("RewardWeaponId [%s]"), *RequestedMissionId.ToString());
+            if (!RewardRow)
+            {
+                return Fail(*Definition, RewardField, FText::Format(
+                    LOCTEXT("MissingRewardRow", "The shared weapon table must provide row {0}."),
+                    FText::FromName(Definition->RewardWeaponId)), OutError);
+            }
+            FText RewardError;
+            if (!RewardRow->Validate(RewardError))
+            {
+                return Fail(*Definition, RewardField, RewardError, OutError);
+            }
         }
         ResolvedSpec = Definition->MakeSpec();
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Blueprint/UserWidget.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionBagProjection.h"
 #include "GirlSaviorExpeditionBagWidget.generated.h"
 
 class UBorder;
@@ -11,73 +12,6 @@ class UTextBlock;
 class UTexture2D;
 class UVerticalBox;
 struct FGirlSaviorRunBagState;
-
-USTRUCT()
-struct GIRLSAVIOR_API FGirlSaviorExpeditionBagRow
-{
-    GENERATED_BODY()
-
-    UPROPERTY()
-    FName DefinitionId;
-
-    UPROPERTY()
-    FText DisplayName;
-
-    UPROPERTY()
-    FText Description;
-
-    UPROPERTY()
-    TObjectPtr<UTexture2D> Icon;
-
-    UPROPERTY()
-    int32 Count = 0;
-
-    UPROPERTY()
-    bool bIndividualFind = false;
-
-    bool operator==(const FGirlSaviorExpeditionBagRow& Other) const;
-};
-
-USTRUCT()
-struct GIRLSAVIOR_API FGirlSaviorExpeditionBagCounter
-{
-    GENERATED_BODY()
-
-    UPROPERTY()
-    FText Label;
-
-    UPROPERTY()
-    TObjectPtr<UTexture2D> Icon;
-
-    UPROPERTY()
-    int32 Count = 0;
-
-    bool operator==(const FGirlSaviorExpeditionBagCounter& Other) const;
-};
-
-USTRUCT()
-struct GIRLSAVIOR_API FGirlSaviorExpeditionBagView
-{
-    GENERATED_BODY()
-
-    UPROPERTY()
-    TArray<FGirlSaviorExpeditionBagRow> Rows;
-
-    UPROPERTY()
-    FGirlSaviorExpeditionBagCounter OrdinaryMaterial;
-
-    UPROPERTY()
-    FGirlSaviorExpeditionBagCounter SpecialMaterial;
-
-    UPROPERTY()
-    FGirlSaviorExpeditionBagCounter ConstructionResources;
-
-    UPROPERTY()
-    FGirlSaviorExpeditionBagCounter MountingAssemblies;
-
-    UPROPERTY()
-    int32 IndividualFindCount = 0;
-};
 
 USTRUCT()
 struct FGirlSaviorExpeditionBagCounterWidgets

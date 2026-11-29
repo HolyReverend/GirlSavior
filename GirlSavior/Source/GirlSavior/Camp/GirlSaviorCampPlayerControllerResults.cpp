@@ -1,0 +1,324 @@
+#include "Camp/GirlSaviorCampPlayerController.h"
+
+#include "Camp/GirlSaviorCampDefinition.h"
+#include "Camp/GirlSaviorCampWidgets.h"
+#include "Camp/GirlSaviorExpeditionResultsWidget.h"
+#include "Camp/GirlSaviorExpeditionTable.h"
+#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Engine/GameViewportClient.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
+#include "TimerManager.h"
+
+#define LOCTEXT_NAMESPACE "GirlSaviorCampResults"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorCampResults, Log, All);
+
+const UGirlSaviorCampDefinition* AGirlSaviorCampPlayerController::ResolveAuthoredCampCatalog() const
+{
+    const auto* Table = ExpeditionTable.Get();
+    return Table ? Table->GetCatalog() : nullptr;
+}
+
+UGirlSaviorCampaignSaveSubsystem* AGirlSaviorCampPlayerController::GetCampaignSave() const
+{
+    const auto* Profile = GetWeaponProfile();
+    return Profile ? Profile->GetCampaignSave() : nullptr;
+}
+
+void AGirlSaviorCampPlayerController::ResolveCampArrival()
+{
+    auto* World = GetWorld();
+    if (!World || !IsLocalController() || !GetPawn() || !GetLocalPlayer())
+    {
+        return;
+    }
+    const auto* Viewport = World->GetGameViewport();
+    if (!Viewport || !Viewport->Viewport)
+    {
+        CampArrivalTimer = GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::ResolveCampArrival);
+        return;
+    }
+
+    const auto* Catalog = ResolveAuthoredCampCatalog();
+    auto* Save = GetCampaignSave();
+    FText Error;
+    if (!Catalog || !Save || !Catalog->ValidateTablePrerequisites(Error))
+    {
+        PresentCampEntryStatus(Error.IsEmpty()
+            ? LOCTEXT("CampCatalogMissing", "Данные лагеря недоступны.") : Error);
+        return;
+    }
+    const auto LoadStatus = Save->EnsureCampaignLoaded(*Catalog, Error);
+    if (LoadStatus == EGirlSaviorCampaignLoadStatus::RecoveryRequired
+        && PresentCampaignRecovery(*Catalog, EGirlSaviorCampPage::CampEntryRecovery, Error))
+    {
+        return;
+    }
+    if (LoadStatus != EGirlSaviorCampaignLoadStatus::Ready)
+    {
+        PresentCampEntryStatus(Error);
+        return;
+    }
+    if (!Save->GetPendingExpeditionResult() && Save->HasUncertainWrite() && !Save->VerifyPendingWrite(Error))
+    {
+        PresentCampEntryStatus(Error);
+        return;
+    }
+    if (const auto* Pending = Save->GetPendingExpeditionResult())
+    {
+        const FGirlSaviorExpeditionReceipt Receipt = *Pending;
+        if (!PresentExpeditionResult(Receipt, *Catalog, Save->GetCampaignId()))
+        {
+            PresentCampEntryStatus(LOCTEXT("ResultsWidgetMissing", "Не удалось открыть итоги вылазки."));
+        }
+        return;
+    }
+    ResumeCampWalking();
+}
+
+void AGirlSaviorCampPlayerController::PresentCampEntryStatus(const FText& Status)
+{
+    auto* Widget = CreateWidget<UGirlSaviorCampPauseMenuWidget>(this,
+        UGirlSaviorCampPauseMenuWidget::StaticClass());
+    UUserWidget* Previous = ModalWidget;
+    if (!PresentModal(Widget, EGirlSaviorCampPage::CampEntryStatus))
+    {
+        UE_LOG(LogGirlSaviorCampResults, Error, TEXT("Failed to attach the Camp entry status modal."));
+        CampArrivalTimer = GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::ResolveCampArrival);
+        return;
+    }
+    if (SecondaryModal)
+    {
+        SecondaryModal->OnPrimary.Unbind();
+        SecondaryModal->OnQuit.Unbind();
+        SecondaryModal->OnBack.Unbind();
+    }
+    if (Previous)
+    {
+        Previous->RemoveFromParent();
+    }
+    SecondaryModal = Widget;
+    Widget->SetActions(LOCTEXT("CampaignLoadTitle", "Загрузка кампании"),
+        Status.IsEmpty() ? LOCTEXT("CampaignLoadFailed", "Не удалось загрузить сохранение.") : Status,
+        LOCTEXT("RetryCampaignLoad", "Повторить загрузку"));
+    Widget->OnPrimary.BindUObject(this, &ThisClass::ResolveCampArrival);
+    Widget->OnQuit.BindUObject(this, &ThisClass::QuitFromCampModal);
+    Widget->FocusPrimaryAction();
+    DeferModalFocus();
+}
+
+bool AGirlSaviorCampPlayerController::PresentExpeditionResult(const FGirlSaviorExpeditionReceipt& Receipt,
+    const UGirlSaviorCampDefinition& Catalog, FGuid CampaignId)
+{
+    auto* Widget = ExpeditionResultsWidgetClass
+        ? CreateWidget<UGirlSaviorExpeditionResultsWidget>(this, ExpeditionResultsWidgetClass) : nullptr;
+    if (Widget)
+    {
+        Widget->SetResultView(MakeExpeditionResultView(Receipt, Catalog));
+    }
+    UUserWidget* Previous = ModalWidget;
+    if (!PresentModal(Widget, EGirlSaviorCampPage::Results) || !Widget->HasRequiredControls())
+    {
+        UE_LOG(LogGirlSaviorCampResults, Error, TEXT("Run %s could not present its configured results class %s."),
+            *Receipt.RunId.ToString(), *GetNameSafe(ExpeditionResultsWidgetClass.Get()));
+        if (Widget)
+        {
+            Widget->RemoveFromParent();
+        }
+        ModalWidget = Previous;
+        return false;
+    }
+    if (SecondaryModal)
+    {
+        SecondaryModal->OnPrimary.Unbind();
+        SecondaryModal->OnQuit.Unbind();
+        SecondaryModal->OnBack.Unbind();
+        SecondaryModal = nullptr;
+    }
+    if (Previous)
+    {
+        Previous->RemoveFromParent();
+    }
+    ResultsWidget = Widget;
+    ResultCampaignId = CampaignId;
+    ResultRunId = Receipt.RunId;
+    Widget->OnAcknowledge.BindUObject(this, &ThisClass::AcknowledgeExpeditionResult);
+    Widget->OnBack.BindUObject(this, &ThisClass::RequestBack);
+    Widget->FocusPrimaryAction();
+    DeferModalFocus();
+    return true;
+}
+
+void AGirlSaviorCampPlayerController::AcknowledgeExpeditionResult()
+{
+    if (Page != EGirlSaviorCampPage::Results || !ResultsWidget || bAcknowledgementInProgress)
+    {
+        return;
+    }
+    const auto* Catalog = ResolveAuthoredCampCatalog();
+    auto* Save = GetCampaignSave();
+    if (!Catalog || !Catalog->WeaponTable || !Save)
+    {
+        ResultsWidget->SetAcknowledgementState(LOCTEXT("DismissUnavailable", "Не удалось подтвердить итоги."), true, true);
+        return;
+    }
+
+    bAcknowledgementInProgress = true;
+    ResultsWidget->SetAcknowledgementState(LOCTEXT("Confirming", "Проверяем запись…"), false);
+    FText Error;
+    const auto Result = Save->TryAcknowledgeExpeditionResult(*Catalog->WeaponTable, ResultCampaignId, ResultRunId, Error);
+    if ((Result == EGirlSaviorCampaignCommitResult::Applied || Result == EGirlSaviorCampaignCommitResult::AlreadyApplied)
+        && Save->GetCampaignId() == ResultCampaignId && !Save->GetPendingExpeditionResult())
+    {
+        ResumeCampWalking();
+        return;
+    }
+
+    bAcknowledgementInProgress = false;
+    if (Error.IsEmpty())
+    {
+        Error = Result == EGirlSaviorCampaignCommitResult::Uncertain
+            ? LOCTEXT("DismissUncertain", "Не удалось проверить запись. Повторите проверку.")
+            : LOCTEXT("DismissFailed", "Не удалось подтвердить итоги. Повторите попытку.");
+    }
+    ResultsWidget->SetAcknowledgementState(Error, true, true);
+    ResultsWidget->FocusPrimaryAction();
+}
+
+void AGirlSaviorCampPlayerController::OpenResultsPause()
+{
+    if (Page != EGirlSaviorCampPage::Results || !ResultsWidget)
+    {
+        return;
+    }
+    ResultsWidget->RememberFocusForPause();
+    const auto NativeClass = UGirlSaviorCampPauseMenuWidget::StaticClass();
+    auto* Widget = CreateWidget<UGirlSaviorCampPauseMenuWidget>(this,
+        CampPauseMenuWidgetClass ? CampPauseMenuWidgetClass.Get() : NativeClass);
+    if (!PresentModal(Widget, EGirlSaviorCampPage::ResultsPause, 20) || !Widget->HasRequiredControls())
+    {
+        UE_LOG(LogGirlSaviorCampResults, Error, TEXT("Failed to present Camp pause class %s. Trying native layout."),
+            *GetNameSafe(CampPauseMenuWidgetClass.Get()));
+        if (Widget)
+        {
+            Widget->RemoveFromParent();
+        }
+        ModalWidget = ResultsWidget;
+        Page = EGirlSaviorCampPage::Results;
+        Widget = CreateWidget<UGirlSaviorCampPauseMenuWidget>(this, NativeClass);
+        if (!PresentModal(Widget, EGirlSaviorCampPage::ResultsPause, 20))
+        {
+            ResultsWidget->FocusPrimaryAction();
+            return;
+        }
+    }
+    SecondaryModal = Widget;
+    ResultsWidget->SetIsEnabled(false);
+    Widget->SetActions(LOCTEXT("PauseTitle", "Пауза"), FText::GetEmpty(), LOCTEXT("Continue", "Продолжить"));
+    Widget->OnPrimary.BindUObject(this, &ThisClass::CloseResultsPause);
+    Widget->OnQuit.BindUObject(this, &ThisClass::QuitFromCampModal);
+    Widget->OnBack.BindUObject(this, &ThisClass::RequestBack);
+    Widget->FocusPrimaryAction();
+    bOwnsResultsPause = !UGameplayStatics::IsGamePaused(this) && SetPause(true);
+}
+
+void AGirlSaviorCampPlayerController::CloseResultsPause()
+{
+    if (Page != EGirlSaviorCampPage::ResultsPause || !ResultsWidget || !SecondaryModal)
+    {
+        return;
+    }
+    ReleaseResultsPause();
+    SecondaryModal->OnPrimary.Unbind();
+    SecondaryModal->OnQuit.Unbind();
+    SecondaryModal->OnBack.Unbind();
+    SecondaryModal->RemoveFromParent();
+    SecondaryModal = nullptr;
+
+    ModalWidget = ResultsWidget;
+    Page = EGirlSaviorCampPage::Results;
+    FlushPressedKeys();
+    ResultsWidget->SetIsEnabled(true);
+    FInputModeUIOnly InputMode;
+    InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    InputMode.SetWidgetToFocus(ResultsWidget->TakeWidget());
+    SetInputMode(InputMode);
+    ResultsWidget->RestoreFocusAfterPause();
+    DeferModalFocus();
+}
+
+void AGirlSaviorCampPlayerController::QuitFromCampModal()
+{
+    if (Page == EGirlSaviorCampPage::ResultsPause || Page == EGirlSaviorCampPage::CampEntryStatus)
+    {
+        UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+    }
+}
+
+void AGirlSaviorCampPlayerController::DeferModalFocus()
+{
+    GetWorldTimerManager().ClearTimer(ModalFocusTimer);
+    ModalFocusTimer = GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::FocusCurrentCampModal);
+}
+
+void AGirlSaviorCampPlayerController::FocusCurrentCampModal()
+{
+    if (Page == EGirlSaviorCampPage::Results && ResultsWidget)
+    {
+        ResultsWidget->RestoreFocusAfterPause();
+    }
+    else if ((Page == EGirlSaviorCampPage::ResultsPause || Page == EGirlSaviorCampPage::CampEntryStatus) && SecondaryModal)
+    {
+        SecondaryModal->FocusPrimaryAction();
+    }
+    else if (Page == EGirlSaviorCampPage::CampEntryRecovery)
+    {
+        if (auto* Recovery = Cast<UGirlSaviorCampRecoveryWidget>(ModalWidget))
+        {
+            Recovery->FocusCancelAction();
+        }
+    }
+}
+
+void AGirlSaviorCampPlayerController::ReleaseResultsPause()
+{
+    if (bOwnsResultsPause)
+    {
+        bOwnsResultsPause = false;
+        SetPause(false);
+    }
+}
+
+void AGirlSaviorCampPlayerController::ResetResultModals()
+{
+    GetWorldTimerManager().ClearTimer(ModalFocusTimer);
+    ReleaseResultsPause();
+    if (SecondaryModal)
+    {
+        SecondaryModal->OnPrimary.Unbind();
+        SecondaryModal->OnQuit.Unbind();
+        SecondaryModal->OnBack.Unbind();
+        if (SecondaryModal.Get() != ModalWidget.Get())
+        {
+            SecondaryModal->RemoveFromParent();
+        }
+        SecondaryModal = nullptr;
+    }
+    if (ResultsWidget)
+    {
+        ResultsWidget->OnAcknowledge.Unbind();
+        ResultsWidget->OnBack.Unbind();
+        if (ResultsWidget.Get() != ModalWidget.Get())
+        {
+            ResultsWidget->RemoveFromParent();
+        }
+        ResultsWidget = nullptr;
+    }
+    ResultCampaignId.Invalidate();
+    ResultRunId.Invalidate();
+    bAcknowledgementInProgress = false;
+}
+
+#undef LOCTEXT_NAMESPACE

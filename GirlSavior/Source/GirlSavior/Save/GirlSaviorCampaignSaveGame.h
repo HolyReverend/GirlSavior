@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Expeditions/GirlSaviorExpeditionSettlementTypes.h"
 #include "GameFramework/SaveGame.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "GirlSaviorCampaignSaveGame.generated.h"
@@ -39,6 +40,12 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionReceipt
 
     UPROPERTY()
     TMap<FName, int32> ResourceCredits;
+
+    UPROPERTY()
+    bool bHasFullReport = false;
+
+    UPROPERTY()
+    FGirlSaviorExpeditionResultReport Report;
 };
 
 USTRUCT()
@@ -60,6 +67,9 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
 
     UPROPERTY()
     TArray<FGirlSaviorExpeditionReceipt> ExpeditionReceipts;
+
+    UPROPERTY()
+    FGuid PendingExpeditionResultRunId;
 };
 
 UCLASS()
@@ -68,7 +78,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 1;
+    static constexpr int32 CurrentSchemaVersion = 2;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

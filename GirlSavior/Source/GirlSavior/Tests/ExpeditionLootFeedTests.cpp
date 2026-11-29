@@ -30,10 +30,10 @@ bool FGirlSaviorExpeditionLootFeedTest::RunTest(const FString& Parameters)
 
     const FName ShardId(TEXT("TwilightAlloyShard"));
     const FName CoreId(TEXT("HardenedCore"));
-    const FName ShotgunId(TEXT("Shotgun"));
+    const FName LootFeedShotgunId(TEXT("Shotgun"));
     const auto* Shard = MaterialTable->FindRow<FGirlSaviorMaterialRow>(ShardId, TEXT("Feed test"));
     const auto* Core = MaterialTable->FindRow<FGirlSaviorMaterialRow>(CoreId, TEXT("Feed test"));
-    const auto* Shotgun = WeaponTable->FindRow<FGirlSaviorWeaponRow>(ShotgunId, TEXT("Feed test"));
+    const auto* Shotgun = WeaponTable->FindRow<FGirlSaviorWeaponRow>(LootFeedShotgunId, TEXT("Feed test"));
     if (!TestNotNull(TEXT("Authored shard row"), Shard) || !TestNotNull(TEXT("Authored core row"), Core)
         || !TestNotNull(TEXT("Authored shotgun row"), Shotgun))
     {
@@ -87,7 +87,7 @@ bool FGirlSaviorExpeditionLootFeedTest::RunTest(const FString& Parameters)
     FGirlSaviorRunLootInit Init{RunId, TEXT("Test.Feed"), {RoomId}, CombatLootProfile};
     Init.CacheDefinitions.Add(CacheId, Cache);
     Init.WeaponPickupSourceId = PickupId;
-    Init.RewardWeaponId = ShotgunId;
+    Init.RewardWeaponId = LootFeedShotgunId;
 
     auto* Loot = NewObject<UGirlSaviorExpeditionLootComponent>();
     const auto ForwardCommit = [&](const FGirlSaviorLootCommit& Commit)
@@ -135,7 +135,7 @@ bool FGirlSaviorExpeditionLootFeedTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Restore publishes no historical feed entries"), Feed->GetEntries().IsEmpty());
     TestEqual(TEXT("Restore keeps the bag contents"), RestoredLoot->GetBagState().MaterialCounts.FindRef(ShardId), 3);
-    if (!TestTrue(TEXT("Collect the first new find after restore"), RestoredLoot->TryCollectWeapon(PickupId, ShotgunId, Error))
+    if (!TestTrue(TEXT("Collect the first new find after restore"), RestoredLoot->TryCollectWeapon(PickupId, LootFeedShotgunId, Error))
         || !TestEqual(TEXT("Only the new pickup appears"), Feed->GetEntries().Num(), 1))
     {
         AddError(Error.ToString());

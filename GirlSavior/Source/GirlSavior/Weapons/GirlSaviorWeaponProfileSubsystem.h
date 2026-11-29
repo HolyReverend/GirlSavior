@@ -35,6 +35,7 @@ public:
     const FGirlSaviorWeaponLoadout& GetConfirmedLoadout() const;
     const TArray<FName>& GetUnlockedWeaponIds() const;
     FGuid GetCampaignId() const;
+    UGirlSaviorCampaignSaveSubsystem* GetCampaignSave() const;
     bool HasUncertainWrite() const;
     bool VerifyPendingWrite(FText& OutError);
     const FGirlSaviorCampaignRecoveryOffer* GetRecoveryOffer() const;
@@ -48,7 +49,6 @@ public:
 #endif
 
 private:
-    UGirlSaviorCampaignSaveSubsystem* GetCampaignSave() const;
     const FGirlSaviorCampaignState* GetCommittedCampaign() const;
 
 #if WITH_DEV_AUTOMATION_TESTS

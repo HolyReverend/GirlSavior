@@ -806,7 +806,15 @@ TSharedRef<SWidget> UGirlSaviorCampRecoveryWidget::RebuildWidget()
 void UGirlSaviorCampRecoveryWidget::ShowOffer(const FText& Status)
 {
     OfferStatus->SetText(Status);
-    CancelButton->SetUserFocus(GetOwningPlayer());
+    FocusCancelAction();
+}
+
+void UGirlSaviorCampRecoveryWidget::FocusCancelAction()
+{
+    if (CancelButton)
+    {
+        CancelButton->SetUserFocus(GetOwningPlayer());
+    }
 }
 
 void UGirlSaviorCampRecoveryWidget::RequestRecovery()

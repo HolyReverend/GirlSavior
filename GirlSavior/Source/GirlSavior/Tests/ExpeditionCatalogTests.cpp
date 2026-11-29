@@ -159,6 +159,31 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorSettlementTrialAssetTest, "GirlSavior.Expeditions.Catalog.SettlementTrial",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorSettlementTrialAssetTest::RunTest(const FString& Parameters)
+{
+    const auto* Definition = LoadObject<UGirlSaviorExpeditionDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_Expedition_SettlementTrial.DA_Expedition_SettlementTrial"));
+    if (!TestNotNull(TEXT("The Combat Clear trial is authored"), Definition))
+    {
+        return false;
+    }
+    FText Error;
+    if (!TestTrue(TEXT("The Combat Clear trial passes data validation"), Definition->ValidateDefinition(Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    const auto Spec = Definition->MakeSpec();
+    TestTrue(TEXT("Trial uses the general layout, loot profile and no reward weapon"),
+        Spec.Mode == EGirlSaviorExpeditionMode::CombatClear && Spec.Rooms.Num() == 3
+        && Spec.Rooms.Last().Rule == EGirlSaviorExpeditionRoomRule::PassThrough && Spec.RewardWeaponId.IsNone()
+        && Spec.CombatLootProfile && !Spec.CanReplayForResources());
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionDefinitionTest, "GirlSavior.Expeditions.Catalog.DefinitionValidation",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

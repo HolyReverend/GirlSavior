@@ -10,6 +10,7 @@ class UGirlSaviorCampDefinition;
 struct FGirlSaviorCampaignState;
 struct FGirlSaviorCampaignStorageState;
 struct FGirlSaviorExpeditionReceipt;
+struct FGirlSaviorExpeditionSettlementRequest;
 struct FGirlSaviorWeaponLoadout;
 
 struct FGirlSaviorCampaignStorageStateDeleter
@@ -85,6 +86,11 @@ public:
     // Settlement contains the final credits after the expedition has applied its reward and loss rules.
     EGirlSaviorCampaignCommitResult TryCommitExpeditionSettlement(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
         const FGirlSaviorExpeditionReceipt& Settlement, const TSet<FName>& KnownResourceIds, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitExpeditionResult(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
+        const FGirlSaviorExpeditionSettlementRequest& Request, const TSet<FName>& KnownResourceIds, FText& OutError);
+    const FGirlSaviorExpeditionReceipt* GetPendingExpeditionResult() const;
+    EGirlSaviorCampaignCommitResult TryAcknowledgeExpeditionResult(const UDataTable& WeaponTable,
+        FGuid ExpectedCampaignId, FGuid ExpectedRunId, FText& OutError);
 
 #if !UE_BUILD_SHIPPING
     bool RequestResetOnSessionEnd(FText& OutError);

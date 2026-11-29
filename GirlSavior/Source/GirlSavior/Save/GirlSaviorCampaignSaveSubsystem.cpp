@@ -7,6 +7,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
+#include "Serialization/MemoryWriter.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCampaignSave"
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorCampaignSave, Log, All);
@@ -37,7 +38,9 @@ enum class ECampaignWriteKind : uint8
 {
     LegacyImport,
     WeaponLoadout,
-    ExpeditionSettlement
+    ExpeditionSettlement,
+    ExpeditionResult,
+    AcknowledgeExpeditionResult
 };
 
 struct FPendingCampaignWrite
@@ -46,15 +49,77 @@ struct FPendingCampaignWrite
     FBank PreviousTarget;
     int32 TargetIndex;
     ECampaignWriteKind Kind;
+    FGuid AcknowledgedRunId;
     bool bWriteAttempted = false;
     bool bOutcomeUncertain = false;
 };
 
 bool EqualExpeditionSettlements(const FGirlSaviorExpeditionReceipt& Left, const FGirlSaviorExpeditionReceipt& Right)
 {
-    return Left.RunId == Right.RunId && Left.MissionId == Right.MissionId && Left.Outcome == Right.Outcome
+    return !Left.bHasFullReport && !Right.bHasFullReport
+        && Left.RunId == Right.RunId && Left.MissionId == Right.MissionId && Left.Outcome == Right.Outcome
         && Left.ExtractedWeaponId == Right.ExtractedWeaponId
         && Left.ResourceCredits.OrderIndependentCompareEqual(Right.ResourceCredits);
+}
+
+bool EqualTextHistories(const FText& Left, const FText& Right)
+{
+    const auto SerializeHistory = [](FText Text)
+    {
+        TArray<uint8> Bytes;
+        FMemoryWriter Writer(Bytes, true);
+        // SaveGame's archive forwards FText serialization to its inner memory writer.
+        Writer.SetPortFlags(PPF_Duplicate);
+        static_cast<FArchive&>(Writer) << Text;
+        return Bytes;
+    };
+    // Unreal's persistent archive omits the history of empty text.
+    if (Left.IsEmpty() || Right.IsEmpty())
+    {
+        return Left.IsEmpty() && Right.IsEmpty();
+    }
+    return SerializeHistory(Left) == SerializeHistory(Right);
+}
+
+bool EqualExpeditionRequests(const FGirlSaviorExpeditionSettlementRequest& Left,
+    const FGirlSaviorExpeditionSettlementRequest& Right)
+{
+    if (Left.RunId != Right.RunId || Left.MissionId != Right.MissionId || Left.RunType != Right.RunType
+        || Left.Ending != Right.Ending || Left.Objective != Right.Objective || Left.BagRows.Num() != Right.BagRows.Num()
+        || !EqualTextHistories(Left.MissionName, Right.MissionName) || !EqualTextHistories(Left.DeathCause, Right.DeathCause))
+    {
+        return false;
+    }
+    for (int32 Index = 0; Index < Left.BagRows.Num(); ++Index)
+    {
+        const auto& LeftRow = Left.BagRows[Index];
+        const auto& RightRow = Right.BagRows[Index];
+        if (LeftRow.MaterialId != RightRow.MaterialId || LeftRow.OriginalCount != RightRow.OriginalCount
+            || LeftRow.Find.FindInstanceId != RightRow.Find.FindInstanceId || LeftRow.Find.FindKind != RightRow.Find.FindKind
+            || LeftRow.Find.DefinitionId != RightRow.Find.DefinitionId || LeftRow.Find.SourceId != RightRow.Find.SourceId
+            || !EqualTextHistories(LeftRow.DisplayName, RightRow.DisplayName))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+const FGirlSaviorExpeditionReceipt* FindExpeditionReceipt(const FGirlSaviorCampaignState& State, FGuid RunId)
+{
+    return State.ExpeditionReceipts.FindByPredicate([RunId](const auto& Receipt) { return Receipt.RunId == RunId; });
+}
+
+const FGirlSaviorExpeditionReceipt* FindLatestFullReceipt(const FGirlSaviorCampaignState& State)
+{
+    for (int32 Index = State.ExpeditionReceipts.Num() - 1; Index >= 0; --Index)
+    {
+        if (State.ExpeditionReceipts[Index].bHasFullReport)
+        {
+            return &State.ExpeditionReceipts[Index];
+        }
+    }
+    return nullptr;
 }
 
 bool EqualLoadouts(const FGirlSaviorWeaponLoadout& Left, const FGirlSaviorWeaponLoadout& Right)
@@ -410,7 +475,7 @@ struct FGirlSaviorCampaignStorageState
         return Result;
     }
 
-    FCommitResult BeginCommit(FBank Candidate, ECampaignWriteKind Kind, FText& OutError)
+    FCommitResult BeginCommit(FBank Candidate, ECampaignWriteKind Kind, FText& OutError, FGuid AcknowledgedRunId = {})
     {
         const int32 TargetIndex = ActiveSlotIndex == 0 ? 1 : 0;
         const FGirlSaviorSlotRead Base = Storage->Read(GetSlotName(false, 1 - TargetIndex));
@@ -436,10 +501,15 @@ struct FGirlSaviorCampaignStorageState
         Candidate.Generation = BaseGeneration + 1;
         if (!GirlSavior::CampaignStorage::EncodeCampaignBank(Candidate))
         {
+            if (Kind == ECampaignWriteKind::ExpeditionResult)
+            {
+                OutError = LOCTEXT("ResultPayloadLimit", "Итоги вылазки не помещаются в сохранение кампании.");
+                return FCommitResult::Rejected;
+            }
             OutError = LOCTEXT("EncodeFailed", "Не удалось подготовить запись кампании.");
             return FCommitResult::FailedUnchanged;
         }
-        Pending.Emplace(FPendingCampaignWrite{MoveTemp(Candidate), MoveTemp(Target), TargetIndex, Kind});
+        Pending.Emplace(FPendingCampaignWrite{MoveTemp(Candidate), MoveTemp(Target), TargetIndex, Kind, AcknowledgedRunId});
         return WritePendingCandidate(nullptr, OutError);
     }
 
@@ -758,7 +828,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionSettlement(co
         OutError = LOCTEXT("CampaignChanged", "Кампания не загружена или успела измениться.");
         return FCommitResult::Rejected;
     }
-    if (!Settlement.RunId.IsValid() || Settlement.MissionId.IsNone()
+    if (Settlement.bHasFullReport || !Settlement.RunId.IsValid() || Settlement.MissionId.IsNone()
         || (Settlement.Outcome != EGirlSaviorExpeditionOutcome::Extracted
             && Settlement.Outcome != EGirlSaviorExpeditionOutcome::Defeated))
     {
@@ -766,10 +836,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionSettlement(co
         return FCommitResult::Rejected;
     }
 
-    const auto* Receipt = CommittedState->ExpeditionReceipts.FindByPredicate([RunId = Settlement.RunId](const auto& Entry)
-    {
-        return Entry.RunId == RunId;
-    });
+    const auto* Receipt = FindExpeditionReceipt(*CommittedState, Settlement.RunId);
     if (Receipt)
     {
         if (EqualExpeditionSettlements(*Receipt, Settlement))
@@ -794,6 +861,11 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionSettlement(co
         }
     }
 
+    if (CommittedState->PendingExpeditionResultRunId.IsValid())
+    {
+        OutError = LOCTEXT("UnreadExpeditionResult", "Сначала закройте предыдущие итоги вылазки.");
+        return FCommitResult::Rejected;
+    }
     if (!ValidateExpeditionRewards(WeaponTable, Settlement, KnownResourceIds, OutError))
     {
         return FCommitResult::Rejected;
@@ -818,6 +890,158 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionSettlement(co
     Candidate.State.ExpeditionReceipts.Add(Settlement);
     return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
         ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::ExpeditionSettlement, OutError)
+        : FCommitResult::Rejected;
+}
+
+const FGirlSaviorExpeditionReceipt* UGirlSaviorCampaignSaveSubsystem::GetPendingExpeditionResult() const
+{
+    const auto* State = GetCommittedCampaignState();
+    return State && State->PendingExpeditionResultRunId.IsValid()
+        ? FindExpeditionReceipt(*State, State->PendingExpeditionResultRunId) : nullptr;
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const UDataTable& WeaponTable,
+    FGuid ExpectedCampaignId, const FGirlSaviorExpeditionSettlementRequest& Request,
+    const TSet<FName>& KnownResourceIds, FText& OutError)
+{
+    check(IsInGameThread());
+    const auto* CommittedState = GetCommittedCampaignState();
+    if (!CommittedState || ExpectedCampaignId != GetCampaignId())
+    {
+        OutError = LOCTEXT("CampaignChanged", "Кампания не загружена или успела измениться.");
+        return FCommitResult::Rejected;
+    }
+
+    FGirlSaviorExpeditionSettlementRequest CanonicalRequest = Request;
+    if (CanonicalRequest.Ending == EGirlSaviorExpeditionEnding::Defeated && CanonicalRequest.DeathCause.IsEmpty())
+    {
+        CanonicalRequest.DeathCause = LOCTEXT("UnknownLethalHit", "Смертельное попадание");
+    }
+    if (const auto* Existing = FindExpeditionReceipt(*CommittedState, Request.RunId))
+    {
+        if (Existing->bHasFullReport && EqualExpeditionRequests(Existing->Report.Request, CanonicalRequest))
+        {
+            OutError = FText::GetEmpty();
+            return FCommitResult::AlreadyApplied;
+        }
+        OutError = LOCTEXT("ConflictingExtraction", "Для этой вылазки уже сохранён другой результат.");
+        return FCommitResult::Rejected;
+    }
+    if (StorageState->Pending.IsSet())
+    {
+        const auto& Pending = *StorageState->Pending;
+        const bool bIsExactRetry = Pending.Kind == ECampaignWriteKind::ExpeditionResult
+            && EqualExpeditionRequests(Pending.Candidate.State.ExpeditionReceipts.Last().Report.Request, CanonicalRequest);
+        if (const auto Result = StorageState->ResolvePendingForCommand(WeaponTable, bIsExactRetry, OutError); Result.IsSet())
+        {
+            return *Result;
+        }
+    }
+    if (CommittedState->PendingExpeditionResultRunId.IsValid())
+    {
+        OutError = LOCTEXT("UnreadExpeditionResult", "Сначала закройте предыдущие итоги вылазки.");
+        return FCommitResult::Rejected;
+    }
+    if (!GirlSavior::CampaignStorage::IsValidExpeditionSettlementRequest(CanonicalRequest))
+    {
+        OutError = LOCTEXT("InvalidSettlement", "Не удалось определить вылазку или её исход.");
+        return FCommitResult::Rejected;
+    }
+
+    FBank Candidate;
+    Candidate.CampaignId = ExpectedCampaignId;
+    Candidate.State = *CommittedState;
+    auto& Receipt = Candidate.State.ExpeditionReceipts.AddDefaulted_GetRef();
+    Receipt.RunId = Request.RunId;
+    Receipt.MissionId = Request.MissionId;
+    Receipt.Outcome = Request.Ending == EGirlSaviorExpeditionEnding::Defeated
+        ? EGirlSaviorExpeditionOutcome::Defeated : EGirlSaviorExpeditionOutcome::Extracted;
+    Receipt.bHasFullReport = true;
+    Receipt.Report.Request = MoveTemp(CanonicalRequest);
+    Receipt.Report.RowResults.Reserve(Request.BagRows.Num());
+    for (const auto& Row : Request.BagRows)
+    {
+        const auto& Result = Receipt.Report.RowResults.Add_GetRef(CalculateExpeditionSettlementRow(Row, Request.Ending));
+        if (!Row.MaterialId.IsNone())
+        {
+            if (!KnownResourceIds.Contains(Row.MaterialId))
+            {
+                OutError = LOCTEXT("InvalidExpeditionCredit", "В итогах вылазки указан неизвестный ресурс или неверное количество.");
+                return FCommitResult::Rejected;
+            }
+            if (Result.AwardedCount > 0)
+            {
+                int32& WarehouseCount = Candidate.State.Warehouse.FindOrAdd(Row.MaterialId);
+                if (Result.AwardedCount > MAX_int32 - WarehouseCount)
+                {
+                    OutError = LOCTEXT("ExpeditionCreditOverflow", "Достигнут предел количества ресурса на складе.");
+                    return FCommitResult::Rejected;
+                }
+                WarehouseCount += Result.AwardedCount;
+                Receipt.ResourceCredits.Add(Row.MaterialId, Result.AwardedCount);
+            }
+            continue;
+        }
+
+        if (!HasValidWeaponRow(WeaponTable, Row.Find.DefinitionId))
+        {
+            OutError = LOCTEXT("InvalidExtractedWeapon", "Награда вылазки недоступна в каталоге оружия.");
+            return FCommitResult::Rejected;
+        }
+        if (Result.bFindDelivered)
+        {
+            Receipt.ExtractedWeaponId = Row.Find.DefinitionId;
+            if (!Candidate.State.UnlockedWeaponIds.Contains(Row.Find.DefinitionId))
+            {
+                Candidate.State.UnlockedWeaponIds.Add(Row.Find.DefinitionId);
+                Receipt.Report.NewlyUnlockedWeaponId = Row.Find.DefinitionId;
+            }
+        }
+    }
+    Candidate.State.ResumeDestination = EGirlSaviorResumeDestination::Camp;
+    Candidate.State.PendingExpeditionResultRunId = Request.RunId;
+    return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
+        ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::ExpeditionResult, OutError)
+        : FCommitResult::Rejected;
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryAcknowledgeExpeditionResult(const UDataTable& WeaponTable,
+    FGuid ExpectedCampaignId, FGuid ExpectedRunId, FText& OutError)
+{
+    check(IsInGameThread());
+    const auto* CommittedState = GetCommittedCampaignState();
+    if (!CommittedState || ExpectedCampaignId != GetCampaignId())
+    {
+        OutError = LOCTEXT("CampaignChanged", "Кампания не загружена или успела измениться.");
+        return FCommitResult::Rejected;
+    }
+    const auto* Latest = FindLatestFullReceipt(*CommittedState);
+    if (!Latest || Latest->RunId != ExpectedRunId)
+    {
+        OutError = LOCTEXT("ResultChanged", "Итоги вылазки успели измениться.");
+        return FCommitResult::Rejected;
+    }
+    if (!CommittedState->PendingExpeditionResultRunId.IsValid())
+    {
+        OutError = FText::GetEmpty();
+        return FCommitResult::AlreadyApplied;
+    }
+    if (StorageState->Pending.IsSet())
+    {
+        const auto& Pending = *StorageState->Pending;
+        const bool bIsExactRetry = Pending.Kind == ECampaignWriteKind::AcknowledgeExpeditionResult
+            && Pending.AcknowledgedRunId == ExpectedRunId;
+        if (const auto Result = StorageState->ResolvePendingForCommand(WeaponTable, bIsExactRetry, OutError); Result.IsSet())
+        {
+            return *Result;
+        }
+    }
+    FBank Candidate;
+    Candidate.CampaignId = ExpectedCampaignId;
+    Candidate.State = *CommittedState;
+    Candidate.State.PendingExpeditionResultRunId.Invalidate();
+    return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
+        ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::AcknowledgeExpeditionResult, OutError, ExpectedRunId)
         : FCommitResult::Rejected;
 }
 

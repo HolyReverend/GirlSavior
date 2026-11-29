@@ -386,6 +386,7 @@ class GIRLSAVIOR_API UGirlSaviorCampRecoveryWidget : public UGirlSaviorCampModal
 
 public:
     void ShowOffer(const FText& Status);
+    void FocusCancelAction();
 
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;

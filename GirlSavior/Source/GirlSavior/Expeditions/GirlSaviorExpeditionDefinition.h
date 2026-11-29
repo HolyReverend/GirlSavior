@@ -31,11 +31,12 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionRoomStep
     EGirlSaviorExpeditionRoomRule Rule = EGirlSaviorExpeditionRoomRule::PassThrough;
 };
 
-UENUM()
+UENUM(BlueprintType)
 enum class EGirlSaviorExpeditionMode : uint8
 {
     LegacyCombat,
-    WeaponSearch
+    WeaponSearch,
+    CombatClear
 };
 
 USTRUCT()
@@ -85,6 +86,10 @@ class GIRLSAVIOR_API UGirlSaviorExpeditionDefinition : public UDataAsset
     GENERATED_BODY()
 
 public:
+    // Режим определяет цель и условия открытия финального выхода.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    EGirlSaviorExpeditionMode Mode = EGirlSaviorExpeditionMode::WeaponSearch;
+
     // Постоянный ключ вылазки. Оставьте его прежним при переименовании карточки или ассета.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
     FName MissionId;

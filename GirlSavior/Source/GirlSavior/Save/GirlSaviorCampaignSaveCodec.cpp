@@ -12,7 +12,7 @@ namespace
 {
 constexpr uint32 CampaignMagic = 0x56415347; // GSAV
 constexpr int32 HeaderWithoutCrcBytes = CampaignHeaderBytes - sizeof(uint32);
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 1,
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 2,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -134,6 +134,44 @@ bool HasPositiveCounts(const TMap<FName, int32>& Counts)
     return true;
 }
 
+bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<FName>& Owned)
+{
+    const auto& Report = Receipt.Report;
+    const auto& Request = Report.Request;
+    const auto Outcome = Request.Ending == EGirlSaviorExpeditionEnding::Defeated
+        ? EGirlSaviorExpeditionOutcome::Defeated : EGirlSaviorExpeditionOutcome::Extracted;
+    if (!IsValidExpeditionSettlementRequest(Request) || Request.RunId != Receipt.RunId
+        || Request.MissionId != Receipt.MissionId || Outcome != Receipt.Outcome
+        || Request.BagRows.Num() != Report.RowResults.Num())
+    {
+        return false;
+    }
+
+    FName DeliveredWeaponId;
+    TMap<FName, int32> AwardedResources;
+    for (int32 RowIndex = 0; RowIndex < Request.BagRows.Num(); ++RowIndex)
+    {
+        const auto& Row = Request.BagRows[RowIndex];
+        const auto& Result = Report.RowResults[RowIndex];
+        if (Result != CalculateExpeditionSettlementRow(Row, Request.Ending))
+        {
+            return false;
+        }
+        if (Result.AwardedCount > 0)
+        {
+            AwardedResources.Add(Row.MaterialId, Result.AwardedCount);
+        }
+        if (Result.bFindDelivered)
+        {
+            DeliveredWeaponId = Row.Find.DefinitionId;
+        }
+    }
+    return DeliveredWeaponId == Receipt.ExtractedWeaponId
+        && AwardedResources.OrderIndependentCompareEqual(Receipt.ResourceCredits)
+        && (Report.NewlyUnlockedWeaponId.IsNone()
+            || (Report.NewlyUnlockedWeaponId == DeliveredWeaponId && Owned.Contains(DeliveredWeaponId)));
+}
+
 bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
 {
     if (State.ResumeDestination != EGirlSaviorResumeDestination::Camp || !HasPositiveCounts(State.Warehouse))
@@ -174,6 +212,8 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
     }
 
     TSet<FGuid> SettledRuns;
+    TSet<FName> PreviouslyDeliveredWeapons{FName(TEXT("Pistol"))};
+    FGuid LatestFullResultRunId;
     for (const FGirlSaviorExpeditionReceipt& Receipt : State.ExpeditionReceipts)
     {
         if (!Receipt.RunId.IsValid() || SettledRuns.Contains(Receipt.RunId) || Receipt.MissionId.IsNone()
@@ -185,9 +225,95 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
             return false;
         }
         SettledRuns.Add(Receipt.RunId);
+        if (Receipt.bHasFullReport)
+        {
+            if (!HasValidFullReport(Receipt, Owned) || (!Receipt.Report.NewlyUnlockedWeaponId.IsNone()
+                && PreviouslyDeliveredWeapons.Contains(Receipt.Report.NewlyUnlockedWeaponId)))
+            {
+                return false;
+            }
+            LatestFullResultRunId = Receipt.RunId;
+        }
+        else if (Receipt.Report.Request.RunId.IsValid() || !Receipt.Report.Request.MissionId.IsNone()
+            || !Receipt.Report.Request.MissionName.IsEmpty() || !Receipt.Report.Request.Objective.ObjectiveId.IsNone()
+            || !Receipt.Report.Request.DeathCause.IsEmpty() || !Receipt.Report.Request.BagRows.IsEmpty()
+            || !Receipt.Report.RowResults.IsEmpty() || !Receipt.Report.NewlyUnlockedWeaponId.IsNone())
+        {
+            return false;
+        }
+        if (!Receipt.ExtractedWeaponId.IsNone())
+        {
+            PreviouslyDeliveredWeapons.Add(Receipt.ExtractedWeaponId);
+        }
     }
-    return true;
+    return !State.PendingExpeditionResultRunId.IsValid() || State.PendingExpeditionResultRunId == LatestFullResultRunId;
 }
+}
+
+bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementRequest& Request)
+{
+    const auto& Objective = Request.Objective;
+    if (!Request.RunId.IsValid() || Request.MissionId.IsNone() || Request.MissionName.IsEmpty()
+        || Objective.ObjectiveId.IsNone()
+        || (Request.Ending != EGirlSaviorExpeditionEnding::EarlyExit
+            && Request.Ending != EGirlSaviorExpeditionEnding::FinalExit
+            && Request.Ending != EGirlSaviorExpeditionEnding::Defeated)
+        || (Request.Ending == EGirlSaviorExpeditionEnding::FinalExit && !Objective.bCompleted)
+        || (Request.Ending != EGirlSaviorExpeditionEnding::Defeated && !Request.DeathCause.IsEmpty()))
+    {
+        return false;
+    }
+
+    switch (Request.RunType)
+    {
+    case EGirlSaviorExpeditionResultRunType::Weapon:
+        if (Objective.Kind != EGirlSaviorExpeditionObjectiveKind::WeaponPickup)
+        {
+            return false;
+        }
+        break;
+    case EGirlSaviorExpeditionResultRunType::ResourceReplay:
+    case EGirlSaviorExpeditionResultRunType::CombatClear:
+        if (Objective.Kind != EGirlSaviorExpeditionObjectiveKind::CombatClear)
+        {
+            return false;
+        }
+        break;
+    default:
+        return false;
+    }
+
+    if ((Objective.CurrentCount != INDEX_NONE || Objective.TargetCount != INDEX_NONE)
+        && (Objective.CurrentCount < 0 || Objective.TargetCount <= 0 || Objective.CurrentCount > Objective.TargetCount
+            || Objective.bCompleted != (Objective.CurrentCount == Objective.TargetCount)))
+    {
+        return false;
+    }
+
+    TSet<FName> MaterialIds;
+    bool bHasWeaponFind = false;
+    for (const auto& Row : Request.BagRows)
+    {
+        if (!Row.MaterialId.IsNone())
+        {
+            if (Row.OriginalCount <= 0 || Row.Find.FindInstanceId.IsValid() || !Row.Find.DefinitionId.IsNone()
+                || !Row.Find.SourceId.IsNone() || Row.Find.FindKind != EGirlSaviorRunFindKind::Weapon
+                || MaterialIds.Contains(Row.MaterialId))
+            {
+                return false;
+            }
+            MaterialIds.Add(Row.MaterialId);
+            continue;
+        }
+        if (bHasWeaponFind || Row.OriginalCount != 0 || !Row.Find.FindInstanceId.IsValid()
+            || Row.Find.FindKind != EGirlSaviorRunFindKind::Weapon || Row.Find.DefinitionId.IsNone()
+            || Row.Find.SourceId.IsNone() || Request.RunType != EGirlSaviorExpeditionResultRunType::Weapon)
+        {
+            return false;
+        }
+        bHasWeaponFind = true;
+    }
+    return Request.RunType != EGirlSaviorExpeditionResultRunType::Weapon || Objective.bCompleted == bHasWeaponFind;
 }
 
 bool EncodeCampaignBank(FBank& Bank)
@@ -261,7 +387,26 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
 
     const TArray<uint8> Payload(Field, static_cast<int32>(PayloadBytes));
     auto* Save = Cast<UGirlSaviorCampaignSaveGame>(UGameplayStatics::LoadGameFromMemory(Payload));
-    if (Save && !Save->HasArchiveError() && HasValidCampaignValues(Save->Campaign))
+    if (!Save || Save->HasArchiveError())
+    {
+        return Bank;
+    }
+    switch (SchemaVersion)
+    {
+    case 1:
+        Save->Campaign.PendingExpeditionResultRunId.Invalidate();
+        for (auto& Receipt : Save->Campaign.ExpeditionReceipts)
+        {
+            Receipt.bHasFullReport = false;
+            Receipt.Report = {};
+        }
+        break;
+    case 2:
+        break;
+    default:
+        return Bank;
+    }
+    if (HasValidCampaignValues(Save->Campaign))
     {
         Bank.State = MoveTemp(Save->Campaign);
         Bank.Status = EBankStatus::Valid;

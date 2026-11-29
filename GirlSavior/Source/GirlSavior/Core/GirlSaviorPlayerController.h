@@ -48,6 +48,7 @@ public:
 	void RemoveExpeditionInteractionInput();
 	bool IsExpeditionBagHeld() const { return bExpeditionBagHeld; }
 	FText GetExpeditionBagKeyText() const;
+	const FText& GetExpeditionInteractionKeyText() const { return ExpeditionInteractionKeyText; }
 	FSimpleMulticastDelegate OnExpeditionBagInputChanged;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
 	void SetAllowBackgroundViewportInputForTest(bool bAllow) { bAllowBackgroundViewportInputForTest = bAllow; }
@@ -126,6 +127,7 @@ private:
 	TOptional<uint32> ExpeditionInteractionBindingHandle;
 	TArray<uint32, TInlineAllocator<3>> ExpeditionBagBindingHandles;
 	TArray<FKey> ExpeditionBagKeys;
+	FText ExpeditionInteractionKeyText;
 	bool bExpeditionBagPressPending = false;
 	bool bExpeditionBagHeld = false;
 

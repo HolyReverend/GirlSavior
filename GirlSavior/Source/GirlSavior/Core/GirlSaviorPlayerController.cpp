@@ -120,8 +120,8 @@ bool AGirlSaviorPlayerController::RegisterExpeditionInteractionInput(AGirlSavior
 			ExpeditionBagBindingHandles.Add(EnhancedInput->BindAction(ExpeditionBagAction, CloseEvent,
 				this, &ThisClass::CancelExpeditionBagInput).GetHandle());
 		}
-		Subsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::RefreshExpeditionBagKeys);
 	}
+	Subsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::RefreshExpeditionBagKeys);
 	FModifyContextOptions Options;
 	Options.bIgnoreAllPressedKeysUntilRelease = true;
 	Subsystem->AddMappingContext(ExpeditionInteractionMappingContext, 1, Options);
@@ -200,6 +200,9 @@ FText AGirlSaviorPlayerController::GetExpeditionBagKeyText() const
 void AGirlSaviorPlayerController::RefreshExpeditionBagKeys()
 {
 	const auto* Subsystem = RegisteredInputSubsystem.Get();
+	const TArray<FKey> InteractionKeys = Subsystem && ExpeditionInteractionBindingHandle.IsSet()
+		? Subsystem->QueryKeysMappedToAction(ExpeditionInteractionAction) : TArray<FKey>();
+	ExpeditionInteractionKeyText = InteractionKeys.IsEmpty() ? FText::GetEmpty() : InteractionKeys[0].GetDisplayName();
 	TArray<FKey> ActiveKeys = Subsystem && !ExpeditionBagBindingHandles.IsEmpty()
 		? Subsystem->QueryKeysMappedToAction(ExpeditionBagAction) : TArray<FKey>();
 	if (ActiveKeys != ExpeditionBagKeys)

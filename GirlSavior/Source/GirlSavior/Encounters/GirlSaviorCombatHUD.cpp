@@ -19,6 +19,7 @@
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "TimerManager.h"
 #include "Widgets/SViewport.h"
 
@@ -517,7 +518,8 @@ void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
     }
     if (OutcomeWidget && Encounter.IsValid())
     {
-        if (State == EGirlSaviorRunState::Defeated)
+        if (State == EGirlSaviorRunState::Defeated
+            || (State == EGirlSaviorRunState::ExtractionSavePending && Encounter->GetDefeatResult().bKilled))
         {
             OutcomeWidget->ShowDeathNotice(GetDefeatCause(*Encounter.Get()));
         }
@@ -534,7 +536,7 @@ void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
 void AGirlSaviorCombatHUD::RefreshOutcome()
 {
     if (!OutcomeWidget || !Encounter.IsValid() || OutcomeWidget->IsOutcomePanelVisible()
-        || !Encounter->IsOutcomeVisible())
+        || !Encounter->IsOutcomeVisible() || Encounter->IsWaitingForAutomaticCampReturn())
     {
         return;
     }
@@ -542,7 +544,8 @@ void AGirlSaviorCombatHUD::RefreshOutcome()
     FText Action;
     if (Encounter->CanReturnToCamp())
     {
-        Action = LOCTEXT("ReturnToCamp", "В лагерь");
+        Action = Encounter->GetBoundExpeditionRoute() && State != EGirlSaviorRunState::Recovery
+            ? LOCTEXT("RetryCampTravel", "Повторить переход") : LOCTEXT("ReturnToCamp", "В лагерь");
     }
     else if (Encounter->CanRetry())
     {
@@ -550,7 +553,14 @@ void AGirlSaviorCombatHUD::RefreshOutcome()
     }
     if (State == EGirlSaviorRunState::ExtractionSavePending)
     {
-        OutcomeWidget->ShowExtractionSavePending(Encounter->GetExtractionSaveMessage());
+        if (Encounter->IsSettlementRejected())
+        {
+            OutcomeWidget->ShowRecovery(Encounter->GetExtractionSaveMessage(), LOCTEXT("QuitSettlement", "Выйти из игры"));
+        }
+        else
+        {
+            OutcomeWidget->ShowExtractionSavePending(Encounter->GetExtractionSaveMessage());
+        }
     }
     else if (State == EGirlSaviorRunState::Recovery)
     {
@@ -561,6 +571,10 @@ void AGirlSaviorCombatHUD::RefreshOutcome()
         const bool bDefeated = State == EGirlSaviorRunState::Defeated;
         OutcomeWidget->ShowResult(bDefeated, bDefeated ? GetDefeatCause(*Encounter.Get()) : FText::GetEmpty(), Action,
             GetExpeditionResultText(*Encounter.Get()));
+        if (!Encounter->GetRecoveryMessage().IsEmpty())
+        {
+            OutcomeWidget->SetActionFailure(Encounter->GetRecoveryMessage());
+        }
     }
     FocusOutcome();
 }
@@ -586,9 +600,9 @@ void AGirlSaviorCombatHUD::RefreshExpeditionReadout()
 
 void AGirlSaviorCombatHUD::HandleTravelRequestFailed(UWorld& OriginWorld, const FText& Error)
 {
-    if (&OriginWorld == GetWorld() && OutcomeWidget && OutcomeWidget->IsOutcomePanelVisible()
-        && Encounter.IsValid() && Encounter->CanReturnToCamp())
+    if (&OriginWorld == GetWorld() && OutcomeWidget && Encounter.IsValid() && Encounter->CanReturnToCamp())
     {
+        RefreshOutcome();
         OutcomeWidget->SetActionFailure(Error);
         FocusOutcome();
     }
@@ -616,6 +630,11 @@ void AGirlSaviorCombatHUD::HandleRetry()
 {
     if (Encounter.IsValid() && OutcomeWidget)
     {
+        if (Encounter->IsSettlementRejected())
+        {
+            UKismetSystemLibrary::QuitGame(this, GetOwningPlayerController(), EQuitPreference::Quit, false);
+            return;
+        }
         FText Error;
         const bool bRequested = Encounter->GetRunState() == EGirlSaviorRunState::ExtractionSavePending
             ? Encounter->RetryExtractionSave(Error)

@@ -3,6 +3,7 @@
 // Keep the development console probe in the runtime module sources so a Development game can run it.
 #include "Blueprint/SlateBlueprintLibrary.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
+#include "Camp/GirlSaviorExpeditionResultsWidget.h"
 #include "Camp/GirlSaviorCampWidgets.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Camera/GirlSaviorPlayerCameraManager.h"
@@ -64,6 +65,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogWeaponExpeditionPlaythrough, Log, All);
 
 const FName ShotgunMission(TEXT("WeaponSearch.Shotgun"));
 const FName RifleMission(TEXT("WeaponSearch.AssaultRifle"));
+const FName SettlementTrialMission(TEXT("Playtest.ExpeditionSettlement"));
+constexpr const TCHAR* SettlementTrialMap = TEXT("/Game/Maps/TestMaps/ExpeditionSettlementTrial");
 const FName ShotgunId(TEXT("Shotgun"));
 const FName RifleId(TEXT("AssaultRifle"));
 
@@ -149,6 +152,10 @@ public:
         : Instance(World.GetGameInstance()), ProbeMode(Mode)
     {
         bAllowBackgroundInput = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExpeditionTestBackgroundInput"));
+        bTrial = Mode == EProbeMode::Write && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorSettlementTrial"));
+        bLeaveResultsUnread = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLeaveResultsUnread"));
+        bExpectUnreadResult = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExpectUnreadResult"));
+        FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorResultsCaptureDir="), ResultsCaptureDir);
         bVerifyFeed = Mode == EProbeMode::Write && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestLootFeed"));
         bVerifyResourceReplay = (Mode == EProbeMode::Write || Mode == EProbeMode::Read)
             && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestResourceReplay"));
@@ -184,7 +191,15 @@ public:
                 FTickerDelegate::CreateRaw(this, &FPlaythrough::TickPendingExtractionSave));
         }
 #endif
-        if (Mode == EProbeMode::Write)
+        if (bTrial)
+        {
+            Searches = {
+                {SettlementTrialMission, NAME_None, SettlementTrialMap, EScenario::EarlyEmpty},
+                {SettlementTrialMission, NAME_None, SettlementTrialMap, EScenario::Final},
+                {SettlementTrialMission, NAME_None, SettlementTrialMap, EScenario::EarlyWithWeapon}
+            };
+        }
+        else if (Mode == EProbeMode::Write)
         {
             Searches = {
                 {ShotgunMission, ShotgunId, TEXT("/Game/Maps/TestMaps/SupplyVault"), EScenario::Final},
@@ -515,11 +530,73 @@ private:
         TActorIterator<AGirlSaviorExpeditionTable> Table(&World);
         const auto* Modal = Cast<UGirlSaviorCampPreparationWidget>(Camp.GetModalWidget());
         const FSearch* Search = Searches.IsValidIndex(SearchIndex) ? &Searches[SearchIndex] : nullptr;
+        if (auto* ResultWidget = Cast<UGirlSaviorExpeditionResultsWidget>(Camp.GetModalWidget()))
+        {
+            const auto* Campaign = Profile.GetCampaignSave();
+            const auto* Receipt = Campaign ? Campaign->GetPendingExpeditionResult() : nullptr;
+            if (!Receipt || !ResultWidget->HasRequiredControls())
+            {
+                return;
+            }
+            if (!ResultsCaptureDir.IsEmpty() && LastCapturedResult != Receipt->RunId)
+            {
+                if (ResultCapturePending != Receipt->RunId)
+                {
+                    ResultCapturePending = Receipt->RunId;
+                    ResultCaptureReadyAt = FPlatformTime::Seconds() + 0.25;
+                }
+                if (FPlatformTime::Seconds() < ResultCaptureReadyAt)
+                {
+                    return;
+                }
+                LastCapturedResult = Receipt->RunId;
+                const FString FileName = FString::Printf(TEXT("ExpeditionResults_%d.png"), SearchIndex);
+                FScreenshotRequest::RequestScreenshot(ResultsCaptureDir / FileName, true, false, false, FIntRect(), true);
+                return;
+            }
+            if (bExpectUnreadResult)
+            {
+                if (!Check(Receipt->bHasFullReport && !Camp.CanUseGameplayInput(), TEXT("Restart opens the original unread Camp report")))
+                {
+                    return;
+                }
+                bExpectUnreadResult = false;
+            }
+            if (Search && (Step == EStep::Outcome || Step == EStep::ExitPressed))
+            {
+                if (!CheckOutcome(*Receipt, Profile, *Search))
+                {
+                    return;
+                }
+                ++SearchIndex;
+                if (bLeaveResultsUnread && SearchIndex == Searches.Num())
+                {
+                    if (Check(Campaign->GetPendingExpeditionResult() == Receipt, TEXT("Last report stays unread after the write run"))
+                        && VerifyExtractionReceipts(Searches.Num()))
+                    {
+                        Finish(true);
+                    }
+                    return;
+                }
+                Advance(EStep::CampArrival);
+            }
+            ResultWidget->OnAcknowledge.ExecuteIfBound();
+            if (Check(!Campaign->GetPendingExpeditionResult(), TEXT("Camp report is acknowledged without awarding again")))
+            {
+                Advance(EStep::CampArrival);
+            }
+            return;
+        }
         switch (Step)
         {
         case EStep::CampArrival:
             if (Table && Camp.CanUseGameplayInput())
             {
+                if (bExpectUnreadResult)
+                {
+                    Check(false, TEXT("Restart must open the unread Camp report before enabling gameplay"));
+                    return;
+                }
                 FVector Position = Table->GetInteractionLocation() + FVector(-115, -65, 0);
                 Position.Z = Hero.GetActorLocation().Z;
                 Hero.SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
@@ -552,6 +629,11 @@ private:
             }
             if (!Search)
             {
+                if (bTrial)
+                {
+                    Finish(true);
+                    return;
+                }
                 if (ProbeMode == EProbeMode::LegacyWrite || ProbeMode == EProbeMode::LegacyRead)
                 {
                     if (VerifyLegacyFixture(*Modal, Profile))
@@ -582,7 +664,7 @@ private:
             {
                 return;
             }
-            if (ProbeMode == EProbeMode::Write && SearchIndex == 1 && Profile.GetConfirmedLoadout().Slot2 != ShotgunId)
+            if (!bTrial && ProbeMode == EProbeMode::Write && SearchIndex == 1 && Profile.GetConfirmedLoadout().Slot2 != ShotgunId)
             {
                 Camp.OpenWeaponLoadout();
                 Advance(EStep::Loadout);
@@ -615,6 +697,12 @@ private:
     bool VerifyCards(const UGirlSaviorCampPreparationWidget& Modal, const UGirlSaviorWeaponProfileSubsystem& Profile)
     {
         const auto& Cards = Modal.GetExpeditionCardViews();
+        if (bTrial)
+        {
+            return Check(Cards.Num() == 3 && Cards[0].MissionId == SettlementTrialMission
+                && Cards[0].Status == EGirlSaviorExpeditionCardStatus::Available && Cards[0].RewardName.IsEmpty(),
+                TEXT("The trial is available through the real table with no weapon reward"));
+        }
         if (!Check(Cards.Num() == 2 && Cards[0].MissionId == ShotgunMission && Cards[1].MissionId == RifleMission,
             TEXT("Both expedition cards appear in catalog order")))
         {
@@ -793,8 +881,9 @@ private:
                 if (ShouldProbeCache(Search))
                 {
                     const auto Snapshot = Loot.CaptureRunLoot();
-                    const FName CacheId = Search.MissionId == ShotgunMission ? FName(TEXT("SupplyVault.FinalCache"))
-                        : FName(TEXT("AbandonedGuardroom.FinalCache"));
+                    const FName CacheId = bTrial ? FName(TEXT("SettlementTrial.FinalCache"))
+                        : (Search.MissionId == ShotgunMission ? FName(TEXT("SupplyVault.FinalCache"))
+                            : FName(TEXT("AbandonedGuardroom.FinalCache")));
                     const auto* Cache = Snapshot.Caches.Find(CacheId);
                     if (!Check(Snapshot.Caches.Num() == 1 && Cache && !Cache->bOpened && Cache->ResolvedAwards.Num() == 1
                         && Cache->ResolvedAwards[0].Count == 1 && Loot.GetBagState().IndividualFinds.IsEmpty(),
@@ -818,7 +907,7 @@ private:
                 }
                 CombatPassageWaypoint = 0;
                 Advance(EStep::Entry);
-                if (ProbeMode == EProbeMode::Write && SearchIndex == 1)
+                if (!bTrial && ProbeMode == EProbeMode::Write && SearchIndex == 1)
                 {
                     bSelectingExtractedShotgun = Check(SendViewportKey(Player, EKeys::Two, IE_Pressed),
                         TEXT("Send Key 2 to equip the extracted shotgun"));
@@ -971,7 +1060,6 @@ private:
                 break;
             }
 #endif
-            CheckOutcome(Player, *Encounter, *Route, Profile, Search);
             break;
         default:
             break;
@@ -1088,7 +1176,8 @@ private:
                         return;
                     }
                 }
-                Advance(ShouldProbeCache(Search) && !Search.bReplayForResources ? EStep::CheckLockedCache : EStep::Pickup);
+                Advance(bTrial ? EStep::OpenCache
+                    : (ShouldProbeCache(Search) && !Search.bReplayForResources ? EStep::CheckLockedCache : EStep::Pickup));
             }
             return;
         }
@@ -1152,7 +1241,7 @@ private:
 
     bool ShouldProbeCache(const FSearch& Search) const
     {
-        return Search.Scenario == EScenario::Final
+        return Search.Scenario == EScenario::Final || (bTrial && Search.Scenario == EScenario::EarlyWithWeapon)
             || (bVerifyCaches && Search.Scenario == EScenario::DefeatWithWeapon);
     }
 
@@ -1179,7 +1268,7 @@ private:
         const auto& Loot = Encounter.GetExpeditionLoot();
         const auto& Bag = Loot.GetBagState();
         return Loot.IsCacheOpened(Cache.CacheId) && Bag.MaterialCounts.FindRef(ExpectedCacheMaterialId) == 1
-            && (Search.bReplayForResources ? Bag.IndividualFinds.IsEmpty()
+            && ((Search.bReplayForResources || bTrial) ? Bag.IndividualFinds.IsEmpty()
                 : Bag.IndividualFinds.Num() == 1 && Bag.IndividualFinds[0].DefinitionId == Search.RewardId
                     && Bag.IndividualFinds[0].FindInstanceId.IsValid());
     }
@@ -1233,7 +1322,7 @@ private:
             break;
         case EStep::OpenCache:
             if (MoveToCache() && Check(!Route.GetInteractionView(Hero).Prompt.IsEmpty(),
-                Search.bReplayForResources ? TEXT("Clearing required combat unlocks the replay chest")
+                (Search.bReplayForResources || bTrial) ? TEXT("Clearing required combat unlocks the objective-gated chest")
                     : TEXT("Weapon pickup unlocks the chest prompt"))
                 && SendViewportKey(Player, EKeys::E, IE_Pressed))
             {
@@ -1244,7 +1333,7 @@ private:
             SendViewportKey(Player, EKeys::E, IE_Released);
             if (Check(HasExpectedCacheAndFind(Encounter, *Cache, Search)
                 && Route.GetPendingWeaponId() == (Search.bReplayForResources ? NAME_None : Search.RewardId),
-                Search.bReplayForResources ? TEXT("The replay chest grants the preselected material without a weapon find")
+                (Search.bReplayForResources || bTrial) ? TEXT("The chest grants the preselected material without a weapon find")
                     : TEXT("One press grants the preselected material and retains the separate weapon find")))
             {
                 if (bVerifyFeed && SearchIndex == 0 && !CheckMaterialFeed(Player, Encounter.GetExpeditionLoot(), ExpectedCacheMaterialId, 1,
@@ -1886,35 +1975,25 @@ private:
             TEXT("Repeat receipt credits the full combat and cache materials to the warehouse with no weapon"));
     }
 
-    void CheckOutcome(AGirlSaviorPlayerController& Player, AGirlSaviorCombatEncounter& Encounter,
-        const AGirlSaviorExpeditionRoute& Route, const UGirlSaviorWeaponProfileSubsystem& Profile, const FSearch& Search)
+    bool CheckOutcome(const FGirlSaviorExpeditionReceipt& Receipt,
+        const UGirlSaviorWeaponProfileSubsystem& Profile, const FSearch& Search)
     {
-        auto* HUD = Cast<AGirlSaviorCombatHUD>(Player.GetHUD());
-        auto* OutcomeWidget = HUD ? HUD->GetOutcomeWidget() : nullptr;
-        if (!OutcomeWidget || !OutcomeWidget->IsOutcomePanelVisible())
-        {
-            return;
-        }
         const bool bDefeated = Search.Scenario == EScenario::DefeatWithWeapon;
-        const bool bExtractedWeapon = !Search.bReplayForResources
+        const bool bExtractedWeapon = !bTrial && !Search.bReplayForResources
             && (Search.Scenario == EScenario::Final || Search.Scenario == EScenario::EarlyWithWeapon);
-        const auto& Outcome = Route.GetOutcome();
-        const auto ExpectedStatus = bDefeated ? EGirlSaviorExpeditionWeaponOutcome::Lost
-            : bExtractedWeapon ? EGirlSaviorExpeditionWeaponOutcome::Extracted : EGirlSaviorExpeditionWeaponOutcome::None;
-        const auto ExpectedExit = Search.Scenario == EScenario::Final
-            ? EGirlSaviorExpeditionInteractionKind::FinalExtraction : EGirlSaviorExpeditionInteractionKind::EarlyExtraction;
-        if (Check(Encounter.GetRunState() == (bDefeated ? EGirlSaviorRunState::Defeated : EGirlSaviorRunState::Succeeded)
-            && Outcome.WeaponStatus == ExpectedStatus && (bDefeated ? !Outcome.ExtractionKind.IsSet()
-                : Outcome.ExtractionKind.IsSet() && Outcome.ExtractionKind.GetValue() == ExpectedExit)
+        const auto ExpectedEnding = bDefeated ? EGirlSaviorExpeditionEnding::Defeated
+            : (Search.Scenario == EScenario::Final ? EGirlSaviorExpeditionEnding::FinalExit
+                : EGirlSaviorExpeditionEnding::EarlyExit);
+        return Check(Receipt.bHasFullReport && Receipt.MissionId == Search.MissionId
+            && Receipt.Report.Request.Ending == ExpectedEnding
+            && Receipt.ExtractedWeaponId == (bExtractedWeapon ? Search.RewardId : NAME_None)
             && Profile.GetUnlockedWeaponIds().Contains(Search.RewardId) == (bExtractedWeapon || Search.bReplayForResources)
-            && IsLoadoutUnchanged(Profile),
-            TEXT("Outcome, exit kind, durable weapon ownership and saved slots agree"))
-            && (!Search.bReplayForResources || VerifyReplaySettlement(Search))
-            && Click(OutcomeWidget->GetRetryButton(), TEXT("Return to Camp through the outcome screen")))
-        {
-            ++SearchIndex;
-            Advance(EStep::CampArrival);
-        }
+            && (!bDefeated || !Receipt.Report.Request.DeathCause.IsEmpty())
+            && IsLoadoutUnchanged(Profile)
+            && (!bTrial || (Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::CombatClear
+                && Receipt.Report.Request.Objective.bCompleted == (Search.Scenario != EScenario::EarlyEmpty))),
+            TEXT("Camp report, exit kind, durable weapon ownership and saved slots agree"))
+            && (!Search.bReplayForResources || VerifyReplaySettlement(Search));
     }
 
     TWeakObjectPtr<UGameInstance> Instance;
@@ -1930,6 +2009,13 @@ private:
     bool bFireHeld = false;
     bool bSelectingExtractedShotgun = false;
     bool bAllowBackgroundInput = false;
+    bool bTrial = false;
+    bool bLeaveResultsUnread = false;
+    bool bExpectUnreadResult = false;
+    FGuid LastCapturedResult;
+    FGuid ResultCapturePending;
+    double ResultCaptureReadyAt = 0.0;
+    FString ResultsCaptureDir;
     bool bVerifyCombatLoot = false;
     bool bVerifyResourceReplay = false;
     bool bVerifyCaches = false;
