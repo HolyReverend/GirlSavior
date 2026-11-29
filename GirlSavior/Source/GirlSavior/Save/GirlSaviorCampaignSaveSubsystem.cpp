@@ -40,7 +40,8 @@ enum class ECampaignWriteKind : uint8
     WeaponLoadout,
     ExpeditionSettlement,
     ExpeditionResult,
-    AcknowledgeExpeditionResult
+    AcknowledgeExpeditionResult,
+    HeroineRescue
 };
 
 struct FPendingCampaignWrite
@@ -281,6 +282,8 @@ struct FGirlSaviorCampaignStorageState
     FString CampaignPrefix = TEXT("Campaign");
     FString LegacyPrefix = TEXT("WeaponProfile");
     bool bPlaytestProfile = false;
+    bool bIsolatedNamespace = false;
+    FGuid SupportCommandCampaignId;
     bool bAllowLegacyImport = true;
     int32 ActiveSlotIndex = INDEX_NONE;
     TOptional<FBank> Committed;
@@ -293,6 +296,7 @@ struct FGirlSaviorCampaignStorageState
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT || WITH_DEV_AUTOMATION_TESTS
     void UseTestNamespace(const FGuid& Namespace)
     {
+        bIsolatedNamespace = true;
         const FString Suffix = Namespace.ToString(EGuidFormats::Digits);
         CampaignPrefix = TEXT("CampaignTest_") + Suffix;
         LegacyPrefix = TEXT("WeaponProfileTest_") + Suffix;
@@ -611,6 +615,49 @@ void FGirlSaviorCampaignStorageStateDeleter::operator()(FGirlSaviorCampaignStora
     delete State;
 }
 
+bool UGirlSaviorCampaignSaveSubsystem::GetRescuedHeroineIds(
+    FGuid ExpectedCampaignId, TSet<FName>& OutHeroineIds) const
+{
+    OutHeroineIds.Reset();
+    if (!ExpectedCampaignId.IsValid() || ExpectedCampaignId != GetCampaignId() || !GetCommittedCampaignState())
+    {
+        return false;
+    }
+    OutHeroineIds.Append(StorageState->Committed->State.RescuedHeroineIds);
+#if WITH_DEV_AUTOMATION_TESTS
+    if (ExpectedCampaignId == SupportFixtureCampaignId)
+    {
+        OutHeroineIds = SupportFixtureHeroineIds;
+        return true;
+    }
+#endif
+#if !UE_BUILD_SHIPPING
+    FString FixtureIds;
+    if (StorageState->bIsolatedNamespace
+        && FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorSupportTestHeroines="), FixtureIds, false))
+    {
+        if (!StorageState->SupportCommandCampaignId.IsValid())
+        {
+            StorageState->SupportCommandCampaignId = ExpectedCampaignId;
+        }
+        if (StorageState->SupportCommandCampaignId != ExpectedCampaignId)
+        {
+            return true;
+        }
+        TArray<FString> Tokens;
+        FixtureIds.ParseIntoArray(Tokens, TEXT(","), true);
+        for (const FString& Token : Tokens)
+        {
+            if (Token == TEXT("Liora") || Token == TEXT("Ida") || Token == TEXT("Saira"))
+            {
+                OutHeroineIds.Add(FName(*Token));
+            }
+        }
+    }
+#endif
+    return true;
+}
+
 UGirlSaviorCampaignSaveSubsystem::UGirlSaviorCampaignSaveSubsystem() = default;
 UGirlSaviorCampaignSaveSubsystem::~UGirlSaviorCampaignSaveSubsystem() = default;
 
@@ -802,6 +849,50 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitWeaponLoadout(const UDa
         ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::WeaponLoadout, OutError) : FCommitResult::Rejected;
 }
 
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitHeroineRescue(const UDataTable& WeaponTable,
+    FGuid CampaignId, FName HeroineId, FText& OutError)
+{
+    return TryCommitHeroineRescues(WeaponTable, CampaignId, MakeArrayView(&HeroineId, 1), OutError);
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitHeroineRescues(const UDataTable& WeaponTable,
+    FGuid CampaignId, TConstArrayView<FName> HeroineIds, FText& OutError)
+{
+    const auto* CampaignState = GetCommittedCampaignState();
+    if (HeroineIds.IsEmpty() || HeroineIds.Contains(NAME_None) || !CampaignId.IsValid()
+        || CampaignId != GetCampaignId() || !CampaignState)
+    {
+        OutError = LOCTEXT("RescueCampaignUnavailable", "Не удалось сохранить спасение героини.");
+        return FCommitResult::Rejected;
+    }
+
+    TArray<FName> RescuedHeroineIds = CampaignState->RescuedHeroineIds;
+    for (const FName HeroineId : HeroineIds)
+    {
+        RescuedHeroineIds.AddUnique(HeroineId);
+    }
+    if (StorageState->Pending)
+    {
+        const auto& Pending = *StorageState->Pending;
+        const bool bExactRetry = Pending.Kind == ECampaignWriteKind::HeroineRescue
+            && Pending.Candidate.State.RescuedHeroineIds == RescuedHeroineIds;
+        if (const auto Result = StorageState->ResolvePendingForCommand(WeaponTable, bExactRetry, OutError); Result.IsSet())
+        {
+            return *Result;
+        }
+    }
+    if (StorageState->Committed->State.RescuedHeroineIds == RescuedHeroineIds)
+    {
+        OutError = FText::GetEmpty();
+        return FCommitResult::AlreadyApplied;
+    }
+    FBank Candidate;
+    Candidate.CampaignId = CampaignId;
+    Candidate.State = StorageState->Committed->State;
+    Candidate.State.RescuedHeroineIds = MoveTemp(RescuedHeroineIds);
+    return StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::HeroineRescue, OutError);
+}
+
 FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExtractedWeapon(const UDataTable& WeaponTable,
     FGuid ExpectedCampaignId, FGuid RunId, FName MissionId, FName WeaponId, FText& OutError)
 {
@@ -912,7 +1003,31 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         return FCommitResult::Rejected;
     }
 
+    const bool bRescue = Request.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
+        && Request.Objective.Kind == EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
+    if (bRescue && StorageState->Pending.IsSet() && StorageState->Pending->Kind == ECampaignWriteKind::HeroineRescue
+        && StorageState->Pending->Candidate.State.RescuedHeroineIds.Contains(Request.Objective.ObjectiveId))
+    {
+        // Settlement can verify an evacuation already written while the hero lived.
+        // A failed evacuation write must never be repeated by settlement.
+        const FCommitResult Resolved = StorageState->ReconcilePendingWrite();
+        if (Resolved == FCommitResult::FailedUnchanged)
+        {
+            StorageState->Pending.Reset();
+        }
+        else if (Resolved != FCommitResult::Applied)
+        {
+            OutError = DescribeCommitFailure(Resolved);
+            return Resolved;
+        }
+        CommittedState = GetCommittedCampaignState();
+    }
+
     FGirlSaviorExpeditionSettlementRequest CanonicalRequest = Request;
+    if (bRescue)
+    {
+        CanonicalRequest.Objective.bCompleted = CommittedState->RescuedHeroineIds.Contains(Request.Objective.ObjectiveId);
+    }
     if (CanonicalRequest.Ending == EGirlSaviorExpeditionEnding::Defeated && CanonicalRequest.DeathCause.IsEmpty())
     {
         CanonicalRequest.DeathCause = LOCTEXT("UnknownLethalHit", "Смертельное попадание");
@@ -1046,6 +1161,18 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryAcknowledgeExpeditionResult(c
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+bool UGirlSaviorCampaignSaveSubsystem::SetRescuedHeroineIdsForTests(
+    FGuid ExpectedCampaignId, TSet<FName> HeroineIds)
+{
+    if (!ExpectedCampaignId.IsValid() || ExpectedCampaignId != GetCampaignId() || !StorageState->bIsolatedNamespace)
+    {
+        return false;
+    }
+    SupportFixtureCampaignId = ExpectedCampaignId;
+    SupportFixtureHeroineIds = MoveTemp(HeroineIds);
+    return true;
+}
+
 void UGirlSaviorCampaignSaveSubsystem::SetStorageForTests(TUniquePtr<IGirlSaviorCampaignSlotStorage> InStorage,
     const FGuid& Namespace, bool bPlaytest)
 {

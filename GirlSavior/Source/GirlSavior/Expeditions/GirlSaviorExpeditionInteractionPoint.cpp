@@ -25,6 +25,11 @@ AGirlSaviorExpeditionInteractionPoint::AGirlSaviorExpeditionInteractionPoint()
     VisualMesh->SetupAttachment(GetRootComponent());
     VisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     VisualMesh->SetCanEverAffectNavigation(false);
+
+    RescueSubjectVisual = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RescueSubjectVisual"));
+    RescueSubjectVisual->SetupAttachment(GetRootComponent());
+    RescueSubjectVisual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    RescueSubjectVisual->SetCanEverAffectNavigation(false);
 }
 
 void AGirlSaviorExpeditionInteractionPoint::SetPickupMesh(UStaticMesh* Mesh)

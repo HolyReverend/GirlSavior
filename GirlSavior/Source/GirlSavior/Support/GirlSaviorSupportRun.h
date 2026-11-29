@@ -12,6 +12,63 @@ class UGirlSaviorDamageReceiverComponent;
 class UGirlSaviorFireComponent;
 class UGirlSaviorSupportAbilityDefinition;
 class UWorld;
+class UGirlSaviorHeroineDefinition;
+class AGirlSaviorCombatEncounter;
+class AGirlSaviorCombatRoom;
+struct FGirlSaviorResolvedSupportSlot;
+
+enum class EGirlSaviorSupportCue : uint8
+{
+    SlowStarted, SlowEnded, LightningSegment,
+    TurretStarted, TurretShot, TurretEnded,
+    BarrierChanged, BarrierRefilled, SealStarted, SealEnded
+};
+
+struct FGirlSaviorSupportCue
+{
+    EGirlSaviorSupportCue Kind;
+    FVector Origin = FVector::ZeroVector;
+    FVector Contact = FVector::ZeroVector;
+    TWeakObjectPtr<AActor> Target;
+    float Value = 0.0f;
+    int32 SegmentIndex = 0;
+};
+
+struct FGirlSaviorSupportAbilityState
+{
+    int32 SlotIndex = INDEX_NONE;
+    const UGirlSaviorHeroineDefinition* Heroine = nullptr;
+    const UGirlSaviorSupportAbilityDefinition* Active = nullptr;
+    const UGirlSaviorSupportAbilityDefinition* Passive = nullptr;
+    double CooldownSeconds = 0.0;
+    double CooldownEndsAt = 0.0;
+    double ActiveEndsAt = 0.0;
+    double LastActivatedAt = -1.0;
+    uint32 ActivationSequence = 0;
+    bool bWaitsForDamage = false;
+    TOptional<FVector> TurretOrigin;
+};
+
+enum class EGirlSaviorSupportActive : uint8 { Lightning, Turret, Seal };
+
+struct FGirlSaviorSupportTargetQuery
+{
+    FVector Origin;
+    double RangeCm = 0.0;
+    float Physical = 0.0f;
+    float Magical = 0.0f;
+    TWeakObjectPtr<AActor> Source;
+    TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>, TInlineAllocator<3>> Excluded;
+};
+
+struct FGirlSaviorSupportTarget
+{
+    TWeakObjectPtr<AGirlSaviorEnemyCharacter> Enemy;
+    FVector Contact;
+};
+
+DECLARE_MULTICAST_DELEGATE(FGirlSaviorSupportChanged);
+DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorSupportCueEvent, const FGirlSaviorSupportCue&);
 
 UCLASS(Abstract, Transient)
 class GIRLSAVIOR_API UGirlSaviorSupportEffectRuntime : public UObject
@@ -23,6 +80,8 @@ public:
     virtual void Detach() {}
     virtual void OnHeroWeaponDamage(AGirlSaviorEnemyCharacter& Enemy) {}
     virtual void ForgetEnemy(AGirlSaviorEnemyCharacter& Enemy) {}
+    virtual void Advance(AGirlSaviorCombatEncounter& Encounter, double Now) {}
+    int32 AbilityIndex = INDEX_NONE;
 };
 
 UCLASS(Transient)
@@ -77,6 +136,8 @@ private:
     TWeakObjectPtr<UGirlSaviorDamageReceiverComponent> Receiver;
     TWeakObjectPtr<UWorld> EffectWorld;
     FTimerHandle RechargeTimer;
+    double SavedAmount = -1.0;
+    double RechargeEndsAt = 0.0;
 };
 
 UCLASS(Transient)
@@ -87,16 +148,30 @@ class GIRLSAVIOR_API UGirlSaviorSupportRun : public UObject
 public:
     bool Configure(TConstArrayView<const UGirlSaviorSupportAbilityDefinition*> Abilities, FText& OutError);
     bool Attach(AGirlSaviorCharacter& Hero, FText& OutError);
-    void CloseDispatch() { bDispatchOpen = false; }
+    bool ConfigureSlots(TConstArrayView<FGirlSaviorResolvedSupportSlot> Slots, FText& OutError);
+    void CloseDispatch();
+    void Advance(AGirlSaviorCombatEncounter& Encounter, double Now);
+    void SetSuspended(bool bSuspended);
+    bool IsAttached() const { return bDispatchOpen; }
+    TConstArrayView<FGirlSaviorSupportAbilityState> GetAbilities() const { return AbilityStates; }
+    FGirlSaviorSupportAbilityState& GetMutableAbility(int32 Index) { return AbilityStates[Index]; }
+    FGirlSaviorSupportChanged OnChanged;
+    FGirlSaviorSupportCueEvent OnCue;
     void Detach();
     void NotifyHeroWeaponDamage(AGirlSaviorEnemyCharacter& Enemy, const FGirlSaviorDamageResult& Result);
     void ForgetEnemy(AGirlSaviorEnemyCharacter& Enemy);
-    bool IsDispatchOpen() const { return bDispatchOpen; }
+    bool IsDispatchOpen() const { return bDispatchOpen && !bSuspended; }
 
 private:
     friend class UGirlSaviorSupportEffectDefinition;
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UGirlSaviorSupportEffectRuntime>> Effects;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<const UGirlSaviorHeroineDefinition>> HeroineDefinitions;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<const UGirlSaviorSupportAbilityDefinition>> AbilityDefinitions;
+    TArray<FGirlSaviorSupportAbilityState> AbilityStates;
     bool bDispatchOpen = false;
+    bool bSuspended = false;
 };

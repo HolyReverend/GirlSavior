@@ -50,6 +50,17 @@ Use this index when you need to find a document. Start with the file and section
 | Author heroines, skill cards and configurable mechanic definitions | [Heroine and support skill data](Technical/CampPrototype/SupportSkills.md) |
 | Transfer the confirmed skills, apply them in combat, and return to Camp | [Camp to expedition handoff](Technical/CampPrototype/ExpeditionHandoff.md) |
 
+## Heroine support technical tasks
+
+| Task | Detailed document |
+| --- | --- |
+| Implement and verify roadmap Step 5 | [Heroine support implementation plan](Technical/HeroineSupport/ImplementationPlan.md) |
+| Define system ownership, data and runtime lifecycle | [Heroine support architecture](Technical/HeroineSupport/Architecture.md) |
+| Gate access, edit two optional slots and carry them into an expedition | [Selection and travel](Technical/HeroineSupport/SelectionAndTravel.md) |
+| Implement the six abilities and their combat hooks | [Heroine abilities](Technical/HeroineSupport/Abilities.md) |
+| Present both abilities at the Table and in the expedition HUD | [Support cards](Technical/HeroineSupport/Interface.md) |
+| Author and verify the in-world cues | [Support visual effects](Technical/HeroineSupport/VisualEffects.md) |
+
 ## Weapon system technical tasks
 
 | Task | Detailed document |

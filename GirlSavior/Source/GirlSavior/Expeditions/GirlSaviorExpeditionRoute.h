@@ -53,6 +53,10 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionInteractionPoint> WeaponPickup;
 
+    // Портал спасения. Его объём задаёт зону зарядки.
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
+    TObjectPtr<AGirlSaviorExpeditionInteractionPoint> RescuePortal;
+
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionInteractionPoint> EarlyExtraction;
 
@@ -85,6 +89,12 @@ public:
     bool IsResourceReplay() const { return bResourceReplay; }
     void CancelExtractionRequest() { ExtractionRequest.Reset(); }
     bool IsObjectiveComplete() const;
+    bool IsHeroInRescueZone(const AGirlSaviorCharacter& Hero) const;
+    bool AdvanceRescue(const AGirlSaviorCharacter& Hero, float DeltaSeconds);
+    void CompleteRescue();
+    void ReportRescueSaveFailure(const FText& Error) { InteractionStatus = Error; }
+    FName GetRescueHeroineId() const { return RescueHeroineId; }
+    float GetRescueChargeFraction() const { return RescueChargeSeconds / RescueTargetSeconds; }
     int32 GetRequiredEnemyCount() const { return RequiredEnemyCount; }
     int32 GetDefeatedRequiredEnemyCount() const;
     void CompleteExtraction(EGirlSaviorExpeditionInteractionKind Kind, int64 CreditedResourceUnits);
@@ -98,6 +108,7 @@ private:
         TWeakObjectPtr<AGirlSaviorCombatRoom> CombatRoom;
         TWeakObjectPtr<AGirlSaviorCombatDoor> Door;
         int32 RemainingEnemies = 0;
+        bool bRequiresRescue = false;
     };
 
     struct FExtractionRequest
@@ -128,6 +139,13 @@ private:
     FGirlSaviorExpeditionOutcome Outcome;
     bool bResourceReplay = false;
     bool bCombatClear = false;
+    FName RescueHeroineId;
+    float RescueChargeSeconds = 0.f;
+    float RescueTargetSeconds = 30.f;
+    float NextRescueSaveAttemptAt = 0.f;
+    uint64 RescueFullFrame = 0;
+    bool bRescueStarted = false;
+    bool bRescued = false;
     int32 RequiredEnemyCount = 0;
     bool bOutcomeFinalized = false;
 };

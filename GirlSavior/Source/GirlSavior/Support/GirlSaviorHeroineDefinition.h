@@ -37,6 +37,14 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Heroine")
     TArray<TObjectPtr<UGirlSaviorSupportAbilityDefinition>> Abilities;
 
+    // Автоматически срабатывающее активное умение героини.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Heroine")
+    TObjectPtr<UGirlSaviorSupportAbilityDefinition> ActiveAbility;
+
+    // Пассивное умение, доступное пока героиня выбрана.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Heroine")
+    TObjectPtr<UGirlSaviorSupportAbilityDefinition> PassiveAbility;
+
     bool Validate(FText& OutError) const;
 
 #if WITH_EDITOR

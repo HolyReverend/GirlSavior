@@ -185,6 +185,7 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
     }
     BindAdmission(*Enemy.GetDamageReceiver());
     FEnemyRecord& Record = LiveEnemies.Add(&Enemy);
+    Record.RegistrationOrder = NextEnemyRegistrationOrder++;
     Record.Role = EnemyRole;
     Record.Room = Room;
     Record.LootRoomId = LootRoomId;

@@ -52,6 +52,7 @@ bool UGirlSaviorCampDefinition::ValidateSupportRoster(FText& OutError) const
 
     TSet<FName> HeroineIds;
     TMap<FName, FGirlSaviorSupportOffer> OwnedOffers;
+    TArray<const UGirlSaviorSupportAbilityDefinition*> SelectedAbilities;
     for (int32 Index = 0; Index < Roster.Num(); ++Index)
     {
         const UGirlSaviorHeroineDefinition* Heroine = Roster[Index];
@@ -69,6 +70,11 @@ bool UGirlSaviorCampDefinition::ValidateSupportRoster(FText& OutError) const
             return Fail(*Heroine, TEXT("HeroineId"), LOCTEXT("RepeatedHeroine", "Each roster entry needs a unique heroine ID."), OutError);
         }
         HeroineIds.Add(Heroine->HeroineId);
+        if (Heroine->ActiveAbility && Heroine->PassiveAbility)
+        {
+            SelectedAbilities.Add(Heroine->ActiveAbility.Get());
+            SelectedAbilities.Add(Heroine->PassiveAbility.Get());
+        }
 
         for (const UGirlSaviorSupportAbilityDefinition* Ability : Heroine->Abilities)
         {
@@ -108,6 +114,16 @@ bool UGirlSaviorCampDefinition::ValidateSupportRoster(FText& OutError) const
         for (int32 Second = First + 1; Second < OfferedAbilities.Num(); ++Second)
         {
             if (!UGirlSaviorSupportAbilityDefinition::ValidatePair(*OfferedAbilities[First], *OfferedAbilities[Second], OutError))
+            {
+                return false;
+            }
+        }
+    }
+    for (int32 First = 0; First < SelectedAbilities.Num(); ++First)
+    {
+        for (int32 Second = First + 1; Second < SelectedAbilities.Num(); ++Second)
+        {
+            if (!UGirlSaviorSupportAbilityDefinition::ValidatePair(*SelectedAbilities[First], *SelectedAbilities[Second], OutError))
             {
                 return false;
             }

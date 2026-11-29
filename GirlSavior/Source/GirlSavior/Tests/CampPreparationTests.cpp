@@ -36,12 +36,12 @@ bool FGirlSaviorCampDraftTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A fresh draft is empty"), Draft.GetAbilityIds().Num(), 0);
     FGirlSaviorSupportOffer First;
     FGirlSaviorSupportOffer Second;
-    TestFalse(TEXT("An empty draft cannot launch"), Draft.ResolveForLaunch(*Catalog, First, Second, Error));
+    TestTrue(TEXT("An empty draft can launch"), Draft.ResolveForLaunch(*Catalog, First, Second, Error));
     TestTrue(TEXT("An unknown card is refused"),
         Draft.ToggleAbility(*Catalog, TEXT("Unavailable")) == EGirlSaviorCampSelectionChange::Unavailable);
     TestTrue(TEXT("First card is selected"),
         Draft.ToggleAbility(*Catalog, Rate) == EGirlSaviorCampSelectionChange::Selected);
-    TestFalse(TEXT("One card cannot launch"), Draft.ResolveForLaunch(*Catalog, First, Second, Error));
+    TestTrue(TEXT("One card can launch"), Draft.ResolveForLaunch(*Catalog, First, Second, Error));
     Draft.ToggleAbility(*Catalog, Slow);
     TestTrue(TEXT("Two different cards can launch"), Draft.ResolveForLaunch(*Catalog, First, Second, Error));
     TestTrue(TEXT("A third card is rejected"),
@@ -55,6 +55,15 @@ bool FGirlSaviorCampDraftTest::RunTest(const FString& Parameters)
     Draft.ToggleAbility(*Catalog, Slow);
     Draft.ToggleAbility(*Catalog, Rate);
     TestTrue(TEXT("The last distinct pair also validates"), Draft.ResolveForLaunch(*Catalog, First, Second, Error));
+
+    Draft.Begin(*Catalog);
+    TestTrue(TEXT("The second slot accepts a heroine by itself"), Draft.TryAssignSupportSlot(*Catalog, 1, Rate));
+    TestFalse(TEXT("The other slot rejects the same heroine"), Draft.TryAssignSupportSlot(*Catalog, 0, Rate));
+    TestTrue(TEXT("Sparse selection launches"), Draft.ResolveForLaunch(*Catalog, First, Second, Error));
+    TestTrue(TEXT("The first slot stays empty"), First.Heroine == nullptr);
+    TestTrue(TEXT("The second slot has the selected heroine"), Second.Heroine != nullptr);
+    TestTrue(TEXT("Removing the second slot clears the selection"), Draft.TryAssignSupportSlot(*Catalog, 1, NAME_None));
+    TestTrue(TEXT("No occupied slots remain"), Draft.GetAbilityIds().IsEmpty());
 
     const FName ValidSeed[] = {Barrier, Slow};
     Draft.Begin(*Catalog, ValidSeed);

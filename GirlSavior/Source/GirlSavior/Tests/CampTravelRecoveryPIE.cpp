@@ -174,8 +174,11 @@ private:
 
         FGirlSaviorCampPreparation Draft;
         Draft.Begin(*Catalog.Get());
-        Draft.ToggleAbility(*Catalog.Get(), TEXT("MechanismOverdrive"));
-        Draft.ToggleAbility(*Catalog.Get(), TEXT("TravelersBarrier"));
+        if (Case == ECase::StackedBarrier)
+        {
+            Draft.ToggleAbility(*Catalog.Get(), TEXT("MechanismOverdrive"));
+            Draft.ToggleAbility(*Catalog.Get(), TEXT("TravelersBarrier"));
+        }
         FText Error;
         auto* Profile = Instance->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
         if (!Check(Profile && Catalog->WeaponTable && Profile->EnsureLoaded(*Catalog->WeaponTable, Error),

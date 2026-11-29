@@ -12,7 +12,8 @@ enum class EGirlSaviorDamageDelivery : uint8
 	DirectMelee,
 	DirectCharge,
 	Area,
-	FloorHazard
+	FloorHazard,
+	SupportStrike
 };
 
 UENUM(BlueprintType)

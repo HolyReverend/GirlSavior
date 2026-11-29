@@ -22,6 +22,9 @@ struct GIRLSAVIOR_API FGirlSaviorCampPreparation
     void Begin(const UGirlSaviorCampDefinition& Catalog, TConstArrayView<FName> ConfirmedIds = {});
     bool SelectMission(FName RequestedMissionId, const UGirlSaviorCampDefinition& Catalog, FText& OutError);
     EGirlSaviorCampSelectionChange ToggleAbility(const UGirlSaviorCampDefinition& Catalog, FName AbilityId);
+    bool TryAssignSupportSlot(const UGirlSaviorCampDefinition& Catalog, int32 SlotIndex, FName AbilityId);
+    void RestoreSupportSlots(const UGirlSaviorCampDefinition& Catalog, TConstArrayView<FName> ConfirmedIds,
+        const TSet<FName>& RescuedHeroineIds);
     bool ResolveForLaunch(const UGirlSaviorCampDefinition& Catalog, FGirlSaviorSupportOffer& OutFirst,
         FGirlSaviorSupportOffer& OutSecond, FText& OutError, FGirlSaviorExpeditionSpec* OutExpedition = nullptr) const;
 

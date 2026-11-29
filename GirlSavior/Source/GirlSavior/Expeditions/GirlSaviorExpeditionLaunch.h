@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
+#include "Support/GirlSaviorSupportTypes.h"
 #include "GirlSaviorExpeditionLaunch.generated.h"
 
 class UGirlSaviorSupportAbilityDefinition;
@@ -47,6 +48,12 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
 
     UPROPERTY(Transient)
     TSoftObjectPtr<UWorld> ExpeditionMap;
+
+    UPROPERTY(Transient)
+    FGirlSaviorSupportLoadout SupportLoadout;
+
+    UPROPERTY(Transient)
+    TArray<FGirlSaviorResolvedSupportSlot> SupportSlots;
 
     bool ValidateAbilities(FText& OutError) const;
     bool ValidateWeapons(FText& OutError) const;

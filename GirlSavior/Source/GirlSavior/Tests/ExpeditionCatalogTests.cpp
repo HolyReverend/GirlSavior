@@ -129,8 +129,9 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     }
     const FName ShotgunMission(TEXT("WeaponSearch.Shotgun"));
     const FName RifleMission(TEXT("WeaponSearch.AssaultRifle"));
-    const TArray<FName> ExpectedOrder = {ShotgunMission, RifleMission};
-    TestTrue(TEXT("Camp shows both saved searches in design order"), SavedCamp->GetListedMissionIds() == ExpectedOrder);
+    const FName RescueMission(TEXT("Rescue.Liora"));
+    const TArray<FName> ExpectedOrder = {ShotgunMission, RifleMission, RescueMission};
+    TestTrue(TEXT("Camp lists both saved weapon searches and the rescue in order"), SavedCamp->GetListedMissionIds() == ExpectedOrder);
     FText Error;
     FDataValidationContext Validation;
     if (!TestTrue(TEXT("Camp and referenced expedition definitions pass Editor validation"),
@@ -156,6 +157,12 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         Shotgun.CombatLootProfile && Rifle.CombatLootProfile == Shotgun.CombatLootProfile);
     TestTrue(TEXT("Each saved search has three ordered rooms and unique location art"),
         Shotgun.Rooms.Num() == 3 && Rifle.Rooms.Num() == 3 && Shotgun.LocationIcon != Rifle.LocationIcon);
+    FGirlSaviorExpeditionSpec Rescue;
+    TestTrue(TEXT("Camp resolves a heroine rescue with a dedicated map and no weapon reward"),
+        SavedCamp->ResolveExpedition(RescueMission, Rescue, Error)
+        && Rescue.Mode == EGirlSaviorExpeditionMode::HeroineRescue
+        && Rescue.RescuedHeroineId == FName(TEXT("Liora")) && Rescue.RewardWeaponId.IsNone()
+        && Rescue.DestinationMap.ToSoftObjectPath().GetLongPackageFName() == FName(TEXT("/Game/Maps/TestMaps/RescueLiora")));
     return true;
 }
 

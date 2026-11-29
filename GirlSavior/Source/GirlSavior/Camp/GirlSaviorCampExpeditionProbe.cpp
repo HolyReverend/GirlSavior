@@ -206,10 +206,6 @@ private:
         return true;
     }
 
-    static FName CardButton(int32 Index)
-    {
-        return FName(*FString::Printf(TEXT("CampAbilityButton%d"), Index));
-    }
 
     // Open the saved Camp table through its real input action and seed from the committed session.
     void TickCamp(UWorld& World, UGirlSaviorExpeditionSessionSubsystem& Session)
@@ -283,13 +279,10 @@ private:
                 Finish();
                 return;
             }
-            if (Round != 0)
-            {
-                Click(*Controller, CardButton(Pairs[Round - 1][0]));
-                Click(*Controller, CardButton(Pairs[Round - 1][1]));
-            }
-            Click(*Controller, CardButton(Pairs[Round][0]));
-            Click(*Controller, CardButton(Pairs[Round][1]));
+            Controller->AssignSupportSlot(0, NAME_None);
+            Controller->AssignSupportSlot(1, NAME_None);
+            Controller->AssignSupportSlot(0, Skills[Pairs[Round][0]]);
+            Controller->AssignSupportSlot(1, Skills[Pairs[Round][1]]);
             if (!Check(MatchesPair(Controller->GetDraft().GetAbilityIds(), Round), TEXT("selected the requested ordered pair")))
             {
                 Finish();

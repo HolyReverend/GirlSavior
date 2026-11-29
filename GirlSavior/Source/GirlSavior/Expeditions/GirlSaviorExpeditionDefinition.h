@@ -36,7 +36,8 @@ enum class EGirlSaviorExpeditionMode : uint8
 {
     LegacyCombat,
     WeaponSearch,
-    CombatClear
+    CombatClear,
+    HeroineRescue
 };
 
 USTRUCT()
@@ -67,6 +68,10 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
 
     UPROPERTY()
     FName RewardWeaponId;
+
+    // Ключ героини, открываемой при успешной эвакуации.
+    UPROPERTY()
+    FName RescuedHeroineId;
 
     UPROPERTY()
     TArray<FGirlSaviorExpeditionRoomStep> Rooms;
@@ -117,6 +122,10 @@ public:
     // Ключ строки в общей таблице оружия. Определяет находку и награду на карточке.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
     FName RewardWeaponId;
+
+    // Ключ героини, открываемой при успешной эвакуации.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    FName RescuedHeroineId;
 
     // Шаги в порядке прохождения. Последний шаг содержит находку.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(TitleProperty="RoomId"))

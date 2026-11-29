@@ -11,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
+#include "Support/GirlSaviorHeroineDefinition.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
@@ -51,21 +52,55 @@ FString AbilityList(const TArray<FName>& Ids)
 // Check that both referenced definitions still match the immutable selection and can coexist.
 bool FGirlSaviorExpeditionLaunch::ValidateAbilities(FText& OutError) const
 {
-    constexpr int32 Count = FGirlSaviorCampPreparation::SlotCount;
-    if (!RunId.IsValid() || MissionId.IsNone() || Abilities.Num() != Count || AbilityIds.Num() != Count)
+    OutError = LOCTEXT("InvalidPayload", "Данные выбранных героинь недоступны.");
+    if (!RunId.IsValid() || MissionId.IsNone() || SupportSlots.Num() > FGirlSaviorSupportLoadout::SlotCount
+        || (SupportLoadout.Slot1HeroineId == SupportLoadout.Slot2HeroineId && !SupportLoadout.Slot1HeroineId.IsNone()))
     {
-        OutError = LOCTEXT("InvalidPayload", "Данные выбранных умений недоступны.");
         return false;
     }
-    for (int32 Index = 0; Index < Count; ++Index)
+
+    TArray<const UGirlSaviorSupportAbilityDefinition*, TInlineAllocator<4>> SelectedAbilities;
+    int32 EntryIndex = 0;
+    for (int32 SlotIndex = 0; SlotIndex < FGirlSaviorSupportLoadout::SlotCount; ++SlotIndex)
     {
-        if (!IsValid(Abilities[Index]) || Abilities[Index]->AbilityId != AbilityIds[Index])
+        const FName HeroineId = SupportLoadout.GetHeroineId(SlotIndex);
+        if (HeroineId.IsNone())
         {
-            OutError = LOCTEXT("MismatchedPayload", "Данные выбранных умений изменились.");
+            continue;
+        }
+        if (!SupportSlots.IsValidIndex(EntryIndex))
+        {
             return false;
         }
+        const FGirlSaviorResolvedSupportSlot& Slot = SupportSlots[EntryIndex++];
+        if (Slot.SlotIndex != SlotIndex || Slot.HeroineId != HeroineId || !IsValid(Slot.Heroine)
+            || Slot.Heroine->HeroineId != HeroineId || !Slot.Heroine->Validate(OutError) || !IsValid(Slot.ActiveAbility) || !IsValid(Slot.PassiveAbility)
+            || Slot.ActiveAbility.Get() != Slot.Heroine->ActiveAbility.Get()
+            || Slot.PassiveAbility.Get() != Slot.Heroine->PassiveAbility.Get()
+            || Slot.ActiveAbilityId != Slot.ActiveAbility->AbilityId || Slot.PassiveAbilityId != Slot.PassiveAbility->AbilityId
+            || Slot.ActiveRank != 0 || Slot.PassiveRank != 0)
+        {
+            return false;
+        }
+        SelectedAbilities.Add(Slot.ActiveAbility.Get());
+        SelectedAbilities.Add(Slot.PassiveAbility.Get());
     }
-    return UGirlSaviorSupportAbilityDefinition::ValidatePair(*Abilities[0], *Abilities[1], OutError);
+    if (EntryIndex != SupportSlots.Num())
+    {
+        return false;
+    }
+    OutError = FText::GetEmpty();
+    for (int32 First = 0; First < SelectedAbilities.Num(); ++First)
+    {
+        for (int32 Second = First + 1; Second < SelectedAbilities.Num(); ++Second)
+        {
+            if (!UGirlSaviorSupportAbilityDefinition::ValidatePair(*SelectedAbilities[First], *SelectedAbilities[Second], OutError))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 // The destination consumes copies. It can validate them without consulting mutable Camp state.
@@ -108,11 +143,13 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
 {
     const bool bValidMode = MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
         || MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
-        || MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear;
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
     if (!bValidMode || MissionId.IsNone() || MissionSpec.MissionId != MissionId
         || ExpeditionMap.IsNull() || ExpeditionMap != MissionSpec.DestinationMap || CampMap.IsNull()
         || CampMap.ToSoftObjectPath().GetLongPackageFName() == ExpeditionMap.ToSoftObjectPath().GetLongPackageFName()
         || !IsValid(WeaponTable)
+        || ((MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue) != !MissionSpec.RescuedHeroineId.IsNone())
         || (bReplayForResources && !MissionSpec.CanReplayForResources())
         || (MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch && MissionSpec.RewardWeaponId.IsNone()))
     {
@@ -244,8 +281,54 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     LaunchCampaignId = Profile->GetCampaignId();
     Launch.MissionId = SelectedExpedition.MissionId;
     Launch.bReplayForResources = bRewardOwned;
-    Launch.AbilityIds = {First.Ability->AbilityId, Second.Ability->AbilityId};
-    Launch.Abilities = {First.Ability, Second.Ability};
+    TSet<FName> RescuedHeroineIds;
+    const auto* Campaign = Profile->GetCampaignSave();
+    if (!Campaign || !Campaign->GetRescuedHeroineIds(LaunchCampaignId, RescuedHeroineIds))
+    {
+        OutError = LOCTEXT("SupportUnavailable", "Состав поддержки недоступен.");
+        Launch = {};
+        return false;
+    }
+    if (SelectedExpedition.Mode == EGirlSaviorExpeditionMode::HeroineRescue
+        && RescuedHeroineIds.Contains(SelectedExpedition.RescuedHeroineId))
+    {
+        OutError = LOCTEXT("RescueAlreadyCompleted", "Эта героиня уже спасена.");
+        Launch = {};
+        return false;
+    }
+    const FGirlSaviorSupportOffer Offers[] = { First, Second };
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Offers); ++Index)
+    {
+        const auto& Offer = Offers[Index];
+        if (!Offer.Heroine)
+        {
+            continue;
+        }
+        if (!RescuedHeroineIds.Contains(Offer.Heroine->HeroineId)
+            || !IsValid(Offer.Heroine->ActiveAbility) || !IsValid(Offer.Heroine->PassiveAbility))
+        {
+            OutError = LOCTEXT("HeroineUnavailable", "Выбранная героиня больше недоступна.");
+            Launch = {};
+            return false;
+        }
+        auto& Slot = Launch.SupportSlots.AddDefaulted_GetRef();
+        Slot.SlotIndex = Index;
+        Slot.Heroine = Offer.Heroine;
+        Slot.HeroineId = Offer.Heroine->HeroineId;
+        Slot.ActiveAbility = Offer.Heroine->ActiveAbility.Get();
+        Slot.PassiveAbility = Offer.Heroine->PassiveAbility.Get();
+        Slot.ActiveAbilityId = Slot.ActiveAbility->AbilityId;
+        Slot.PassiveAbilityId = Slot.PassiveAbility->AbilityId;
+        Launch.Abilities.Add(Slot.PassiveAbility);
+        Launch.AbilityIds.SetNum(Index + 1);
+        Launch.AbilityIds[Index] = Slot.PassiveAbilityId;
+        (Index == 0 ? Launch.SupportLoadout.Slot1HeroineId : Launch.SupportLoadout.Slot2HeroineId) = Slot.HeroineId;
+    }
+    if (!Launch.ValidateAbilities(OutError))
+    {
+        Launch = {};
+        return false;
+    }
     Launch.WeaponLoadout = Profile->GetConfirmedLoadout();
     Launch.WeaponSlots = MoveTemp(WeaponSlots);
     Launch.WeaponTable = Catalog.WeaponTable;
@@ -337,6 +420,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
     }
 
     LastConfirmedAbilityIds = Launch.AbilityIds;
+    LastSupportCampaignId = LaunchCampaignId;
     Phase = EPhase::InExpedition;
     OriginWorld.Reset();
     UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Launch committed RunId=%s Map=%s"),
@@ -409,6 +493,23 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
     return bWriteUncertain ? FResult::Uncertain : Result;
 }
 
+bool UGirlSaviorExpeditionSessionSubsystem::TryCommitHeroineRescue(
+    UWorld& World, FGuid RunId, FName HeroineId, FText& OutError)
+{
+    auto* Profile = GetWeaponProfile();
+    auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+    if (!IsExpeditionActive(World, RunId) || Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::HeroineRescue
+        || HeroineId.IsNone() || HeroineId != Launch.MissionSpec.RescuedHeroineId || !Launch.WeaponTable || !Campaign)
+    {
+        OutError = LOCTEXT("InvalidRescueSave", "Не удалось подтвердить спасение героини.");
+        return false;
+    }
+
+    using FResult = EGirlSaviorCampaignCommitResult;
+    const FResult Result = Campaign->TryCommitHeroineRescue(*Launch.WeaponTable, LaunchCampaignId, HeroineId, OutError);
+    return Result == FResult::Applied || Result == FResult::AlreadyApplied;
+}
+
 EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommitExpeditionResult(
     UWorld& World, const FGirlSaviorExpeditionSettlementRequest& Request, FText& OutError)
 {
@@ -417,9 +518,12 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
         && !Launch.bReplayForResources;
     const auto ExpectedRunType = bWeaponFind ? EGirlSaviorExpeditionResultRunType::Weapon
         : (Launch.bReplayForResources ? EGirlSaviorExpeditionResultRunType::ResourceReplay
-            : EGirlSaviorExpeditionResultRunType::CombatClear);
+            : Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
+                ? EGirlSaviorExpeditionResultRunType::HeroineRescue : EGirlSaviorExpeditionResultRunType::CombatClear);
     if (!IsExpeditionActive(World, Request.RunId) || Request.MissionId != Launch.MissionId
         || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
+        || (ExpectedRunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
+            && Request.Objective.ObjectiveId != Launch.MissionSpec.RescuedHeroineId)
         || Request.RunType != ExpectedRunType || !IsValid(Launch.WeaponTable)
         || Request.BagRows.ContainsByPredicate([this, bWeaponFind](const FGirlSaviorExpeditionSettlementBagRow& Row)
         {

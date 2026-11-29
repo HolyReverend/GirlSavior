@@ -78,13 +78,18 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
         return false;
     }
     const bool bWeaponSearch = Mode == EGirlSaviorExpeditionMode::WeaponSearch;
-    if (!bWeaponSearch && Mode != EGirlSaviorExpeditionMode::CombatClear)
+    if (!bWeaponSearch && Mode != EGirlSaviorExpeditionMode::CombatClear && Mode != EGirlSaviorExpeditionMode::HeroineRescue)
     {
         return Reject(TEXT("Mode"), LOCTEXT("InvalidMode", "Choose a supported authored mission mode."));
     }
     if (bWeaponSearch ? (RewardWeaponId.IsNone() || RewardWeaponId == FName(TEXT("Pistol"))) : !RewardWeaponId.IsNone())
     {
         return Reject(TEXT("RewardWeaponId"), LOCTEXT("InvalidReward", "Assign a weapon reward for a weapon search only."));
+    }
+
+    if ((Mode == EGirlSaviorExpeditionMode::HeroineRescue) != !RescuedHeroineId.IsNone())
+    {
+        return Reject(TEXT("RescuedHeroineId"), LOCTEXT("InvalidRescueHeroine", "Assign a heroine ID to a rescue mission only."));
     }
 
     const auto FinalRule = bWeaponSearch ? EGirlSaviorExpeditionRoomRule::RewardRoom
@@ -136,6 +141,7 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
     Spec.DestinationMap = DestinationMap;
     Spec.RewardWeaponId = RewardWeaponId;
     Spec.Rooms = Rooms;
+    Spec.RescuedHeroineId = RescuedHeroineId;
     Spec.CombatLootProfile = CombatLootProfile;
     return Spec;
 }

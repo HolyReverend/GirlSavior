@@ -14,7 +14,8 @@ enum class EGirlSaviorExpeditionInteractionKind : uint8
     WeaponPickup,
     EarlyExtraction,
     FinalExtraction,
-    LootCache
+    LootCache,
+    RescuePortal
 };
 
 UCLASS(Blueprintable)
@@ -36,6 +37,10 @@ public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<UStaticMeshComponent> VisualMesh;
+
+    // Необязательная фигура героини у портала. Поле пустое у остальных точек.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Expedition")
+    TObjectPtr<UStaticMeshComponent> RescueSubjectVisual;
 
     void SetPickupMesh(UStaticMesh* Mesh);
     void HideCollectedPickup();

@@ -2,6 +2,7 @@
 
 #include "Camp/GirlSaviorCampPreparation.h"
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -112,6 +113,11 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
     {
         return false;
     }
+    if (!TestTrue(TEXT("Provision rescued heroines only for the ready isolated campaign"),
+        Profile->GetCampaignSave()->SetRescuedHeroineIdsForTests(Profile->GetCampaignId(), {TEXT("Liora"), TEXT("Ida")})))
+    {
+        return false;
+    }
     FString Options;
     auto CaptureDispatch = [&Options](UWorld&, const TSoftObjectPtr<UWorld>&, const FString& LaunchOptions)
     {
@@ -173,12 +179,14 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
             && Claim.WeaponSlots[1].WeaponId == TEXT("AssaultRifle")
             && Claim.WeaponSlots[2].WeaponId == TEXT("Shotgun")
             && Claim.WeaponSlots[1].Row.DamagePerProjectile == 5.5f);
-    if (!TestTrue(TEXT("Claim preserves the selected order"), Claim.AbilityIds == TArray<FName>({Rate, Slow})))
+    if (!TestTrue(TEXT("Claim preserves the selected order"), Claim.SupportSlots.Num() == 2
+        && Claim.SupportSlots[0].HeroineId == TEXT("Ida") && Claim.SupportSlots[0].PassiveAbilityId == Rate
+        && Claim.SupportSlots[1].HeroineId == TEXT("Liora") && Claim.SupportSlots[1].PassiveAbilityId == Slow))
     {
         return false;
     }
     FGirlSaviorExpeditionLaunch Tampered = Claim;
-    Tampered.AbilityIds.Swap(0, 1);
+    Swap(Tampered.SupportSlots[0].PassiveAbilityId, Tampered.SupportSlots[1].PassiveAbilityId);
     TestFalse(TEXT("Payload validation detects mismatched stable IDs and assets"), Tampered.ValidateAbilities(Error));
     Tampered.WeaponSlots.Swap(1, 2);
     TestFalse(TEXT("Payload validation rejects out-of-order weapon rows"), Tampered.ValidateWeapons(Error));
@@ -254,8 +262,7 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
     FText Error;
     FGirlSaviorCampPreparation Draft;
     Draft.Begin(*CampDefinition);
-    Draft.ToggleAbility(*CampDefinition, TEXT("MechanismOverdrive"));
-    Draft.ToggleAbility(*CampDefinition, TEXT("StaticTrace"));
+
     if (!TestTrue(TEXT("Select shotgun search"), Draft.SelectMission(ShotgunSearch->MissionId, *CampDefinition, Error)))
     {
         return false;

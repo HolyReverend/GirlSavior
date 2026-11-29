@@ -13,6 +13,8 @@ class GIRLSAVIOR_API UGirlSaviorSupportEffectDefinition : public UObject
     GENERATED_BODY()
 
 public:
+    virtual bool IsActiveEffect() const { return false; }
+
     // Report the first invalid field. A valid definition leaves OutError untouched.
     virtual bool Validate(FText& OutError) const PURE_VIRTUAL(UGirlSaviorSupportEffectDefinition::Validate, return false;);
     virtual FName GetEffectKey() const PURE_VIRTUAL(UGirlSaviorSupportEffectDefinition::GetEffectKey, return NAME_None;);

@@ -70,6 +70,7 @@ private:
     void HandleWeaponChanged(int32 ActiveIndex);
     void RefreshOutcome();
     void RefreshExpeditionReadout();
+    void RefreshSupportCards();
     void HandleTravelRequestFailed(UWorld& OriginWorld, const FText& Error);
     void FocusOutcome();
     void HandleBarrierChanged();
@@ -102,6 +103,7 @@ private:
     TWeakObjectPtr<AGirlSaviorPlayerController> BagController;
     FTimerHandle LootFeedExpiry;
     double DashReadyTime = 0.0;
+    double NextSupportRefreshAt = 0.0;
     EDashReadout DashReadout = EDashReadout::Unset;
     int32 DashCooldownTenths = 0;
 };

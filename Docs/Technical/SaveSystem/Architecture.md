@@ -33,6 +33,8 @@ flowchart LR
 
 `UGirlSaviorCampaignSaveGame` is the serialization object. Its `UPROPERTY()` data is a reflected `FGirlSaviorCampaignState`. Start schema v1 with the Step 2 fields below, including the warehouse state exercised by the S3 fixture. Add later blocks when their systems arrive, with explicit migration and defaults. The fixed outer record supplies campaign identity, schema version and generation. [Implementation plan](ImplementationPlan.md) · [Record format](Storage.md#record-format)
 
+Schema v3 stores rescued heroine IDs and records heroine-rescue outcomes in the existing report. Migration from v1 or v2 starts with an empty rescued set. The evacuation command commits ownership once when the portal completes. The expedition settlement uses verified ownership when resolving a pending evacuation write and recording the outcome. [Rescue and save verification](../HeroineSupport/ImplementationPlan.md#rescue-and-niagara-follow-up--2026-11-29)
+
 | Block | Saved values | Stage |
 | --- | --- | --- |
 | Resume | `ResumeDestination` enum `Camp`, `Expedition`, `Story`. The destination selects a restore path. Camp shows a pending result first. | Step 2 uses `Camp`. Later stages enable the other values. |

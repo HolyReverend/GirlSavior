@@ -5,6 +5,7 @@
 #include "Combat/GirlSaviorVitalsSettings.h"
 #include "Math/NumericLimits.h"
 #include "Misc/ScopeExit.h"
+#include "Engine/World.h"
 
 namespace
 {
@@ -52,14 +53,40 @@ bool UGirlSaviorDamageReceiverComponent::InitializeVitals(const FGirlSaviorVital
 }
 
 // A support grant starts full and has its own cap and remaining amount.
+double UGirlSaviorDamageReceiverComponent::ComputeResistedDamage(float Physical, float Magical) const
+{
+	return Physical * (1.0 - PhysicalResistance) + Magical * (1.0 - MagicalResistance);
+}
+
+void UGirlSaviorDamageReceiverComponent::SetSupportDamageReduction(const UObject& Owner, double Multiplier, double EndsAt)
+{
+	DamageReductionOwner = &Owner;
+	SupportDamageMultiplier = Multiplier;
+	SupportDamageReductionEndsAt = EndsAt;
+}
+
+void UGirlSaviorDamageReceiverComponent::ClearSupportDamageReduction(const UObject& Owner)
+{
+	if (DamageReductionOwner.Get() == &Owner)
+	{
+		DamageReductionOwner.Reset();
+	}
+}
+
 bool UGirlSaviorDamageReceiverComponent::InstallSupportBarrier(double Capacity)
+{
+	return InstallSupportBarrier(Capacity, Capacity);
+}
+
+bool UGirlSaviorDamageReceiverComponent::InstallSupportBarrier(double Capacity, double InitialAmount)
 {
 	if (!IsAlive() || bResolvingDamage || SupportBarrierCap > 0.0 || Capacity <= 0.0
 		|| !FMath::IsFinite(Capacity + InitialBarrier))
 	{
 		return false;
 	}
-	SupportBarrier = SupportBarrierCap = Capacity;
+	SupportBarrierCap = Capacity;
+	SupportBarrier = FMath::Clamp(InitialAmount, 0.0, Capacity);
 	OnBarrierChanged.Broadcast();
 	return true;
 }
@@ -125,7 +152,8 @@ FGirlSaviorDamageResult UGirlSaviorDamageReceiverComponent::ResolveDamage(const 
 	const bool bDirect = IsDirectHit(Spec.Delivery);
 	const double Total = double(Spec.Physical) + Spec.Magical;
 	if (bResolvingDamage || !IsValid(Owner) || (bHasVitals && !IsAlive())
-		|| (!bDirect && Spec.Delivery != EGirlSaviorDamageDelivery::Area && Spec.Delivery != EGirlSaviorDamageDelivery::FloorHazard)
+		|| (!bDirect && Spec.Delivery != EGirlSaviorDamageDelivery::Area && Spec.Delivery != EGirlSaviorDamageDelivery::FloorHazard
+			&& Spec.Delivery != EGirlSaviorDamageDelivery::SupportStrike)
 		|| !IsKnownFaction(Spec.SourceFaction)
 		|| !FMath::IsFinite(Total) || Total <= 0.0 || Spec.Physical < 0.f || Spec.Magical < 0.f
 		|| Spec.Origin.ContainsNaN() || (Spec.bHasContact && (Spec.Contact.ContainsNaN() || Spec.ContactNormal.ContainsNaN()))
@@ -174,10 +202,10 @@ FGirlSaviorDamageResult UGirlSaviorDamageReceiverComponent::ResolveDamage(const 
 	Result.Outcome = EGirlSaviorDamageOutcome::Applied;
 	if (bHasVitals)
 	{
-		// Incoming modifiers will apply after resistances and before the barrier.
-		constexpr double IncomingMultiplier = 1.0;
-		const double Adjusted = (Spec.Physical * (1.0 - PhysicalResistance)
-			+ Spec.Magical * (1.0 - MagicalResistance)) * IncomingMultiplier;
+		const UWorld* World = GetWorld();
+		const double IncomingMultiplier = DamageReductionOwner.IsValid() && World
+			&& World->GetTimeSeconds() < SupportDamageReductionEndsAt ? SupportDamageMultiplier : 1.0;
+		const double Adjusted = ComputeResistedDamage(Spec.Physical, Spec.Magical) * IncomingMultiplier;
 		const double SupportAbsorbed = FMath::Min(SupportBarrier, Adjusted);
 		const double Remainder = Adjusted - SupportAbsorbed;
 		const double BaselineAbsorbed = FMath::Min(Barrier, Remainder);

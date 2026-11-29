@@ -15,6 +15,23 @@ class UImage;
 class UProgressBar;
 class UTextBlock;
 class UVerticalBox;
+struct FGirlSaviorSupportAbilityState;
+
+UCLASS()
+class UGirlSaviorSupportCooldownRing : public UWidget
+{
+    GENERATED_BODY()
+
+public:
+    void SetRemainingFraction(float InFraction);
+    float GetRemainingFraction() const { return RemainingFraction; }
+
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+
+private:
+    float RemainingFraction = 0.f;
+};
 
 UCLASS()
 class GIRLSAVIOR_API UGirlSaviorCombatVitalsWidget : public UUserWidget
@@ -26,6 +43,7 @@ public:
     void SetDash(const FText& Status, const FLinearColor& Color);
     void SetWeaponView(const FGirlSaviorWeaponView& InView);
     void SetExpeditionReadout(const FText& Objective, const FText& Prompt, const FText& Status);
+    void SetSupportAbilityViews(TConstArrayView<FGirlSaviorSupportAbilityState> Slots, double Now, bool bCombatActive);
     const FGirlSaviorWeaponView& GetDisplayedWeaponView() const { return DisplayedWeaponView; }
     UGirlSaviorExpeditionBagWidget* GetExpeditionBagWidget() const { return ExpeditionBagWidget; }
     UGirlSaviorLootFeedWidget* GetLootFeedWidget() const { return LootFeedWidget; }
@@ -64,6 +82,7 @@ private:
     void RefreshVitals();
     void BuildWeaponStrip(UCanvasPanel& Root);
     void BuildExpeditionReadout(UCanvasPanel& Root);
+    void BuildSupportCards(UCanvasPanel& Root);
     void RefreshWeaponStrip();
 
     UPROPERTY(Transient)
@@ -77,6 +96,21 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UGirlSaviorLootFeedWidget> LootFeedWidget;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UBorder>> SupportCards;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UImage>> SupportPortraits;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UTextBlock>> SupportNames;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UTextBlock>> SupportReadiness;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UTextBlock>> SupportAbilityNames;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UImage>> SupportAbilityIcons;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UGirlSaviorSupportCooldownRing>> SupportCooldowns;
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UBorder>> WeaponSlotFrames;

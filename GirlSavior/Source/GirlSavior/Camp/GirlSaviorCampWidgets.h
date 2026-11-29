@@ -90,6 +90,15 @@ struct FGirlSaviorCampCardWidgets
     TObjectPtr<UTextBlock> Title;
 
     UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> PassiveTitle;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UImage> ActiveIcon;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UImage> PassiveIcon;
+
+    UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Details;
 
     UPROPERTY(Transient)
@@ -126,6 +135,18 @@ struct FGirlSaviorCampCardView
 
     UPROPERTY(BlueprintReadOnly, Category="Camp")
     bool bSelected = false;
+
+    UPROPERTY(BlueprintReadOnly, Category="Camp")
+    FText ActiveTitle;
+
+    UPROPERTY(BlueprintReadOnly, Category="Camp")
+    FText PassiveTitle;
+
+    UPROPERTY(BlueprintReadOnly, Category="Camp")
+    TObjectPtr<UTexture2D> ActiveIcon;
+
+    UPROPERTY(BlueprintReadOnly, Category="Camp")
+    TObjectPtr<UTexture2D> PassiveIcon;
 };
 
 UENUM(BlueprintType)
@@ -178,6 +199,7 @@ class GIRLSAVIOR_API UGirlSaviorExpeditionCardWidget : public UUserWidget
 
 public:
     void SetCardView(const FGirlSaviorExpeditionCardView& View, bool bSelected);
+    void SetCardLayoutWidth(float Width);
     const FGirlSaviorExpeditionCardView& GetCardView() const { return CardView; }
     UButton* GetActivationButton() const { return ActivationButton; }
     FGirlSaviorExpeditionCardActivated OnActivated;
@@ -192,10 +214,12 @@ private:
     void ActivateCard();
 
     void RefreshCardContent();
+    void RefreshCardWrapping();
     void RefreshOutline();
 
     UPROPERTY(Transient)
     FGirlSaviorExpeditionCardView CardView;
+    float CardLayoutWidth = 430.f;
 
     UPROPERTY(Transient)
     TObjectPtr<UButton> ActivationButton;
@@ -292,6 +316,19 @@ protected:
 
 private:
     void RequestCard(int32 Index);
+    void HandleSupportSlot(int32 Index);
+
+    UFUNCTION()
+    void HandleFirstSupportSlot();
+
+    UFUNCTION()
+    void HandleSecondSupportSlot();
+
+    FName InspectedSupportAbilityId;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UButton>> SupportSlotButtons;
+
     void ReconcileExpeditionCards();
     void UpdateExpeditionCardColumns();
     void HandleExpeditionCardActivated(FName MissionId);

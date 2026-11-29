@@ -8,6 +8,7 @@
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "Support/GirlSaviorSupportEffectDefinition.h"
 #include "TimerManager.h"
+#include "Support/GirlSaviorSupportTypes.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorSupportRun"
 
@@ -37,6 +38,74 @@ bool UGirlSaviorSupportRun::Configure(TConstArrayView<const UGirlSaviorSupportAb
     return true;
 }
 
+bool UGirlSaviorSupportRun::ConfigureSlots(TConstArrayView<FGirlSaviorResolvedSupportSlot> Slots, FText& OutError)
+{
+    if (!Effects.IsEmpty() || !AbilityStates.IsEmpty() || Slots.IsEmpty() || Slots.Num() > 2)
+    {
+        OutError = LOCTEXT("InvalidSlots", "Не удалось загрузить поддержку.");
+        return false;
+    }
+    for (const FGirlSaviorResolvedSupportSlot& Slot : Slots)
+    {
+        if (!Slot.ActiveAbility || !Slot.PassiveAbility)
+        {
+            Effects.Reset();
+            AbilityStates.Reset();
+            HeroineDefinitions.Reset();
+            AbilityDefinitions.Reset();
+            OutError = LOCTEXT("InvalidSlotAbilities", "У героини отсутствуют умения поддержки.");
+            return false;
+        }
+        HeroineDefinitions.Add(Slot.Heroine);
+        const int32 Index = AbilityStates.Add({Slot.SlotIndex, Slot.Heroine.Get(), Slot.ActiveAbility.Get(), Slot.PassiveAbility.Get()});
+        for (const UGirlSaviorSupportAbilityDefinition* Ability : {Slot.PassiveAbility.Get(), Slot.ActiveAbility.Get()})
+        {
+            AbilityDefinitions.Add(Ability);
+            for (const UGirlSaviorSupportEffectDefinition* Definition : Ability->Effects)
+            {
+                auto* Runtime = Definition ? Definition->CreateRuntime(*this, OutError) : nullptr;
+                if (!Runtime)
+                {
+                    Effects.Reset();
+                    AbilityStates.Reset();
+                    HeroineDefinitions.Reset();
+                    AbilityDefinitions.Reset();
+                    return false;
+                }
+                Runtime->AbilityIndex = Index;
+            }
+        }
+    }
+    return true;
+}
+
+void UGirlSaviorSupportRun::CloseDispatch()
+{
+    bDispatchOpen = false;
+    OnChanged.Broadcast();
+}
+
+void UGirlSaviorSupportRun::SetSuspended(bool bValue)
+{
+    if (bSuspended != bValue)
+    {
+        bSuspended = bValue;
+        OnChanged.Broadcast();
+    }
+}
+
+void UGirlSaviorSupportRun::Advance(AGirlSaviorCombatEncounter& Encounter, double Now)
+{
+    for (UGirlSaviorSupportEffectRuntime* Effect : Effects)
+    {
+        if (!IsDispatchOpen())
+        {
+            return;
+        }
+        Effect->Advance(Encounter, Now);
+    }
+}
+
 // The encounter supplies an initialized hero. Roll back any partial install on failure.
 bool UGirlSaviorSupportRun::Attach(AGirlSaviorCharacter& Hero, FText& OutError)
 {
@@ -54,6 +123,8 @@ bool UGirlSaviorSupportRun::Attach(AGirlSaviorCharacter& Hero, FText& OutError)
         }
     }
     bDispatchOpen = true;
+    bSuspended = false;
+    OnChanged.Broadcast();
     return true;
 }
 
@@ -71,7 +142,7 @@ void UGirlSaviorSupportRun::Detach()
 void UGirlSaviorSupportRun::NotifyHeroWeaponDamage(AGirlSaviorEnemyCharacter& Enemy,
     const FGirlSaviorDamageResult& Result)
 {
-    if (!bDispatchOpen || Result.Outcome != EGirlSaviorDamageOutcome::Applied || Result.bKilled
+    if (!IsDispatchOpen() || Result.Outcome != EGirlSaviorDamageOutcome::Applied || Result.bKilled
         || Result.Spec.SourceFaction != EGirlSaviorFaction::Hero
         || Result.Spec.WeaponId.IsNone() || Result.Spec.ShotGroupId <= 0
         || Result.Spec.Delivery != EGirlSaviorDamageDelivery::DirectProjectile
@@ -105,6 +176,8 @@ void UGirlSaviorWeaponHitSlowRuntime::OnHeroWeaponDamage(AGirlSaviorEnemyCharact
     EffectWorld = World;
     const TWeakObjectPtr<AGirlSaviorEnemyCharacter> WeakEnemy(&Enemy);
     Enemy.SetSupportWalkSpeedMultiplier(1.f - SlowFraction);
+    GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
+        {EGirlSaviorSupportCue::SlowStarted, Enemy.GetActorLocation(), FVector::ZeroVector, &Enemy, DurationSeconds});
     World->GetTimerManager().SetTimer(Slows.FindOrAdd(WeakEnemy),
         FTimerDelegate::CreateWeakLambda(this, [this, WeakEnemy] { ClearEnemySlow(WeakEnemy); }),
         DurationSeconds, false);
@@ -123,6 +196,8 @@ void UGirlSaviorWeaponHitSlowRuntime::ClearEnemySlow(TWeakObjectPtr<AGirlSaviorE
         if (auto* Target = Enemy.Get())
         {
             Target->ClearSupportWalkSpeedMultiplier();
+            GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
+                {EGirlSaviorSupportCue::SlowEnded, Target->GetActorLocation(), FVector::ZeroVector, Target});
         }
     }
 }
@@ -170,7 +245,11 @@ bool UGirlSaviorRechargeBarrierRuntime::Attach(AGirlSaviorCharacter& Hero, FText
 {
     auto* Component = Hero.GetDamageReceiver();
     UWorld* World = Hero.GetWorld();
-    if (!Component || !World || !Component->InstallSupportBarrier(Component->GetMaxHealth() * HealthFraction))
+    const double Cap = Component ? Component->GetMaxHealth() * HealthFraction : 0.0;
+    const double Now = World ? World->GetTimeSeconds() : 0.0;
+    const bool bRechargeDue = RechargeEndsAt > 0.0 && RechargeEndsAt <= Now;
+    if (!Component || !World || !Component->InstallSupportBarrier(Cap,
+        SavedAmount < 0.0 || bRechargeDue ? Cap : SavedAmount))
     {
         OutError = LOCTEXT("InvalidBarrier", "Не удалось применить барьер поддержки.");
         return false;
@@ -178,6 +257,17 @@ bool UGirlSaviorRechargeBarrierRuntime::Attach(AGirlSaviorCharacter& Hero, FText
     Receiver = Component;
     EffectWorld = World;
     Component->OnDamageResolved.AddUniqueDynamic(this, &ThisClass::OnDamageResolved);
+    if (RechargeEndsAt > Now)
+    {
+        World->GetTimerManager().SetTimer(RechargeTimer, this, &ThisClass::Recharge, RechargeEndsAt - Now, false);
+    }
+    else
+    {
+        RechargeEndsAt = 0.0;
+    }
+    GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
+        {EGirlSaviorSupportCue::BarrierChanged, Hero.GetActorLocation(), FVector::ZeroVector, &Hero,
+            static_cast<float>(Component->GetSupportBarrier() / Cap)});
     return true;
 }
 
@@ -189,7 +279,15 @@ void UGirlSaviorRechargeBarrierRuntime::OnDamageResolved(const FGirlSaviorDamage
         && Result.Outcome == EGirlSaviorDamageOutcome::Applied && !Result.bKilled
         && Result.HealthLost + Result.BarrierLost > 0.0)
     {
+        RechargeEndsAt = World->GetTimeSeconds() + RechargeDelaySeconds;
         World->GetTimerManager().SetTimer(RechargeTimer, this, &ThisClass::Recharge, RechargeDelaySeconds, false);
+        if (const auto* Component = Receiver.Get())
+        {
+            AActor* Hero = Component->GetOwner();
+            GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
+                {EGirlSaviorSupportCue::BarrierChanged, Hero->GetActorLocation(), FVector::ZeroVector, Hero,
+                    static_cast<float>(Component->GetSupportBarrier() / Component->GetSupportBarrierCapacity())});
+        }
     }
 }
 
@@ -198,7 +296,11 @@ void UGirlSaviorRechargeBarrierRuntime::Recharge()
 {
     if (auto* Component = Receiver.Get(); Component && GetTypedOuter<UGirlSaviorSupportRun>()->IsDispatchOpen())
     {
+        RechargeEndsAt = 0.0;
         Component->RefillSupportBarrier();
+        AActor* Hero = Component->GetOwner();
+        GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
+            {EGirlSaviorSupportCue::BarrierRefilled, Hero->GetActorLocation(), FVector::ZeroVector, Hero, 1.0f});
     }
 }
 
@@ -212,6 +314,7 @@ void UGirlSaviorRechargeBarrierRuntime::Detach()
     if (auto* Component = Receiver.Get())
     {
         Component->OnDamageResolved.RemoveDynamic(this, &ThisClass::OnDamageResolved);
+        SavedAmount = Component->GetSupportBarrier();
         Component->RemoveSupportBarrier();
     }
     Receiver.Reset();

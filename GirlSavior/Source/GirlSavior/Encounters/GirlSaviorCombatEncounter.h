@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "SceneView.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
+#include "Support/GirlSaviorSupportRun.h"
 #include "GirlSaviorCombatEncounter.generated.h"
 
 class AGirlSaviorCharacter;
@@ -108,6 +109,13 @@ public:
 #endif
 
     UFUNCTION(BlueprintPure, Category = "Combat")
+    const UGirlSaviorSupportRun* GetSupportRun() const { return SupportRun.Get(); }
+    FGirlSaviorSupportChanged OnSupportChanged;
+    FGirlSaviorSupportCueEvent OnSupportCue;
+    TOptional<FGirlSaviorSupportTarget> FindClosestVisibleSupportTarget(const FGirlSaviorSupportTargetQuery& Query) const;
+    AGirlSaviorCombatRoom* GetPhysicalHeroRoom() const;
+    bool TryFindTurretFloor(FVector& OutFloor) const;
+
     int32 GetLiveEnemyCount() const { return LiveEnemies.Num(); }
 
     UFUNCTION(BlueprintPure, Category = "Combat|Waves")
@@ -177,6 +185,7 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    friend class FGirlSaviorOffensiveSupportTest;
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FGirlSaviorWeaponExpeditionRouteTest;
     friend class FGirlSaviorExpeditionLootKillCreditTest;
@@ -191,6 +200,7 @@ private:
         bool bFixture = false;
         bool bRetain = false;
         bool bPublished = false;
+        uint64 RegistrationOrder = 0;
         bool bReportedVisible = false;
         bool bDeathProcessed = false;
         int64 GroupId = 0;
@@ -258,6 +268,7 @@ private:
     TWeakObjectPtr<AGirlSaviorCharacter> Hero;
     TWeakObjectPtr<AGirlSaviorCombatFeedbackPresenter> Feedback;
     TMap<TWeakObjectPtr<AGirlSaviorEnemyCharacter>, FEnemyRecord> LiveEnemies;
+    uint64 NextEnemyRegistrationOrder = 0;
     TSet<TWeakObjectPtr<AGirlSaviorTestProjectile>> LiveProjectiles;
     TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>> PendingRetirements;
     FSceneViewProjectionData View;

@@ -2,6 +2,7 @@
 
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Support/GirlSaviorHeroineDefinition.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCampPreparation"
 
@@ -54,6 +55,41 @@ EGirlSaviorCampSelectionChange FGirlSaviorCampPreparation::ToggleAbility(
     return EGirlSaviorCampSelectionChange::Selected;
 }
 
+bool FGirlSaviorCampPreparation::TryAssignSupportSlot(const UGirlSaviorCampDefinition& Catalog,
+    int32 SlotIndex, FName AbilityId)
+{
+    if (SlotIndex < 0 || SlotIndex >= SlotCount || (!AbilityId.IsNone() && !Catalog.FindOffer(AbilityId).Heroine))
+    {
+        return false;
+    }
+    const int32 OtherIndex = 1 - SlotIndex;
+    if (!AbilityId.IsNone() && AbilityIds.IsValidIndex(OtherIndex) && AbilityIds[OtherIndex] == AbilityId)
+    {
+        return false;
+    }
+    AbilityIds.SetNum(SlotCount);
+    AbilityIds[SlotIndex] = AbilityId;
+    while (!AbilityIds.IsEmpty() && AbilityIds.Last().IsNone())
+    {
+        AbilityIds.Pop();
+    }
+    return true;
+}
+
+void FGirlSaviorCampPreparation::RestoreSupportSlots(const UGirlSaviorCampDefinition& Catalog,
+    TConstArrayView<FName> ConfirmedIds, const TSet<FName>& RescuedHeroineIds)
+{
+    AbilityIds.Reset();
+    for (int32 Index = 0; Index < ConfirmedIds.Num() && Index < SlotCount; ++Index)
+    {
+        const auto Offer = Catalog.FindOffer(ConfirmedIds[Index]);
+        if (Offer.Heroine && RescuedHeroineIds.Contains(Offer.Heroine->HeroineId))
+        {
+            TryAssignSupportSlot(Catalog, Index, ConfirmedIds[Index]);
+        }
+    }
+}
+
 // Both the live button state and the action itself use the same launch checks.
 bool FGirlSaviorCampPreparation::ResolveForLaunch(const UGirlSaviorCampDefinition& Catalog,
     FGirlSaviorSupportOffer& OutFirst, FGirlSaviorSupportOffer& OutSecond, FText& OutError,
@@ -64,17 +100,27 @@ bool FGirlSaviorCampPreparation::ResolveForLaunch(const UGirlSaviorCampDefinitio
         OutError = LOCTEXT("UnavailableMission", "Вылазка недоступна.");
         return false;
     }
-    if (AbilityIds.Num() != SlotCount)
-    {
-        OutError = LOCTEXT("NeedTwo", "Выберите два разных умения.");
-        return false;
-    }
+    OutFirst = {};
+    OutSecond = {};
     FGirlSaviorExpeditionSpec ResolvedExpedition;
     if (!Catalog.ResolveExpedition(MissionId, ResolvedExpedition, OutError)
-        || !Catalog.ValidateLaunchSettings(OutError)
-        || !Catalog.ResolveLaunchPair(AbilityIds[0], AbilityIds[1], OutFirst, OutSecond, OutError))
+        || !Catalog.ValidateLaunchSettings(OutError))
     {
         return false;
+    }
+    FGirlSaviorSupportOffer* Offers[] = { &OutFirst, &OutSecond };
+    for (int32 Index = 0; Index < AbilityIds.Num(); ++Index)
+    {
+        if (AbilityIds[Index].IsNone())
+        {
+            continue;
+        }
+        *Offers[Index] = Catalog.FindOffer(AbilityIds[Index]);
+        if (!Offers[Index]->Heroine || (Index == 1 && OutFirst.Heroine == OutSecond.Heroine))
+        {
+            OutError = LOCTEXT("InvalidTeam", "Выберите разных доступных героинь.");
+            return false;
+        }
     }
     if (OutExpedition)
     {

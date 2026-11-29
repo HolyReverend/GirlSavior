@@ -197,6 +197,9 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
     case EGirlSaviorExpeditionResultRunType::ResourceReplay:
         View.MissionType = LOCTEXT("ResourceReplayType", "Сбор ресурсов");
         break;
+    case EGirlSaviorExpeditionResultRunType::HeroineRescue:
+        View.MissionType = LOCTEXT("RescueType", "Спасение");
+        break;
     case EGirlSaviorExpeditionResultRunType::CombatClear:
         View.MissionType = LOCTEXT("CombatClearType", "Зачистка");
         break;
@@ -212,7 +215,12 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
     const auto* Materials = Mission.CombatLootProfile ? Mission.CombatLootProfile->MaterialTable.Get() : nullptr;
     const auto& Objective = Request.Objective;
     View.bObjectiveComplete = Objective.bCompleted;
-    if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::CombatClear)
+    if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::HeroineRescue)
+    {
+        View.ObjectiveDescription = Objective.bCompleted
+            ? LOCTEXT("HeroineRescued", "Героиня эвакуирована") : LOCTEXT("HeroineNotRescued", "Героиня осталась в Бездне");
+    }
+    else if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::CombatClear)
     {
         View.ObjectiveDescription = FText::Format(LOCTEXT("CombatClearCount", "Противники побеждены · {0} из {1}"),
             ResultUI::Number(Objective.CurrentCount), ResultUI::Number(Objective.TargetCount));

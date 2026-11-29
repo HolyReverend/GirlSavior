@@ -2,6 +2,7 @@
 
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "Support/GirlSaviorSupportValidation.h"
+#include "Support/GirlSaviorSupportEffectDefinition.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -30,6 +31,22 @@ bool UGirlSaviorHeroineDefinition::Validate(FText& OutError) const
     if (SupportRole.IsEmptyOrWhitespace())
     {
         return Fail(*this, TEXT("SupportRole"), Missing, OutError);
+    }
+
+    if (ActiveAbility || PassiveAbility)
+    {
+        if (!IsValid(ActiveAbility) || !IsValid(PassiveAbility)
+            || ActiveAbility->Effects.Num() != 1 || PassiveAbility->Effects.Num() != 1
+            || !IsValid(ActiveAbility->Effects[0]) || !IsValid(PassiveAbility->Effects[0])
+            || !ActiveAbility->Effects[0]->IsActiveEffect() || PassiveAbility->Effects[0]->IsActiveEffect())
+        {
+            return Fail(*this, TEXT("ActiveAbility / PassiveAbility"),
+                LOCTEXT("InvalidSupportPair", "Assign one active and one passive ability."), OutError);
+        }
+        if (!UGirlSaviorSupportAbilityDefinition::ValidatePair(*ActiveAbility, *PassiveAbility, OutError))
+        {
+            return false;
+        }
     }
 
     TSet<FName> OwnedIds;

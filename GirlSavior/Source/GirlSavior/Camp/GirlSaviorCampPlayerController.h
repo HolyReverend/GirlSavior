@@ -46,6 +46,10 @@ public:
     void OpenHeroineInfo(const UGirlSaviorHeroineDefinition& Heroine);
     void OpenPreparationPage();
     void ToggleAbility(FName AbilityId);
+    void AssignSupportSlot(int32 SlotIndex, FName AbilityId);
+    void RefreshSupportPresentation() { RefreshPreparation(); }
+    void RefreshRescuedHeroineProgress();
+    TSet<FName> GetRescuedHeroineIds() const;
     void RequestBack();
     void RequestLaunch();
     void OpenWeaponLoadout();
@@ -98,6 +102,8 @@ private:
     bool PresentModal(UUserWidget* Widget, EGirlSaviorCampPage NewPage, int32 ZOrder = 10);
     void RefreshPreparation(const FText& Status = FText::GetEmpty());
     bool TryLoadWeaponProfile();
+    void RefreshCampHeroines();
+    void RestoreSupportDraft(const UGirlSaviorCampDefinition& Catalog);
     void SelectInitialExpedition(const UGirlSaviorCampDefinition& Catalog, const UGirlSaviorWeaponProfileSubsystem& Profile);
     bool ResolvePreparableExpedition(FGirlSaviorExpeditionSpec& OutSpec, FText& OutError) const;
     void HandleLaunchFailure(UWorld& OriginWorld, const FText& Error);

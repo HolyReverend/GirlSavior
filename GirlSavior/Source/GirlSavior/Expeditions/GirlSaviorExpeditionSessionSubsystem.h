@@ -47,6 +47,7 @@ public:
         EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId,
         const TMap<FName, int32>& ResourceCredits, FText& OutError);
     bool EnterRecovery(UWorld& World, FGuid RunId, const FText& Error);
+    bool TryCommitHeroineRescue(UWorld& World, FGuid RunId, FName HeroineId, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitExpeditionResult(UWorld& World,
         const FGirlSaviorExpeditionSettlementRequest& Request, FText& OutError);
     const FGirlSaviorExpeditionReceipt* GetVerifiedExpeditionReceipt(const UWorld& World, FGuid RunId) const;
@@ -55,6 +56,10 @@ public:
     void NotifyCampReady(UWorld& World);
 
     TConstArrayView<FName> GetLastConfirmedAbilityIds() const { return LastConfirmedAbilityIds; }
+    TConstArrayView<FName> GetLastConfirmedAbilityIds(FGuid CampaignId) const
+    {
+        return CampaignId == LastSupportCampaignId ? TConstArrayView<FName>(LastConfirmedAbilityIds) : TConstArrayView<FName>();
+    }
     FGuid GetActiveRunId(const UWorld& World) const;
     bool IsLaunchPendingFrom(const UWorld& World) const;
     bool IsReturnPendingFrom(const UWorld& World) const;
@@ -95,6 +100,7 @@ private:
 
     UPROPERTY(Transient)
     TArray<FName> LastConfirmedAbilityIds;
+    FGuid LastSupportCampaignId;
 
     EPhase Phase = EPhase::Idle;
     EPhase PhaseBeforeReturn = EPhase::Idle;

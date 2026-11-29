@@ -11,8 +11,14 @@ class GIRLSAVIOR_API AGirlSaviorCampHeroine : public AGirlSaviorCampInteractable
     GENERATED_BODY()
 
 public:
+    virtual void BeginPlay() override;
     virtual bool IsInteractionEnabled() const override;
+    FName GetHeroineId() const;
+    void RefreshAvailability(const TSet<FName>& RescuedHeroineIds);
     virtual void Interact(AGirlSaviorCampPlayerController& Controller) const override;
+
+private:
+    bool bRescued = false;
 
 protected:
     virtual FText GetInteractionName() const override;

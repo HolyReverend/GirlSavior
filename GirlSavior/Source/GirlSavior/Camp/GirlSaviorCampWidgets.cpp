@@ -1,4 +1,5 @@
 #include "Camp/GirlSaviorCampWidgets.h"
+#include "Algo/Count.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
@@ -179,8 +180,18 @@ void BuildCard(UWidgetTree& Tree, UHorizontalBox& Row, FGirlSaviorCampCardWidget
     auto* HeroineSlot = Heading->AddChildToHorizontalBox(Card.Heroine);
     HeroineSlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
     HeroineSlot->SetVerticalAlignment(VAlign_Center);
-    Card.Title = Text(Tree, FText::GetEmpty(), 17, Ink, true, 224.f);
-    Column->AddChildToVerticalBox(Card.Title)->SetPadding(FMargin(0.f, 9.f, 0.f, 0.f));
+    auto AddAbility = [&](TObjectPtr<UImage>& Icon, TObjectPtr<UTextBlock>& Title)
+    {
+        auto* AbilityRow = Tree.ConstructWidget<UHorizontalBox>();
+        Column->AddChildToVerticalBox(AbilityRow)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+        Icon = AddImage(Tree, *AbilityRow, 23.f);
+        Title = Text(Tree, FText::GetEmpty(), 14, Ink, true, 184.f);
+        auto* TitleSlot = AbilityRow->AddChildToHorizontalBox(Title);
+        TitleSlot->SetPadding(FMargin(7.f, 0.f, 0.f, 0.f));
+        TitleSlot->SetVerticalAlignment(VAlign_Center);
+    };
+    AddAbility(Card.ActiveIcon, Card.Title);
+    AddAbility(Card.PassiveIcon, Card.PassiveTitle);
     Card.Details = Text(Tree, FText::GetEmpty(), 13, Accent, true, 224.f);
     Column->AddChildToVerticalBox(Card.Details)->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
     Card.Description = Text(Tree, FText::GetEmpty(), 12, Ink, false, 224.f);
@@ -200,11 +211,14 @@ void RenderCard(FGirlSaviorCampCardWidgets& Card, const FGirlSaviorCampCardView*
         return;
     }
     Card.Heroine->SetText(Offer->HeroineName);
-    Card.Title->SetText(Offer->Title);
+    Card.Title->SetText(Offer->ActiveTitle);
+    Card.PassiveTitle->SetText(Offer->PassiveTitle);
+    Card.ActiveIcon->SetBrushFromTexture(Offer->ActiveIcon);
+    Card.PassiveIcon->SetBrushFromTexture(Offer->PassiveIcon);
     Card.Details->SetText(Offer->Details);
     Card.Description->SetText(Offer->Description);
     Card.Icon->SetBrushFromTexture(Offer->Icon);
-    Card.Action->SetText(Offer->bSelected ? LOCTEXT("RemoveCard", "Убрать") : LOCTEXT("ChooseCard", "Выбрать"));
+    Card.Action->SetText(Offer->bSelected ? LOCTEXT("SelectedSupportCard", "В составе") : LOCTEXT("InspectSupportCard", "Выбрать слот"));
     Card.Action->SetColorAndOpacity(Offer->bSelected ? Accent : Muted);
     StyleButton(*Card.Button, Offer->bSelected ? Selected : Field);
 }
@@ -312,12 +326,32 @@ TSharedRef<SWidget> UGirlSaviorExpeditionCardWidget::RebuildWidget()
     CardStatus = Text(Tree, FText::GetEmpty(), 13, Accent, true);
     CardColumn->AddChildToVerticalBox(CardStatus)->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
 
-    for (UTextBlock* Label : {CardTitle.Get(), CardDescription.Get(), CardEnemies.Get(), CardReward.Get(), CardStatus.Get()})
-    {
-        Label->SetAutoWrapText(true);
-    }
+    RefreshCardWrapping();
     RefreshCardContent();
     return Super::RebuildWidget();
+}
+
+void UGirlSaviorExpeditionCardWidget::SetCardLayoutWidth(float Width)
+{
+    if (!FMath::IsNearlyEqual(CardLayoutWidth, Width, 0.5f))
+    {
+        CardLayoutWidth = Width;
+        RefreshCardWrapping();
+    }
+}
+
+void UGirlSaviorExpeditionCardWidget::RefreshCardWrapping()
+{
+    if (!CardTitle)
+    {
+        return;
+    }
+    const float ContentWidth = FMath::Max(140.f, CardLayoutWidth - 48.f);
+    CardTitle->SetWrapTextAt(ContentWidth - 96.f);
+    CardDescription->SetWrapTextAt(ContentWidth - 96.f);
+    CardEnemies->SetWrapTextAt(ContentWidth);
+    CardReward->SetWrapTextAt(ContentWidth - 28.f);
+    CardStatus->SetWrapTextAt(ContentWidth);
 }
 
 void UGirlSaviorExpeditionCardWidget::SetCardView(const FGirlSaviorExpeditionCardView& View, bool bSelected)
@@ -413,7 +447,7 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     MissionBody->AddChildToVerticalBox(MissionName);
     MissionBody->AddChildToVerticalBox(MissionDescription)->SetPadding(FMargin(0.f, 5.f, 0.f, 0.f));
     auto* ScrollHeight = Tree.ConstructWidget<USizeBox>();
-    ScrollHeight->SetMaxDesiredHeight(345.f);
+    ScrollHeight->SetMaxDesiredHeight(432.f);
     MissionColumn->AddChildToVerticalBox(ScrollHeight)->SetPadding(FMargin(0.f, 13.f, 0.f, 0.f));
     MissionScroll = Tree.ConstructWidget<UScrollBox>();
     MissionScroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
@@ -477,16 +511,23 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     auto* SlotsRow = Tree.ConstructWidget<UHorizontalBox>();
     PreparationColumn->AddChildToVerticalBox(SlotsRow)->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
     SelectionSlots.SetNum(2);
+    SupportSlotButtons.SetNum(2);
     for (int32 Index = 0; Index < SelectionSlots.Num(); ++Index)
     {
         auto* SlotPlate = Border(Tree, FMargin(12.f, 7.f), Field);
         const FName SlotName(*FString::Printf(TEXT("CampSlot%d"), Index));
         SelectionSlots[Index] = Text(Tree, FText::GetEmpty(), 13, Ink, true, 248.f, SlotName);
         SlotPlate->SetContent(SelectionSlots[Index]);
-        auto* SelectionPlateSlot = SlotsRow->AddChildToHorizontalBox(SlotPlate);
+        SupportSlotButtons[Index] = Tree.ConstructWidget<UButton>(UButton::StaticClass(),
+            FName(*FString::Printf(TEXT("CampSupportSlot%d"), Index)));
+        StyleButton(*SupportSlotButtons[Index], Field);
+        SupportSlotButtons[Index]->SetContent(SlotPlate);
+        auto* SelectionPlateSlot = SlotsRow->AddChildToHorizontalBox(SupportSlotButtons[Index]);
         SelectionPlateSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
         SelectionPlateSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     }
+    SupportSlotButtons[0]->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleFirstSupportSlot);
+    SupportSlotButtons[1]->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSecondSupportSlot);
     SelectionCount = Text(Tree, FText::GetEmpty(), 14, Accent, true, 0.f, TEXT("CampSelectionCount"));
     SlotsRow->AddChildToHorizontalBox(SelectionCount)->SetVerticalAlignment(VAlign_Center);
     SelectionStatus = Text(Tree, FText::GetEmpty(), 13, Accent, false, 790.f, TEXT("CampSelectionStatus"));
@@ -517,14 +558,28 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     CurrentSelection.Append(SelectedIds.GetData(), SelectedIds.Num());
     CurrentWeaponSlots.Reset(WeaponSlotLabels.Num());
     CurrentWeaponSlots.Append(WeaponSlotLabels.GetData(), WeaponSlotLabels.Num());
+    const auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>();
+    const auto RescuedHeroineIds = Controller ? Controller->GetRescuedHeroineIds() : TSet<FName>();
     CurrentOffers.Reset(Catalog.AvailableAbilityIds.Num());
     for (const FName AbilityId : Catalog.AvailableAbilityIds)
     {
         const FGirlSaviorSupportOffer Offer = Catalog.FindOffer(AbilityId);
-        if (Offer.Ability && Offer.Heroine)
+        if (Offer.Ability && Offer.Heroine && IsValid(Offer.Heroine->ActiveAbility)
+            && IsValid(Offer.Heroine->PassiveAbility) && RescuedHeroineIds.Contains(Offer.Heroine->HeroineId))
         {
-            CurrentOffers.Add({AbilityId, Offer.Heroine->DisplayName, Offer.Ability->DisplayName,
-                Offer.Ability->BuildDetailsText(), Offer.Ability->Description, Offer.Ability->Icon, SelectedIds.Contains(AbilityId)});
+            const auto& Active = *Offer.Heroine->ActiveAbility;
+            const auto& Passive = *Offer.Heroine->PassiveAbility;
+            const FText ActiveTitle = FText::Format(LOCTEXT("ActiveSupportName", "Активная · {0} · 0"), Active.DisplayName);
+            const FText PassiveTitle = FText::Format(LOCTEXT("PassiveSupportName", "Пассивная · {0} · 0"), Passive.DisplayName);
+            const FText Title = FText::Format(LOCTEXT("SupportAbilities", "{0}\n{1}"), ActiveTitle, PassiveTitle);
+            const FText Details = FText::Format(LOCTEXT("SupportParameters", "{0}\n{1}"),
+                Active.BuildDetailsText(), Passive.BuildDetailsText());
+            const FText Description = FText::Format(LOCTEXT("SupportDescriptions", "Автоматически · {0}\n{1}"),
+                Active.Description, Passive.Description);
+            CurrentOffers.Add({AbilityId, Offer.Heroine->DisplayName, Title, Details,
+                Description, Offer.Heroine->Portrait ? Offer.Heroine->Portrait.Get() : Offer.Ability->Icon.Get(),
+                SelectedIds.Contains(AbilityId) || InspectedSupportAbilityId == AbilityId,
+                ActiveTitle, PassiveTitle, Active.Icon, Passive.Icon});
         }
     }
     if (!PageSwitcher)
@@ -533,6 +588,10 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
         return;
     }
 
+    if (!bShowPreparation)
+    {
+        InspectedSupportAbilityId = NAME_None;
+    }
     PageSwitcher->SetActiveWidgetIndex(bShowPreparation ? 1 : 0);
     MissionName->SetText(CurrentMissionName);
     MissionDescription->SetText(CurrentMissionDescription);
@@ -553,17 +612,37 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     }
     for (int32 Index = 0; Index < CardWidgets.Num(); ++Index)
     {
+        const float CardContentWidth = CurrentOffers.Num() == 1 ? 680.f : CurrentOffers.Num() == 2 ? 350.f : 224.f;
+        CardWidgets[Index].Details->SetWrapTextAt(CardContentWidth);
+        CardWidgets[Index].Description->SetWrapTextAt(CardContentWidth);
+        CardWidgets[Index].Title->SetWrapTextAt(CardContentWidth - 40.f);
+        CardWidgets[Index].PassiveTitle->SetWrapTextAt(CardContentWidth - 40.f);
         RenderCard(CardWidgets[Index], CurrentOffers.IsValidIndex(Index) ? &CurrentOffers[Index] : nullptr);
     }
 
     for (int32 Index = 0; Index < SelectionSlots.Num(); ++Index)
     {
         const auto Offer = SelectedIds.IsValidIndex(Index) ? Catalog.FindOffer(SelectedIds[Index]) : FGirlSaviorSupportOffer{};
-        const FText SlotName = Offer.Ability ? Offer.Ability->DisplayName : LOCTEXT("EmptySlot", "Пусто");
+        const auto* Active = Offer.Heroine ? Offer.Heroine->ActiveAbility.Get() : nullptr;
+        const auto* Passive = Offer.Heroine ? Offer.Heroine->PassiveAbility.Get() : nullptr;
+        const bool bHasInspectedHeroine = !InspectedSupportAbilityId.IsNone();
+        const FText SlotName = (Active && Passive)
+            ? FText::Format(LOCTEXT("FilledSupportSlot", "{0}\n{1} · {2}\n{3}"), Offer.Heroine->DisplayName,
+                Active->DisplayName, Passive->DisplayName, bHasInspectedHeroine
+                    ? LOCTEXT("ReplaceSupportSlot", "Заменить") : LOCTEXT("RemoveSupportSlot", "Убрать"))
+            : LOCTEXT("EmptySlot", "Свободно");
         SelectionSlots[Index]->SetText(FText::Format(LOCTEXT("SlotText", "Слот {0} · {1}"), FText::AsNumber(Index + 1), SlotName));
+        SupportSlotButtons[Index]->SetIsEnabled((Offer.Heroine && !bHasInspectedHeroine)
+            || (bHasInspectedHeroine && !SelectedIds.Contains(InspectedSupportAbilityId)));
+        SupportSlotButtons[Index]->SetToolTipText(bHasInspectedHeroine
+            ? LOCTEXT("AssignSupport", "Поставить выбранную героиню в этот слот")
+            : LOCTEXT("ClearSupport", "Убрать героиню из этого слота"));
     }
-    SelectionCount->SetText(FText::Format(LOCTEXT("SelectedCount", "Выбрано {0} из 2"), FText::AsNumber(SelectedIds.Num())));
-    SelectionStatus->SetText(Status);
+    SelectionCount->SetText(FText::Format(LOCTEXT("SelectedCount", "Выбрано {0} из 2"), FText::AsNumber(
+        Algo::CountIf(SelectedIds, [](FName Id) { return !Id.IsNone(); }))));
+    SelectionStatus->SetText(CurrentOffers.IsEmpty() && Status.IsEmpty()
+        ? LOCTEXT("NoRescuedSupport", "Спасите героиню, чтобы открыть поддержку. Сейчас можно отправиться без поддержки.")
+        : Status);
     LaunchButton->SetIsEnabled(bValidSelection);
     OnPreparationRefreshed(bShowPreparation, bValidSelection, Status);
 }
@@ -614,6 +693,7 @@ void UGirlSaviorCampPreparationWidget::ReconcileExpeditionCards()
     for (int32 Index = 0; Index < ExpeditionCards.Num(); ++Index)
     {
         const auto& View = ExpeditionCardViews[Index];
+        ExpeditionCards[Index]->SetCardLayoutWidth(MissionCardAreaWidth / MissionColumns);
         ExpeditionCards[Index]->SetCardView(View, View.MissionId == SelectedExpeditionMissionId);
     }
     MissionScroll->SetVisibility(ExpeditionCards.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
@@ -639,6 +719,10 @@ void UGirlSaviorCampPreparationWidget::NativeTick(const FGeometry& Geometry, flo
 void UGirlSaviorCampPreparationWidget::UpdateExpeditionCardColumns()
 {
     const int32 Columns = MissionCardAreaWidth >= 720.f ? 2 : 1;
+    for (auto& Card : ExpeditionCards)
+    {
+        Card->SetCardLayoutWidth(MissionCardAreaWidth / Columns);
+    }
     if (Columns == MissionColumns)
     {
         return;
@@ -760,8 +844,40 @@ void UGirlSaviorCampPreparationWidget::RequestCard(int32 Index)
 {
     if (CardWidgets.IsValidIndex(Index) && !CardWidgets[Index].AbilityId.IsNone())
     {
-        RequestAbility(CardWidgets[Index].AbilityId);
+        const FName AbilityId = CardWidgets[Index].AbilityId;
+        const int32 SelectedIndex = CurrentSelection.IndexOfByKey(AbilityId);
+        InspectedSupportAbilityId = SelectedIndex == INDEX_NONE ? AbilityId : NAME_None;
+        if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+        {
+            // A rejected no-op assignment refreshes through the same controller, so the displayed draft stays authoritative.
+            Controller->RefreshSupportPresentation();
+            const int32 FocusIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
+            if (SupportSlotButtons.IsValidIndex(FocusIndex))
+            {
+                SupportSlotButtons[FocusIndex]->SetUserFocus(Controller);
+            }
+        }
     }
+}
+
+void UGirlSaviorCampPreparationWidget::HandleSupportSlot(int32 Index)
+{
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+    {
+        const FName AbilityId = InspectedSupportAbilityId;
+        InspectedSupportAbilityId = NAME_None;
+        Controller->AssignSupportSlot(Index, AbilityId);
+    }
+}
+
+void UGirlSaviorCampPreparationWidget::HandleFirstSupportSlot()
+{
+    HandleSupportSlot(0);
+}
+
+void UGirlSaviorCampPreparationWidget::HandleSecondSupportSlot()
+{
+    HandleSupportSlot(1);
 }
 
 // Wiring the individual buttons once avoids rebinding on every refresh.
@@ -875,6 +991,14 @@ void UGirlSaviorCampHeroineInfoWidget::SetHeroine(const UGirlSaviorHeroineDefini
     UTexture2D* Icon = Heroine.Portrait ? Heroine.Portrait.Get() : (Ability ? Ability->Icon.Get() : nullptr);
     Portrait->SetBrushFromTexture(Icon);
     Portrait->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    if (Heroine.ActiveAbility && Heroine.PassiveAbility)
+    {
+        Skill->SetText(FText::Format(LOCTEXT("HeroineProfileSkills", "Активная · {0}\n{1}\nПассивная · {2}\n{3}"),
+            Heroine.ActiveAbility->DisplayName, Heroine.ActiveAbility->BuildDetailsText(),
+            Heroine.PassiveAbility->DisplayName, Heroine.PassiveAbility->BuildDetailsText()));
+        OnHeroineShown(&Heroine, Ability);
+        return;
+    }
     Skill->SetText(Ability
         ? FText::Format(LOCTEXT("HeroineSkill", "{0}\n{1}"), Ability->DisplayName, Ability->BuildDetailsText())
         : LOCTEXT("NoHeroineSkill", "Нет доступного умения"));

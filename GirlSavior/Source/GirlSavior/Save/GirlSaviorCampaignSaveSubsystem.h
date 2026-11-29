@@ -74,6 +74,10 @@ public:
     // The view remains valid until the next successful commit or deinitialization.
     const FGirlSaviorCampaignState* GetCommittedCampaignState() const;
     FGuid GetCampaignId() const;
+    EGirlSaviorCampaignCommitResult TryCommitHeroineRescue(const UDataTable& WeaponTable, FGuid CampaignId, FName HeroineId, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitHeroineRescues(const UDataTable& WeaponTable, FGuid CampaignId,
+        TConstArrayView<FName> HeroineIds, FText& OutError);
+    bool GetRescuedHeroineIds(FGuid ExpectedCampaignId, TSet<FName>& OutHeroineIds) const;
     int64 GetGeneration() const;
     bool HasUncertainWrite() const;
     // Recheck disk after losing the local caller. This operation never dispatches a new write.
@@ -97,10 +101,15 @@ public:
 #endif
 
 #if WITH_DEV_AUTOMATION_TESTS
+    bool SetRescuedHeroineIdsForTests(FGuid ExpectedCampaignId, TSet<FName> HeroineIds);
     void SetStorageForTests(TUniquePtr<IGirlSaviorCampaignSlotStorage> InStorage, const FGuid& Namespace,
         bool bPlaytest = false);
 #endif
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+    FGuid SupportFixtureCampaignId;
+    TSet<FName> SupportFixtureHeroineIds;
+#endif
     TUniquePtr<FGirlSaviorCampaignStorageState, FGirlSaviorCampaignStorageStateDeleter> StorageState;
 };

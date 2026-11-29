@@ -12,7 +12,7 @@ namespace
 {
 constexpr uint32 CampaignMagic = 0x56415347; // GSAV
 constexpr int32 HeaderWithoutCrcBytes = CampaignHeaderBytes - sizeof(uint32);
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 2,
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 3,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -179,6 +179,16 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
         return false;
     }
 
+    TSet<FName> Rescued;
+    for (const FName HeroineId : State.RescuedHeroineIds)
+    {
+        if (HeroineId.IsNone() || Rescued.Contains(HeroineId))
+        {
+            return false;
+        }
+        Rescued.Add(HeroineId);
+    }
+
     TSet<FName> Owned;
     for (const FName WeaponId : State.UnlockedWeaponIds)
     {
@@ -275,6 +285,12 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
     case EGirlSaviorExpeditionResultRunType::ResourceReplay:
     case EGirlSaviorExpeditionResultRunType::CombatClear:
         if (Objective.Kind != EGirlSaviorExpeditionObjectiveKind::CombatClear)
+        {
+            return false;
+        }
+        break;
+    case EGirlSaviorExpeditionResultRunType::HeroineRescue:
+        if (Objective.Kind != EGirlSaviorExpeditionObjectiveKind::HeroineRescue)
         {
             return false;
         }
@@ -394,6 +410,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     switch (SchemaVersion)
     {
     case 1:
+        Save->Campaign.RescuedHeroineIds.Reset();
         Save->Campaign.PendingExpeditionResultRunId.Invalidate();
         for (auto& Receipt : Save->Campaign.ExpeditionReceipts)
         {
@@ -402,6 +419,9 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
         }
         break;
     case 2:
+        Save->Campaign.RescuedHeroineIds.Reset();
+        break;
+    case 3:
         break;
     default:
         return Bank;

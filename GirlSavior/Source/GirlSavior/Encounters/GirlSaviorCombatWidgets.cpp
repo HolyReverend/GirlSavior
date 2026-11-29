@@ -9,6 +9,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
 #include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
@@ -18,7 +19,12 @@
 #include "Encounters/GirlSaviorLootFeedWidget.h"
 #include "Engine/Texture2D.h"
 #include "Styling/CoreStyle.h"
+#include "Rendering/DrawElements.h"
+#include "Support/GirlSaviorHeroineDefinition.h"
+#include "Support/GirlSaviorSupportAbilityDefinition.h"
+#include "Support/GirlSaviorSupportRun.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
+#include "Widgets/SLeafWidget.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCombatWidgets"
 
@@ -28,6 +34,44 @@ const FLinearColor PanelColor(0.026f, 0.034f, 0.043f, 0.95f);
 const FLinearColor TextColor(0.89f, 0.92f, 0.94f);
 const FLinearColor MutedColor(0.55f, 0.61f, 0.65f);
 const FLinearColor WarmColor(0.95f, 0.59f, 0.30f);
+
+class SGirlSaviorSupportCooldownRing : public SLeafWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SGirlSaviorSupportCooldownRing) {}
+        SLATE_ARGUMENT(TWeakObjectPtr<UGirlSaviorSupportCooldownRing>, Ring)
+    SLATE_END_ARGS()
+
+    void Construct(const FArguments& Args) { Ring = Args._Ring; }
+
+    virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(22); }
+
+    virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&,
+        FSlateWindowElementList& DrawElements, int32 Layer, const FWidgetStyle&, bool) const override
+    {
+        const auto* Widget = Ring.Get();
+        if (!Widget || Widget->GetRemainingFraction() <= 0.f)
+        {
+            return Layer;
+        }
+        const FVector2D Center = Geometry.GetLocalSize() * 0.5;
+        const double Radius = FMath::Min(Center.X, Center.Y) - 1.5;
+        const int32 Segments = FMath::Max(2, FMath::CeilToInt(Widget->GetRemainingFraction() * 24.f));
+        TArray<FVector2D> Points;
+        Points.Reserve(Segments + 1);
+        for (int32 Index = 0; Index <= Segments; ++Index)
+        {
+            const double Angle = -UE_HALF_PI + UE_TWO_PI * Widget->GetRemainingFraction() * Index / Segments;
+            Points.Add(Center + Radius * FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)));
+        }
+        FSlateDrawElement::MakeLines(DrawElements, Layer, Geometry.ToPaintGeometry(), MoveTemp(Points),
+            ESlateDrawEffect::None, WarmColor, true, 1.6f);
+        return Layer;
+    }
+
+private:
+    TWeakObjectPtr<UGirlSaviorSupportCooldownRing> Ring;
+};
 
 UTextBlock* MakeText(UWidgetTree& Tree, const FText& Text, int32 Size,
     const FLinearColor& Color = TextColor, bool bBold = false)
@@ -99,6 +143,23 @@ void ShowTextWhenPresent(UTextBlock& Widget, const FText& Text)
 }
 }
 
+void UGirlSaviorSupportCooldownRing::SetRemainingFraction(float InFraction)
+{
+    if (!FMath::IsNearlyEqual(RemainingFraction, InFraction))
+    {
+        RemainingFraction = InFraction;
+        if (const auto Widget = GetCachedWidget())
+        {
+            Widget->Invalidate(EInvalidateWidgetReason::Paint);
+        }
+    }
+}
+
+TSharedRef<SWidget> UGirlSaviorSupportCooldownRing::RebuildWidget()
+{
+    return SNew(SGirlSaviorSupportCooldownRing).Ring(TWeakObjectPtr<UGirlSaviorSupportCooldownRing>(this));
+}
+
 TSharedRef<SWidget> UGirlSaviorCombatVitalsWidget::RebuildWidget()
 {
     if (WidgetTree && !HealthText)
@@ -122,8 +183,123 @@ TSharedRef<SWidget> UGirlSaviorCombatVitalsWidget::RebuildWidget()
         RefreshVitals();
         BuildWeaponStrip(*Root);
         BuildExpeditionReadout(*Root);
+        BuildSupportCards(*Root);
     }
     return Super::RebuildWidget();
+}
+
+void UGirlSaviorCombatVitalsWidget::BuildSupportCards(UCanvasPanel& Root)
+{
+    auto* Stack = WidgetTree->ConstructWidget<UVerticalBox>();
+    PlacePanel(Root, Stack, FVector2D(1, 1), FVector2D(1, 1))->SetPosition(FVector2D(-18, -18));
+    for (int32 SlotIndex = 0; SlotIndex < 2; ++SlotIndex)
+    {
+        auto* Card = MakePanel(*WidgetTree, FMargin(9, 6));
+        Stack->AddChildToVerticalBox(Card)->SetPadding(FMargin(0, 4, 0, 0));
+        Card->SetVisibility(ESlateVisibility::Collapsed);
+        SupportCards.Add(Card);
+        auto* Width = WidgetTree->ConstructWidget<USizeBox>();
+        Width->SetWidthOverride(290.f);
+        Card->AddChild(Width);
+        auto* HeaderAndAbilities = WidgetTree->ConstructWidget<UHorizontalBox>();
+        Width->AddChild(HeaderAndAbilities);
+        auto* PortraitBox = WidgetTree->ConstructWidget<USizeBox>();
+        PortraitBox->SetWidthOverride(42.f);
+        PortraitBox->SetHeightOverride(42.f);
+        auto* PortraitSlot = HeaderAndAbilities->AddChildToHorizontalBox(PortraitBox);
+        PortraitSlot->SetPadding(FMargin(0, 0, 8, 0));
+        PortraitSlot->SetVerticalAlignment(VAlign_Center);
+        auto* Portrait = WidgetTree->ConstructWidget<UImage>();
+        PortraitBox->AddChild(Portrait);
+        SupportPortraits.Add(Portrait);
+
+        auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
+        HeaderAndAbilities->AddChildToHorizontalBox(Column)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+        auto* Name = MakeText(*WidgetTree, FText::GetEmpty(), 14, TextColor, true);
+        Column->AddChildToVerticalBox(Name);
+        SupportNames.Add(Name);
+        for (int32 AbilityIndex = 0; AbilityIndex < 2; ++AbilityIndex)
+        {
+            auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+            Column->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 2, 0, 0));
+            auto* IconBox = WidgetTree->ConstructWidget<USizeBox>();
+            IconBox->SetWidthOverride(22.f);
+            IconBox->SetHeightOverride(22.f);
+            Row->AddChildToHorizontalBox(IconBox)->SetPadding(FMargin(0, 0, 4, 0));
+            auto* Icon = WidgetTree->ConstructWidget<UImage>();
+            if (AbilityIndex == 0)
+            {
+                auto* Overlay = WidgetTree->ConstructWidget<UOverlay>();
+                IconBox->AddChild(Overlay);
+                Overlay->AddChildToOverlay(Icon);
+                auto* Ring = WidgetTree->ConstructWidget<UGirlSaviorSupportCooldownRing>();
+                Overlay->AddChildToOverlay(Ring);
+                SupportCooldowns.Add(Ring);
+            }
+            else
+            {
+                IconBox->AddChild(Icon);
+            }
+            SupportAbilityIcons.Add(Icon);
+            auto* Label = MakeText(*WidgetTree, FText::GetEmpty(), 12, AbilityIndex == 0 ? TextColor : MutedColor);
+            Label->SetAutoWrapText(true);
+            Row->AddChildToHorizontalBox(Label)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+            SupportAbilityNames.Add(Label);
+        }
+        auto* Readiness = MakeText(*WidgetTree, FText::GetEmpty(), 12, WarmColor);
+        Column->AddChildToVerticalBox(Readiness);
+        SupportReadiness.Add(Readiness);
+    }
+}
+
+void UGirlSaviorCombatVitalsWidget::SetSupportAbilityViews(TConstArrayView<FGirlSaviorSupportAbilityState> Slots,
+    double Now, bool bCombatActive)
+{
+    for (int32 Index = 0; Index < SupportCards.Num(); ++Index)
+    {
+        const auto* SupportSlot = Slots.FindByPredicate([Index](const FGirlSaviorSupportAbilityState& Entry)
+        {
+            return Entry.SlotIndex == Index;
+        });
+        const bool bPresent = SupportSlot && SupportSlot->Heroine && SupportSlot->Active && SupportSlot->Passive;
+        SupportCards[Index]->SetVisibility(bPresent ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        if (!bPresent)
+        {
+            continue;
+        }
+        const double Remaining = FMath::Max(0., SupportSlot->CooldownEndsAt - Now);
+        const bool bEffectRunning = SupportSlot->ActiveEndsAt > Now;
+        SupportNames[Index]->SetText(SupportSlot->Heroine->DisplayName);
+        SupportPortraits[Index]->SetBrushFromTexture(SupportSlot->Heroine->Portrait.Get());
+        SupportAbilityNames[Index * 2]->SetText(FText::Format(LOCTEXT("ActiveSupport", "Активная · {0}"), SupportSlot->Active->DisplayName));
+        SupportAbilityNames[Index * 2 + 1]->SetText(FText::Format(LOCTEXT("PassiveSupport", "Пассивная · {0}"), SupportSlot->Passive->DisplayName));
+        SupportAbilityIcons[Index * 2]->SetBrushFromTexture(SupportSlot->Active->Icon.Get());
+        SupportAbilityIcons[Index * 2]->SetOpacity(Remaining > 0. ? 0.48f : 1.f);
+        SupportAbilityIcons[Index * 2 + 1]->SetBrushFromTexture(SupportSlot->Passive->Icon.Get());
+        FText Status;
+        if (!bCombatActive)
+        {
+            Status = LOCTEXT("SupportBeforeBattle", "До начала боя");
+        }
+        else if (Remaining > 0.)
+        {
+            Status = FText::Format(bEffectRunning ? LOCTEXT("SupportActiveCooldown", "{0} с · Действует")
+                : LOCTEXT("SupportCooldown", "{0} с"), FText::AsNumber(FMath::CeilToInt(Remaining)));
+        }
+        else
+        {
+            Status = SupportSlot->bWaitsForDamage
+                ? LOCTEXT("SupportWaitingForDamage", "Ждёт ранения") : LOCTEXT("SupportWaitingForTarget", "Ждёт цели");
+        }
+        if (!SupportReadiness[Index]->GetText().EqualTo(Status))
+        {
+            SupportReadiness[Index]->SetText(Status);
+        }
+        SupportCooldowns[Index]->SetRemainingFraction(SupportSlot->CooldownSeconds > 0.
+            ? static_cast<float>(FMath::Clamp(Remaining / SupportSlot->CooldownSeconds, 0., 1.)) : 0.f);
+        const bool bJustActivated = SupportSlot->ActivationSequence > 0 && Now < SupportSlot->LastActivatedAt + 0.24;
+        SupportCards[Index]->SetBrushColor(bJustActivated ? FLinearColor(0.16f, 0.11f, 0.06f, 0.98f) : PanelColor);
+    }
 }
 
 void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)

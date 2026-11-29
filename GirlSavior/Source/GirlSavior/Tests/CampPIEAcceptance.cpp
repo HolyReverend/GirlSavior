@@ -367,7 +367,7 @@ private:
                 Finish();
                 return;
             }
-            Check(HasDraft({}) && !LaunchEnabled(), TEXT("Empty draft cannot launch"));
+            Check(HasDraft({}) && LaunchEnabled(), TEXT("Empty support can launch"));
             ModalPosition = Hero->GetActorLocation();
             Send(EKeys::W, IE_Pressed);
         });
@@ -377,18 +377,17 @@ private:
             Check(FVector::Dist2D(ModalPosition, Hero->GetActorLocation()) <= 1.0
                 && Hero->GetVelocity().IsNearlyZero(), TEXT("WASD cannot move the hero while the modal is open"));
             Click(TEXT("CampAbilityButton0"));
-            Check(HasDraft({TEXT("StaticTrace")}) && !LaunchEnabled(), TEXT("One card cannot launch"));
+            Click(TEXT("CampSupportSlot1"));
+            Check(HasDraft({NAME_None, TEXT("StaticTrace")}) && LaunchEnabled(),
+                TEXT("One heroine in the second slot can launch"));
             Click(TEXT("CampAbilityButton1"));
-            Check(HasDraft({TEXT("StaticTrace"), TEXT("MechanismOverdrive")}) && LaunchEnabled(),
-                TEXT("Two cards enable the launch control"));
+            Click(TEXT("CampSupportSlot0"));
+            Check(HasDraft({TEXT("MechanismOverdrive"), TEXT("StaticTrace")}) && LaunchEnabled(),
+                TEXT("Two distinct heroines can launch"));
             Click(TEXT("CampAbilityButton2"));
-            Check(HasDraft({TEXT("StaticTrace"), TEXT("MechanismOverdrive")})
-                && TextContains(TEXT("CampSelectionStatus"), TEXT("Уберите одно умение")), TEXT("A third card is refused"));
-            Click(TEXT("CampAbilityButton0"));
-            Check(HasDraft({TEXT("MechanismOverdrive")}) && !LaunchEnabled(), TEXT("Selecting an occupied card removes it"));
-            Click(TEXT("CampAbilityButton2"));
+            Click(TEXT("CampSupportSlot1"));
             Check(HasDraft({TEXT("MechanismOverdrive"), TEXT("TravelersBarrier")}) && LaunchEnabled(),
-                TEXT("Removing a card lets the player select another"));
+                TEXT("Replacing the second slot preserves the first slot"));
             FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(
                 FPaths::ProjectSavedDir() / TEXT("Camp2/CampPreparation.png")), true, false);
         });

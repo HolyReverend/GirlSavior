@@ -1,6 +1,8 @@
 #include "Camp/GirlSaviorCampPlayerController.h"
 
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Camp/GirlSaviorCampHeroine.h"
+#include "EngineUtils.h"
 #include "Camp/GirlSaviorCampWidgets.h"
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
@@ -25,6 +27,21 @@ UGirlSaviorCampaignSaveSubsystem* AGirlSaviorCampPlayerController::GetCampaignSa
 {
     const auto* Profile = GetWeaponProfile();
     return Profile ? Profile->GetCampaignSave() : nullptr;
+}
+
+void AGirlSaviorCampPlayerController::RefreshCampHeroines()
+{
+    const auto RescuedHeroineIds = GetRescuedHeroineIds();
+    for (TActorIterator<AGirlSaviorCampHeroine> It(GetWorld()); It; ++It)
+    {
+        It->RefreshAvailability(RescuedHeroineIds);
+    }
+}
+
+void AGirlSaviorCampPlayerController::RefreshRescuedHeroineProgress()
+{
+    RefreshCampHeroines();
+    RefreshSupportPresentation();
 }
 
 void AGirlSaviorCampPlayerController::ResolveCampArrival()
@@ -61,6 +78,7 @@ void AGirlSaviorCampPlayerController::ResolveCampArrival()
         PresentCampEntryStatus(Error);
         return;
     }
+    RefreshCampHeroines();
     if (!Save->GetPendingExpeditionResult() && Save->HasUncertainWrite() && !Save->VerifyPendingWrite(Error))
     {
         PresentCampEntryStatus(Error);

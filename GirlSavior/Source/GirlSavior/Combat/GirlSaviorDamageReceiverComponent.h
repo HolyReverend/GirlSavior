@@ -59,6 +59,12 @@ public:
 	double GetInitialBarrier() const { return InitialBarrier; }
 	double GetMaxBarrier() const { return InitialBarrier + SupportBarrierCap; }
 	bool InstallSupportBarrier(double Capacity);
+	bool InstallSupportBarrier(double Capacity, double InitialAmount);
+	double GetSupportBarrier() const { return SupportBarrier; }
+	double GetSupportBarrierCapacity() const { return SupportBarrierCap; }
+	double ComputeResistedDamage(float Physical, float Magical) const;
+	void SetSupportDamageReduction(const UObject& Owner, double Multiplier, double EndsAt);
+	void ClearSupportDamageReduction(const UObject& Owner);
 	void RefillSupportBarrier();
 	void RemoveSupportBarrier();
 	FGirlSaviorBarrierChanged OnBarrierChanged;
@@ -94,6 +100,9 @@ private:
 	double InitialBarrier = 0.0;
 	double SupportBarrier = 0.0;
 	double SupportBarrierCap = 0.0;
+	TWeakObjectPtr<const UObject> DamageReductionOwner;
+	double SupportDamageMultiplier = 1.0;
+	double SupportDamageReductionEndsAt = 0.0;
 	double PhysicalResistance = 0.0;
 	double MagicalResistance = 0.0;
 	bool bHasVitals = false;

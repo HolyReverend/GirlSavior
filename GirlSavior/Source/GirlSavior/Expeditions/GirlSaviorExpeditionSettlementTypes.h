@@ -17,14 +17,16 @@ enum class EGirlSaviorExpeditionResultRunType : uint8
 {
     Weapon,
     ResourceReplay,
-    CombatClear
+    CombatClear,
+    HeroineRescue
 };
 
 UENUM()
 enum class EGirlSaviorExpeditionObjectiveKind : uint8
 {
     WeaponPickup,
-    CombatClear
+    CombatClear,
+    HeroineRescue
 };
 
 USTRUCT()

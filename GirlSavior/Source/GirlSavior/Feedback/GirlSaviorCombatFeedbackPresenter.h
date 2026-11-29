@@ -17,6 +17,8 @@ class UGirlSaviorCombatOutcomeWidget;
 class UGirlSaviorCombatVitalsWidget;
 class ULineBatchComponent;
 class UMaterialInterface;
+class UNiagaraComponent;
+class UNiagaraSystem;
 class UMeshComponent;
 class UPointLightComponent;
 class USoundAttenuation;
@@ -28,11 +30,20 @@ enum class EGirlSaviorRunState : uint8;
 struct FGirlSaviorDamageResult;
 struct FGirlSaviorProjectileImpact;
 struct FGirlSaviorWeaponShotCue;
+struct FGirlSaviorSupportCue;
+struct FBatchedLine;
 
 UENUM(BlueprintType)
 enum class EGirlSaviorFeedbackCue : uint8
 {
-    Muzzle, Geometry, HealthHit, BarrierSustain, BarrierBreak, EnemyDeath, HeroDefeat, Windup, Swing, ChargeStop, Ward
+    Muzzle, Geometry, HealthHit, BarrierSustain, BarrierBreak, EnemyDeath, HeroDefeat, Windup, Swing, ChargeStop, Ward, TurretShot
+};
+
+UENUM(BlueprintType)
+enum class EGirlSaviorSupportVisual : uint8
+{
+    StaticTrace, ChainLightning, MechanismOverdrive, RuneTurret, RuneTurretShot, TravelersBarrier,
+    GuardianSeal, TravelersBarrierDepleted
 };
 
 UCLASS(Blueprintable)
@@ -104,11 +115,19 @@ public:
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Audio")
     TObjectPtr<USoundBase> SafeWard;
 
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Support")
+    TMap<EGirlSaviorSupportVisual, TObjectPtr<UNiagaraSystem>> SupportSystems;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Support")
+    TObjectPtr<USoundBase> RuneTurretShotSound;
+
     UFUNCTION(BlueprintPure, Category = "Combat|Feedback")
     int32 GetCueCount(EGirlSaviorFeedbackCue Cue) const { return CueCounts.FindRef(Cue); }
 
     UFUNCTION(BlueprintPure, Category = "Combat|Feedback")
     int32 GetActiveWarningCount() const;
+
+    int32 GetSupportVisualCount(EGirlSaviorSupportVisual Visual) const { return SupportVisualCounts.FindRef(Visual); }
 
     bool HasWarningClass() const;
 
@@ -176,6 +195,15 @@ private:
     void HandleAttack(AGirlSaviorEnemyCharacter& Enemy, const FGirlSaviorAttackCue& Cue);
     void HandleChargeStop(const FVector& Position, const FVector& Normal);
     void HandleShot(const FGirlSaviorWeaponShotCue& Cue);
+    void HandleSupportCue(const FGirlSaviorSupportCue& Cue);
+    void UpdateSupportVisuals(double Now);
+    void AppendSupportReadability(double Now, TArray<FBatchedLine, TInlineAllocator<80>>& Lines) const;
+    void ClearSupportVisuals();
+    void SetSupportVisualsVisible(bool bVisible);
+    UNiagaraComponent* SpawnSupportVisual(EGirlSaviorSupportVisual Visual, const FTransform& Transform);
+    void QueueSupportBurst(EGirlSaviorSupportVisual Visual, const FTransform& Transform, double StartsAt, double Duration);
+    void UpdateSupportAttachment(TWeakObjectPtr<UNiagaraComponent>& Component, EGirlSaviorSupportVisual Visual,
+        const FTransform& Transform);
     void HandleWeaponChanged(int32 SlotIndex);
     void RegisterShotGroup(int64 ShotGroupId, float SafetyLifetime);
     void PruneShotGroups(double Now);
@@ -216,6 +244,26 @@ private:
     TSet<TWeakObjectPtr<AGirlSaviorTestProjectile>> Projectiles;
     TArray<TWeakObjectPtr<UAudioComponent>> Sounds;
     TArray<FStroke> Strokes;
+    struct FSupportBurst
+    {
+        EGirlSaviorSupportVisual Visual;
+        FTransform Transform;
+        double StartsAt;
+        double EndsAt;
+        TWeakObjectPtr<UNiagaraComponent> Component;
+    };
+
+    TMap<EGirlSaviorSupportVisual, int32> SupportVisualCounts;
+    TSet<EGirlSaviorSupportVisual> MissingSupportSystems;
+    TArray<FSupportBurst> SupportBursts;
+    TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<UNiagaraComponent>> SlowedSupportTargets;
+    TWeakObjectPtr<UNiagaraComponent> TurretVisual;
+    TWeakObjectPtr<UNiagaraComponent> BarrierVisual;
+    TWeakObjectPtr<UNiagaraComponent> SealVisual;
+    bool bDepletedBarrierVisual = false;
+    double LastOverdriveCue = -1.0;
+    double BarrierRefilledAt = -1.0;
+    double LastBarrierChangeAt = -1.0;
     TMap<EGirlSaviorFeedbackCue, int32> CueCounts;
     TMap<int64, FShotGroup> ShotGroups;
     double LastRecoil = -1.0;

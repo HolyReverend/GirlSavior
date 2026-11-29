@@ -4,6 +4,7 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camp/GirlSaviorCampInteractable.h"
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Camp/GirlSaviorCampWidgets.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Components/Button.h"
@@ -82,6 +83,13 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
         return Cards;
     }
 
+    TSet<FName> RescuedIds;
+    const auto* Campaign = LoadedProfile ? LoadedProfile->GetCampaignSave() : nullptr;
+    if (Campaign)
+    {
+        Campaign->GetRescuedHeroineIds(LoadedProfile->GetCampaignId(), RescuedIds);
+    }
+
     for (const FName MissionId : Camp.GetListedMissionIds())
     {
         FText Error;
@@ -121,7 +129,12 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
             View.RewardIcon = Reward->Icon;
         }
 
-        if (Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch && LoadedProfile
+        if (Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue && RescuedIds.Contains(Spec.RescuedHeroineId))
+        {
+            View.Status = EGirlSaviorExpeditionCardStatus::Completed;
+            View.StatusText = LOCTEXT("RescueAlreadyCompleted", "Завершена · героиня спасена");
+        }
+        else if (Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch && LoadedProfile
             && LoadedProfile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
         {
             View.Status = EGirlSaviorExpeditionCardStatus::Completed;
@@ -389,11 +402,13 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
         }
 #endif
         const auto& VisitCatalog = *ActiveCatalog.Get();
-        const auto* Session = GetExpeditionSession();
-        Draft.Begin(VisitCatalog, Session ? Session->GetLastConfirmedAbilityIds() : TConstArrayView<FName>());
+        Draft.Begin(VisitCatalog);
         InspectedMissionId = Draft.GetMissionId();
         auto* Profile = GetWeaponProfile();
-        TryLoadWeaponProfile();
+        if (TryLoadWeaponProfile())
+        {
+            RestoreSupportDraft(VisitCatalog);
+        }
         RefreshPreparation();
         if (bWeaponProfileLoaded && !PendingWeaponLoadout.IsSet())
         {
@@ -403,6 +418,28 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
         {
             Widget->FocusWeaponEntry(false);
         }
+    }
+}
+
+TSet<FName> AGirlSaviorCampPlayerController::GetRescuedHeroineIds() const
+{
+    TSet<FName> HeroineIds;
+    if (const auto* Campaign = GetCampaignSave())
+    {
+        Campaign->GetRescuedHeroineIds(Campaign->GetCampaignId(), HeroineIds);
+    }
+    return HeroineIds;
+}
+
+void AGirlSaviorCampPlayerController::RestoreSupportDraft(const UGirlSaviorCampDefinition& Catalog)
+{
+    const auto* Campaign = GetCampaignSave();
+    const auto* Session = GetExpeditionSession();
+    RefreshCampHeroines();
+    if (Campaign && Session)
+    {
+        Draft.RestoreSupportSlots(Catalog, Session->GetLastConfirmedAbilityIds(Campaign->GetCampaignId()),
+            GetRescuedHeroineIds());
     }
 }
 
@@ -439,10 +476,15 @@ void AGirlSaviorCampPlayerController::SelectInitialExpedition(const UGirlSaviorC
         return;
     }
     FName FirstRepeatableMission;
+    const auto RescuedIds = GetRescuedHeroineIds();
     for (const FName MissionId : Catalog.GetListedMissionIds())
     {
         FGirlSaviorExpeditionSpec Spec;
         if (!Catalog.ResolveExpedition(MissionId, Spec, Error))
+        {
+            continue;
+        }
+        if (Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue && RescuedIds.Contains(Spec.RescuedHeroineId))
         {
             continue;
         }
@@ -495,6 +537,10 @@ bool AGirlSaviorCampPlayerController::TrySelectExpeditionMission(FName MissionId
 // The profile shows the skill this heroine actually offers in the table's catalog.
 void AGirlSaviorCampPlayerController::OpenHeroineInfo(const UGirlSaviorHeroineDefinition& Heroine)
 {
+    if (!GetRescuedHeroineIds().Contains(Heroine.HeroineId))
+    {
+        return;
+    }
     if (Page != EGirlSaviorCampPage::Walking || !CanUseGameplayInput() || !HeroineInfoWidgetClass)
     {
         return;
@@ -842,6 +888,10 @@ void AGirlSaviorCampPlayerController::ConfirmCampaignRecovery()
         return;
     }
     bWeaponProfileLoaded = bRecovered;
+    if (bRecovered)
+    {
+        RestoreSupportDraft(*Catalog);
+    }
     WeaponProfileLoadStatus = bRecovered ? FText::GetEmpty()
         : (Error.IsEmpty() ? LOCTEXT("CampaignRecoveryFailed", "Не удалось восстановить сохранение. Повторите загрузку.") : Error);
     if (const auto* Profile = GetWeaponProfile(); bRecovered && Catalog->ExpeditionCatalog && Profile)
@@ -927,6 +977,12 @@ bool AGirlSaviorCampPlayerController::ResolvePreparableExpedition(FGirlSaviorExp
         OutError = WeaponProfileLoadStatus;
         return false;
     }
+    if (OutSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
+        && GetRescuedHeroineIds().Contains(OutSpec.RescuedHeroineId))
+    {
+        OutError = LOCTEXT("HeroineAlreadyRescued", "Эта героиня уже спасена. Её можно выбрать в поддержку.");
+        return false;
+    }
     if (OutSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
         && Profile->GetUnlockedWeaponIds().Contains(OutSpec.RewardWeaponId) && !OutSpec.CanReplayForResources())
     {
@@ -945,7 +1001,9 @@ void AGirlSaviorCampPlayerController::ToggleAbility(FName AbilityId)
         return;
     }
 
-    const EGirlSaviorCampSelectionChange Change = Draft.ToggleAbility(*Catalog, AbilityId);
+    const auto Offer = Catalog->FindOffer(AbilityId);
+    const EGirlSaviorCampSelectionChange Change = Offer.Heroine && GetRescuedHeroineIds().Contains(Offer.Heroine->HeroineId)
+        ? Draft.ToggleAbility(*Catalog, AbilityId) : EGirlSaviorCampSelectionChange::Unavailable;
     FText Status;
     if (Change == EGirlSaviorCampSelectionChange::Full)
     {
@@ -956,6 +1014,26 @@ void AGirlSaviorCampPlayerController::ToggleAbility(FName AbilityId)
         Status = LOCTEXT("AbilityUnavailable", "Это умение недоступно.");
     }
     RefreshPreparation(Status);
+}
+
+void AGirlSaviorCampPlayerController::AssignSupportSlot(int32 SlotIndex, FName AbilityId)
+{
+    const auto* Catalog = ActiveCatalog.Get();
+    if (Page != EGirlSaviorCampPage::Preparation || !Catalog || IsLaunchInProgress())
+    {
+        return;
+    }
+    const auto Offer = Catalog->FindOffer(AbilityId);
+    const bool bAvailable = AbilityId.IsNone()
+        || (Offer.Heroine && GetRescuedHeroineIds().Contains(Offer.Heroine->HeroineId));
+    if (bAvailable && Draft.TryAssignSupportSlot(*Catalog, SlotIndex, AbilityId))
+    {
+        RefreshPreparation();
+    }
+    else
+    {
+        RefreshPreparation(LOCTEXT("SupportSlotUnavailable", "Эту героиню нельзя выбрать в слот."));
+    }
 }
 
 // Refresh only the presentation. There is one native eligibility rule for both the UI and the action.
@@ -983,7 +1061,10 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     const bool bProfileAvailable = bWeaponProfileLoaded && Profile;
     const bool bPendingLoadout = PendingWeaponLoadout.IsSet();
     const bool bWriteUncertain = Profile && Profile->HasUncertainWrite();
-    const bool bCanLaunch = bValidSupport && bProfileAvailable && !bPendingLoadout && !bWriteUncertain;
+    const auto RescuedHeroineIds = GetRescuedHeroineIds();
+    const bool bOwnedSupport = (!First.Heroine || RescuedHeroineIds.Contains(First.Heroine->HeroineId))
+        && (!Second.Heroine || RescuedHeroineIds.Contains(Second.Heroine->HeroineId));
+    const bool bCanLaunch = bValidSupport && bOwnedSupport && bProfileAvailable && !bPendingLoadout && !bWriteUncertain;
     FText VisibleStatus = Status;
     if (!bValidCatalog)
     {

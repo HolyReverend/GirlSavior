@@ -699,12 +699,13 @@ private:
         const auto& Cards = Modal.GetExpeditionCardViews();
         if (bTrial)
         {
-            return Check(Cards.Num() == 3 && Cards[0].MissionId == SettlementTrialMission
+            return Check(Cards.Num() == 4 && Cards[0].MissionId == SettlementTrialMission
                 && Cards[0].Status == EGirlSaviorExpeditionCardStatus::Available && Cards[0].RewardName.IsEmpty(),
                 TEXT("The trial is available through the real table with no weapon reward"));
         }
-        if (!Check(Cards.Num() == 2 && Cards[0].MissionId == ShotgunMission && Cards[1].MissionId == RifleMission,
-            TEXT("Both expedition cards appear in catalog order")))
+        if (!Check(Cards.Num() == 3 && Cards[0].MissionId == ShotgunMission && Cards[1].MissionId == RifleMission
+            && Cards[2].MissionId == FName(TEXT("Rescue.Liora")),
+            TEXT("Both weapon cards and the rescue appear in catalog order")))
         {
             return false;
         }
@@ -733,18 +734,10 @@ private:
     void StartSelectedMission(AGirlSaviorCampPlayerController& Camp, const UGirlSaviorCampPreparationWidget& Modal,
         const UGirlSaviorWeaponProfileSubsystem& Profile)
     {
-        if (Camp.GetDraft().GetAbilityIds().IsEmpty())
+        if (!Check(Camp.GetDraft().GetAbilityIds().IsEmpty() && Modal.GetLaunchButton()
+            && Modal.GetLaunchButton()->GetIsEnabled(), TEXT("The weapon expedition can launch without support")))
         {
-            if (!Check(Modal.GetLaunchButton() && !Modal.GetLaunchButton()->GetIsEnabled(), TEXT("Launch requires two support picks")))
-            {
-                return;
-            }
-            Camp.ToggleAbility(TEXT("MechanismOverdrive"));
-            if (!Check(!Modal.GetLaunchButton()->GetIsEnabled(), TEXT("One support pick keeps launch disabled")))
-            {
-                return;
-            }
-            Camp.ToggleAbility(TEXT("TravelersBarrier"));
+            return;
         }
         RunLoadout = Profile.GetConfirmedLoadout();
         if (Click(Modal.GetLaunchButton(), TEXT("Launch the selected expedition from preparation")))

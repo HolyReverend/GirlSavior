@@ -1336,6 +1336,118 @@ bool FGirlSaviorDeferredDiskResetTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Opening defaults does not create a new save"), Reloaded->GetGeneration(), int64{0});
     return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignRescueRosterTest,
+    "GirlSavior.Save.Campaign.RescueRoster", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignRescueRosterTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("Campaign ready"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const FName Roster[] = { TEXT("Liora"), TEXT("Ida"), TEXT("Saira") };
+    TestEqual(TEXT("Liora was previously rescued"),
+        Campaign->TryCommitHeroineRescue(*Fixture.Table, CampaignId, Roster[0], Error), ECommit::Applied);
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("Unverified roster grant waits for readback"),
+        Campaign->TryCommitHeroineRescues(*Fixture.Table, CampaignId, Roster, Error), ECommit::Uncertain);
+    TSet<FName> Rescued;
+    TestTrue(TEXT("Only the previously rescued heroine is published while the grant is unverified"),
+        Campaign->GetRescuedHeroineIds(CampaignId, Rescued) && Rescued.Num() == 1 && Rescued.Contains(Roster[0]));
+
+    Fixture.Banks->UnavailableSlots.Reset();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    TestEqual(TEXT("Retry confirms the roster grant"),
+        Campaign->TryCommitHeroineRescues(*Fixture.Table, CampaignId, Roster, Error), ECommit::Applied);
+    TestEqual(TEXT("Granting the full roster advances one generation"), Campaign->GetGeneration(), int64{2});
+    TestEqual(TEXT("Grant can be repeated without writing"),
+        Campaign->TryCommitHeroineRescues(*Fixture.Table, CampaignId, Roster, Error), ECommit::AlreadyApplied);
+    TestEqual(TEXT("Repeated grant leaves the generation unchanged"), Campaign->GetGeneration(), int64{2});
+
+    auto* Reopened = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Campaign reload is ready"), Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    TestTrue(TEXT("All three heroines are saved"), Reopened->GetRescuedHeroineIds(CampaignId, Rescued)
+        && Rescued.Num() == UE_ARRAY_COUNT(Roster)
+        && Rescued.Contains(Roster[0]) && Rescued.Contains(Roster[1]) && Rescued.Contains(Roster[2]));
+    return true;
+}
+
 #endif
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignRescuePersistenceTest,
+    "GirlSavior.Save.Campaign.RescuePersistence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignRescuePersistenceTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("Campaign ready"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const FGuid Id = Campaign->GetCampaignId();
+    const FName Liora(TEXT("Liora"));
+    TSet<FName> Rescued;
+    TestTrue(TEXT("Clean campaign has no rescued heroine"), Campaign->GetRescuedHeroineIds(Id, Rescued) && Rescued.IsEmpty());
+    TestEqual(TEXT("Stale campaign cannot unlock"), Campaign->TryCommitHeroineRescue(*Fixture.Table, FGuid::NewGuid(), Liora, Error),
+        ECommit::Rejected);
+    TestEqual(TEXT("Portal success is written"), Campaign->TryCommitHeroineRescue(*Fixture.Table, Id, Liora, Error), ECommit::Applied);
+    TestEqual(TEXT("Repeated evacuation is idempotent"), Campaign->TryCommitHeroineRescue(*Fixture.Table, Id, Liora, Error),
+        ECommit::AlreadyApplied);
+    auto* Reopened = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Campaign reload is ready"), Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Reloaded campaign owns only Liora"), Reopened->GetRescuedHeroineIds(Id, Rescued)
+        && Rescued.Num() == 1 && Rescued.Contains(Liora));
+
+    FCampaignSaveFixture Ambiguous;
+    auto* Interrupted = Ambiguous.NewCampaign();
+    if (!TestEqual(TEXT("Ambiguous-write campaign ready"),
+        Interrupted->EnsureCampaignLoaded(*Ambiguous.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const FGuid InterruptedId = Interrupted->GetCampaignId();
+    Ambiguous.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("Evacuation bank exists but readback is unavailable"),
+        Interrupted->TryCommitHeroineRescue(*Ambiguous.Table, InterruptedId, Liora, Error), ECommit::Uncertain);
+    FGirlSaviorExpeditionSettlementRequest Defeat;
+    Defeat.RunId = FGuid::NewGuid();
+    Defeat.MissionId = TEXT("Rescue.Liora");
+    Defeat.MissionName = FText::FromString(TEXT("Liora rescue"));
+    Defeat.RunType = EGirlSaviorExpeditionResultRunType::HeroineRescue;
+    Defeat.Ending = EGirlSaviorExpeditionEnding::Defeated;
+    Defeat.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
+    Defeat.Objective.ObjectiveId = Liora;
+    TestEqual(TEXT("Defeat settlement waits while existing evacuation cannot be read"),
+        Interrupted->TryCommitExpeditionResult(*Ambiguous.Table, InterruptedId, Defeat, {}, Error), ECommit::Uncertain);
+    Ambiguous.Banks->UnavailableSlots.Reset();
+    Ambiguous.Banks->WriteFault = ECampaignTestWriteFault::None;
+    TestEqual(TEXT("Defeat settles after discovering evacuation already saved"),
+        Interrupted->TryCommitExpeditionResult(*Ambiguous.Table, InterruptedId, Defeat, {}, Error), ECommit::Applied);
+    const auto* Report = Interrupted->GetPendingExpeditionResult();
+    TestTrue(TEXT("Report recognizes the evacuation despite capture before readback"),
+        Report && Report->Report.Request.Objective.bCompleted
+        && Report->Report.Request.Ending == EGirlSaviorExpeditionEnding::Defeated);
+    TestEqual(TEXT("Original frozen defeat retries the same canonical report"),
+        Interrupted->TryCommitExpeditionResult(*Ambiguous.Table, InterruptedId, Defeat, {}, Error), ECommit::AlreadyApplied);
+    return true;
+}
 
 #endif

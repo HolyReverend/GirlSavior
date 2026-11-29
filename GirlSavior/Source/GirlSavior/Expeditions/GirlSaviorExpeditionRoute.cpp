@@ -43,12 +43,15 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError)
 {
     const UWorld* World = GetWorld();
+    const bool bInRescue = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
     const bool bInCombatClear = Spec.Mode == EGirlSaviorExpeditionMode::CombatClear;
     const bool bInWeaponSearch = Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
     if (Encounter.IsValid() || InEncounter.GetWorld() != World || InEncounter.bWavesEnabled
-        || (!bInCombatClear && !bInWeaponSearch) || MissionId.IsNone() || Spec.MissionId != MissionId
+        || (!bInCombatClear && !bInWeaponSearch && !bInRescue) || MissionId.IsNone() || Spec.MissionId != MissionId
         || (bInWeaponSearch && (Spec.RewardWeaponId.IsNone() || !RewardRow || RewardRow->DisplayName.IsEmptyOrWhitespace()))
-        || (bInCombatClear && (!Spec.RewardWeaponId.IsNone() || WeaponPickup || bInResourceReplay)))
+        || ((bInCombatClear || bInRescue) && (!Spec.RewardWeaponId.IsNone() || WeaponPickup || bInResourceReplay))
+        || (bInRescue && (Spec.RescuedHeroineId.IsNone()
+            || !IsAuthoredPoint(RescuePortal, World, EGirlSaviorExpeditionInteractionKind::RescuePortal))))
     {
         OutError = LOCTEXT("RouteIdentity", "Маршрут не соответствует выбранной вылазке.");
         return false;
@@ -90,6 +93,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     TArray<FProgressionGate> BoundGates;
     TMap<AGirlSaviorCombatRoom*, int32> GateIndexByRoom;
     TSet<AGirlSaviorCombatDoor*> LinkedDoors;
+    bool bHasRescueGate = false;
     for (int32 RoomIndex = 0; RoomIndex < OrderedRooms.Num(); ++RoomIndex)
     {
         AGirlSaviorCombatRoom* Room = OrderedRooms[RoomIndex];
@@ -136,12 +140,14 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         }
         if (bRequiresClearance)
         {
-            GateIndexByRoom.Add(Room, BoundGates.Add({Room, Door, 0}));
+            const bool bRescueGate = bInRescue && Room->ContainsPoint(RescuePortal->GetActorLocation());
+            bHasRescueGate |= bRescueGate;
+            GateIndexByRoom.Add(Room, BoundGates.Add({Room, Door, 0, bRescueGate}));
         }
     }
 
     const AGirlSaviorCombatRoom* RewardRoom = OrderedRooms.Last();
-    if (BoundGates.IsEmpty() || !IsValid(InEncounter.SafeArea) || !IsValid(InEncounter.SafeArea->SafeVolume)
+    if ((bInRescue && !bHasRescueGate) || BoundGates.IsEmpty() || !IsValid(InEncounter.SafeArea) || !IsValid(InEncounter.SafeArea->SafeVolume)
         || InEncounter.SafeArea->GetWorld() != World
         || (bInWeaponSearch && (!IsAuthoredPoint(WeaponPickup, World, EGirlSaviorExpeditionInteractionKind::WeaponPickup)
             || !RewardRoom->ContainsPoint(WeaponPickup->GetActorLocation())))
@@ -173,6 +179,16 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     {
         OutError = LOCTEXT("InteractionVolumeOverlap", "Разведите точки подбора и выхода и уберите выходы из безопасной зоны.");
         return false;
+    }
+    if (bInRescue)
+    {
+        const FBox PortalBox = GetWorldBox(*RescuePortal->InteractionVolume);
+        if (SafeBox.Intersect(PortalBox) || EarlyBox.Intersect(PortalBox) || FinalBox.Intersect(PortalBox))
+        {
+            OutError = LOCTEXT("RescueOverlap", "Разведите портал спасения, выходы и безопасную зону.");
+            return false;
+        }
+        InteractionBoxes.Add(PortalBox);
     }
     if (!ValidateLootPoints(Spec, OrderedRooms, SafeBox, MoveTemp(InteractionBoxes), OutError))
     {
@@ -241,6 +257,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     RewardWeaponName = bInWeaponSearch ? RewardRow->DisplayName : FText::GetEmpty();
     bResourceReplay = bInResourceReplay;
     bCombatClear = bInCombatClear;
+    RescueHeroineId = bInRescue ? Spec.RescuedHeroineId : NAME_None;
     if (bResourceReplay)
     {
         WeaponPickup->SetPickupCollected(true);
@@ -376,7 +393,7 @@ void AGirlSaviorExpeditionRoute::NotifyRequiredEnemyKilled(const AGirlSaviorEnem
         return;
     }
     FProgressionGate& Gate = ProgressionGates[GateIndex];
-    if (--Gate.RemainingEnemies == 0)
+    if (--Gate.RemainingEnemies == 0 && !Gate.bRequiresRescue)
     {
         if (AGirlSaviorCombatDoor* Door = Gate.Door.Get())
         {
@@ -408,6 +425,10 @@ bool AGirlSaviorExpeditionRoute::AreProgressionGatesOpen() const
 
 bool AGirlSaviorExpeditionRoute::IsObjectiveComplete() const
 {
+    if (!RescueHeroineId.IsNone())
+    {
+        return bRescued;
+    }
     return (bResourceReplay || bCombatClear) ? AreProgressionGatesOpen() : !GetPendingWeaponId().IsNone();
 }
 
@@ -430,6 +451,10 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
     if (&Point == WeaponPickup)
     {
         return !bResourceReplay && GetPendingWeaponId().IsNone() && AreProgressionGatesOpen();
+    }
+    if (&Point == RescuePortal)
+    {
+        return !RescueHeroineId.IsNone() && !bRescueStarted;
     }
     if (&Point == FinalExtraction)
     {
@@ -462,7 +487,7 @@ AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAv
             }
         }
     };
-    for (AGirlSaviorExpeditionInteractionPoint* Point : {WeaponPickup.Get(), FinalExtraction.Get(), EarlyExtraction.Get()})
+    for (AGirlSaviorExpeditionInteractionPoint* Point : {WeaponPickup.Get(), FinalExtraction.Get(), EarlyExtraction.Get(), RescuePortal.Get()})
     {
         Consider(Point);
     }
@@ -482,7 +507,20 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
     }
 
     const bool bObjectiveComplete = IsObjectiveComplete();
-    if (bObjectiveComplete)
+    if (!RescueHeroineId.IsNone())
+    {
+        static const FText RescueObjective = LOCTEXT("RescueObjective", "Найдите портал эвакуации");
+        View.Objective = bRescued ? LOCTEXT("RescueComplete", "Героиня спасена · вернитесь в лагерь") : RescueObjective;
+        if (bRescueStarted && !bRescued)
+        {
+            const bool bInZone = IsHeroInRescueZone(Hero);
+            const int32 ChargePercent = FMath::FloorToInt(100.f * GetRescueChargeFraction());
+            View.Objective = FText::Format(bInZone
+                ? LOCTEXT("RescueCharging", "Удерживайте зону · {0}%")
+                : LOCTEXT("RescuePaused", "Вернитесь в зону · {0}%"), FText::AsNumber(ChargePercent));
+        }
+    }
+    else if (bObjectiveComplete)
     {
         View.Objective = (bResourceReplay || bCombatClear)
             ? LOCTEXT("ResourceReplayObjective", "Соберите ресурсы и возвращайтесь")
@@ -513,7 +551,11 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
     const AGirlSaviorExpeditionInteractionPoint* Point = FindNearestAvailablePoint(Hero);
     if (Point)
     {
-        if (Point == WeaponPickup)
+        if (Point == RescuePortal)
+        {
+            View.Prompt = LOCTEXT("ActivateRescuePortal", "Активировать портал эвакуации");
+        }
+        else if (Point == WeaponPickup)
         {
             View.Prompt = FText::Format(LOCTEXT("PickupPrompt", "Подобрать {0}"), RewardWeaponName);
         }
@@ -548,6 +590,7 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         {
             View.Status = (bResourceReplay || bCombatClear)
                 ? LOCTEXT("ResourceExitLocked", "Сначала зачистите обязательные залы")
+                : !RescueHeroineId.IsNone() ? LOCTEXT("RescueFirst", "Сначала эвакуируйте героиню")
                 : LOCTEXT("PickupFirst", "Сначала подберите оружие");
         }
     }
@@ -576,7 +619,11 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         return false;
     }
 
-    if (Point == WeaponPickup)
+    if (Point == RescuePortal)
+    {
+        bRescueStarted = true;
+    }
+    else if (Point == WeaponPickup)
     {
         if (auto* BoundLoot = Loot.Get())
         {
@@ -606,6 +653,59 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         ExtractionRequest = FExtractionRequest{&Hero, Point, Encounter->GetCampRunId(), GFrameCounter};
     }
     return true;
+}
+
+bool AGirlSaviorExpeditionRoute::IsHeroInRescueZone(const AGirlSaviorCharacter& Hero) const
+{
+    if (!IsValid(RescuePortal) || !IsValid(RescuePortal->InteractionVolume))
+    {
+        return false;
+    }
+    const auto& Volume = *RescuePortal->InteractionVolume;
+    const FVector LocalCenter = Volume.GetComponentTransform().InverseTransformPosition(Hero.GetActorLocation());
+    const FVector Extent = Volume.GetUnscaledBoxExtent();
+    return FBox(-Extent, Extent).IsInsideOrOn(LocalCenter);
+}
+
+bool AGirlSaviorExpeditionRoute::AdvanceRescue(const AGirlSaviorCharacter& Hero, float DeltaSeconds)
+{
+    if (!bRescueStarted || bRescued || !CanHeroInteract(Hero) || !IsValid(RescuePortal))
+    {
+        return false;
+    }
+    if (RescueChargeSeconds < RescueTargetSeconds && IsHeroInRescueZone(Hero))
+    {
+        RescueChargeSeconds = FMath::Min(RescueTargetSeconds, RescueChargeSeconds + DeltaSeconds);
+        if (RescueChargeSeconds >= RescueTargetSeconds)
+        {
+            RescueFullFrame = GFrameCounter;
+        }
+    }
+    const float Now = GetWorld()->GetTimeSeconds();
+    // Finalize after the threshold frame so other damage dispatches in that frame take priority.
+    if (RescueChargeSeconds < RescueTargetSeconds || GFrameCounter <= RescueFullFrame || Now < NextRescueSaveAttemptAt)
+    {
+        return false;
+    }
+    NextRescueSaveAttemptAt = Now + 0.5f;
+    return true;
+}
+
+void AGirlSaviorExpeditionRoute::CompleteRescue()
+{
+    bRescued = true;
+    InteractionStatus = FText::GetEmpty();
+    RescuePortal->SetActorHiddenInGame(true);
+    for (const FProgressionGate& Gate : ProgressionGates)
+    {
+        if (Gate.bRequiresRescue)
+        {
+            if (AGirlSaviorCombatDoor* Door = Gate.Door.Get())
+            {
+                Door->SetOpen(true);
+            }
+        }
+    }
 }
 
 bool AGirlSaviorExpeditionRoute::TakeReadyExtractionRequest(const AGirlSaviorCharacter& Hero,

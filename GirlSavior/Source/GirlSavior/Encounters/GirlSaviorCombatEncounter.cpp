@@ -104,7 +104,8 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
     if (Claim == EGirlSaviorExpeditionClaim::Claimed)
     {
         const bool bWeaponSearch = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
-        const bool bSettlementRoute = bWeaponSearch || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear;
+        const bool bRescue = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
+        const bool bSettlementRoute = bWeaponSearch || bRescue || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear;
         const auto* RewardRow = bWeaponSearch && Launch.WeaponTable
             ? Launch.WeaponTable->FindRow<FGirlSaviorWeaponRow>(Launch.MissionSpec.RewardWeaponId, TEXT("ExpeditionRoute"), false)
             : nullptr;
@@ -120,7 +121,8 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
         bSettlementRouteBound = bSettlementRoute;
         MissionName = Launch.MissionSpec.DisplayName;
         ResultRunType = Launch.bReplayForResources ? EGirlSaviorExpeditionResultRunType::ResourceReplay
-            : (bWeaponSearch ? EGirlSaviorExpeditionResultRunType::Weapon : EGirlSaviorExpeditionResultRunType::CombatClear);
+            : (bWeaponSearch ? EGirlSaviorExpeditionResultRunType::Weapon
+                : bRescue ? EGirlSaviorExpeditionResultRunType::HeroineRescue : EGirlSaviorExpeditionResultRunType::CombatClear);
         ExpeditionLootWeaponTable = Launch.WeaponTable;
         if (Launch.MissionSpec.CombatLootProfile)
         {
@@ -152,16 +154,16 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
             }
         }
         RunWeaponSlots = MoveTemp(Launch.WeaponSlots);
-        TArray<const UGirlSaviorSupportAbilityDefinition*, TInlineAllocator<2>> Abilities;
-        for (const auto& Ability : Launch.Abilities)
+        if (!Launch.SupportSlots.IsEmpty())
         {
-            Abilities.Add(Ability.Get());
-        }
-        SupportRun = NewObject<UGirlSaviorSupportRun>(this);
-        if (!SupportRun->Configure(Abilities, Error))
-        {
-            EnterCampRecovery(Pawn.GetController(), Error);
-            return false;
+            SupportRun = NewObject<UGirlSaviorSupportRun>(this);
+            if (!SupportRun->ConfigureSlots(Launch.SupportSlots, Error))
+            {
+                EnterCampRecovery(Pawn.GetController(), Error);
+                return false;
+            }
+            SupportRun->OnChanged.AddWeakLambda(this, [this] { OnSupportChanged.Broadcast(); });
+            SupportRun->OnCue.AddWeakLambda(this, [this](const FGirlSaviorSupportCue& Cue) { OnSupportCue.Broadcast(Cue); });
         }
     }
 
@@ -178,9 +180,8 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
     }
     if (bCampOrigin)
     {
-        UE_LOG(LogGirlSaviorEncounter, Display, TEXT("Camp support attached: run=%s mission=%s pair=%s,%s map=%s"),
-            *CampRunId.ToString(), *Launch.MissionId.ToString(), *Launch.AbilityIds[0].ToString(),
-            *Launch.AbilityIds[1].ToString(), *GetWorld()->GetPackage()->GetName());
+        UE_LOG(LogGirlSaviorEncounter, Display, TEXT("Camp support attached: run=%s mission=%s count=%d map=%s"),
+            *CampRunId.ToString(), *Launch.MissionId.ToString(), Launch.SupportSlots.Num(), *GetWorld()->GetPackage()->GetName());
     }
     return true;
 }
@@ -488,6 +489,19 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
     case EGirlSaviorRunState::Active:
         if (bSettlementRouteBound)
         {
+            if (ExpeditionRoute->AdvanceRescue(*Hero.Get(), DeltaSeconds))
+            {
+                FText Error;
+                auto* Session = GetExpeditionSession();
+                if (Session && Session->TryCommitHeroineRescue(*GetWorld(), CampRunId, ExpeditionRoute->GetRescueHeroineId(), Error))
+                {
+                    ExpeditionRoute->CompleteRescue();
+                }
+                else
+                {
+                    ExpeditionRoute->ReportRescueSaveFailure(Error);
+                }
+            }
             ResolvePendingExtraction(*Hero.Get());
         }
         else if (ExitVolume->IsOverlappingActor(Hero.Get()))
@@ -497,6 +511,10 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
         break;
     default:
         break;
+    }
+    if (SupportRun && RunState == EGirlSaviorRunState::Active && !GetWorld()->IsPaused())
+    {
+        SupportRun->Advance(*this, GetWorld()->GetTimeSeconds());
     }
     if (bWavesEnabled && RunState == EGirlSaviorRunState::Active)
     {
@@ -561,6 +579,11 @@ FGirlSaviorExpeditionSettlementRequest AGirlSaviorCombatEncounter::CaptureSettle
         Request.Objective.ObjectiveId = TEXT("FindWeapon");
         Request.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::WeaponPickup;
     }
+    else if (ResultRunType == EGirlSaviorExpeditionResultRunType::HeroineRescue)
+    {
+        Request.Objective.ObjectiveId = Route.GetRescueHeroineId();
+        Request.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
+    }
     else
     {
         Request.Objective.ObjectiveId = TEXT("ClearRequiredEnemies");
@@ -622,6 +645,18 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(TOptional<EGirlSaviorExpedi
         ExpeditionRoute->CancelExtractionRequest();
         PendingExtractionSave = CaptureSettlement(ExitKind);
         RunState = EGirlSaviorRunState::ExtractionSavePending;
+        if (SupportRun)
+        {
+            if (PendingExtractionSave->Ending == EGirlSaviorExpeditionEnding::Defeated)
+            {
+                SupportRun->CloseDispatch();
+                bCleanupPending = true;
+            }
+            else
+            {
+                SupportRun->SetSuspended(true);
+            }
+        }
     }
     if (bResolvingSettlement)
     {
@@ -683,6 +718,10 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(TOptional<EGirlSaviorExpedi
     if (!bCommitted)
     {
         ExpeditionRoute->RecordExtractionFailure();
+        if (SupportRun)
+        {
+            SupportRun->SetSuspended(false);
+        }
         if (bWasPending)
         {
             if (Controller)
@@ -822,6 +861,83 @@ TArray<AGirlSaviorEnemyCharacter*> AGirlSaviorCombatEncounter::GetLivingEnemies(
         }
     }
     return Result;
+}
+
+AGirlSaviorCombatRoom* AGirlSaviorCombatEncounter::GetPhysicalHeroRoom() const
+{
+    return IsHeroProtected() ? nullptr : FindRoomAt(Hero->GetActorLocation());
+}
+
+bool AGirlSaviorCombatEncounter::TryFindTurretFloor(FVector& OutFloor) const
+{
+    const auto* Room = GetPhysicalHeroRoom();
+    if (!Room)
+    {
+        return false;
+    }
+    const FVector Base = Hero->GetActorLocation() - FVector(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+    FCollisionResponseParams Responses(ECR_Ignore);
+    Responses.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Block);
+    Responses.CollisionResponse.SetResponse(ECC_WorldDynamic, ECR_Block);
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(SupportTurretFloor), false, Hero.Get());
+    FHitResult Hit;
+    if (!GetWorld()->LineTraceSingleByChannel(Hit, Base + FVector(0, 0, 20), Base - FVector(0, 0, 130),
+        ECC_Pawn, Params, Responses)
+        || Hit.ImpactNormal.Z < 0.65 || IsPointInSafeArea(Hit.ImpactPoint)
+        || FindRoomAt(Hit.ImpactPoint + FVector(0, 0, 5)) != Room)
+    {
+        return false;
+    }
+    OutFloor = Hit.ImpactPoint;
+    return true;
+}
+
+TOptional<FGirlSaviorSupportTarget> AGirlSaviorCombatEncounter::FindClosestVisibleSupportTarget(
+    const FGirlSaviorSupportTargetQuery& Query) const
+{
+    const auto* Room = GetPhysicalHeroRoom();
+    if (RunState != EGirlSaviorRunState::Active || !bViewValid || !Room || !Hero->GetDamageReceiver()->IsAlive())
+    {
+        return {};
+    }
+    TOptional<FGirlSaviorSupportTarget> Best;
+    double BestDistance = FMath::Square(Query.RangeCm);
+    uint64 BestOrder = MAX_uint64;
+    for (const auto& Entry : LiveEnemies)
+    {
+        AGirlSaviorEnemyCharacter* Enemy = Entry.Key.Get();
+        if (!Enemy || !Entry.Value.bPublished || Entry.Value.bDeathProcessed || Query.Excluded.Contains(Entry.Key))
+        {
+            continue;
+        }
+        const auto* Receiver = Enemy->GetDamageReceiver();
+        const auto* Capsule = Enemy->GetCapsuleComponent();
+        const FVector Contact = Capsule->GetComponentLocation();
+        const double Distance = FVector::DistSquared(Query.Origin, Contact);
+        if (Distance > BestDistance || (Distance == BestDistance && Entry.Value.RegistrationOrder >= BestOrder)
+            || !Receiver->IsAlive() || Receiver->ComputeResistedDamage(Query.Physical, Query.Magical) <= 0.0
+            || FindRoomAt(Enemy->GetActorLocation()) != Room)
+        {
+            continue;
+        }
+        FGirlSaviorDamageSpec Admission;
+        Admission.Origin = Query.Origin;
+        Admission.Contact = Contact;
+        Admission.bHasContact = true;
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(SupportLineOfSight), false, Query.Source.Get());
+        Params.AddIgnoredActor(Enemy);
+        if (CheckDamageBoundary(*Enemy, Admission) != EGirlSaviorDamageOutcome::Applied
+            || !CanTraverseCombatSegment(Query.Origin, Contact, 0.f)
+            || GetWorld()->LineTraceTestByChannel(Query.Origin, Contact, GirlSaviorCombatChannels::Occluder, Params)
+            || !IsBodyInView(Contact, Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()))
+        {
+            continue;
+        }
+        Best = FGirlSaviorSupportTarget{Enemy, Contact};
+        BestDistance = Distance;
+        BestOrder = Entry.Value.RegistrationOrder;
+    }
+    return Best;
 }
 
 bool AGirlSaviorCombatEncounter::IsHeroProtected() const

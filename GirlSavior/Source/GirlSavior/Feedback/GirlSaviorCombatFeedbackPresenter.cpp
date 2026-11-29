@@ -10,6 +10,8 @@
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/LineBatchComponent.h"
+#include "Support/GirlSaviorSupportRun.h"
+#include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -109,6 +111,7 @@ void AGirlSaviorCombatFeedbackPresenter::BeginPlay()
     AddTickPrerequisiteActor(Encounter);
     Encounter->OnHeroChanged.AddUObject(this, &ThisClass::HandleHeroChanged);
     Encounter->OnRunStateChanged.AddUObject(this, &ThisClass::HandleRunState);
+    Encounter->OnSupportCue.AddUObject(this, &ThisClass::HandleSupportCue);
     Encounter->OnProjectileRegistered.AddUObject(this, &ThisClass::BindProjectile);
     Encounter->OnEnemyRegistered.AddUniqueDynamic(this, &ThisClass::BindEnemy);
     for (AGirlSaviorEnemyCharacter* Enemy : Encounter->GetLivingEnemies())
@@ -534,9 +537,11 @@ void AGirlSaviorCombatFeedbackPresenter::HandleChargeStop(const FVector& Positio
 
 void AGirlSaviorCombatFeedbackPresenter::HandleRunState(EGirlSaviorRunState State)
 {
+    SetSupportVisualsVisible(State == EGirlSaviorRunState::Active || State == EGirlSaviorRunState::Waiting);
     if (State == EGirlSaviorRunState::Succeeded || State == EGirlSaviorRunState::Defeated
         || State == EGirlSaviorRunState::Recovery)
     {
+        ClearSupportVisuals();
         ClearWarnings();
         for (auto& Entry : BodyPoses)
         {
@@ -686,6 +691,19 @@ void AGirlSaviorCombatFeedbackPresenter::HandleShot(const FGirlSaviorWeaponShotC
     AddBurst(Muzzle, -Direction, ShotColor, 9.f * Scale, 5, Presentation.FlashSeconds, nullptr, true);
     AddStroke(Muzzle, FlashEnd, ShotColor, 6.f * Scale, Presentation.FlashSeconds);
     PlayCue(ECue::Muzzle, Presentation.ShotSound, Muzzle);
+    if (const auto* Run = Encounter ? Encounter->GetSupportRun() : nullptr)
+    {
+        const double Now = GetWorld()->GetTimeSeconds();
+        if (Now >= LastOverdriveCue + 0.25 && Run->GetAbilities().ContainsByPredicate([](const auto& Slot)
+        {
+            return Slot.Passive && Slot.Passive->AbilityId == FName(TEXT("MechanismOverdrive"));
+        }))
+        {
+            LastOverdriveCue = Now;
+            QueueSupportBurst(EGirlSaviorSupportVisual::MechanismOverdrive,
+                FTransform(Rotation, Muzzle), Now, 0.10);
+        }
+    }
 }
 
 void AGirlSaviorCombatFeedbackPresenter::UpdateWeapon(double Now)
@@ -740,6 +758,7 @@ void AGirlSaviorCombatFeedbackPresenter::DrawCosmetics(double Now)
             }
         }
     }
+    AppendSupportReadability(Now, Batch);
     Lines->Flush();
     if (!Batch.IsEmpty())
     {
@@ -849,6 +868,7 @@ void AGirlSaviorCombatFeedbackPresenter::Tick(float DeltaSeconds)
     Sounds.RemoveAllSwap([](const auto& Sound) { return !Sound.IsValid(); }, EAllowShrinking::No);
     UpdateWeapon(Now);
     UpdateBodies(Now, DeltaSeconds);
+    UpdateSupportVisuals(Now);
     DrawCosmetics(Now);
 }
 
@@ -862,6 +882,7 @@ void AGirlSaviorCombatFeedbackPresenter::EndPlay(const EEndPlayReason::Type EndP
     {
         Encounter->OnHeroChanged.RemoveAll(this);
         Encounter->OnRunStateChanged.RemoveAll(this);
+        Encounter->OnSupportCue.RemoveAll(this);
         Encounter->OnProjectileRegistered.RemoveAll(this);
         Encounter->OnEnemyRegistered.RemoveDynamic(this, &ThisClass::BindEnemy);
         Encounter->DetachFeedback(*this);
@@ -892,6 +913,7 @@ void AGirlSaviorCombatFeedbackPresenter::EndPlay(const EEndPlayReason::Type EndP
         }
     }
     ClearWarnings();
+    ClearSupportVisuals();
     ShotGroups.Reset();
     Lines->Flush();
     Super::EndPlay(EndPlayReason);
