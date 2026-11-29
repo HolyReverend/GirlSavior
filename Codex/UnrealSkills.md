@@ -1,92 +1,129 @@
 # Unreal Engine skill routing
 
-Before starting, open the `SKILL.md` named in each row that matches the task. Use the UI and audio design sections for design and review. For direct Unreal work, use the matching implementation rows and follow the [technical implementation rules](../Docs/Technical/ImplementationRules.md).
+Open the `SKILL.md` for the closest matching task. Add a skill when the work also matches its row. Start with the mechanic and relevant playtest card when the work changes what the player sees, hears, or does. [Open-item index](../Docs/OpenItems/Index.md)
+
+For direct Unreal work, follow the project's implementation rules and current architecture. Check the project's renderer settings, installed engine APIs, enabled plugins, and live tool schemas where relevant to the task. [Implementation rules](../Docs/Technical/ImplementationRules.md) · [Current architecture](../Docs/Technical/Architecture.md)
 
 ## UI and UX design
 
-| Use this skill | When |
+| Task | Skill |
 | --- | --- |
-| `gamedev-ux-designer` | Design or review what the player does, what they learn, and how they move between screens. Use for the Expedition Board, loadout, onboarding, menu navigation, and back or cancel behavior. |
-| `gamedev-ui-designer` | Design or review what a screen looks like. Use for layout, typography, icons, spacing, visual states, and UMG handoff. |
-| `gamedev-hud-engineer` | Decide what stays visible in play, what appears briefly, and what takes priority when signals compete. Use for combat warnings, vitals, the weapon bar, and loot notices. |
-| `gamedev-accessibility-specialist` | Design or review accessibility when the task involves subtitles or captions, text scale, color-independent cues, remapping, hold or toggle inputs, focus barriers, or flashing effects. |
+| Define player flows, onboarding, navigation, or back and cancel behavior | `gamedev-ux-designer` |
+| Design screen layout, typography, icons, spacing, visual states, or the UMG handoff | `gamedev-ui-designer` |
+| Decide what the HUD shows, when it appears, and what takes priority | `gamedev-hud-engineer` |
+| Review subtitles, text scale, color independence, remapping, focus barriers, or flashing effects | `gamedev-accessibility-specialist` |
+| Implement widgets, bindings, widget lifecycle, or focus in UMG, Slate, Common UI, or MVVM | `ue-ui-umg-slate` |
+| Change Enhanced Input actions, mapping contexts, triggers, or modifiers | `ue-input-system` |
 
-Read the mechanic's design and its playtest card when it affects the task. [Open-item index](../Docs/OpenItems/Index.md)
-
-Use the current platform, inputs, and display targets when setting layout and acceptance criteria. [Art direction](../Arts/README.md)
-
-For an Expedition Board flow change, use `gamedev-ux-designer`. Add `gamedev-ui-designer` if the card layout changes. For widget or input changes, use `ue-ui-umg-slate` and add `ue-input-system` when changing input actions or mapping contexts. In Play In Editor (PIE), check initial and restored focus, Esc, WASD, the running Camp world, and draft behavior against [GS-019](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md).
+Use the project's target displays, input devices, and art direction. For the Expedition Board, check focus, Esc, movement, and draft selection in PIE. [Art direction](../Arts/README.md) · [Camp interaction playtest](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
 
 ## Audio design and authoring
 
-| Use this skill | When |
+| Task | Skill |
 | --- | --- |
-| `gamedev-audio-designer` | Specify what a sound, music layer, or mix must communicate. Use for cue timing, variants, priorities, and how to judge the sound in play. |
-| `ue5-audio-builder` | Plan an audio system that joins gameplay events, sound assets, and mix routing across multiple sounds or systems. Use for shared combat and ambience, music states, or grouped volume controls. |
-| `ue5-metasound-dsp` | Specify or author the graph for a procedural sound or sample-based MetaSound. Use for signal flow, graph inputs, node selection, and one-shot or loop behavior. |
-| `ue5-blueprint-audio` | Wire existing gameplay events to playback, fades, or named sound parameters in a Blueprint. Use when changing an audio presenter or inspecting its Blueprint wiring. |
+| Define what a cue, music layer, or mix communicates and how it should sound in play | `gamedev-audio-designer` |
+| Plan shared events, assets, and mix routes across sounds or audio systems | `ue5-audio-builder` |
+| Specify or author a MetaSound graph, including signal flow, inputs, and one-shot or loop behavior | `ue5-metasound-dsp` |
+| Wire Blueprint events to playback, fades, or named sound parameters | `ue5-blueprint-audio` |
+| Implement or debug Unreal playback, spatialization, attenuation, concurrency, or mix routing | `ue-audio-system` |
 
-For a procedural enemy warning, use `gamedev-audio-designer` when deciding what the player must hear. Use `ue5-metasound-dsp` when specifying or building the graph. For a new mix shared by combat and ambient sounds, use `ue5-audio-builder` for the integration plan and `ue-audio-system` for Unreal playback, routing, spatialization, and concurrency. Use the [combat feedback checks](../Docs/OpenItems/GS-028-EnemyAttackFeedbackPlaytest.md) when the sound affects attack readability.
+Use native Unreal audio. For a warning cue, check that the sound is audible in context and the visual warning still reads with sound muted. Record which sounds were auditioned. [Attack readability playtest](../Docs/OpenItems/GS-028-EnemyAttackFeedbackPlaytest.md)
 
-Use native Unreal audio for the current project. For live Widget Blueprint or audio asset work, discover the exact operation through the [Epic Unreal MCP guide](UnrealMCP.md). Check the installed UE 5.9 API and available tools before using any method or graph node from an example. Record what was created and auditioned, and what remains a proposal.
+## Visual effects and materials
+
+| Task | Skill |
+| --- | --- |
+| Design the shape, color, timing, and motion of an in-world effect | `rng-vfx` |
+| Author a reactive material graph for dissolve, emissive pulses, scrolling UVs, or vertex displacement | `ue-material-graph-effects` |
+| Create a shared master material with reusable controls, packed masks, or shader switches | `ue-master-material-authoring` |
+| Author Niagara sprites, flipbooks, mesh particles, ribbon trails, or renderer bindings | `ue-niagara-renderers-and-materials` |
+| Compose timed Niagara phases for warnings, impacts, portals, or projectiles | `ue-niagara-sequenced-effects` |
+| Add custom Niagara behavior such as Scratch Pad logic, attribute reads, or secondary particle events | `ue-niagara-custom-modules` |
+| Sample a mesh or animated pose to detach or reassemble particles along a dissolve front | `ue-niagara-mesh-disintegration` |
+| Spawn or reset Niagara systems, set parameters, or pass gameplay data | `ue-niagara-effects` |
+| Drive material instances, post-process settings, scene captures, or render targets from C++ | `ue-materials-rendering` |
+| Configure light components, shadows, Lumen lighting and reflections, fog, or scene exposure | `ue-lighting-and-lumen` |
+
+Use the mechanic's gameplay area and timing. Check effects from the expedition camera under the base Torch and during overlapping effects. Check representative instances when changing a master material. [Visual direction](../Docs/GameDesign/VisualDirection.md) · [Attack readability playtest](../Docs/OpenItems/GS-028-EnemyAttackFeedbackPlaytest.md)
+
+### Lighting and shadows
+
+Use `ue-lighting-and-lumen` for these project lighting tasks. Use `rng-vfx` when designing flame, spark, or smoke effects.
+
+| Area | What to check |
+| --- | --- |
+| Torch | Compare intensity, falloff, color, and shadows for the base and upgraded Torch on the same route. Check passages, cover, and attack warnings at the edge of the light. |
+| Campfire and small hearths | Check warm light, falloff, and shadows as a hearth fades or the Campfire is upgraded. Check the protection boundary against the mechanic. |
+| Abyss rooms | Check for light leaks and exposure jumps at doorways. Use the base Torch and expedition camera to check that the room feels enclosed and routes and threats remain readable. |
+
+[Torch and campfire playtest](../Docs/OpenItems/GS-026-TorchAndCampfires.md) · [Abyss room design](../Docs/GameDesign/Mechanics/Expeditions/AbyssRoomDesign.md)
 
 ## Unreal Engine implementation
 
-- Use the [current architecture](../Docs/Technical/Architecture.md) when a skill asks for project context. Reuse it if already read. When `ue-project-context` refreshes project facts, update that architecture file.
-- Check the installed engine headers, enabled plugins, and live editor schemas as applicable when using reference skills written for earlier engine versions.
+### Project structure and C++
 
-## Quod Soler skills
-
-| Unreal task | Skill |
+| Task | Skill |
 | --- | --- |
-| Define reflected C++ types, manage UObject references, or use UE containers and delegates | `ue-cpp-foundations` |
+| Refresh engine, module, or plugin facts in the current architecture | `ue-project-context` |
+| Design module boundaries, dependencies, or public APIs | `ue5-architecture` |
+| Change modules, targets, or plugin descriptors, or resolve build and linker errors | `ue-module-build-system` |
+| Define reflected types, manage UObject references, or use UE containers and delegates | `ue-cpp-foundations` |
+| Author Blueprint graphs, class defaults, inherited components, Construction Scripts, or instance overrides | `ue-blueprint-fundamentals` |
+| Expose C++ APIs to Blueprint or call Blueprint events from C++ | `ue-blueprint-cpp-interop` |
+| Run tasks off the game thread, schedule timers, or use tickers | `ue-async-threading` |
+
+### Gameplay and world
+
+| Task | Skill |
+| --- | --- |
 | Set up actor or component lifecycle, attachment, spawning, or ticking | `ue-actor-component-architecture` |
-| Change modules, targets, dependencies, or plugin descriptors, or diagnose build and linker errors | `ue-module-build-system` |
-| Scan or refresh the recorded engine version, modules, plugins, and other project facts | `ue-project-context` |
-| Work on GameMode, GameState, controllers, possession, spawning, or match flow | `ue-gameplay-framework` |
-| Bind Enhanced Input actions, mapping contexts, triggers, or modifiers | `ue-input-system` |
-| Change jumping, crouching, floor checks, movement modes, or prediction in CharacterMovementComponent | `ue-character-movement` |
-| Work on AnimInstance, montages, blend spaces, animation state machines, or notifies | `ue-animation-system` |
+| Change GameMode, GameState, controllers, possession, travel, or match flow | `ue-gameplay-framework` |
+| Implement gameplay cameras, spring arms, view-target blends, or camera shakes | `ue-gameplay-cameras` |
+| Change Character Movement modes, floor checks, jumping, crouching, or prediction | `ue-character-movement` |
+| Implement Mover movement modes, layered moves, or rollback | `ue-mover` |
+| Work on animation instances, montages, blend spaces, state machines, or notifies | `ue-animation-system` |
 | Implement GAS abilities, effects, attributes, or cues | `ue-gameplay-abilities` |
-| Build or activate Game Feature plugins and their gameplay extensions | `ue-game-features` |
-| Set up RPCs, property replication, relevancy, dormancy, or Iris | `ue-networking-replication` |
-| Define or load Data Assets, Data Tables, curves, or soft asset references | `ue-data-assets-tables` |
-| Save or load player progress, manage slots, or version serialized data | `ue-serialization-savegames` |
-| Configure collision channels, traces, sweeps, overlaps, or Chaos rigid bodies | `ue-physics-collision` |
-| Load or unload maps, level instances, or World Partition Data Layers | `ue-world-level-streaming` |
+| Define Gameplay Tags, query them, or wire gameplay messages | `ue-gameplay-tags-messaging` |
+| Build or activate Game Feature plugins and their extensions | `ue-game-features` |
+| Implement RPCs, replication, relevancy, dormancy, or Iris | `ue-networking-replication` |
+| Define or load Data Assets, Data Tables, curves, or soft references | `ue-data-assets-tables` |
+| Save or load progress, manage slots, or version saved data | `ue-serialization-savegames` |
+| Configure collision, traces, sweeps, overlaps, or Chaos rigid bodies | `ue-physics-collision` |
+| Stream maps, level instances, or World Partition Data Layers | `ue-world-level-streaming` |
 | Generate content with PCG, runtime meshes, or seeded placement | `ue-procedural-generation` |
 | Implement AI controllers, Behavior Trees, perception, NavMesh, EQS, or Smart Objects | `ue-ai-navigation` |
 | Implement StateTree tasks, conditions, transitions, or events | `ue-state-trees` |
 | Build Mass Entity processors, queries, fragments, or crowd spawning | `ue-mass-entity` |
-| Implement or fix UMG, Slate, Common UI, or MVVM widgets, their data, lifecycle, and focus | `ue-ui-umg-slate` |
-| Control material instances, post-processing, scene captures, or render targets from C++ | `ue-materials-rendering` |
-| Spawn Niagara systems, set effect parameters, or pass data to Niagara from gameplay | `ue-niagara-effects` |
-| Implement or debug native playback, attenuation, spatialization, concurrency, and mix routing | `ue-audio-system` |
-| Play or bind Level Sequences, set up cinematic shots, or render them | `ue-sequencer-cinematics` |
-| Extend the editor with detail panels, menus, modes, or utility widgets | `ue-editor-tools` |
-| Write UE tests, add logs or debug drawing, or capture profiling data | `ue-testing-debugging` |
-| Run work off the game thread, dispatch results back, or schedule timers and tickers | `ue-async-threading` |
+| Work on Level Sequences, cinematic shots, or cinematic rendering | `ue-sequencer-cinematics` |
 
-Source for this section. [Quod Soler skill catalog](https://github.com/quodsoler/unreal-engine-skills/tree/main#available-skills)
+For subsystem scope, initialization, and teardown, use `ue-cpp-foundations`. Follow the current ownership of campaign and expedition state. [Save architecture](../Docs/Technical/SaveSystem/Architecture.md)
 
-## Other installed Unreal skills
+### Content assets
 
-| Unreal task | Skill |
+| Task | Skill |
 | --- | --- |
-| Expose C++ APIs to Blueprint or call Blueprint events from C++ | `ue-blueprint-cpp-interop` |
-| Build gameplay cameras, spring arms, view-target blends, or camera shakes | `ue-gameplay-cameras` |
-| Define or query Gameplay Tags or wire gameplay messages | `ue-gameplay-tags-messaging` |
-| Work on movement modes, layered moves, or rollback with the Mover plugin | `ue-mover` |
-| Design module boundaries, dependency direction, or Public/Private APIs | `ue5-architecture` |
-| Reproduce a project issue, check assets or logs, or narrow a regression | `ue5-debug-validation` |
-| Check PIE performance, packaging configuration, or release readiness | `ue5-performance-packaging` |
-| Inspect or change the open GirlSavior editor through MCP, including editor Python | `unreal-engine-skills-for-codex:unreal-mcp` with the project-specific [Unreal MCP guide](UnrealMCP.md) and the live tool schemas. |
-| Create or edit an Agent Skill registered with Unreal's MCP server | `unreal-engine-skills-for-codex:unreal-skill` |
+| Import or reimport external meshes, textures, or audio and diagnose source or importer settings | `ue-importing-content` |
+| Set up or diagnose existing mesh assets and components, slots, sockets, LODs, or mesh collision geometry | `ue-meshes-static-and-skeletal` |
 
-## Project skill sources
+Follow the project layout and naming rules when placing new assets. [Project layout](ProjectLayout.md)
 
-GirlSavior's design and audio authoring skills live in `.agents/skills/`. Each copy includes its upstream MIT notice.
+### Editor, testing, and packaging
 
-- The five `gamedev-*` design skills adapt [bindaksu/gamedev-skills at 1ec60d3](https://github.com/bindaksu/gamedev-skills/tree/1ec60d3ba6585021c8d16a5c6db77c8c14425d9e/skills).
-- The three `ue5-*` audio authoring skills adapt the licensed source of [koshimazaki/ue-audio-skills](https://github.com/koshimazaki/ue-audio-skills#maintaining). [UE-AUDIO-MCP source at 898aca6](https://github.com/koshimazaki/UE-AUDIO-MCP/tree/898aca64be83f7aa2183c5ca863c5be52c43baed/.claude/skills)
-- The installed technical skills `ue-ui-umg-slate` and `ue-audio-system` come from [Quod Soler](https://github.com/quodsoler/unreal-engine-skills/tree/main/skills).
+| Task | Skill |
+| --- | --- |
+| Inspect or edit live Unreal assets, use editor Python, or run editor tools | `unreal-engine-skills-for-codex:unreal-mcp` |
+| Create or edit an Agent Skill registered with Unreal MCP | `unreal-engine-skills-for-codex:unreal-skill` |
+| Extend the editor with detail panels, menus, modes, or widgets | `ue-editor-tools` |
+| Reproduce an issue and narrow its cause using logs or asset state | `ue5-debug-validation` |
+| Write or debug tests, add logs or debug drawing, or instrument a profile | `ue-testing-debugging` |
+| Run existing Unreal Automation tests from the command line and verify the report and log | `ue-run-tests` |
+| Script a live PIE check of the game world, visible widgets, focus, input, or captures | `ue-pie-python` |
+| Audit content for large assets, redirectors, or potentially unused packages | `ue-content-audit` |
+| Check PIE performance or packaging and release readiness | `ue5-performance-packaging` |
+
+For live editor work, discover the exact operation in the current tool catalog. For visual changes, verify the result from the gameplay camera in PIE. [Epic Unreal MCP guide](UnrealMCP.md)
+
+## Skill sources
+
+- Project-local `.agents/skills/` contains five game design skills and three audio authoring skills with MIT notices. [Game design source](https://github.com/bindaksu/gamedev-skills/tree/1ec60d3ba6585021c8d16a5c6db77c8c14425d9e/skills) · [Audio source](https://github.com/koshimazaki/UE-AUDIO-MCP/tree/898aca64be83f7aa2183c5ca863c5be52c43baed/.claude/skills)
+- User Codex skills include technical skills from Quod Soler and Kevin Buckley, and `rng-vfx`. [Quod Soler](https://github.com/quodsoler/unreal-engine-skills/tree/main#available-skills) · [Kevin Buckley](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core) · [RNG-VFX](https://github.com/MRRengi/rng-vfx/tree/0a76ccf6e853e69d36f7ff29a94bfac5a7ea4631/skills/rng-vfx)
