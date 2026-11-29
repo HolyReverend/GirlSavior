@@ -35,14 +35,19 @@ void AGirlSaviorExpeditionInteractionPoint::SetPickupMesh(UStaticMesh* Mesh)
 
 void AGirlSaviorExpeditionInteractionPoint::HideCollectedPickup()
 {
-    VisualMesh->SetVisibility(false, true);
+    SetPickupCollected(true);
+}
+
+void AGirlSaviorExpeditionInteractionPoint::SetPickupCollected(bool bCollected)
+{
+    VisualMesh->SetVisibility(!bCollected, true);
 }
 
 bool AGirlSaviorExpeditionInteractionPoint::IsPawnInReach(const APawn& Pawn) const
 {
     constexpr double MaxInteractionDistanceCm = 200.0;
     const FVector PawnCenter = Pawn.GetActorLocation();
-    const FVector Anchor = GetActorLocation();
+    const FVector Anchor = GetInteractionTraceAnchor();
     auto* PawnCollision = Cast<UPrimitiveComponent>(Pawn.GetRootComponent());
     if (Pawn.GetWorld() != GetWorld() || !PawnCollision || !PawnCollision->IsQueryCollisionEnabled()
         || !InteractionVolume->IsQueryCollisionEnabled()

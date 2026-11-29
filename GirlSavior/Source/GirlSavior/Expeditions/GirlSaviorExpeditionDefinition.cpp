@@ -3,6 +3,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Misc/PackageName.h"
 #include "Support/GirlSaviorSupportValidation.h"
 
@@ -108,6 +109,10 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     {
         return Reject(TEXT("Rooms"), LOCTEXT("MissingCombat", "Place a mandatory combat step before the reward room."));
     }
+    if (CombatLootProfile && !CombatLootProfile->ValidateProfile(OutError))
+    {
+        return false;
+    }
     OutError = FText::GetEmpty();
     return true;
 }
@@ -124,6 +129,7 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
     Spec.DestinationMap = DestinationMap;
     Spec.RewardWeaponId = RewardWeaponId;
     Spec.Rooms = Rooms;
+    Spec.CombatLootProfile = CombatLootProfile;
     return Spec;
 }
 

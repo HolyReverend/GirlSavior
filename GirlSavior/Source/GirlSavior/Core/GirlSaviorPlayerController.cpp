@@ -23,6 +23,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorInput, Log, All);
 namespace
 {
 	constexpr int32 WeaponSlotCount = 3;
+	const FName ExpeditionBagMappingName(TEXT("Expedition.ShowBag"));
 }
 
 AGirlSaviorPlayerController::AGirlSaviorPlayerController()
@@ -105,9 +106,26 @@ bool AGirlSaviorPlayerController::RegisterExpeditionInteractionInput(AGirlSavior
 	InteractionRoute = &Route;
 	ExpeditionInteractionBindingHandle = EnhancedInput->BindAction(ExpeditionInteractionAction, ETriggerEvent::Started,
 		this, &ThisClass::InteractWithExpedition).GetHandle();
+	if (ExpeditionBagAction && ExpeditionBagAction != ExpeditionInteractionAction
+		&& ExpeditionBagAction->ValueType == EInputActionValueType::Boolean
+		&& ExpeditionInteractionMappingContext->GetMappings().ContainsByPredicate([this](const FEnhancedActionKeyMapping& Mapping)
+		{
+			return Mapping.Action == ExpeditionBagAction && Mapping.GetMappingName() == ExpeditionBagMappingName;
+		}))
+	{
+		ExpeditionBagBindingHandles.Add(EnhancedInput->BindAction(ExpeditionBagAction, ETriggerEvent::Started,
+			this, &ThisClass::StartExpeditionBagHold).GetHandle());
+		for (const ETriggerEvent CloseEvent : { ETriggerEvent::Completed, ETriggerEvent::Canceled })
+		{
+			ExpeditionBagBindingHandles.Add(EnhancedInput->BindAction(ExpeditionBagAction, CloseEvent,
+				this, &ThisClass::CancelExpeditionBagInput).GetHandle());
+		}
+		Subsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::RefreshExpeditionBagKeys);
+	}
 	FModifyContextOptions Options;
 	Options.bIgnoreAllPressedKeysUntilRelease = true;
 	Subsystem->AddMappingContext(ExpeditionInteractionMappingContext, 1, Options);
+	RefreshExpeditionBagKeys();
 	return true;
 }
 
@@ -118,14 +136,22 @@ void AGirlSaviorPlayerController::RemoveExpeditionInteractionInput()
 		if (auto* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent))
 		{
 			EnhancedInput->RemoveBindingByHandle(ExpeditionInteractionBindingHandle.GetValue());
+			for (const uint32 Handle : ExpeditionBagBindingHandles)
+			{
+				EnhancedInput->RemoveBindingByHandle(Handle);
+			}
 		}
 		if (auto* Subsystem = RegisteredInputSubsystem.Get())
 		{
+			Subsystem->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &ThisClass::RefreshExpeditionBagKeys);
 			Subsystem->RemoveMappingContext(ExpeditionInteractionMappingContext);
 		}
 		ExpeditionInteractionBindingHandle.Reset();
 	}
 	InteractionRoute.Reset();
+	ExpeditionBagBindingHandles.Reset();
+	CancelExpeditionBagInput();
+	RefreshExpeditionBagKeys();
 }
 
 void AGirlSaviorPlayerController::InteractWithExpedition()
@@ -135,6 +161,53 @@ void AGirlSaviorPlayerController::InteractWithExpedition()
 	{
 		FText Error;
 		Route->TryInteract(*Hero, Error);
+	}
+}
+
+bool AGirlSaviorPlayerController::CanOpenExpeditionBag() const
+{
+	const auto* Hero = Cast<AGirlSaviorCharacter>(GetPawn());
+	const auto* Route = InteractionRoute.Get();
+	return Hero && Route && CanUseGameplayInput() && Route->CanOpenLootBag(*Hero);
+}
+
+void AGirlSaviorPlayerController::StartExpeditionBagHold()
+{
+	const bool bWasPressed = bExpeditionBagPressPending;
+	bExpeditionBagPressPending = false;
+	if (bWasPressed && !bExpeditionBagHeld && CanOpenExpeditionBag())
+	{
+		bExpeditionBagHeld = true;
+		OnExpeditionBagInputChanged.Broadcast();
+	}
+}
+
+void AGirlSaviorPlayerController::CancelExpeditionBagInput()
+{
+	bExpeditionBagPressPending = false;
+	if (bExpeditionBagHeld)
+	{
+		bExpeditionBagHeld = false;
+		OnExpeditionBagInputChanged.Broadcast();
+	}
+}
+
+FText AGirlSaviorPlayerController::GetExpeditionBagKeyText() const
+{
+	return ExpeditionBagKeys.IsEmpty() ? FText::GetEmpty() : ExpeditionBagKeys[0].GetDisplayName();
+}
+
+void AGirlSaviorPlayerController::RefreshExpeditionBagKeys()
+{
+	const auto* Subsystem = RegisteredInputSubsystem.Get();
+	TArray<FKey> ActiveKeys = Subsystem && !ExpeditionBagBindingHandles.IsEmpty()
+		? Subsystem->QueryKeysMappedToAction(ExpeditionBagAction) : TArray<FKey>();
+	if (ActiveKeys != ExpeditionBagKeys)
+	{
+		ExpeditionBagKeys = MoveTemp(ActiveKeys);
+		bExpeditionBagPressPending = false;
+		bExpeditionBagHeld = false;
+		OnExpeditionBagInputChanged.Broadcast();
 	}
 }
 
@@ -275,6 +348,7 @@ void AGirlSaviorPlayerController::SetGameplayInputAvailable(bool bAvailable)
 	bGameplayInputAvailable = bAvailable;
 	if (!bAvailable)
 	{
+		CancelExpeditionBagInput();
 		ClearMovementAndAim();
 		CancelCombatInput();
 	}
@@ -283,6 +357,7 @@ void AGirlSaviorPlayerController::SetGameplayInputAvailable(bool bAvailable)
 void AGirlSaviorPlayerController::FlushPressedKeys()
 {
 	Super::FlushPressedKeys();
+	CancelExpeditionBagInput();
 	CancelCombatInput();
 	ClearMovementAndAim();
 }
@@ -314,6 +389,11 @@ void AGirlSaviorPlayerController::ClearMovementAndAim()
 void AGirlSaviorPlayerController::PostProcessInput(float DeltaTime, bool bGamePaused)
 {
 	Super::PostProcessInput(DeltaTime, bGamePaused);
+	bExpeditionBagPressPending = false;
+	if (bExpeditionBagHeld && (bGamePaused || !CanOpenExpeditionBag()))
+	{
+		CancelExpeditionBagInput();
+	}
 	const bool bTryDash = bDashRequested;
 	bDashRequested = false;
 	ClearMovementIntent();
@@ -376,6 +456,18 @@ bool AGirlSaviorPlayerController::CanAcceptFirePress(const FInputKeyEventArgs& P
 
 bool AGirlSaviorPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (ExpeditionBagKeys.Contains(Params.Key.GetVirtualKey()))
+	{
+		if (Params.Event == IE_Released)
+		{
+			CancelExpeditionBagInput();
+		}
+		else if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick)
+		{
+			// Enhanced Input can restart an action after a focus flush while the physical key is still down.
+			bExpeditionBagPressPending = CanOpenExpeditionBag();
+		}
+	}
 	// Read readiness on the physical press. Repeats or presses during cooldown never queue.
 	if (Params.Key == EKeys::LeftShift && Params.Event == IE_Pressed
 		&& IsDashAllowed() && CanUseGameplayInput() && !IsMoveInputIgnored() && !IsInSafeArea())
@@ -425,6 +517,7 @@ bool AGirlSaviorPlayerController::SetPause(bool bPause, FCanUnpause CanUnpauseDe
 	const bool bSucceeded = Super::SetPause(bPause, CanUnpauseDelegate);
 	if (bSucceeded && bPause)
 	{
+		CancelExpeditionBagInput();
 		CancelCombatInput();
 	}
 	return bSucceeded;

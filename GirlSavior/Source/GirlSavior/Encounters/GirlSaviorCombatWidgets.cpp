@@ -14,6 +14,8 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Encounters/GirlSaviorExpeditionBagWidget.h"
+#include "Encounters/GirlSaviorLootFeedWidget.h"
 #include "Engine/Texture2D.h"
 #include "Styling/CoreStyle.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -126,8 +128,10 @@ TSharedRef<SWidget> UGirlSaviorCombatVitalsWidget::RebuildWidget()
 
 void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)
 {
+    auto* ExpeditionColumn = WidgetTree->ConstructWidget<UVerticalBox>();
+    PlacePanel(Root, ExpeditionColumn, FVector2D(1, 0), FVector2D(1, 0))->SetPosition(FVector2D(-18, 16));
     ExpeditionPanel = MakePanel(*WidgetTree, FMargin(14, 10));
-    PlacePanel(Root, ExpeditionPanel.Get(), FVector2D(1, 0), FVector2D(1, 0))->SetPosition(FVector2D(-18, 16));
+    ExpeditionColumn->AddChildToVerticalBox(ExpeditionPanel.Get());
     auto* Width = WidgetTree->ConstructWidget<USizeBox>();
     Width->SetWidthOverride(282.f);
     ExpeditionPanel->AddChild(Width);
@@ -142,6 +146,14 @@ void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)
         Column->AddChildToVerticalBox(Line)->SetPadding(FMargin(0, 2));
     }
     SetExpeditionReadout(FText::GetEmpty(), FText::GetEmpty(), FText::GetEmpty());
+
+    LootFeedWidget = CreateWidget<UGirlSaviorLootFeedWidget>(this,
+        LootFeedWidgetClass ? LootFeedWidgetClass.Get() : UGirlSaviorLootFeedWidget::StaticClass());
+    if (LootFeedWidget)
+    {
+        LootFeedWidget->SetVisibility(ESlateVisibility::Collapsed);
+        ExpeditionColumn->AddChildToVerticalBox(LootFeedWidget.Get())->SetPadding(FMargin(0, 3, 0, 0));
+    }
 }
 
 void UGirlSaviorCombatVitalsWidget::SetExpeditionReadout(const FText& Objective, const FText& Prompt, const FText& Status)
@@ -159,8 +171,18 @@ void UGirlSaviorCombatVitalsWidget::SetExpeditionReadout(const FText& Objective,
 
 void UGirlSaviorCombatVitalsWidget::BuildWeaponStrip(UCanvasPanel& Root)
 {
+    auto* Stack = WidgetTree->ConstructWidget<UVerticalBox>();
+    PlacePanel(Root, Stack, FVector2D(0, 1), FVector2D(0, 1))->SetPosition(FVector2D(18, -16));
+    const auto* ConfiguredBagClass = ExpeditionBagWidgetClass.Get();
+    ExpeditionBagWidget = CreateWidget<UGirlSaviorExpeditionBagWidget>(this,
+        ConfiguredBagClass ? ExpeditionBagWidgetClass.Get() : UGirlSaviorExpeditionBagWidget::StaticClass());
+    if (ExpeditionBagWidget)
+    {
+        ExpeditionBagWidget->SetVisibility(ESlateVisibility::Collapsed);
+        Stack->AddChildToVerticalBox(ExpeditionBagWidget)->SetPadding(FMargin(0, 0, 0, 8));
+    }
     WeaponStrip = WidgetTree->ConstructWidget<UHorizontalBox>();
-    PlacePanel(Root, WeaponStrip.Get(), FVector2D(0, 1), FVector2D(0, 1))->SetPosition(FVector2D(18, -16));
+    Stack->AddChildToVerticalBox(WeaponStrip.Get());
     for (int32 Index = 0; Index < FGirlSaviorWeaponLoadout::SlotCount; ++Index)
     {
         auto* Frame = MakePanel(*WidgetTree, FMargin(2));

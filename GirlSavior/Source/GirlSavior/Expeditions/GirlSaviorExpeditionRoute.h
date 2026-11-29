@@ -10,7 +10,10 @@ class AGirlSaviorCombatDoor;
 class AGirlSaviorCombatEncounter;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
+class AGirlSaviorLootCache;
+class UGirlSaviorExpeditionLootComponent;
 struct FGirlSaviorExpeditionSpec;
+struct FGirlSaviorRunLootInit;
 struct FGirlSaviorWeaponRow;
 
 enum class EGirlSaviorExpeditionWeaponOutcome : uint8
@@ -26,6 +29,7 @@ struct FGirlSaviorExpeditionOutcome
     bool bObjectiveCompleted = false;
     EGirlSaviorExpeditionWeaponOutcome WeaponStatus = EGirlSaviorExpeditionWeaponOutcome::None;
     FText WeaponName;
+    int64 CreditedResourceUnits = 0;
 };
 
 struct FGirlSaviorExpeditionInteractionView
@@ -55,20 +59,28 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionInteractionPoint> FinalExtraction;
 
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
+    TArray<TObjectPtr<AGirlSaviorLootCache>> LootCaches;
+
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
-        const FGirlSaviorWeaponRow& RewardRow, FText& OutError);
+        const FGirlSaviorWeaponRow& RewardRow, bool bInResourceReplay, FText& OutError);
+    void PopulateLootSources(FGirlSaviorRunLootInit& Init) const;
+    void BindLoot(UGirlSaviorExpeditionLootComponent& InLoot);
+    void RefreshLootPresentation();
     AGirlSaviorCombatRoom* GetEntryRoom() const { return EntryRoom.Get(); }
     bool IsRequiredEnemy(const AGirlSaviorEnemyCharacter& Enemy) const;
     void NotifyRequiredEnemyKilled(const AGirlSaviorEnemyCharacter& Enemy);
 
     FGirlSaviorExpeditionInteractionView GetInteractionView(const AGirlSaviorCharacter& Hero) const;
+    bool CanOpenLootBag(const AGirlSaviorCharacter& Hero) const;
     bool TryInteract(AGirlSaviorCharacter& Hero, FText& OutError);
 
     bool TakeReadyExtractionRequest(const AGirlSaviorCharacter& Hero, EGirlSaviorExpeditionInteractionKind& OutKind);
-    FName GetPendingWeaponId() const { return PendingWeaponId; }
-    void CompleteExtraction(EGirlSaviorExpeditionInteractionKind Kind);
+    FName GetPendingWeaponId() const;
+    bool IsResourceReplay() const { return bResourceReplay; }
+    void CompleteExtraction(EGirlSaviorExpeditionInteractionKind Kind, int64 CreditedResourceUnits);
     void RecordExtractionFailure();
-    void RecordDefeat();
+    void RecordDefeat(int64 CreditedResourceUnits = 0);
     const FGirlSaviorExpeditionOutcome& GetOutcome() const { return Outcome; }
 
 private:
@@ -89,18 +101,23 @@ private:
 
     bool CanHeroInteract(const AGirlSaviorCharacter& Hero) const;
     bool AreProgressionGatesOpen() const;
+    bool IsObjectiveComplete() const;
     bool IsPointAvailable(const AGirlSaviorExpeditionInteractionPoint& Point) const;
-    const AGirlSaviorExpeditionInteractionPoint* FindNearestAvailablePoint(const AGirlSaviorCharacter& Hero) const;
+    bool ValidateLootPoints(const FGirlSaviorExpeditionSpec& Spec, TConstArrayView<AGirlSaviorCombatRoom*> Rooms,
+        const FBox& SafeBox, TArray<FBox> InteractionBoxes, FText& OutError) const;
+    AGirlSaviorExpeditionInteractionPoint* FindNearestAvailablePoint(const AGirlSaviorCharacter& Hero) const;
 
     TWeakObjectPtr<AGirlSaviorCombatEncounter> Encounter;
+    TWeakObjectPtr<UGirlSaviorExpeditionLootComponent> Loot;
     TWeakObjectPtr<AGirlSaviorCombatRoom> EntryRoom;
     TArray<FProgressionGate> ProgressionGates;
     TMap<TWeakObjectPtr<const AGirlSaviorEnemyCharacter>, int32> GateIndexByRequiredEnemy;
     FName RewardWeaponId;
     FText RewardWeaponName;
-    FName PendingWeaponId;
+    FName LegacyPendingWeaponId;
     TOptional<FExtractionRequest> ExtractionRequest;
     FText InteractionStatus;
     FGirlSaviorExpeditionOutcome Outcome;
+    bool bResourceReplay = false;
     bool bOutcomeFinalized = false;
 };

@@ -42,7 +42,8 @@ public:
     EGirlSaviorCampaignCommitResult TryCommitExtractedWeapon(UWorld& World, FGuid RunId, FName WeaponId,
         FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitWeaponSearchResult(UWorld& World, FGuid RunId,
-        EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId, FText& OutError);
+        EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId,
+        const TMap<FName, int32>& ResourceCredits, FText& OutError);
     bool EnterRecovery(UWorld& World, FGuid RunId, const FText& Error);
     bool CanReturn(const UWorld& World) const;
     bool RequestReturn(UWorld& World, FText& OutError);

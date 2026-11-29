@@ -86,10 +86,10 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
     RewardRow.DisplayName = FText::FromString(TEXT("Shotgun"));
     FText Error;
     Reward->Neighbors.Reset();
-    TestFalse(TEXT("A missing reciprocal link refuses binding"), Route->BindRoute(*Encounter, Spec, RewardRow, Error));
+    TestFalse(TEXT("A missing reciprocal link refuses binding"), Route->BindRoute(*Encounter, Spec, RewardRow, false, Error));
     TestTrue(TEXT("The missing link diagnostic identifies the room to repair"), Error.ToString().Contains(Fight->RoomId.ToString()));
     Reward->Neighbors = {{Fight, Gate}};
-    if (!TestTrue(TEXT("Reordered authored rooms bind through stable IDs"), Route->BindRoute(*Encounter, Spec, RewardRow, Error)))
+    if (!TestTrue(TEXT("Reordered authored rooms bind through stable IDs"), Route->BindRoute(*Encounter, Spec, RewardRow, false, Error)))
     {
         AddError(Error.ToString());
         return false;

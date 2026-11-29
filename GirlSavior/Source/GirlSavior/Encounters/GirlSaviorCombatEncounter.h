@@ -18,7 +18,9 @@ class AGirlSaviorExpeditionRoute;
 class AGirlSaviorSafeArea;
 class AGirlSaviorTestProjectile;
 class UBoxComponent;
+class UDataTable;
 class UGirlSaviorDamageReceiverComponent;
+class UGirlSaviorExpeditionLootComponent;
 class UGirlSaviorExpeditionSessionSubsystem;
 class UGirlSaviorFireComponent;
 class UGirlSaviorSupportRun;
@@ -41,6 +43,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGirlSaviorCombatantEvent, AGirlSavi
 DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorEncounterHeroChanged, AGirlSaviorCharacter*);
 DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorEncounterStateChanged, EGirlSaviorRunState);
 DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorCombatProjectileRegistered, AGirlSaviorTestProjectile&);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FGirlSaviorEnemyKillCredited, FName, EGirlSaviorEnemyRole,
+    const FGirlSaviorDamageResult&);
 
 UCLASS()
 class GIRLSAVIOR_API AGirlSaviorCombatEncounter : public AActor
@@ -90,6 +94,7 @@ public:
     FGirlSaviorEncounterHeroChanged OnHeroChanged;
     FGirlSaviorEncounterStateChanged OnRunStateChanged;
     FGirlSaviorCombatProjectileRegistered OnProjectileRegistered;
+    FGirlSaviorEnemyKillCredited OnEnemyKillCredited;
 
     UFUNCTION(BlueprintPure, Category = "Combat")
     EGirlSaviorRunState GetRunState() const { return RunState; }
@@ -132,6 +137,9 @@ public:
     bool CanRetry() const;
     FGuid GetCampRunId() const { return CampRunId; }
     AGirlSaviorExpeditionRoute* GetBoundExpeditionRoute() const;
+    const UGirlSaviorExpeditionLootComponent& GetExpeditionLoot() const { return *ExpeditionLoot; }
+    UGirlSaviorExpeditionLootComponent& GetExpeditionLoot() { return *ExpeditionLoot; }
+    const UDataTable* GetExpeditionLootWeaponTable() const { return ExpeditionLootWeaponTable; }
     const FText& GetRecoveryMessage() const { return RecoveryMessage; }
     const FText& GetExtractionSaveMessage() const { return ExtractionSaveMessage; }
     bool RetryExtractionSave(FText& OutError);
@@ -158,7 +166,7 @@ public:
     bool TransferDangerousAttack(int64 AttackId, const UObject& Holder, UObject& NewHolder);
     void ReleaseDangerousAttack(int64 AttackId, const UObject& Holder);
     void UnregisterEnemy(AGirlSaviorEnemyCharacter* Enemy);
-    void NotifyEnemyKilled(AGirlSaviorEnemyCharacter& Enemy);
+    void NotifyEnemyKilled(AGirlSaviorEnemyCharacter& Enemy, const FGirlSaviorDamageResult& Result);
     bool RegisterProjectile(AGirlSaviorTestProjectile* Projectile);
     void UnregisterProjectile(AGirlSaviorTestProjectile* Projectile);
 
@@ -168,17 +176,20 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FGirlSaviorWeaponExpeditionRouteTest;
+    friend class FGirlSaviorExpeditionLootKillCreditTest;
 #endif
 
     struct FEnemyRecord
     {
         EGirlSaviorEnemyRole Role = EGirlSaviorEnemyRole::Pursuer;
         TWeakObjectPtr<AGirlSaviorCombatRoom> Room;
+        FName LootRoomId;
         int32 ConsecutivePathFailures = 0;
         bool bFixture = false;
         bool bRetain = false;
         bool bPublished = false;
         bool bReportedVisible = false;
+        bool bDeathProcessed = false;
         int64 GroupId = 0;
     };
 
@@ -219,7 +230,8 @@ private:
     void ReleaseExtractionPause();
     void CloseRun(EGirlSaviorRunState TerminalState);
     bool IsHeroProtected() const;
-    bool RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room, bool bFixture, int64 GroupId);
+    bool RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room, FName LootRoomId,
+        bool bFixture, int64 GroupId);
     void ActivateRegisteredEnemy(AGirlSaviorEnemyCharacter& Enemy);
     bool ValidateWaveRoute();
     AGirlSaviorCombatRoom* FindRoomAt(const FVector& Location) const;
@@ -250,6 +262,12 @@ private:
     FGuid CampRunId;
     FText RecoveryMessage;
 
+    UPROPERTY(VisibleAnywhere, Category = "Expedition")
+    TObjectPtr<UGirlSaviorExpeditionLootComponent> ExpeditionLoot;
+
+    UPROPERTY(Transient)
+    TObjectPtr<const UDataTable> ExpeditionLootWeaponTable;
+
     UPROPERTY(Transient)
     TObjectPtr<UGirlSaviorSupportRun> SupportRun;
 
@@ -266,6 +284,7 @@ private:
     {
         TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind;
         FName WeaponId;
+        TMap<FName, int32> ResourceCredits;
     };
     TOptional<FPendingExtractionSave> PendingExtractionSave;
     FText ExtractionSaveMessage;

@@ -9,12 +9,15 @@
 #include "Core/GirlSaviorPlayerController.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatWidgets.h"
+#include "Encounters/GirlSaviorExpeditionBagWidget.h"
+#include "Encounters/GirlSaviorLootFeedWidget.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Framework/Application/SlateApplication.h"
 #include "TimerManager.h"
 #include "Widgets/SViewport.h"
@@ -48,15 +51,27 @@ FText GetExpeditionResultText(const AGirlSaviorCombatEncounter& Encounter)
         return FText::GetEmpty();
     }
     const FGirlSaviorExpeditionOutcome& Outcome = Route->GetOutcome();
+    FText ObjectiveResult;
     if (Outcome.WeaponStatus == EGirlSaviorExpeditionWeaponOutcome::Extracted)
     {
-        return FText::Format(LOCTEXT("WeaponUnlocked", "Оружие открыто · {0}"), Outcome.WeaponName);
+        ObjectiveResult = FText::Format(LOCTEXT("WeaponUnlocked", "Оружие открыто · {0}"), Outcome.WeaponName);
     }
-    if (Outcome.WeaponStatus == EGirlSaviorExpeditionWeaponOutcome::Lost)
+    else if (Outcome.WeaponStatus == EGirlSaviorExpeditionWeaponOutcome::Lost)
     {
-        return FText::Format(LOCTEXT("WeaponLost", "Оружие потеряно · {0}"), Outcome.WeaponName);
+        ObjectiveResult = FText::Format(LOCTEXT("WeaponLost", "Оружие потеряно · {0}"), Outcome.WeaponName);
     }
-    return Outcome.bObjectiveCompleted ? FText::GetEmpty() : LOCTEXT("SearchIncomplete", "Цель не выполнена");
+    else if (!Outcome.bObjectiveCompleted)
+    {
+        ObjectiveResult = LOCTEXT("SearchIncomplete", "Цель не выполнена");
+    }
+    if (Outcome.CreditedResourceUnits == 0)
+    {
+        return ObjectiveResult;
+    }
+    const FText Materials = FText::Format(LOCTEXT("ResourcesStored", "Материалы на склад · {0}"),
+        FText::AsNumber(Outcome.CreditedResourceUnits));
+    return ObjectiveResult.IsEmpty() ? Materials
+        : FText::Format(LOCTEXT("ExpeditionWithResources", "{0}\n{1}"), ObjectiveResult, Materials);
 }
 }
 
@@ -134,6 +149,7 @@ void AGirlSaviorCombatHUD::RebuildPresentation()
 
 void AGirlSaviorCombatHUD::RemovePresentation()
 {
+    UnbindExpeditionLoot();
     if (VitalsWidget)
     {
         VitalsWidget->RemoveFromParent();
@@ -212,6 +228,172 @@ void AGirlSaviorCombatHUD::BindHero(AGirlSaviorCharacter* Hero)
     CacheDashDeadline();
     RefreshDash();
     RefreshWeaponView();
+    RefreshExpeditionLootBinding();
+}
+
+UGirlSaviorExpeditionBagWidget* AGirlSaviorCombatHUD::GetExpeditionBagWidget() const
+{
+    return VitalsWidget ? VitalsWidget->GetExpeditionBagWidget() : nullptr;
+}
+
+UGirlSaviorLootFeedWidget* AGirlSaviorCombatHUD::GetLootFeedWidget() const
+{
+    return VitalsWidget ? VitalsWidget->GetLootFeedWidget() : nullptr;
+}
+
+void AGirlSaviorCombatHUD::RefreshExpeditionLootBinding()
+{
+    auto* CurrentEncounter = Encounter.Get();
+    auto* Controller = Cast<AGirlSaviorPlayerController>(GetOwningPlayerController());
+    auto* Loot = CurrentEncounter ? &CurrentEncounter->GetExpeditionLoot() : nullptr;
+    if (!Loot || !BoundHero.IsValid() || !Controller || !VitalsWidget)
+    {
+        UnbindExpeditionLoot();
+        return;
+    }
+    if (BoundLoot.Get() != Loot || BagController.Get() != Controller)
+    {
+        UnbindExpeditionLoot();
+        BoundLoot = Loot;
+        BagController = Controller;
+        Loot->OnLootCommitted.AddUObject(this, &ThisClass::HandleLootCommitted);
+        Loot->OnRunLootStateReplaced.AddUObject(this, &ThisClass::HandleRunLootStateReplaced);
+        Controller->OnExpeditionBagInputChanged.AddUObject(this, &ThisClass::RefreshExpeditionBagInput);
+        RefreshExpeditionBagLayout();
+        HandleRunLootStateReplaced();
+    }
+    RefreshExpeditionBagInput();
+}
+
+void AGirlSaviorCombatHUD::UnbindExpeditionLoot()
+{
+    if (auto* Loot = BoundLoot.Get())
+    {
+        Loot->OnLootCommitted.RemoveAll(this);
+        Loot->OnRunLootStateReplaced.RemoveAll(this);
+    }
+    if (auto* Controller = BagController.Get())
+    {
+        Controller->OnExpeditionBagInputChanged.RemoveAll(this);
+    }
+    BoundLoot.Reset();
+    BagController.Reset();
+    HandleRunLootStateReplaced();
+}
+
+void AGirlSaviorCombatHUD::HandleRunLootStateReplaced()
+{
+    ResetLootFeed();
+    if (auto* Widget = GetExpeditionBagWidget())
+    {
+        const auto* Loot = BoundLoot.Get();
+        if (Loot && Loot->HasActiveRun() && Loot->GetMaterialTable())
+        {
+            RefreshExpeditionBagView();
+            Widget->SetVisibility(ESlateVisibility::HitTestInvisible);
+        }
+        else
+        {
+            Widget->SetBagHeld(false);
+            Widget->SetVisibility(ESlateVisibility::Collapsed);
+        }
+    }
+}
+
+void AGirlSaviorCombatHUD::RefreshExpeditionBagView()
+{
+    const auto* Loot = BoundLoot.Get();
+    const auto* Current = Encounter.Get();
+    auto* Widget = GetExpeditionBagWidget();
+    if (Loot && Loot->GetMaterialTable() && Current && Widget)
+    {
+        Widget->SetBagView(UGirlSaviorExpeditionBagWidget::BuildView(Loot->GetBagState(), *Loot->GetMaterialTable(),
+            Current->GetExpeditionLootWeaponTable(), Loot->GetOrdinaryMaterialId()));
+    }
+}
+
+void AGirlSaviorCombatHUD::HandleLootCommitted(const FGirlSaviorLootCommit& Commit)
+{
+    const auto* Current = Encounter.Get();
+    const auto* Loot = BoundLoot.Get();
+    if (!Current || !Loot || !Loot->GetMaterialTable() || Commit.RunId != Current->GetCampRunId())
+    {
+        return;
+    }
+    RefreshExpeditionBagView();
+    if (auto* Feed = GetLootFeedWidget(); Feed && Current->GetRunState() == EGirlSaviorRunState::Active)
+    {
+        Feed->AddCommit(Commit, *Loot->GetMaterialTable(), Current->GetExpeditionLootWeaponTable());
+        ScheduleLootFeedExpiry();
+    }
+}
+
+void AGirlSaviorCombatHUD::ResetLootFeed()
+{
+    if (auto* World = GetWorld())
+    {
+        World->GetTimerManager().ClearTimer(LootFeedExpiry);
+    }
+    if (auto* Feed = GetLootFeedWidget())
+    {
+        Feed->ResetFeed();
+    }
+}
+
+void AGirlSaviorCombatHUD::ScheduleLootFeedExpiry()
+{
+    const auto* Feed = GetLootFeedWidget();
+    auto* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+    auto& Timers = World->GetTimerManager();
+    if (!Feed || Feed->GetEntries().IsEmpty())
+    {
+        Timers.ClearTimer(LootFeedExpiry);
+        return;
+    }
+    double EarliestExpiry = Feed->GetEntries()[0].ExpiresAtGameSeconds;
+    for (const auto& Entry : Feed->GetEntries())
+    {
+        EarliestExpiry = FMath::Min(EarliestExpiry, Entry.ExpiresAtGameSeconds);
+    }
+    const float Delay = static_cast<float>(FMath::Max(0.001, EarliestExpiry - World->GetTimeSeconds()));
+    Timers.SetTimer(LootFeedExpiry, this, &ThisClass::ExpireLootFeedRows, Delay, false);
+}
+
+void AGirlSaviorCombatHUD::ExpireLootFeedRows()
+{
+    auto* Feed = GetLootFeedWidget();
+    const auto* World = GetWorld();
+    if (Feed && World)
+    {
+        Feed->RemoveExpired(World->GetTimeSeconds());
+        ScheduleLootFeedExpiry();
+    }
+}
+
+void AGirlSaviorCombatHUD::RefreshExpeditionBagInput()
+{
+    const auto* Controller = BagController.Get();
+    if (auto* Widget = GetExpeditionBagWidget(); Controller && Widget)
+    {
+        Widget->SetBagKeyText(Controller->GetExpeditionBagKeyText());
+        Widget->SetBagHeld(Controller->IsExpeditionBagHeld());
+    }
+}
+
+void AGirlSaviorCombatHUD::RefreshExpeditionBagLayout()
+{
+    const auto* Controller = BagController.Get();
+    if (auto* Widget = GetExpeditionBagWidget(); Controller && Widget)
+    {
+        int32 Width = 0;
+        int32 Height = 0;
+        Controller->GetViewportSize(Width, Height);
+        Widget->SetCompactLayout(Height > 0 && Height < 900);
+    }
 }
 
 // Sample after binding so the HUD reflects a configured hero before the first switch.
@@ -328,6 +510,11 @@ void AGirlSaviorCombatHUD::RefreshDash()
 
 void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
 {
+    const bool bPausedForSave = State == EGirlSaviorRunState::ExtractionSavePending && GetWorld()->IsPaused();
+    if (State != EGirlSaviorRunState::Active && State != EGirlSaviorRunState::Waiting && !bPausedForSave)
+    {
+        ResetLootFeed();
+    }
     if (OutcomeWidget && Encounter.IsValid())
     {
         if (State == EGirlSaviorRunState::Defeated)
@@ -341,6 +528,7 @@ void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
         RefreshOutcome();
     }
     RefreshDash();
+    RefreshExpeditionLootBinding();
 }
 
 void AGirlSaviorCombatHUD::RefreshOutcome()
@@ -460,6 +648,7 @@ void AGirlSaviorCombatHUD::Tick(float DeltaSeconds)
     RefreshDash();
     RefreshExpeditionReadout();
     RefreshOutcome();
+    RefreshExpeditionBagLayout();
 }
 
 void AGirlSaviorCombatHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)

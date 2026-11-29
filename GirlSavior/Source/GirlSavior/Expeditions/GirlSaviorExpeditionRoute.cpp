@@ -10,6 +10,9 @@
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/TriggerBox.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionRoute"
@@ -36,7 +39,7 @@ AGirlSaviorExpeditionRoute::AGirlSaviorExpeditionRoute()
 }
 
 bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
-    const FGirlSaviorWeaponRow& RewardRow, FText& OutError)
+    const FGirlSaviorWeaponRow& RewardRow, bool bInResourceReplay, FText& OutError)
 {
     const UWorld* World = GetWorld();
     if (Encounter.IsValid() || InEncounter.GetWorld() != World || InEncounter.bWavesEnabled
@@ -156,6 +159,10 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         OutError = LOCTEXT("InteractionVolumeOverlap", "Разведите точки подбора и выхода и уберите выходы из безопасной зоны.");
         return false;
     }
+    if (!ValidateLootPoints(Spec, OrderedRooms, SafeBox, {PickupBox, EarlyBox, FinalBox}, OutError))
+    {
+        return false;
+    }
 
     TMap<TWeakObjectPtr<const AGirlSaviorEnemyCharacter>, int32> BoundRequiredEnemies;
     TSet<AGirlSaviorEnemyCharacter*> AuthoredEnemies;
@@ -216,9 +223,121 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     GateIndexByRequiredEnemy = MoveTemp(BoundRequiredEnemies);
     RewardWeaponId = Spec.RewardWeaponId;
     RewardWeaponName = RewardRow.DisplayName;
-    WeaponPickup->SetPickupMesh(RewardRow.Presentation.HeldMesh.Get());
+    bResourceReplay = bInResourceReplay;
+    if (bResourceReplay)
+    {
+        WeaponPickup->SetPickupCollected(true);
+    }
+    else
+    {
+        WeaponPickup->SetPickupMesh(RewardRow.Presentation.HeldMesh.Get());
+    }
     OutError = FText::GetEmpty();
     return true;
+}
+
+bool AGirlSaviorExpeditionRoute::ValidateLootPoints(const FGirlSaviorExpeditionSpec& Spec,
+    TConstArrayView<AGirlSaviorCombatRoom*> Rooms, const FBox& SafeBox, TArray<FBox> InteractionBoxes,
+    FText& OutError) const
+{
+    if (!Spec.CombatLootProfile)
+    {
+        if (LootCaches.IsEmpty())
+        {
+            return true;
+        }
+        OutError = LOCTEXT("MissingLootProfile", "Для сундуков нужен профиль добычи вылазки.");
+        return false;
+    }
+    if (WeaponPickup->SourceId.IsNone())
+    {
+        OutError = LOCTEXT("PickupSourceIdMissing", "Задайте постоянный идентификатор точки подбора оружия.");
+        return false;
+    }
+
+    TSet<FName> SourceIds{WeaponPickup->SourceId};
+    for (const AGirlSaviorLootCache* Cache : LootCaches)
+    {
+        if (!IsAuthoredPoint(Cache, GetWorld(), EGirlSaviorExpeditionInteractionKind::LootCache)
+            || Cache->CacheId.IsNone() || SourceIds.Contains(Cache->CacheId) || !IsValid(Cache->CacheDefinition))
+        {
+            OutError = LOCTEXT("InvalidCache", "Проверьте определение и уникальный идентификатор каждого сундука.");
+            return false;
+        }
+        if (!Rooms.ContainsByPredicate([Cache](const AGirlSaviorCombatRoom* Room)
+        {
+            return Room->RoomId == Cache->RequiredRoomId
+                && Room->ContainsPoint(Cache->InteractionVolume->GetComponentLocation());
+        }))
+        {
+            OutError = LOCTEXT("InvalidCacheRoom", "Разместите область взаимодействия с сундуком в указанной комнате.");
+            return false;
+        }
+        const FBox CacheBox = GetWorldBox(*Cache->InteractionVolume);
+        if (CacheBox.Intersect(SafeBox) || InteractionBoxes.ContainsByPredicate([&CacheBox](const FBox& Other)
+        {
+            return CacheBox.Intersect(Other);
+        }))
+        {
+            OutError = LOCTEXT("CacheVolumeOverlap", "Разведите сундук, другие точки взаимодействия и безопасную зону.");
+            return false;
+        }
+        SourceIds.Add(Cache->CacheId);
+        InteractionBoxes.Add(CacheBox);
+    }
+    return true;
+}
+
+void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Init) const
+{
+    Init.WeaponPickupSourceId = bResourceReplay ? NAME_None : WeaponPickup->SourceId;
+    Init.RewardWeaponId = bResourceReplay ? NAME_None : RewardWeaponId;
+    for (const AGirlSaviorLootCache* Cache : LootCaches)
+    {
+        Init.CacheDefinitions.Add(Cache->CacheId, Cache->CacheDefinition.Get());
+        if (Cache->bRequiresObjective && !bResourceReplay)
+        {
+            Init.WeaponGatedCacheIds.Add(Cache->CacheId);
+        }
+    }
+}
+
+void AGirlSaviorExpeditionRoute::BindLoot(UGirlSaviorExpeditionLootComponent& InLoot)
+{
+    check(InLoot.HasActiveRun());
+    Loot = &InLoot;
+    RefreshLootPresentation();
+}
+
+void AGirlSaviorExpeditionRoute::RefreshLootPresentation()
+{
+    if (const auto* BoundLoot = Loot.Get(); BoundLoot && BoundLoot->HasActiveRun())
+    {
+        if (IsValid(WeaponPickup))
+        {
+            WeaponPickup->SetPickupCollected(bResourceReplay || !GetPendingWeaponId().IsNone());
+        }
+        for (AGirlSaviorLootCache* Cache : LootCaches)
+        {
+            if (IsValid(Cache))
+            {
+                Cache->ApplyOpenedVisual(BoundLoot->IsCacheOpened(Cache->CacheId), false);
+            }
+        }
+    }
+}
+
+FName AGirlSaviorExpeditionRoute::GetPendingWeaponId() const
+{
+    if (bOutcomeFinalized || bResourceReplay)
+    {
+        return NAME_None;
+    }
+    if (const auto* BoundLoot = Loot.Get())
+    {
+        return IsValid(WeaponPickup) ? BoundLoot->GetCollectedWeaponId(WeaponPickup->SourceId) : NAME_None;
+    }
+    return LegacyPendingWeaponId;
 }
 
 bool AGirlSaviorExpeditionRoute::IsRequiredEnemy(const AGirlSaviorEnemyCharacter& Enemy) const
@@ -251,12 +370,23 @@ bool AGirlSaviorExpeditionRoute::CanHeroInteract(const AGirlSaviorCharacter& Her
         && Hero.IsLocallyControlled() && Hero.GetDamageReceiver()->IsAlive();
 }
 
+bool AGirlSaviorExpeditionRoute::CanOpenLootBag(const AGirlSaviorCharacter& Hero) const
+{
+    const auto* BoundLoot = Loot.Get();
+    return BoundLoot && BoundLoot->HasActiveRun() && CanHeroInteract(Hero);
+}
+
 bool AGirlSaviorExpeditionRoute::AreProgressionGatesOpen() const
 {
     return !ProgressionGates.ContainsByPredicate([](const FProgressionGate& Gate)
     {
         return Gate.RemainingEnemies > 0 || !Gate.Door.IsValid() || !Gate.Door->IsOpen();
     });
+}
+
+bool AGirlSaviorExpeditionRoute::IsObjectiveComplete() const
+{
+    return bResourceReplay ? AreProgressionGatesOpen() : !GetPendingWeaponId().IsNone();
 }
 
 bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInteractionPoint& Point) const
@@ -267,18 +397,28 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
     }
     if (&Point == WeaponPickup)
     {
-        return PendingWeaponId.IsNone() && AreProgressionGatesOpen();
+        return !bResourceReplay && GetPendingWeaponId().IsNone() && AreProgressionGatesOpen();
     }
-    return &Point == FinalExtraction && !PendingWeaponId.IsNone();
+    if (&Point == FinalExtraction)
+    {
+        return IsObjectiveComplete();
+    }
+    if (const auto* Cache = Cast<AGirlSaviorLootCache>(&Point))
+    {
+        const auto* BoundLoot = Loot.Get();
+        return BoundLoot && BoundLoot->HasActiveRun() && !BoundLoot->IsCacheOpened(Cache->CacheId)
+            && (!Cache->bRequiresObjective || IsObjectiveComplete());
+    }
+    return false;
 }
 
-const AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAvailablePoint(
+AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAvailablePoint(
     const AGirlSaviorCharacter& Hero) const
 {
-    const AGirlSaviorExpeditionInteractionPoint* Nearest = nullptr;
+    AGirlSaviorExpeditionInteractionPoint* Nearest = nullptr;
     double BestDistanceSquaredCm = TNumericLimits<double>::Max();
     // The first candidate wins ties at identical distance.
-    for (const AGirlSaviorExpeditionInteractionPoint* Point : {WeaponPickup.Get(), FinalExtraction.Get(), EarlyExtraction.Get()})
+    const auto Consider = [&](AGirlSaviorExpeditionInteractionPoint* Point)
     {
         if (IsValid(Point) && IsPointAvailable(*Point) && Point->IsPawnInReach(Hero))
         {
@@ -289,6 +429,14 @@ const AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNea
                 Nearest = Point;
             }
         }
+    };
+    for (AGirlSaviorExpeditionInteractionPoint* Point : {WeaponPickup.Get(), FinalExtraction.Get(), EarlyExtraction.Get()})
+    {
+        Consider(Point);
+    }
+    for (AGirlSaviorLootCache* Cache : LootCaches)
+    {
+        Consider(Cache);
     }
     return Nearest;
 }
@@ -301,9 +449,12 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         return View;
     }
 
-    if (!PendingWeaponId.IsNone())
+    const bool bObjectiveComplete = IsObjectiveComplete();
+    if (bObjectiveComplete)
     {
-        View.Objective = LOCTEXT("ExtractObjective", "Вернитесь с оружием");
+        View.Objective = bResourceReplay
+            ? LOCTEXT("ResourceReplayObjective", "Соберите ресурсы и возвращайтесь")
+            : LOCTEXT("ExtractObjective", "Вернитесь с оружием");
     }
     else if (AreProgressionGatesOpen())
     {
@@ -334,18 +485,39 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         {
             View.Prompt = FText::Format(LOCTEXT("PickupPrompt", "E · Подобрать {0}"), RewardWeaponName);
         }
+        else if (const auto* Cache = Cast<AGirlSaviorLootCache>(Point))
+        {
+            View.Prompt = LOCTEXT("OpenCache", "E · Открыть сундук");
+            View.Status = Cache->CacheDefinition->DisplayName;
+        }
         else
         {
             View.Prompt = LOCTEXT("ExtractPrompt", "E · Вернуться с добычей");
-            if (Point == EarlyExtraction && PendingWeaponId.IsNone())
+            if (Point == EarlyExtraction && !bObjectiveComplete)
             {
                 View.Status = LOCTEXT("UnfinishedObjective", "Цель не выполнена");
             }
         }
     }
-    else if (IsValid(FinalExtraction) && FinalExtraction->IsPawnInReach(Hero) && PendingWeaponId.IsNone())
+    else if (!bObjectiveComplete)
     {
-        View.Status = LOCTEXT("PickupFirst", "Сначала подберите оружие");
+        if (const auto* BoundLoot = Loot.Get(); BoundLoot && BoundLoot->HasActiveRun()
+            && LootCaches.ContainsByPredicate([&](const AGirlSaviorLootCache* Cache)
+            {
+                return IsValid(Cache) && Cache->bRequiresObjective && !BoundLoot->IsCacheOpened(Cache->CacheId)
+                    && Cache->IsPawnInReach(Hero);
+            }))
+        {
+            View.Status = bResourceReplay
+                ? LOCTEXT("ResourceCacheLocked", "Сундук закрыт. Сначала зачистите обязательные залы.")
+                : LOCTEXT("CacheObjectivePending", "Сундук закрыт. Сначала подберите оружие.");
+        }
+        else if (IsValid(FinalExtraction) && FinalExtraction->IsPawnInReach(Hero))
+        {
+            View.Status = bResourceReplay
+                ? LOCTEXT("ResourceExitLocked", "Сначала зачистите обязательные залы")
+                : LOCTEXT("PickupFirst", "Сначала подберите оружие");
+        }
     }
     return View;
 }
@@ -357,7 +529,7 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     {
         return false;
     }
-    const AGirlSaviorExpeditionInteractionPoint* Point = FindNearestAvailablePoint(Hero);
+    AGirlSaviorExpeditionInteractionPoint* Point = FindNearestAvailablePoint(Hero);
     if (!Point)
     {
         return false;
@@ -365,9 +537,28 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
 
     if (Point == WeaponPickup)
     {
-        PendingWeaponId = RewardWeaponId;
+        if (auto* BoundLoot = Loot.Get())
+        {
+            if (!BoundLoot->TryCollectWeapon(WeaponPickup->SourceId, RewardWeaponId, OutError))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            LegacyPendingWeaponId = RewardWeaponId;
+        }
         WeaponPickup->HideCollectedPickup();
         InteractionStatus = LOCTEXT("WeaponInBag", "Оружие в сумке. Вернитесь в лагерь, чтобы открыть его.");
+    }
+    else if (auto* Cache = Cast<AGirlSaviorLootCache>(Point))
+    {
+        auto* BoundLoot = Loot.Get();
+        if (!BoundLoot || !BoundLoot->TryOpenCache(Cache->CacheId, OutError))
+        {
+            return false;
+        }
+        Cache->ApplyOpenedVisual(true, true);
     }
     else
     {
@@ -395,37 +586,37 @@ bool AGirlSaviorExpeditionRoute::TakeReadyExtractionRequest(const AGirlSaviorCha
     return true;
 }
 
-void AGirlSaviorExpeditionRoute::CompleteExtraction(EGirlSaviorExpeditionInteractionKind Kind)
+void AGirlSaviorExpeditionRoute::CompleteExtraction(EGirlSaviorExpeditionInteractionKind Kind, int64 CreditedResourceUnits)
 {
     if (bOutcomeFinalized)
     {
         return;
     }
-    const bool bExtractedWeapon = !PendingWeaponId.IsNone();
-    Outcome = {Kind, bExtractedWeapon,
+    const bool bExtractedWeapon = !GetPendingWeaponId().IsNone();
+    Outcome = {Kind, IsObjectiveComplete(),
         bExtractedWeapon ? EGirlSaviorExpeditionWeaponOutcome::Extracted : EGirlSaviorExpeditionWeaponOutcome::None,
-        bExtractedWeapon ? RewardWeaponName : FText::GetEmpty()};
-    PendingWeaponId = NAME_None;
+        bExtractedWeapon ? RewardWeaponName : FText::GetEmpty(), CreditedResourceUnits};
+    LegacyPendingWeaponId = NAME_None;
     ExtractionRequest.Reset();
     bOutcomeFinalized = true;
 }
 
 void AGirlSaviorExpeditionRoute::RecordExtractionFailure()
 {
-    InteractionStatus = LOCTEXT("SaveFailed", "Не удалось сохранить находку. Попробуйте вернуться ещё раз.");
+    InteractionStatus = LOCTEXT("SaveFailed", "Не удалось сохранить добычу. Попробуйте вернуться ещё раз.");
 }
 
-void AGirlSaviorExpeditionRoute::RecordDefeat()
+void AGirlSaviorExpeditionRoute::RecordDefeat(int64 CreditedResourceUnits)
 {
     if (bOutcomeFinalized)
     {
         return;
     }
-    const bool bLostWeapon = !PendingWeaponId.IsNone();
-    Outcome = {{}, bLostWeapon,
+    const bool bLostWeapon = !GetPendingWeaponId().IsNone();
+    Outcome = {{}, IsObjectiveComplete(),
         bLostWeapon ? EGirlSaviorExpeditionWeaponOutcome::Lost : EGirlSaviorExpeditionWeaponOutcome::None,
-        bLostWeapon ? RewardWeaponName : FText::GetEmpty()};
-    PendingWeaponId = NAME_None;
+        bLostWeapon ? RewardWeaponName : FText::GetEmpty(), CreditedResourceUnits};
+    LegacyPendingWeaponId = NAME_None;
     ExtractionRequest.Reset();
     bOutcomeFinalized = true;
 }

@@ -1,0 +1,417 @@
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+
+#include "Engine/DataTable.h"
+#include "Engine/World.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Math/RandomStream.h"
+
+#define LOCTEXT_NAMESPACE "GirlSaviorExpeditionLoot"
+
+namespace
+{
+struct FValidatedCacheAwards
+{
+    TArray<FGirlSaviorMaterialAward> Fixed;
+    TArray<FName> Pool;
+};
+
+bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedCacheAwards>& OutCaches, FText& OutError)
+{
+    if (!Init.RunId.IsValid() || Init.MissionId.IsNone() || Init.RoomIds.IsEmpty()
+        || Init.RoomIds.Contains(NAME_None) || !IsValid(Init.CombatLootProfile))
+    {
+        OutError = LOCTEXT("InvalidRun", "Не удалось связать добычу с комнатами вылазки.");
+        return false;
+    }
+    if (!Init.CombatLootProfile->ValidateProfile(OutError))
+    {
+        return false;
+    }
+    if (Init.WeaponPickupSourceId.IsNone() != Init.RewardWeaponId.IsNone())
+    {
+        OutError = LOCTEXT("InvalidWeaponSource", "У оружейной находки должны быть ключ точки подбора и ключ оружия.");
+        return false;
+    }
+    for (const FName CacheId : Init.WeaponGatedCacheIds)
+    {
+        if (Init.WeaponPickupSourceId.IsNone() || !Init.CacheDefinitions.Contains(CacheId))
+        {
+            OutError = LOCTEXT("InvalidCacheGate", "Сундук с условием должен ссылаться на действующую находку оружия.");
+            return false;
+        }
+    }
+
+    for (const auto& Entry : Init.CacheDefinitions)
+    {
+        const auto* Definition = Entry.Value;
+        if (Entry.Key.IsNone() || Entry.Key == Init.WeaponPickupSourceId || !IsValid(Definition))
+        {
+            OutError = LOCTEXT("InvalidCacheSource", "У каждого сундука должны быть отдельный ключ и определение награды.");
+            return false;
+        }
+        auto& Cache = OutCaches.Add(Entry.Key);
+        if (!Definition->TryValidateAwards(*Init.CombatLootProfile->MaterialTable, Cache.Fixed, OutError))
+        {
+            return false;
+        }
+        Cache.Pool = Definition->RandomMaterialPool;
+    }
+    return true;
+}
+
+bool TryAddMaterialAwards(TMap<FName, int32>& Counts, TConstArrayView<FGirlSaviorMaterialAward> Awards)
+{
+    TMap<FName, int32> Candidate = Counts;
+    for (const auto& Award : Awards)
+    {
+        if (Award.MaterialId.IsNone() || Award.Count < 1)
+        {
+            return false;
+        }
+        int32& Count = Candidate.FindOrAdd(Award.MaterialId);
+        if (Count > MAX_int32 - Award.Count)
+        {
+            return false;
+        }
+        Count += Award.Count;
+    }
+    Counts = MoveTemp(Candidate);
+    return true;
+}
+
+bool TryCountCombatAwards(const FGirlSaviorRunLootInit& Init, const FGirlSaviorRunLootSnapshot& Snapshot,
+    int32& OutAwardedUnits)
+{
+    const auto& Profile = *Init.CombatLootProfile;
+    int64 TotalAwardedUnits = 0;
+    for (const auto& Entry : Snapshot.CombatByRoom)
+    {
+        const FGirlSaviorRoomLootState& Room = Entry.Value;
+        if (!Init.RoomIds.Contains(Entry.Key) || Room.CreditedOrdinaryKills < 1)
+        {
+            return false;
+        }
+
+        int64 KillsByRoleTotal = 0;
+        int64 EarnedUnits = 0;
+        const bool bCountByRole = Profile.CountingMode == EGirlSaviorCombatLootCountingMode::PerRole;
+        for (const auto& RoleCount : Room.KillsByRole)
+        {
+            if (RoleCount.Key > EGirlSaviorEnemyRole::Charger || RoleCount.Value < 1)
+            {
+                return false;
+            }
+            KillsByRoleTotal += RoleCount.Value;
+            if (bCountByRole)
+            {
+                EarnedUnits += RoleCount.Value / Profile.KillsPerAwardByRole.FindChecked(RoleCount.Key);
+            }
+        }
+
+        if (!bCountByRole)
+        {
+            EarnedUnits = Room.CreditedOrdinaryKills / Profile.TotalKillsPerAward;
+        }
+        if (KillsByRoleTotal != Room.CreditedOrdinaryKills
+            || Room.OrdinaryUnitsAwarded != FMath::Min<int64>(EarnedUnits, Profile.OrdinaryUnitsPerRoom))
+        {
+            return false;
+        }
+        TotalAwardedUnits += Room.OrdinaryUnitsAwarded;
+    }
+
+    if (TotalAwardedUnits > MAX_int32)
+    {
+        return false;
+    }
+    OutAwardedUnits = static_cast<int32>(TotalAwardedUnits);
+    return true;
+}
+
+bool MatchesResolvedAwards(const FValidatedCacheAwards& Definition, const TArray<FGirlSaviorMaterialAward>& Saved)
+{
+    if (Definition.Pool.IsEmpty())
+    {
+        return Saved == Definition.Fixed;
+    }
+    return Definition.Pool.ContainsByPredicate([&](FName SelectedId)
+    {
+        auto Expected = Definition.Fixed;
+        return GirlSavior::Loot::TryAccumulateMaterialAward(Expected, {SelectedId, 1}) && Saved == Expected;
+    });
+}
+
+bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FValidatedCacheAwards>& Caches,
+    const FGirlSaviorRunLootSnapshot& Snapshot)
+{
+    if (Snapshot.RunId != Init.RunId || Snapshot.MissionId != Init.MissionId || Snapshot.Caches.Num() != Caches.Num())
+    {
+        return false;
+    }
+
+    int32 CombatAwardedUnits = 0;
+    if (!TryCountCombatAwards(Init, Snapshot, CombatAwardedUnits))
+    {
+        return false;
+    }
+    TMap<FName, int32> ExpectedMaterialCounts;
+    if (CombatAwardedUnits > 0)
+    {
+        ExpectedMaterialCounts.Add(Init.CombatLootProfile->OrdinaryMaterialId, CombatAwardedUnits);
+    }
+    for (const auto& Entry : Snapshot.Caches)
+    {
+        const auto* Definition = Caches.Find(Entry.Key);
+        const auto& Cache = Entry.Value;
+        if (!Definition || !MatchesResolvedAwards(*Definition, Cache.ResolvedAwards)
+            || (Cache.bOpened && Init.WeaponGatedCacheIds.Contains(Entry.Key) && Snapshot.Bag.IndividualFinds.IsEmpty())
+            || (Cache.bOpened && !TryAddMaterialAwards(ExpectedMaterialCounts, Cache.ResolvedAwards)))
+        {
+            return false;
+        }
+    }
+
+    const auto& Finds = Snapshot.Bag.IndividualFinds;
+    if (Finds.Num() > 1 || (!Finds.IsEmpty() && Init.WeaponPickupSourceId.IsNone()))
+    {
+        return false;
+    }
+    if (!Finds.IsEmpty())
+    {
+        const auto& Find = Finds[0];
+        if (!Find.FindInstanceId.IsValid() || Find.FindKind != EGirlSaviorRunFindKind::Weapon
+            || Find.DefinitionId != Init.RewardWeaponId || Find.SourceId != Init.WeaponPickupSourceId)
+        {
+            return false;
+        }
+    }
+    return ExpectedMaterialCounts.OrderIndependentCompareEqual(Snapshot.Bag.MaterialCounts);
+}
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryInitializeRun(const FGirlSaviorRunLootInit& Init, FText& OutError,
+    FRandomStream* RandomStream)
+{
+    if (HasActiveRun())
+    {
+        OutError = LOCTEXT("AlreadyInitialized", "Добыча для текущей вылазки уже настроена.");
+        return false;
+    }
+    TMap<FName, FValidatedCacheAwards> Caches;
+    if (!ValidateRunInit(Init, Caches, OutError))
+    {
+        return false;
+    }
+
+    FGirlSaviorRunLootSnapshot Snapshot;
+    Snapshot.RunId = Init.RunId;
+    Snapshot.MissionId = Init.MissionId;
+    TArray<FName> CacheIds;
+    Caches.GetKeys(CacheIds);
+    CacheIds.Sort(FNameLexicalLess());
+    FRandomStream NewRunStream(static_cast<int32>(GetTypeHash(FGuid::NewGuid())));
+    FRandomStream& Stream = RandomStream ? *RandomStream : NewRunStream;
+    for (const FName CacheId : CacheIds)
+    {
+        const auto& Definition = Caches.FindChecked(CacheId);
+        auto& Resolved = Snapshot.Caches.Add(CacheId).ResolvedAwards;
+        Resolved = Definition.Fixed;
+        if (!Definition.Pool.IsEmpty())
+        {
+            const FName AwardId = Definition.Pool[Stream.RandRange(0, Definition.Pool.Num() - 1)];
+            if (!GirlSavior::Loot::TryAccumulateMaterialAward(Resolved, {AwardId, 1}))
+            {
+                OutError = LOCTEXT("InvalidCacheRoll", "Не удалось подготовить награду сундука.");
+                return false;
+            }
+        }
+    }
+    AdoptRun(Init, MoveTemp(Snapshot));
+    return true;
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryRestoreRunLoot(const FGirlSaviorRunLootInit& Init,
+    const FGirlSaviorRunLootSnapshot& Snapshot, FText& OutError)
+{
+    if (HasActiveRun())
+    {
+        OutError = LOCTEXT("AlreadyInitialized", "Добыча для текущей вылазки уже настроена.");
+        return false;
+    }
+    TMap<FName, FValidatedCacheAwards> Caches;
+    if (!ValidateRunInit(Init, Caches, OutError))
+    {
+        return false;
+    }
+    if (!ValidateSnapshot(Init, Caches, Snapshot))
+    {
+        OutError = LOCTEXT("InvalidSnapshot", "Сумка или счётчики добычи не совпадают с данными вылазки.");
+        return false;
+    }
+    AdoptRun(Init, Snapshot);
+    return true;
+}
+
+void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& Init, FGirlSaviorRunLootSnapshot Snapshot)
+{
+    const UGirlSaviorCombatLootProfile& Profile = *Init.CombatLootProfile;
+    MaterialTable = Profile.MaterialTable;
+    Rules = {Profile.OrdinaryMaterialId, Profile.OrdinaryUnitsPerRoom, Profile.CountingMode,
+        Profile.TotalKillsPerAward, Profile.KillsPerAwardByRole};
+    RoomIds = Init.RoomIds;
+    WeaponPickupSourceId = Init.WeaponPickupSourceId;
+    RewardWeaponId = Init.RewardWeaponId;
+    WeaponGatedCacheIds = Init.WeaponGatedCacheIds;
+    State = MoveTemp(Snapshot);
+    OnRunLootStateReplaced.Broadcast();
+}
+
+bool UGirlSaviorExpeditionLootComponent::RecordCreditedOrdinaryKill(FName RoomId, EGirlSaviorEnemyRole EnemyRole)
+{
+    if (!HasActiveRun() || !HasRoom(RoomId) || EnemyRole > EGirlSaviorEnemyRole::Charger)
+    {
+        return false;
+    }
+
+    FGirlSaviorRoomLootState Candidate = State.CombatByRoom.FindRef(RoomId);
+    if (Candidate.CreditedOrdinaryKills == MAX_int32)
+    {
+        return false;
+    }
+    ++Candidate.CreditedOrdinaryKills;
+    const int32 RoleKills = ++Candidate.KillsByRole.FindOrAdd(EnemyRole);
+
+    const bool bCountByRole = Rules.CountingMode == EGirlSaviorCombatLootCountingMode::PerRole;
+    const int32 KillCount = bCountByRole ? RoleKills : Candidate.CreditedOrdinaryKills;
+    const int32 Cadence = bCountByRole ? Rules.KillsPerAwardByRole.FindChecked(EnemyRole) : Rules.TotalKillsPerAward;
+    const bool bAwardDue = Candidate.OrdinaryUnitsAwarded < Rules.OrdinaryUnitsPerRoom && KillCount % Cadence == 0;
+    if (!bAwardDue)
+    {
+        State.CombatByRoom.Add(RoomId, MoveTemp(Candidate));
+        return true;
+    }
+
+    FGirlSaviorLootCommit Commit;
+    Commit.MaterialAwards.Add({Rules.OrdinaryMaterialId, 1});
+    if (!TryAddMaterialAwards(State.Bag.MaterialCounts, Commit.MaterialAwards))
+    {
+        return false;
+    }
+
+    ++Candidate.OrdinaryUnitsAwarded;
+    State.CombatByRoom.Add(RoomId, MoveTemp(Candidate));
+    PublishLoot(MoveTemp(Commit));
+    return true;
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutError)
+{
+    auto* Cache = HasActiveRun() ? State.Caches.Find(CacheId) : nullptr;
+    if (!Cache || Cache->bOpened
+        || (WeaponGatedCacheIds.Contains(CacheId) && GetCollectedWeaponId(WeaponPickupSourceId).IsNone())
+        || !TryAddMaterialAwards(State.Bag.MaterialCounts, Cache->ResolvedAwards))
+    {
+        OutError = LOCTEXT("CacheUnavailable", "Не удалось забрать содержимое сундука.");
+        return false;
+    }
+    Cache->bOpened = true;
+    FGirlSaviorLootCommit Commit;
+    Commit.SourceKind = EGirlSaviorLootSourceKind::Cache;
+    Commit.MaterialAwards = Cache->ResolvedAwards;
+    OutError = FText::GetEmpty();
+    PublishLoot(MoveTemp(Commit));
+    return true;
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryCollectWeapon(FName SourceId, FName WeaponId, FText& OutError)
+{
+    if (!HasActiveRun() || SourceId.IsNone() || SourceId != WeaponPickupSourceId || WeaponId != RewardWeaponId
+        || !GetCollectedWeaponId(SourceId).IsNone())
+    {
+        OutError = LOCTEXT("WeaponUnavailable", "Не удалось забрать оружие.");
+        return false;
+    }
+    FGirlSaviorRunFind Find{FGuid::NewGuid(), EGirlSaviorRunFindKind::Weapon, WeaponId, SourceId};
+    State.Bag.IndividualFinds.Add(Find);
+    FGirlSaviorLootCommit Commit;
+    Commit.SourceKind = EGirlSaviorLootSourceKind::Pickup;
+    Commit.IndividualFinds.Add(Find);
+    OutError = FText::GetEmpty();
+    PublishLoot(MoveTemp(Commit));
+    return true;
+}
+
+#if !UE_BUILD_SHIPPING
+bool UGirlSaviorExpeditionLootComponent::TryGrantFeedFixtureMaterials(const TArray<FGirlSaviorMaterialAward>& Awards)
+{
+    if (!HasActiveRun() || Awards.IsEmpty())
+    {
+        return false;
+    }
+    FGirlSaviorLootCommit Commit;
+    Commit.SourceKind = EGirlSaviorLootSourceKind::Objective;
+    for (const auto& Award : Awards)
+    {
+        if (!MaterialTable->FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("LootFeedFixture"), false)
+            || !GirlSavior::Loot::TryAccumulateMaterialAward(Commit.MaterialAwards, Award))
+        {
+            return false;
+        }
+    }
+    if (!TryAddMaterialAwards(State.Bag.MaterialCounts, Commit.MaterialAwards))
+    {
+        return false;
+    }
+    PublishLoot(MoveTemp(Commit));
+    return true;
+}
+#endif
+
+bool UGirlSaviorExpeditionLootComponent::IsCacheOpened(FName CacheId) const
+{
+    const auto* Cache = State.Caches.Find(CacheId);
+    return Cache && Cache->bOpened;
+}
+
+FName UGirlSaviorExpeditionLootComponent::GetCollectedWeaponId(FName SourceId) const
+{
+    const auto* Find = State.Bag.IndividualFinds.FindByPredicate([SourceId](const auto& Entry)
+    {
+        return Entry.SourceId == SourceId && Entry.FindKind == EGirlSaviorRunFindKind::Weapon;
+    });
+    return Find ? Find->DefinitionId : NAME_None;
+}
+
+void UGirlSaviorExpeditionLootComponent::PublishLoot(FGirlSaviorLootCommit Commit) const
+{
+    Commit.RunId = State.RunId;
+    const UWorld* World = GetWorld();
+    Commit.GameTimeSeconds = World ? World->GetTimeSeconds() : 0.0;
+    OnLootCommitted.Broadcast(Commit);
+}
+
+void UGirlSaviorExpeditionLootComponent::ResetRun()
+{
+    const bool bWasActive = HasActiveRun();
+    State = {};
+    MaterialTable = nullptr;
+    RoomIds.Reset();
+    Rules = {};
+    WeaponPickupSourceId = NAME_None;
+    RewardWeaponId = NAME_None;
+    WeaponGatedCacheIds.Reset();
+    if (bWasActive)
+    {
+        OnRunLootStateReplaced.Broadcast();
+    }
+}
+
+void UGirlSaviorExpeditionLootComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    OnLootCommitted.Clear();
+    OnRunLootStateReplaced.Clear();
+    ResetRun();
+    Super::EndPlay(EndPlayReason);
+}
+
+#undef LOCTEXT_NAMESPACE

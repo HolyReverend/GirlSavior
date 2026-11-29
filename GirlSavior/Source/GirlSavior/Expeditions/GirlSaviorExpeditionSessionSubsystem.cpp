@@ -2,10 +2,12 @@
 
 #include "Camp/GirlSaviorCampPreparation.h"
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Engine/DataTable.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Kismet/GameplayStatics.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
@@ -110,12 +112,13 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         || ExpeditionMap.IsNull() || ExpeditionMap != MissionSpec.DestinationMap || CampMap.IsNull()
         || CampMap.ToSoftObjectPath().GetLongPackageFName() == ExpeditionMap.ToSoftObjectPath().GetLongPackageFName()
         || !IsValid(WeaponTable)
+        || (bReplayForResources && !MissionSpec.CanReplayForResources())
         || (MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch && MissionSpec.RewardWeaponId.IsNone()))
     {
         OutError = LOCTEXT("InvalidMissionSnapshot", "Данные выбранной вылазки недоступны.");
         return false;
     }
-    return true;
+    return !MissionSpec.CombatLootProfile || MissionSpec.CombatLootProfile->ValidateProfile(OutError);
 }
 
 #if WITH_EDITOR
@@ -218,8 +221,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
         OutError = LOCTEXT("ValidateDraft", "Проверьте карты вылазки и выбранные умения.");
         return false;
     }
-    if (SelectedExpedition.Mode == EGirlSaviorExpeditionMode::WeaponSearch
-        && Profile->GetUnlockedWeaponIds().Contains(SelectedExpedition.RewardWeaponId))
+    const bool bRewardOwned = SelectedExpedition.Mode == EGirlSaviorExpeditionMode::WeaponSearch
+        && Profile->GetUnlockedWeaponIds().Contains(SelectedExpedition.RewardWeaponId);
+    if (bRewardOwned && !SelectedExpedition.CanReplayForResources())
     {
         OutError = LOCTEXT("RewardAlreadyOwned", "Это оружие уже вынесено.");
         return false;
@@ -233,6 +237,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     Launch.RunId = FGuid::NewGuid();
     LaunchCampaignId = Profile->GetCampaignId();
     Launch.MissionId = SelectedExpedition.MissionId;
+    Launch.bReplayForResources = bRewardOwned;
     Launch.AbilityIds = {First.Ability->AbilityId, Second.Ability->AbilityId};
     Launch.Abilities = {First.Ability, Second.Ability};
     Launch.WeaponLoadout = Profile->GetConfirmedLoadout();
@@ -347,17 +352,19 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
         OutError = LOCTEXT("ExtractionRejected", "Не удалось подтвердить награду вылазки.");
         return EGirlSaviorCampaignCommitResult::Rejected;
     }
-    return TryCommitWeaponSearchResult(World, RunId, EGirlSaviorExpeditionOutcome::Extracted, WeaponId, OutError);
+    return TryCommitWeaponSearchResult(World, RunId, EGirlSaviorExpeditionOutcome::Extracted, WeaponId, {}, OutError);
 }
 
 EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommitWeaponSearchResult(
-    UWorld& World, FGuid RunId, EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId, FText& OutError)
+    UWorld& World, FGuid RunId, EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId,
+    const TMap<FName, int32>& ResourceCredits, FText& OutError)
 {
     using FResult = EGirlSaviorCampaignCommitResult;
     const bool bDefeated = Outcome == EGirlSaviorExpeditionOutcome::Defeated;
     if (!IsExpeditionActive(World, RunId) || Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::WeaponSearch
         || !IsValid(Launch.WeaponTable) || (Outcome != EGirlSaviorExpeditionOutcome::Extracted && !bDefeated)
-        || (!ExtractedWeaponId.IsNone() && (bDefeated || ExtractedWeaponId != Launch.MissionSpec.RewardWeaponId)))
+        || (!ExtractedWeaponId.IsNone() && (bDefeated || Launch.bReplayForResources
+            || ExtractedWeaponId != Launch.MissionSpec.RewardWeaponId)))
     {
         OutError = LOCTEXT("SettlementRejected", "Не удалось подтвердить итог вылазки.");
         return FResult::Rejected;
@@ -378,7 +385,17 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
     Receipt.MissionId = Launch.MissionId;
     Receipt.Outcome = Outcome;
     Receipt.ExtractedWeaponId = ExtractedWeaponId;
-    const FResult Result = Profile->TryCommitExpeditionSettlement(*Launch.WeaponTable, LaunchCampaignId, Receipt, OutError);
+    Receipt.ResourceCredits = ResourceCredits;
+    TSet<FName> KnownResourceIds;
+    if (!ResourceCredits.IsEmpty() && Launch.MissionSpec.CombatLootProfile && Launch.MissionSpec.CombatLootProfile->MaterialTable)
+    {
+        for (const FName Id : Launch.MissionSpec.CombatLootProfile->MaterialTable->GetRowNames())
+        {
+            KnownResourceIds.Add(Id);
+        }
+    }
+    const FResult Result = Profile->TryCommitExpeditionSettlement(*Launch.WeaponTable, LaunchCampaignId, Receipt,
+        KnownResourceIds, OutError);
     const bool bCommitted = Result == FResult::Applied || Result == FResult::AlreadyApplied;
     const bool bWriteUncertain = Result == FResult::Uncertain || (!bCommitted && Profile->HasUncertainWrite());
     bTerminalWriteBlocksReturn = bWriteUncertain || (bDefeated && !bCommitted);

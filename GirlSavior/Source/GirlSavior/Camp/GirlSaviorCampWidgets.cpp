@@ -343,7 +343,9 @@ void UGirlSaviorExpeditionCardWidget::RefreshCardContent()
     SetOptionalLabel(*CardEnemies, CardView.EnemyLabels.IsEmpty() ? FText::GetEmpty()
         : FText::Format(LOCTEXT("ExpeditionEnemies", "Враги · {0}"), FText::Join(LOCTEXT("EnemySeparator", ", "), CardView.EnemyLabels)));
     SetOptionalLabel(*CardReward, CardView.RewardName.IsEmpty() ? FText::GetEmpty()
-        : FText::Format(LOCTEXT("ExpeditionReward", "Награда · {0}"), CardView.RewardName));
+        : FText::Format(CardView.Status == EGirlSaviorExpeditionCardStatus::Completed
+            ? LOCTEXT("ExpeditionRewardOwned", "Получено · {0}") : LOCTEXT("ExpeditionReward", "Награда · {0}"),
+            CardView.RewardName));
     SetOptionalLabel(*CardStatus, CardView.StatusText);
     LocationImage->SetBrushFromTexture(CardView.LocationIcon);
     RewardImage->SetBrushFromTexture(CardView.RewardIcon);

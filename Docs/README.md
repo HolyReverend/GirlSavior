@@ -17,6 +17,7 @@ Use this index when you need to find a document. Start with the file and section
 | Three playable weapons, slot selection at the Expedition Table and in-combat switching | [Weapon system plan](Technical/Weapons/ImplementationPlan.md) |
 | Weapon searches, mission cards, authored routes, and extracting weapons into the Camp profile | [Weapon expeditions plan](Technical/WeaponExpeditions/ImplementationPlan.md) |
 | Campaign persistence, weapon profile import, recovery, and resume | [Save system plan](Technical/SaveSystem/ImplementationPlan.md) |
+| Expedition loot, material assets, caches, the run bag, and the loot feed | [Expedition loot plan](Technical/ExpeditionLoot/ImplementationPlan.md) |
 | In-game console cheats | [Gameplay cheats](Technical/Cheats.md) |
 
 ## Prototype 1 technical tasks

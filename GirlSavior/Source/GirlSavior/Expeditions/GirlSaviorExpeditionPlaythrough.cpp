@@ -1,32 +1,45 @@
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
 
 // Keep the development console probe in the runtime module sources so a Development game can run it.
+#include "Blueprint/SlateBlueprintLibrary.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
 #include "Camp/GirlSaviorCampWidgets.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Characters/GirlSaviorCharacter.h"
+#include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Combat/GirlSaviorFireComponent.h"
 #include "Components/Button.h"
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatHUD.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Encounters/GirlSaviorCombatWidgets.h"
+#include "Encounters/GirlSaviorExpeditionBagWidget.h"
+#include "Encounters/GirlSaviorLootFeedWidget.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "Engine/DataTable.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "EnhancedInputSubsystems.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "InputKeyEventArgs.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Crc.h"
@@ -36,7 +49,10 @@
 #include "NavigationSystem.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#include "UnrealClient.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Weapons/GirlSaviorWeaponLoadoutWidget.h"
+#include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
 #include "Weapons/GirlSaviorWeaponSaveGame.h"
 #include "Widgets/SViewport.h"
@@ -55,9 +71,22 @@ enum class EProbeMode : uint8 { Write, Read, Edges, LegacyWrite, LegacyRead };
 enum class EScenario : uint8 { Final, EarlyEmpty, DefeatWithWeapon, EarlyWithWeapon };
 enum class EStep : uint8
 {
-    CampArrival, TablePrompt, Cards, Loadout, Preparation, PendingLaunch, Entry, ClearRoom,
-    Pickup, PickupPressed, WalkToExit, ExitPressed, Outcome
+    CampArrival, TablePrompt, Cards, Loadout, Preparation, PendingLaunch, Entry, CheckBagInput, ClearRoom,
+    CheckLockedCache, LockedCachePressed, Pickup, PickupPressed, OpenCache, CachePressed, RetryCache, CacheRepeated,
+    CacheFirePressed, CacheDashing, CheckFullBag, RestoreBagView, CheckLootFeed,
+    VerifyLootBacktrack, RevisitCache, WalkToExit, ExitPressed, Outcome
 };
+
+enum class EBagInputStep : uint8
+{
+    InitialPress, InitialOpen, PauseOpenBag, AfterPause, FocusPress, FocusOpen, FocusLost, FocusRestored,
+    RemapReady, OldKeyPressed, RemappedOpen, ReleaseRemappedBag, RemappedReleased, DefaultRestored, ClickThrough, WaitForShot
+};
+
+enum class EFeedStep : uint8 { Arrivals, Capture, CloseBag, PressBag, ReopenBag, Pause, FirstExpiry, FinalExpiry };
+
+const FName FeedFixtureMaterials[] = {TEXT("PracticeStone"), TEXT("EmberCrystal"), TEXT("HardenedCore"),
+    TEXT("EchoThread"), TEXT("ResonancePrism"), TEXT("BarrierBronzePlate")};
 
 #if WITH_DEV_AUTOMATION_TESTS
 enum class ESaveRetryStep : uint8 { Disabled, ArmWriteFailure, VerifyWriteFailure, VerifyPendingWrite, Completed };
@@ -69,6 +98,7 @@ struct FSearch
     FName RewardId;
     const TCHAR* MapPackage;
     EScenario Scenario;
+    bool bReplayForResources = false;
 };
 
 bool IsCampWorld(const UWorld& World)
@@ -105,6 +135,13 @@ void FocusGameViewport(APlayerController& Player)
     }
 }
 
+const UGirlSaviorLootFeedWidget* FindLootFeed(const APlayerController& Player)
+{
+    const auto* HUD = Cast<AGirlSaviorCombatHUD>(Player.GetHUD());
+    const auto* Vitals = HUD ? HUD->GetVitalsWidget() : nullptr;
+    return Vitals ? Vitals->GetLootFeedWidget() : nullptr;
+}
+
 class FPlaythrough
 {
 public:
@@ -112,6 +149,23 @@ public:
         : Instance(World.GetGameInstance()), ProbeMode(Mode)
     {
         bAllowBackgroundInput = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExpeditionTestBackgroundInput"));
+        bVerifyFeed = Mode == EProbeMode::Write && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestLootFeed"));
+        bVerifyResourceReplay = (Mode == EProbeMode::Write || Mode == EProbeMode::Read)
+            && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestResourceReplay"));
+        bVerifyCombatLoot = Mode == EProbeMode::Write
+            && (bVerifyFeed || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestCombatLoot")));
+        bVerifyCaches = (Mode == EProbeMode::Write || Mode == EProbeMode::Edges)
+            && (bVerifyFeed || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestLootCache")));
+        bVerifyBag = Mode == EProbeMode::Write
+            && (bVerifyFeed || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestExpeditionBag")));
+        if (bVerifyBag)
+        {
+            FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorBagCaptureDir="), BagCaptureDir);
+        }
+        if (bVerifyCaches && Mode == EProbeMode::Write)
+        {
+            FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorLootCaptureDir="), LootCaptureDir);
+        }
         if ((Mode == EProbeMode::LegacyWrite || Mode == EProbeMode::LegacyRead) && !PrepareLegacyFixture(ProfileId))
         {
             return;
@@ -136,12 +190,22 @@ public:
                 {ShotgunMission, ShotgunId, TEXT("/Game/Maps/TestMaps/SupplyVault"), EScenario::Final},
                 {RifleMission, RifleId, TEXT("/Game/Maps/TestMaps/AbandonedGuardroom"), EScenario::Final}
             };
+            if (bVerifyResourceReplay)
+            {
+                FSearch ShotgunReplay = Searches[0];
+                FSearch RifleReplay = Searches[1];
+                ShotgunReplay.bReplayForResources = true;
+                RifleReplay.bReplayForResources = true;
+                Searches.Add(ShotgunReplay);
+                Searches.Add(RifleReplay);
+            }
         }
         else if (Mode == EProbeMode::Edges)
         {
             Searches = {
                 {ShotgunMission, ShotgunId, TEXT("/Game/Maps/TestMaps/SupplyVault"), EScenario::EarlyEmpty},
-                {RifleMission, RifleId, TEXT("/Game/Maps/TestMaps/AbandonedGuardroom"), EScenario::DefeatWithWeapon},
+                bVerifyCaches ? FSearch{ShotgunMission, ShotgunId, TEXT("/Game/Maps/TestMaps/SupplyVault"), EScenario::DefeatWithWeapon}
+                    : FSearch{RifleMission, RifleId, TEXT("/Game/Maps/TestMaps/AbandonedGuardroom"), EScenario::DefeatWithWeapon},
                 {RifleMission, RifleId, TEXT("/Game/Maps/TestMaps/AbandonedGuardroom"), EScenario::EarlyWithWeapon}
             };
         }
@@ -152,6 +216,7 @@ public:
     ~FPlaythrough()
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
+        FTSTicker::RemoveTicker(FeedPauseTicker);
 #if WITH_DEV_AUTOMATION_TESTS
         FTSTicker::RemoveTicker(SaveRetryTicker);
 #endif
@@ -250,7 +315,7 @@ private:
         const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
         if (!Check(Owned.Num() == 3 && Owned.Contains(TEXT("Pistol")) && Owned.Contains(RifleId) && Owned.Contains(ShotgunId)
             && Loadout.Slot1.IsNone() && Loadout.Slot2 == RifleId && Loadout.Slot3 == ShotgunId
-            && !Modal.GetConfigureButton()->GetIsEnabled() && State && State->ExpeditionReceipts.IsEmpty()
+            && Modal.GetConfigureButton()->GetIsEnabled() && State && State->ExpeditionReceipts.IsEmpty()
             && Campaign->GetGeneration() == 1,
             TEXT("Both search cards are complete and generation one has all weapons, ordered slots and no expedition receipts")))
         {
@@ -280,12 +345,12 @@ private:
             TEXT("Opening the table after restart leaves the imported campaign bytes unchanged"));
     }
 
-    bool VerifyExtractionReceipts()
+    bool VerifyExtractionReceipts(int32 ExpectedCount = 2)
     {
         const auto* Campaign = Instance->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
         const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
-        if (!Check(State && State->ExpeditionReceipts.Num() == 2,
-            TEXT("Restart restores exactly two durable expedition receipts")))
+        if (!Check(State && State->ExpeditionReceipts.Num() == ExpectedCount,
+            TEXT("Camp sees the expected number of durable expedition receipts")))
         {
             return false;
         }
@@ -298,8 +363,30 @@ private:
         {
             return Receipt.MissionId == RifleMission && Receipt.ExtractedWeaponId == RifleId;
         });
-        return Check(Shotgun && Rifle && Shotgun->RunId.IsValid() && Rifle->RunId.IsValid() && Shotgun->RunId != Rifle->RunId,
-            TEXT("The shotgun and rifle receipts match their missions and have distinct run IDs"));
+        if (!Check(Shotgun && Rifle && Shotgun->RunId.IsValid() && Rifle->RunId.IsValid() && Shotgun->RunId != Rifle->RunId,
+            TEXT("The shotgun and rifle receipts match their missions and have distinct run IDs")))
+        {
+            return false;
+        }
+        if (ExpectedCount == 4)
+        {
+            const auto& ShotgunReplay = State->ExpeditionReceipts[2];
+            const auto& RifleReplay = State->ExpeditionReceipts[3];
+            TMap<FName, int32> Credits;
+            for (const auto& Receipt : State->ExpeditionReceipts)
+            {
+                for (const auto& Material : Receipt.ResourceCredits)
+                {
+                    Credits.FindOrAdd(Material.Key) += Material.Value;
+                }
+            }
+            return Check(ShotgunReplay.MissionId == ShotgunMission && RifleReplay.MissionId == RifleMission
+                && ShotgunReplay.ExtractedWeaponId.IsNone() && RifleReplay.ExtractedWeaponId.IsNone()
+                && ShotgunReplay.ResourceCredits.Num() >= 2 && RifleReplay.ResourceCredits.Num() >= 2
+                && State->Warehouse.OrderIndependentCompareEqual(Credits),
+                TEXT("Both resource-only receipts and their exact warehouse totals survive campaign reload"));
+        }
+        return true;
     }
 
     bool VerifyEdgeReceipts()
@@ -312,10 +399,13 @@ private:
         }
         const auto& Receipts = State->ExpeditionReceipts;
         return Check(Receipts[0].MissionId == ShotgunMission && Receipts[0].Outcome == EGirlSaviorExpeditionOutcome::Extracted
-            && Receipts[0].ExtractedWeaponId.IsNone() && Receipts[1].MissionId == RifleMission
+            && Receipts[0].ExtractedWeaponId.IsNone() && Receipts[1].MissionId == Searches[1].MissionId
             && Receipts[1].Outcome == EGirlSaviorExpeditionOutcome::Defeated && Receipts[1].ExtractedWeaponId.IsNone()
             && Receipts[2].MissionId == RifleMission && Receipts[2].Outcome == EGirlSaviorExpeditionOutcome::Extracted
-            && Receipts[2].ExtractedWeaponId == RifleId, TEXT("Empty exit, defeat and rifle extraction persisted in order"));
+            && Receipts[2].ExtractedWeaponId == RifleId, TEXT("Empty exit, defeat and rifle extraction persisted in order"))
+            && (!bVerifyCaches || Check(Receipts[1].ResourceCredits.Num() == 1
+                && Receipts[1].ResourceCredits.FindRef(TEXT("TwilightAlloyShard")) == 1,
+                TEXT("Defeat credits one of two shards and rounds the single unique cache material down to zero")));
     }
 
     void Advance(EStep Next)
@@ -343,6 +433,8 @@ private:
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
         TickHandle.Reset();
+        FTSTicker::RemoveTicker(FeedPauseTicker);
+        FeedPauseTicker.Reset();
 #if WITH_DEV_AUTOMATION_TESTS
         FTSTicker::RemoveTicker(SaveRetryTicker);
         SaveRetryTicker.Reset();
@@ -475,9 +567,10 @@ private:
                     ? Check(OwnedWeapons.Num() == 2 && OwnedWeapons.Contains(RifleId) && !OwnedWeapons.Contains(ShotgunId)
                         && bCanPrepare, TEXT("Only the early-extracted rifle is owned and the empty-exit shotgun search is available"))
                     : Check(OwnedWeapons.Num() == 3 && OwnedWeapons.Contains(ShotgunId) && OwnedWeapons.Contains(RifleId)
-                        && !bCanPrepare && Loadout.Slot1 == TEXT("Pistol") && Loadout.Slot2 == ShotgunId && Loadout.Slot3.IsNone(),
-                        TEXT("Both cards are complete, both rewards are owned and the confirmed slot order is retained"));
-                if (bPassed && (ProbeMode != EProbeMode::Read || VerifyExtractionReceipts())
+                        && bCanPrepare && Loadout.Slot1 == TEXT("Pistol") && Loadout.Slot2 == ShotgunId && Loadout.Slot3.IsNone(),
+                        TEXT("Both owned rewards remain available as resource runs with the same confirmed slots"));
+                if (bPassed && (ProbeMode != EProbeMode::Read || VerifyExtractionReceipts(bVerifyResourceReplay ? 4 : 2))
+                    && (ProbeMode != EProbeMode::Write || Searches.Num() < 4 || VerifyExtractionReceipts(Searches.Num()))
                     && (ProbeMode != EProbeMode::Edges || VerifyEdgeReceipts()))
                 {
                     Finish(true);
@@ -647,7 +740,8 @@ private:
             Check(false, TEXT("The hero survived the expected route combat"));
             return;
         }
-        if (!Encounter || !Route || (!Player.CanUseGameplayInput() && Step < EStep::ExitPressed))
+        const bool bCheckingLostBagFocus = Step == EStep::CheckBagInput && BagInputStep == EBagInputStep::FocusLost;
+        if (!Encounter || !Route || (!bCheckingLostBagFocus && !Player.CanUseGameplayInput() && Step < EStep::ExitPressed))
         {
             if (Encounter && Encounter->GetRunState() == EGirlSaviorRunState::Recovery)
             {
@@ -667,6 +761,61 @@ private:
                 && UWorld::RemovePIEPrefix(World.GetPackage()->GetName()) == Search.MapPackage && Encounter->Rooms.Num() == 3,
                 TEXT("Camp opens the selected saved map, binds its run token and three rooms")))
             {
+                const auto& Loot = Encounter->GetExpeditionLoot();
+                if (bVerifyFeed)
+                {
+                    const auto* Feed = FindLootFeed(Player);
+                    if (!Check(Feed && Feed->GetClass()->GetFName() == FName(TEXT("WBP_LootFeed_C"))
+                        && Feed->GetEntries().IsEmpty() && Feed->GetVisibility() == ESlateVisibility::Collapsed,
+                        TEXT("The authored loot feed starts collapsed and never carries previous run rows")))
+                    {
+                        return;
+                    }
+                }
+                if (bVerifyBag)
+                {
+                    const auto* HUD = Cast<AGirlSaviorCombatHUD>(Player.GetHUD());
+                    const auto* Bag = HUD ? HUD->GetExpeditionBagWidget() : nullptr;
+                    if (!Check(!Player.IsExpeditionBagHeld() && Bag && Bag->IsVisible() && !Bag->IsBagPanelVisible()
+                        && Bag->GetDisplayedBagView().Rows.IsEmpty(),
+                        TEXT("The authored compact bag starts empty without a retained hold on either route")))
+                    {
+                        return;
+                    }
+                }
+                if (!Check(Loot.HasActiveRun() && Loot.GetBagState().MaterialCounts.IsEmpty()
+                    && Loot.GetBagState().IndividualFinds.IsEmpty()
+                    && Route->IsResourceReplay() == Search.bReplayForResources,
+                    TEXT("Both routes admit fresh loot and match the requested hunt or resource replay")))
+                {
+                    return;
+                }
+                if (ShouldProbeCache(Search))
+                {
+                    const auto Snapshot = Loot.CaptureRunLoot();
+                    const FName CacheId = Search.MissionId == ShotgunMission ? FName(TEXT("SupplyVault.FinalCache"))
+                        : FName(TEXT("AbandonedGuardroom.FinalCache"));
+                    const auto* Cache = Snapshot.Caches.Find(CacheId);
+                    if (!Check(Snapshot.Caches.Num() == 1 && Cache && !Cache->bOpened && Cache->ResolvedAwards.Num() == 1
+                        && Cache->ResolvedAwards[0].Count == 1 && Loot.GetBagState().IndividualFinds.IsEmpty(),
+                        TEXT("The route starts with one closed cache and a preselected reward")))
+                    {
+                        return;
+                    }
+                    ExpectedCacheMaterialId = Cache->ResolvedAwards[0].MaterialId;
+                }
+                if (Search.bReplayForResources)
+                {
+                    const auto* Campaign = Instance->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+                    const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+                    if (!Check(State && Profile.GetUnlockedWeaponIds().Contains(Search.RewardId)
+                        && Route->GetPendingWeaponId().IsNone() && !Route->WeaponPickup->VisualMesh->IsVisible(),
+                        TEXT("The repeat keeps the owned weapon in the profile and hides the world pickup")))
+                    {
+                        return;
+                    }
+                    WarehouseBeforeReplay = State->Warehouse;
+                }
                 CombatPassageWaypoint = 0;
                 Advance(EStep::Entry);
                 if (ProbeMode == EProbeMode::Write && SearchIndex == 1)
@@ -690,14 +839,39 @@ private:
             if (MoveTo(World, Hero, Route->GetEntryRoom()->GetActorLocation(), 100.0)
                 && Encounter->GetRunState() == EGirlSaviorRunState::Active)
             {
-                Advance(Search.Scenario == EScenario::EarlyEmpty ? EStep::WalkToExit : EStep::ClearRoom);
+                Advance(bVerifyBag && SearchIndex == 0 && Search.Scenario == EScenario::Final ? EStep::CheckBagInput
+                    : (Search.Scenario == EScenario::EarlyEmpty ? EStep::WalkToExit : EStep::ClearRoom));
             }
+            break;
+        case EStep::CheckBagInput:
+            TickBagInputProbe(World, Player, Hero);
             break;
         case EStep::ClearRoom:
             ClearRequiredEnemies(World, Player, Hero, *Encounter, *Route);
             break;
+        case EStep::CheckLockedCache:
+        case EStep::LockedCachePressed:
+        case EStep::OpenCache:
+        case EStep::CachePressed:
+        case EStep::RetryCache:
+        case EStep::CacheRepeated:
+        case EStep::CacheFirePressed:
+        case EStep::CacheDashing:
+        case EStep::RevisitCache:
+            TickCacheProbe(World, Player, Hero, *Encounter, *Route, Search);
+            break;
+        case EStep::CheckFullBag:
+        case EStep::RestoreBagView:
+            TickBagLayoutProbe(World, Player, *Encounter, Hero, Search);
+            break;
+        case EStep::CheckLootFeed:
+            TickLootFeedProbe(World, Player, *Encounter, *Route, Hero, Search);
+            break;
         case EStep::Pickup:
-            if (MoveTo(World, Hero, Route->WeaponPickup->GetActorLocation(), 42.0) && Route->WeaponPickup->IsPawnInReach(Hero)
+            if (MoveTo(World, Hero, Route->WeaponPickup->GetActorLocation(), 42.0)
+                && (Search.bReplayForResources
+                    ? Check(Route->GetInteractionView(Hero).Prompt.IsEmpty(), TEXT("The old pickup position has no weapon prompt"))
+                    : Route->WeaponPickup->IsPawnInReach(Hero))
                 && SendViewportKey(Player, EKeys::E, IE_Pressed))
             {
                 Advance(EStep::PickupPressed);
@@ -705,6 +879,17 @@ private:
             break;
         case EStep::PickupPressed:
             SendViewportKey(Player, EKeys::E, IE_Released);
+            if (Search.bReplayForResources)
+            {
+                if (Check(Route->GetPendingWeaponId().IsNone()
+                    && Encounter->GetExpeditionLoot().GetBagState().IndividualFinds.IsEmpty()
+                    && Profile.GetUnlockedWeaponIds().Contains(Search.RewardId) && IsLoadoutUnchanged(Profile),
+                    TEXT("Pressing E at the old pickup creates no weapon find and retains the owned weapon")))
+                {
+                    Advance(EStep::OpenCache);
+                }
+                break;
+            }
             if (!Check(Route->GetPendingWeaponId() == Search.RewardId && !Profile.GetUnlockedWeaponIds().Contains(Search.RewardId),
                 TEXT("E picks up the weapon and the profile stays locked until extraction")))
             {
@@ -714,18 +899,22 @@ private:
             {
                 return;
             }
-            if (Search.Scenario == EScenario::DefeatWithWeapon)
+            if (bVerifyFeed && SearchIndex == 0 && !CheckWeaponFeed(Player, *Encounter))
             {
-                FGirlSaviorDamageSpec Lethal;
-                Lethal.Physical = 10000.f;
-                Lethal.Delivery = EGirlSaviorDamageDelivery::Area;
-                Lethal.SourceFaction = EGirlSaviorFaction::Enemy;
-                Hero.GetDamageReceiver()->ResolveDamage(Lethal);
-                Advance(EStep::Outcome);
+                return;
             }
-            else
+            if (ShouldProbeCache(Search))
             {
-                Advance(EStep::WalkToExit);
+                Advance(EStep::OpenCache);
+                break;
+            }
+            FinishPickup(Hero, Search);
+            break;
+        case EStep::VerifyLootBacktrack:
+            if (MoveTo(World, Hero, Route->EarlyExtraction->GetActorLocation(), 85.0)
+                && (!bVerifyCombatLoot || CheckSupplyVaultLoot(*Encounter, TEXT("The run retains two shards after backtracking through storage"))))
+            {
+                Advance(ShouldProbeCache(Search) ? EStep::RevisitCache : EStep::WalkToExit);
             }
             break;
         case EStep::WalkToExit:
@@ -733,6 +922,11 @@ private:
             auto* Point = Search.Scenario == EScenario::Final ? Route->FinalExtraction.Get() : Route->EarlyExtraction.Get();
             if (MoveTo(World, Hero, Point->GetActorLocation(), 42.0) && Point->IsPawnInReach(Hero))
             {
+                if (Search.bReplayForResources)
+                {
+                    ReplayRunId = Encounter->GetCampRunId();
+                    ReplayMaterials = Encounter->GetExpeditionLoot().GetBagState().MaterialCounts;
+                }
 #if WITH_DEV_AUTOMATION_TESTS
                 if (SaveRetryStep == ESaveRetryStep::ArmWriteFailure)
                 {
@@ -839,6 +1033,21 @@ private:
     void ClearRequiredEnemies(UWorld& World, AGirlSaviorPlayerController& Player, AGirlSaviorCharacter& Hero,
         AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route)
     {
+        const FSearch& Search = Searches[SearchIndex];
+        if (bVerifyFeed && !bSawCombatFeed && SearchIndex == 0)
+        {
+            const auto& Loot = Encounter.GetExpeditionLoot();
+            if (Loot.GetBagState().MaterialCounts.FindRef(Loot.GetOrdinaryMaterialId()) > 0)
+            {
+                bSawCombatFeed = CheckMaterialFeed(Player, Loot, Loot.GetOrdinaryMaterialId(), 1,
+                    TEXT("A real credited kill immediately shows its catalog icon and +1 while the bag is held"));
+                if (!bSawCombatFeed)
+                {
+                    return;
+                }
+                CaptureBag(TEXT("FeedCombat.png"));
+            }
+        }
         AGirlSaviorEnemyCharacter* Target = nullptr;
         AGirlSaviorEnemyCharacter* NearbyOptionalEnemy = nullptr;
         const FVector HeroLocation = Hero.GetActorLocation();
@@ -861,10 +1070,25 @@ private:
             SetMovementKeys(Hero, FVector::ZeroVector);
             SendViewportKey(Player, EKeys::LeftMouseButton, IE_Released);
             bFireHeld = false;
+            const auto& Loot = Encounter.GetExpeditionLoot();
             if (Check(Hero.GetFireComponent()->GetNextShotGameTime() > 0.0,
-                TEXT("Required enemies and the gate were cleared by actual weapon shots")))
+                TEXT("Required enemies and the gate were cleared by actual weapon shots"))
+                && Check(Loot.GetBagState().MaterialCounts.FindRef(Loot.GetOrdinaryMaterialId()) > 0,
+                    TEXT("Credited combat kills award ordinary material on the active route"))
+                && (!bVerifyCombatLoot || Search.MissionId != ShotgunMission
+                    || CheckSupplyVaultLoot(Encounter, TEXT("Two pursuers and one shooter in Supply.Storage award two shards"))))
             {
-                Advance(EStep::Pickup);
+                if (bVerifyBag && SearchIndex == 0)
+                {
+                    const auto* HUD = Cast<AGirlSaviorCombatHUD>(Player.GetHUD());
+                    const auto* Bag = HUD ? HUD->GetExpeditionBagWidget() : nullptr;
+                    if (!Check(Bag && Bag->IsBagPanelVisible() && Bag->GetDisplayedBagView().OrdinaryMaterial.Count == 2,
+                        TEXT("Walking, aiming and fighting with Tab held refreshes the open bag and counter")))
+                    {
+                        return;
+                    }
+                }
+                Advance(ShouldProbeCache(Search) && !Search.bReplayForResources ? EStep::CheckLockedCache : EStep::Pickup);
             }
             return;
         }
@@ -926,10 +1150,740 @@ private:
         }
     }
 
+    bool ShouldProbeCache(const FSearch& Search) const
+    {
+        return Search.Scenario == EScenario::Final
+            || (bVerifyCaches && Search.Scenario == EScenario::DefeatWithWeapon);
+    }
+
+    void FinishPickup(AGirlSaviorCharacter& Hero, const FSearch& Search)
+    {
+        if (Search.Scenario == EScenario::DefeatWithWeapon)
+        {
+            FGirlSaviorDamageSpec Lethal;
+            Lethal.Physical = 10000.f;
+            Lethal.Delivery = EGirlSaviorDamageDelivery::Area;
+            Lethal.SourceFaction = EGirlSaviorFaction::Enemy;
+            Hero.GetDamageReceiver()->ResolveDamage(Lethal);
+            Advance(EStep::Outcome);
+            return;
+        }
+        const bool bBacktrack = Search.MissionId == ShotgunMission && !Search.bReplayForResources
+            && (bVerifyCaches || bVerifyCombatLoot);
+        Advance(bBacktrack ? EStep::VerifyLootBacktrack : EStep::WalkToExit);
+    }
+
+    bool HasExpectedCacheAndFind(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorLootCache& Cache,
+        const FSearch& Search) const
+    {
+        const auto& Loot = Encounter.GetExpeditionLoot();
+        const auto& Bag = Loot.GetBagState();
+        return Loot.IsCacheOpened(Cache.CacheId) && Bag.MaterialCounts.FindRef(ExpectedCacheMaterialId) == 1
+            && (Search.bReplayForResources ? Bag.IndividualFinds.IsEmpty()
+                : Bag.IndividualFinds.Num() == 1 && Bag.IndividualFinds[0].DefinitionId == Search.RewardId
+                    && Bag.IndividualFinds[0].FindInstanceId.IsValid());
+    }
+
+    void CaptureCachePose(const TCHAR* FileName) const
+    {
+        if (!LootCaptureDir.IsEmpty())
+        {
+            FScreenshotRequest::RequestScreenshot(LootCaptureDir / FileName, true, false, false, FIntRect(), true);
+        }
+    }
+
+    void TickCacheProbe(UWorld& World, AGirlSaviorPlayerController& Player, AGirlSaviorCharacter& Hero,
+        const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorExpeditionRoute& Route, const FSearch& Search)
+    {
+        auto* Cache = Route.LootCaches.Num() == 1 ? Route.LootCaches[0].Get() : nullptr;
+        if (!IsValid(Cache))
+        {
+            Check(false, TEXT("The route has its single authored cache"));
+            return;
+        }
+        const auto* Hinge = FindObjectFast<USceneComponent>(Cache, TEXT("LidHinge"));
+        const FQuat OpenRotation = FRotator(105.0, 0.0, 0.0).Quaternion();
+        const bool bOpenedPose = Hinge && Hinge->GetRelativeRotation().Quaternion().Equals(OpenRotation, 0.001);
+        const auto MoveToCache = [&]()
+        {
+            const FVector Approach = Cache->InteractionVolume->GetComponentLocation()
+                + Cache->GetActorForwardVector() * 20.0 - Cache->GetActorRightVector() * 38.0;
+            return MoveTo(World, Hero, Approach, 20.0) && Cache->IsPawnInReach(Hero);
+        };
+        switch (Step)
+        {
+        case EStep::CheckLockedCache:
+            if (MoveToCache() && Check(Hinge && Hinge->GetRelativeRotation().IsNearlyZero()
+                && Route.GetInteractionView(Hero).Prompt.IsEmpty() && !Route.GetInteractionView(Hero).Status.IsEmpty(),
+                TEXT("Before pickup the chest is closed and explains its gate"))
+                && SendViewportKey(Player, EKeys::E, IE_Pressed))
+            {
+                CaptureCachePose(Search.MissionId == ShotgunMission ? TEXT("CacheClosed.png") : TEXT("RifleCacheClosed.png"));
+                Advance(EStep::LockedCachePressed);
+            }
+            break;
+        case EStep::LockedCachePressed:
+            SendViewportKey(Player, EKeys::E, IE_Released);
+            if (Check(!Encounter.GetExpeditionLoot().IsCacheOpened(Cache->CacheId)
+                && !Encounter.GetExpeditionLoot().GetBagState().MaterialCounts.Contains(ExpectedCacheMaterialId),
+                TEXT("Use on the locked chest does not grant the reward")))
+            {
+                Advance(EStep::Pickup);
+            }
+            break;
+        case EStep::OpenCache:
+            if (MoveToCache() && Check(!Route.GetInteractionView(Hero).Prompt.IsEmpty(),
+                Search.bReplayForResources ? TEXT("Clearing required combat unlocks the replay chest")
+                    : TEXT("Weapon pickup unlocks the chest prompt"))
+                && SendViewportKey(Player, EKeys::E, IE_Pressed))
+            {
+                Advance(EStep::CachePressed);
+            }
+            break;
+        case EStep::CachePressed:
+            SendViewportKey(Player, EKeys::E, IE_Released);
+            if (Check(HasExpectedCacheAndFind(Encounter, *Cache, Search)
+                && Route.GetPendingWeaponId() == (Search.bReplayForResources ? NAME_None : Search.RewardId),
+                Search.bReplayForResources ? TEXT("The replay chest grants the preselected material without a weapon find")
+                    : TEXT("One press grants the preselected material and retains the separate weapon find")))
+            {
+                if (bVerifyFeed && SearchIndex == 0 && !CheckMaterialFeed(Player, Encounter.GetExpeditionLoot(), ExpectedCacheMaterialId, 1,
+                    TEXT("The real cache receipt adds its preselected material and +1 while the bag is held")))
+                {
+                    return;
+                }
+                CacheLidReadyAt = World.GetTimeSeconds() + 0.3;
+                Advance(EStep::RetryCache);
+            }
+            break;
+        case EStep::RetryCache:
+            if (World.GetTimeSeconds() >= CacheLidReadyAt
+                && Check(bOpenedPose && Route.GetInteractionView(Hero).Prompt.IsEmpty(), TEXT("The lid opens to 105 degrees and the prompt disappears"))
+                && SendViewportKey(Player, EKeys::E, IE_Pressed))
+            {
+                CaptureCachePose(Search.MissionId == ShotgunMission ? TEXT("CacheOpened.png") : TEXT("RifleCacheOpened.png"));
+                if (bVerifyFeed && SearchIndex == 0)
+                {
+                    CaptureBag(TEXT("FeedCache.png"));
+                }
+                Advance(EStep::CacheRepeated);
+            }
+            break;
+        case EStep::CacheRepeated:
+            SendViewportKey(Player, EKeys::E, IE_Released);
+            if (Check(HasExpectedCacheAndFind(Encounter, *Cache, Search) && bOpenedPose,
+                TEXT("A repeated press leaves the lid and the bag unchanged")))
+            {
+                if (Search.Scenario != EScenario::Final || SearchIndex != 0 || !(bVerifyCaches || bVerifyBag))
+                {
+                    FinishPickup(Hero, Search);
+                    break;
+                }
+                FVector2D Screen;
+                if (Check(Player.ProjectWorldLocationToScreen(Cache->GetActorLocation() + FVector(0, 0, 34), Screen),
+                    TEXT("The draft chest is inside the combat camera frame")))
+                {
+                    Player.SetMouseLocation(FMath::RoundToInt(Screen.X), FMath::RoundToInt(Screen.Y));
+                    CacheShotDeadlineBefore = Hero.GetFireComponent()->GetNextShotGameTime();
+                    if (SendViewportKey(Player, EKeys::LeftMouseButton, IE_Pressed))
+                    {
+                        Advance(EStep::CacheFirePressed);
+                    }
+                }
+            }
+            break;
+        case EStep::CacheFirePressed:
+            if (Hero.GetFireComponent()->GetNextShotGameTime() > CacheShotDeadlineBefore)
+            {
+                SendViewportKey(Player, EKeys::LeftMouseButton, IE_Released);
+                Check(true, TEXT("The hero can fire beside the opened chest"));
+                if (bVerifyFeed && !Check(FindLootFeed(Player) && FindLootFeed(Player)->IsVisible() && Player.IsExpeditionBagHeld(),
+                    TEXT("Firing and aiming stay available with the open bag and a live cache feed row")))
+                {
+                    return;
+                }
+                CacheDashStart = Hero.GetActorLocation();
+                auto* Movement = CastChecked<UGirlSaviorCharacterMovementComponent>(Hero.GetCharacterMovement());
+                if (Check(Movement->TryStartDash(-Cache->GetActorForwardVector()), TEXT("The hero starts a dash through the chest footprint")))
+                {
+                    Advance(EStep::CacheDashing);
+                }
+            }
+            break;
+        case EStep::CacheDashing:
+            if (!CastChecked<UGirlSaviorCharacterMovementComponent>(Hero.GetCharacterMovement())->IsDashing()
+                && Check(FVector::DotProduct(Hero.GetActorLocation() - CacheDashStart, -Cache->GetActorForwardVector()) > 135.0
+                    && HasExpectedCacheAndFind(Encounter, *Cache, Search), TEXT("The chest leaves the dash path and loot state clear")))
+            {
+                if (bVerifyBag)
+                {
+                    PrepareBagLayoutProbe(Player, Encounter);
+                }
+                else
+                {
+                    FinishPickup(Hero, Search);
+                }
+            }
+            break;
+        case EStep::RevisitCache:
+            if (MoveToCache() && Check(HasExpectedCacheAndFind(Encounter, *Cache, Search) && bOpenedPose,
+                TEXT("Revisiting the room retains the open pose and the original loot")))
+            {
+                Advance(EStep::WalkToExit);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    bool CheckSupplyVaultLoot(const AGirlSaviorCombatEncounter& Encounter, const TCHAR* Label)
+    {
+        const FGirlSaviorRunLootSnapshot Loot = Encounter.GetExpeditionLoot().CaptureRunLoot();
+        const FGirlSaviorRoomLootState Storage = Loot.CombatByRoom.FindRef(TEXT("Supply.Storage"));
+        return Check(Loot.RunId == Encounter.GetCampRunId() && Storage.CreditedOrdinaryKills == 3
+            && Storage.OrdinaryUnitsAwarded == 2 && Loot.Bag.MaterialCounts.FindRef(TEXT("TwilightAlloyShard")) == 2, Label);
+    }
+
+    void CaptureBag(const TCHAR* FileName) const
+    {
+        if (!BagCaptureDir.IsEmpty())
+        {
+            FScreenshotRequest::RequestScreenshot(BagCaptureDir / FileName, true, false, false, FIntRect(), true);
+        }
+    }
+
+    bool SetTemporaryBagBinding(AGirlSaviorPlayerController& Player, bool bUseOverride)
+    {
+        auto* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(Player.GetLocalPlayer());
+        auto* Context = LoadObject<UInputMappingContext>(nullptr,
+            TEXT("/Game/Input/IMC_ExpeditionInteraction.IMC_ExpeditionInteraction"));
+        const auto* Action = LoadObject<UInputAction>(nullptr, TEXT("/Game/Input/Actions/IA_ShowExpeditionBag.IA_ShowExpeditionBag"));
+        if (!Subsystem || !Context || !Action)
+        {
+            return false;
+        }
+        FModifyContextOptions Options;
+        Options.bForceImmediately = true;
+        Options.bIgnoreAllPressedKeysUntilRelease = true;
+        if (bUseOverride)
+        {
+            BagOverrideContext.Reset(DuplicateObject<UInputMappingContext>(Context, GetTransientPackage()));
+            BagOverrideContext->UnmapKey(Action, EKeys::Tab);
+            BagOverrideContext->MapKey(Action, EKeys::B);
+            Subsystem->RemoveMappingContext(Context, Options);
+            Subsystem->AddMappingContext(BagOverrideContext.Get(), 1, Options);
+        }
+        else
+        {
+            Subsystem->RemoveMappingContext(BagOverrideContext.Get(), Options);
+            Subsystem->AddMappingContext(Context, 1, Options);
+            BagOverrideContext.Reset();
+        }
+        return true;
+    }
+
+    void TickBagInputProbe(UWorld& World, AGirlSaviorPlayerController& Player, AGirlSaviorCharacter& Hero)
+    {
+        const auto* HUD = Cast<AGirlSaviorCombatHUD>(Player.GetHUD());
+        const auto* Bag = HUD ? HUD->GetExpeditionBagWidget() : nullptr;
+        if (!CheckBagWidget(Bag))
+        {
+            return;
+        }
+        switch (BagInputStep)
+        {
+        case EBagInputStep::InitialPress:
+            if (Check(Bag->GetVisibility() == ESlateVisibility::HitTestInvisible && !Bag->IsBagPanelVisible()
+                && Bag->GetBagKeyText().EqualTo(EKeys::Tab.GetDisplayName()), TEXT("The compact strip starts visible with Tab and the panel closed"))
+                && SendViewportKey(Player, EKeys::Tab, IE_Pressed))
+            {
+                BagInputStep = EBagInputStep::InitialOpen;
+            }
+            break;
+        case EBagInputStep::InitialOpen:
+            if (Check(Player.IsExpeditionBagHeld() && Bag->IsBagPanelVisible() && Bag->GetDisplayedBagView().Rows.IsEmpty(),
+                TEXT("Holding Tab opens the empty bag")))
+            {
+                CaptureBag(TEXT("BagEmpty.png"));
+                BagInputStep = EBagInputStep::PauseOpenBag;
+            }
+            break;
+        case EBagInputStep::PauseOpenBag:
+            {
+                const bool bPaused = Player.SetPause(true);
+                const bool bClosed = !Player.IsExpeditionBagHeld() && !Bag->IsBagPanelVisible();
+                const bool bResumed = Player.SetPause(false);
+                if (Check(bPaused && bClosed && bResumed, TEXT("Pause closes the bag immediately")))
+                {
+                    BagInputStep = EBagInputStep::AfterPause;
+                }
+            }
+            break;
+        case EBagInputStep::AfterPause:
+            if (Check(!Bag->IsBagPanelVisible(), TEXT("Unpausing while Tab remains held does not reopen the bag")))
+            {
+                SendViewportKey(Player, EKeys::Tab, IE_Released);
+                BagInputStep = EBagInputStep::FocusPress;
+            }
+            break;
+        case EBagInputStep::FocusPress:
+            if (SendViewportKey(Player, EKeys::Tab, IE_Pressed))
+            {
+                BagInputStep = EBagInputStep::FocusOpen;
+            }
+            break;
+        case EBagInputStep::FocusOpen:
+            if (Check(Bag->IsBagPanelVisible(), TEXT("A fresh Tab press after pause opens the bag")))
+            {
+                FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::SetDirectly);
+                BagInputStep = EBagInputStep::FocusLost;
+            }
+            break;
+        case EBagInputStep::FocusLost:
+            if (Check(!Player.CanUseGameplayInput() && !Bag->IsBagPanelVisible(), TEXT("Losing viewport focus closes the held bag")))
+            {
+                FocusGameViewport(Player);
+                BagInputStep = EBagInputStep::FocusRestored;
+            }
+            break;
+        case EBagInputStep::FocusRestored:
+            if (Check(!Bag->IsBagPanelVisible(), TEXT("Returning focus with Tab still held keeps the bag closed")))
+            {
+                SendViewportKey(Player, EKeys::Tab, IE_Released);
+                if (Check(SetTemporaryBagBinding(Player, true), TEXT("Swap Tab for B in the isolated input fixture")))
+                {
+                    BagInputStep = EBagInputStep::RemapReady;
+                }
+            }
+            break;
+        case EBagInputStep::RemapReady:
+            if (Bag->GetBagKeyText().EqualTo(EKeys::B.GetDisplayName()) && SendViewportKey(Player, EKeys::Tab, IE_Pressed))
+            {
+                BagInputStep = EBagInputStep::OldKeyPressed;
+            }
+            break;
+        case EBagInputStep::OldKeyPressed:
+            if (Check(!Bag->IsBagPanelVisible(), TEXT("The old key leaves the bag closed after remapping")))
+            {
+                SendViewportKey(Player, EKeys::Tab, IE_Released);
+                if (SendViewportKey(Player, EKeys::B, IE_Pressed))
+                {
+                    BagInputStep = EBagInputStep::RemappedOpen;
+                }
+            }
+            break;
+        case EBagInputStep::RemappedOpen:
+            if (Check(Bag->IsBagPanelVisible() && Bag->GetBagKeyText().EqualTo(EKeys::B.GetDisplayName()),
+                TEXT("The remapped key both opens the bag and appears in the HUD")))
+            {
+                CaptureBag(TEXT("BagRemapped.png"));
+                BagInputStep = EBagInputStep::ReleaseRemappedBag;
+            }
+            break;
+        case EBagInputStep::ReleaseRemappedBag:
+            SendViewportKey(Player, EKeys::B, IE_Released);
+            BagInputStep = EBagInputStep::RemappedReleased;
+            break;
+        case EBagInputStep::RemappedReleased:
+            if (Check(!Bag->IsBagPanelVisible() && SetTemporaryBagBinding(Player, false),
+                TEXT("Releasing the remapped key closes the bag")))
+            {
+                BagInputStep = EBagInputStep::DefaultRestored;
+            }
+            break;
+        case EBagInputStep::DefaultRestored:
+            if (Bag->GetBagKeyText().EqualTo(EKeys::Tab.GetDisplayName()) && SendViewportKey(Player, EKeys::Tab, IE_Pressed))
+            {
+                BagInputStep = EBagInputStep::ClickThrough;
+            }
+            break;
+        case EBagInputStep::ClickThrough:
+            if (Bag->IsBagPanelVisible() && Bag->GetCachedGeometry().GetLocalSize().Y > 40.0)
+            {
+                const auto& Geometry = Bag->GetCachedGeometry();
+                FVector2D Screen;
+                FVector2D ViewportPosition;
+                USlateBlueprintLibrary::LocalToViewport(&World, Geometry, FVector2D(Geometry.GetLocalSize().X * 0.6, 14),
+                    Screen, ViewportPosition);
+                Player.SetMouseLocation(FMath::RoundToInt(Screen.X), FMath::RoundToInt(Screen.Y));
+                BagShotDeadlineBefore = Hero.GetFireComponent()->GetNextShotGameTime();
+                if (SendViewportKey(Player, EKeys::LeftMouseButton, IE_Pressed))
+                {
+                    BagInputStep = EBagInputStep::WaitForShot;
+                }
+            }
+            break;
+        case EBagInputStep::WaitForShot:
+            if (Hero.GetFireComponent()->GetNextShotGameTime() > BagShotDeadlineBefore)
+            {
+                SendViewportKey(Player, EKeys::LeftMouseButton, IE_Released);
+                if (Check(Bag->IsBagPanelVisible(), TEXT("A click over the held bag fires without taking game focus")))
+                {
+                    Advance(EStep::ClearRoom);
+                }
+            }
+            break;
+        }
+    }
+
+    bool CheckBagWidget(const UGirlSaviorExpeditionBagWidget* Bag)
+    {
+        return Bag || Check(false, TEXT("The combat HUD owns the authored expedition bag"));
+    }
+
+    static const FGirlSaviorMaterialRow* FindFeedMaterial(const UGirlSaviorExpeditionLootComponent& Loot, FName Id)
+    {
+        const UDataTable* Materials = Loot.GetMaterialTable();
+        return Materials ? Materials->FindRow<FGirlSaviorMaterialRow>(Id, TEXT("Expedition feed probe"), false) : nullptr;
+    }
+
+    bool CheckMaterialFeed(const AGirlSaviorPlayerController& Player, const UGirlSaviorExpeditionLootComponent& Loot,
+        FName Id, int32 Quantity, const TCHAR* Label)
+    {
+        const auto* Feed = FindLootFeed(Player);
+        const auto* Material = FindFeedMaterial(Loot, Id);
+        return Check(Feed && Material && Material->Icon && Feed->GetVisibility() == ESlateVisibility::HitTestInvisible
+            && Player.IsExpeditionBagHeld() && Loot.GetBagState().MaterialCounts.FindRef(Id) >= Quantity
+            && Feed->GetEntries().ContainsByPredicate([&](const FGirlSaviorLootFeedEntry& Entry)
+            {
+                return Entry.DisplayName.EqualTo(Material->ShortName) && Entry.Icon == Material->Icon
+                    && Entry.Quantity == Quantity && !Entry.bObjective;
+            }), Label);
+    }
+
+    bool CheckWeaponFeed(const AGirlSaviorPlayerController& Player, const AGirlSaviorCombatEncounter& Encounter)
+    {
+        const auto* Feed = FindLootFeed(Player);
+        const auto* Weapons = Encounter.GetExpeditionLootWeaponTable();
+        const auto* Shotgun = Weapons ? Weapons->FindRow<FGirlSaviorWeaponRow>(ShotgunId, TEXT("Expedition feed probe"), false) : nullptr;
+        if (!Check(Feed && Shotgun && Shotgun->Icon && Player.IsExpeditionBagHeld() && !Feed->GetEntries().IsEmpty()
+            && Feed->GetEntries()[0].DisplayName.EqualTo(Shotgun->DisplayName) && Feed->GetEntries()[0].Icon == Shotgun->Icon
+            && Feed->GetEntries()[0].Quantity == 1 && !Feed->GetEntries()[0].bObjective
+            && Encounter.GetExpeditionLoot().GetBagState().IndividualFinds.Num() == 1,
+            TEXT("The real shotgun pickup shows its authored weapon icon and +1 while the bag is held")))
+        {
+            return false;
+        }
+        CaptureBag(TEXT("FeedWeapon.png"));
+        return true;
+    }
+
+    bool CheckSaturatedFeedLayout(UWorld& World, AGirlSaviorPlayerController& Player,
+        const UGirlSaviorLootFeedWidget& Feed)
+    {
+        FVector2D TopLeft;
+        FVector2D BottomRight;
+        FVector2D Unused;
+        const FGeometry& Geometry = Feed.GetCachedGeometry();
+        USlateBlueprintLibrary::LocalToViewport(&World, Geometry, FVector2D::ZeroVector, TopLeft, Unused);
+        USlateBlueprintLibrary::LocalToViewport(&World, Geometry, Geometry.GetLocalSize(), BottomRight, Unused);
+        int32 Width = 0;
+        int32 Height = 0;
+        Player.GetViewportSize(Width, Height);
+        UE_LOG(LogWeaponExpeditionPlaythrough, Display, TEXT("L4 FEED_LAYOUT viewport=%dx%d top=%s bottom=%s rows=%d"),
+            Width, Height, *TopLeft.ToString(), *BottomRight.ToString(), Feed.GetEntries().Num());
+        return Check(Feed.GetVisibility() == ESlateVisibility::HitTestInvisible && Player.IsExpeditionBagHeld()
+            && TopLeft.X > Width * 0.6 && TopLeft.Y > 25.0 && BottomRight.X <= Width && BottomRight.Y < Height * 0.9,
+            TEXT("All five feed rows fit in the right HUD column without taking aim space or gameplay focus"));
+    }
+
+    bool CheckFixtureFeedOrder(const UGirlSaviorLootFeedWidget& Feed, const UGirlSaviorExpeditionLootComponent& Loot,
+        int32 ExpectedRows, const TCHAR* Label)
+    {
+        const auto& Entries = Feed.GetEntries();
+        if (Entries.Num() != ExpectedRows)
+        {
+            return Check(false, Label);
+        }
+        for (int32 Index = 0; Index < Entries.Num(); ++Index)
+        {
+            const auto* Material = FindFeedMaterial(Loot, FeedFixtureMaterials[UE_ARRAY_COUNT(FeedFixtureMaterials) - 1 - Index]);
+            if (!Material || !Material->Icon || !Entries[Index].DisplayName.EqualTo(Material->ShortName)
+                || Entries[Index].Icon != Material->Icon || Entries[Index].Quantity != (Index == 0 ? 3 : 1)
+                || !Entries[Index].bObjective
+                || (Index > 0 && Entries[Index].ExpiresAtGameSeconds >= Entries[Index - 1].ExpiresAtGameSeconds))
+            {
+                return Check(false, Label);
+            }
+        }
+        return Check(true, Label);
+    }
+
+    bool HaveFeedDeadlinesChanged(const UGirlSaviorLootFeedWidget& Feed) const
+    {
+        const auto& Entries = Feed.GetEntries();
+        if (Entries.Num() != FeedEntryDeadlines.Num())
+        {
+            return true;
+        }
+        for (int32 Index = 0; Index < Entries.Num(); ++Index)
+        {
+            if (Entries[Index].ExpiresAtGameSeconds != FeedEntryDeadlines[Index])
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool RestoreNaturalLoot(AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorExpeditionRoute& Route)
+    {
+        FGirlSaviorRunLootInit Init;
+        Init.RunId = FeedNaturalLootSnapshot.RunId;
+        Init.MissionId = FeedNaturalLootSnapshot.MissionId;
+        Init.CombatLootProfile = LoadObject<UGirlSaviorCombatLootProfile>(nullptr,
+            TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_CombatLoot_Weapon.DA_CombatLoot_Weapon"));
+        for (const AGirlSaviorCombatRoom* Room : Encounter.Rooms)
+        {
+            Init.RoomIds.Add(Room->RoomId);
+        }
+        Route.PopulateLootSources(Init);
+
+        auto& Loot = Encounter.GetExpeditionLoot();
+        Loot.ResetRun();
+        FText Error;
+        if (!Loot.TryRestoreRunLoot(Init, FeedNaturalLootSnapshot, Error))
+        {
+            UE_LOG(LogWeaponExpeditionPlaythrough, Error, TEXT("L4 restore error: %s"), *Error.ToString());
+            return false;
+        }
+        return true;
+    }
+
+    void TickLootFeedProbe(UWorld& World, AGirlSaviorPlayerController& Player, AGirlSaviorCombatEncounter& Encounter,
+        const AGirlSaviorExpeditionRoute& Route, AGirlSaviorCharacter& Hero, const FSearch& Search)
+    {
+        const auto* Feed = FindLootFeed(Player);
+        const auto* HUD = Cast<AGirlSaviorCombatHUD>(Player.GetHUD());
+        const auto* Bag = HUD ? HUD->GetExpeditionBagWidget() : nullptr;
+        if (!Feed || !Bag)
+        {
+            Check(false, TEXT("Both authored loot panels remain mounted in the combat HUD"));
+            return;
+        }
+
+        auto& Loot = Encounter.GetExpeditionLoot();
+        const double Now = World.GetTimeSeconds();
+        switch (FeedStep)
+        {
+        case EFeedStep::Arrivals:
+            if (FeedArrivalIndex == 0)
+            {
+                FeedFirstArrivalSeconds = Now;
+            }
+            if (Now >= FeedFirstArrivalSeconds + 0.2 * FeedArrivalIndex)
+            {
+                const bool bLastArrival = FeedArrivalIndex == UE_ARRAY_COUNT(FeedFixtureMaterials) - 1;
+                const TArray<FGirlSaviorMaterialAward> Awards{{FeedFixtureMaterials[FeedArrivalIndex], bLastArrival ? 3 : 1}};
+                if (!Loot.TryGrantFeedFixtureMaterials(Awards))
+                {
+                    Check(false, TEXT("The real loot component accepts the deterministic objective award"));
+                    return;
+                }
+                ++FeedArrivalIndex;
+                if (bLastArrival && CheckFixtureFeedOrder(*Feed, Loot, 5,
+                    TEXT("Six timed awards retain arrivals 6 through 2, with the combined +3 and objective marker")))
+                {
+                    for (const FGirlSaviorLootFeedEntry& Entry : Feed->GetEntries())
+                    {
+                        FeedEntryDeadlines.Add(Entry.ExpiresAtGameSeconds);
+                    }
+                    FeedStep = EFeedStep::Capture;
+                }
+            }
+            break;
+        case EFeedStep::Capture:
+            if (CheckSaturatedFeedLayout(World, Player, *Feed))
+            {
+                CaptureBag(TEXT("FeedSaturated.png"));
+                FeedStep = EFeedStep::CloseBag;
+            }
+            break;
+        case EFeedStep::CloseBag:
+            SendViewportKey(Player, EKeys::Tab, IE_Released);
+            if (Check(!Bag->IsBagPanelVisible() && !HaveFeedDeadlinesChanged(*Feed),
+                TEXT("Closing the bag leaves all five feed rows and their expiry times unchanged")))
+            {
+                FeedStep = EFeedStep::PressBag;
+            }
+            break;
+        case EFeedStep::PressBag:
+            if (SendViewportKey(Player, EKeys::Tab, IE_Pressed))
+            {
+                FeedStep = EFeedStep::ReopenBag;
+            }
+            break;
+        case EFeedStep::ReopenBag:
+            if (Check(Bag->IsBagPanelVisible() && !HaveFeedDeadlinesChanged(*Feed),
+                TEXT("Reopening the bag leaves all five feed rows and their expiry times unchanged")))
+            {
+                FeedStep = EFeedStep::Pause;
+            }
+            break;
+        case EFeedStep::Pause:
+            if (Now >= FeedFirstArrivalSeconds + 2.0 && Check(Player.SetPause(true) && World.IsPaused(),
+                TEXT("Pause the rendered world before the nearest game-time expiry")))
+            {
+                const double ResumeRealSeconds = FPlatformTime::Seconds() + 5.0;
+                const TWeakObjectPtr<AGirlSaviorPlayerController> PausedPlayer(&Player);
+                // The world post-actor delegate does not run while the world is paused.
+                FeedPauseTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+                    [this, PausedPlayer, Now, ResumeRealSeconds](float)
+                    {
+                        if (FPlatformTime::Seconds() < ResumeRealSeconds)
+                        {
+                            return true;
+                        }
+                        FeedPauseTicker.Reset();
+                        auto* Controller = PausedPlayer.Get();
+                        const UWorld* PausedWorld = Controller ? Controller->GetWorld() : nullptr;
+                        const auto* PausedFeed = Controller ? FindLootFeed(*Controller) : nullptr;
+                        const bool bUnchanged = PausedWorld && PausedWorld->IsPaused() && PausedFeed
+                            && FMath::IsNearlyEqual(PausedWorld->GetTimeSeconds(), Now) && !HaveFeedDeadlinesChanged(*PausedFeed);
+                        const bool bResumed = Controller && Controller->SetPause(false);
+                        if (Check(bUnchanged && bResumed, TEXT("Five real seconds paused advance neither game time nor feed expiry")))
+                        {
+                            SendViewportKey(*Controller, EKeys::Tab, IE_Released);
+                            FeedStep = EFeedStep::FirstExpiry;
+                        }
+                        return false;
+                    }));
+            }
+            break;
+        case EFeedStep::FirstExpiry:
+            if (Now >= FeedEntryDeadlines.Last() + 0.03 && CheckFixtureFeedOrder(*Feed, Loot, 4,
+                TEXT("The nearest timer removes only the oldest remaining row at its own deadline")))
+            {
+                FeedStep = EFeedStep::FinalExpiry;
+            }
+            break;
+        case EFeedStep::FinalExpiry:
+            if (Now < FeedEntryDeadlines[0] + 0.03)
+            {
+                break;
+            }
+            if (Check(Feed->GetEntries().IsEmpty() && Feed->GetVisibility() == ESlateVisibility::Collapsed
+                && Loot.GetBagState().MaterialCounts.FindRef(FeedFixtureMaterials[0]) == 1
+                && Loot.GetBagState().MaterialCounts.FindRef(FeedFixtureMaterials[5])
+                    == FeedNaturalLootSnapshot.Bag.MaterialCounts.FindRef(FeedFixtureMaterials[5]) + 3,
+                TEXT("All feed rows collapse by their deadlines and the real award totals survive eviction and expiry"))
+                && Check(Loot.TryGrantFeedFixtureMaterials({{FeedFixtureMaterials[0], 1}}) && Feed->GetEntries().Num() == 1,
+                    TEXT("A new receipt shows after the feed was empty"))
+                && Check(RestoreNaturalLoot(Encounter, Route) && Feed->GetEntries().IsEmpty()
+                    && Feed->GetVisibility() == ESlateVisibility::Collapsed
+                    && Bag->GetDisplayedBagView().OrdinaryMaterial.Count == 2 && Bag->GetDisplayedBagView().IndividualFindCount == 1,
+                    TEXT("Restoring the real loot snapshot keeps the bag and clears the feed without replaying receipts"))
+                && Check(Loot.TryGrantFeedFixtureMaterials({{FeedFixtureMaterials[0], 1}}) && Feed->GetEntries().Num() == 1,
+                    TEXT("The next newly committed award displays after restore"))
+                && Check(RestoreNaturalLoot(Encounter, Route), TEXT("Remove synthetic grants before extracting the real loot snapshot")))
+            {
+                FinishPickup(Hero, Search);
+            }
+            break;
+        }
+    }
+
+    void PrepareBagLayoutProbe(AGirlSaviorPlayerController& Player, const AGirlSaviorCombatEncounter& Encounter)
+    {
+        const auto* HUD = Cast<AGirlSaviorCombatHUD>(Player.GetHUD());
+        auto* Bag = HUD ? HUD->GetExpeditionBagWidget() : nullptr;
+        const auto& Loot = Encounter.GetExpeditionLoot();
+        if (!Check(Bag && Bag->IsBagPanelVisible() && Bag->GetDisplayedBagView().Rows.Num() == 3
+            && Bag->GetDisplayedBagView().IndividualFindCount == 1 && Bag->GetDisplayedBagView().OrdinaryMaterial.Count == 2,
+            TEXT("An open bag preserves live combat, chest and weapon rows through firing and dashing")))
+        {
+            return;
+        }
+        CaptureBag(TEXT("BagCollected.png"));
+        BagRealView = Bag->GetDisplayedBagView();
+        // Wait for the ordinary capture before showing the larger layout fixture.
+        Advance(EStep::CheckFullBag);
+    }
+
+    void TickBagLayoutProbe(UWorld& World, AGirlSaviorPlayerController& Player, const AGirlSaviorCombatEncounter& Encounter,
+        AGirlSaviorCharacter& Hero, const FSearch& Search)
+    {
+        const auto* HUD = Cast<AGirlSaviorCombatHUD>(Player.GetHUD());
+        auto* Bag = HUD ? HUD->GetExpeditionBagWidget() : nullptr;
+        if (!CheckBagWidget(Bag))
+        {
+            return;
+        }
+        if (Step == EStep::CheckFullBag)
+        {
+            const auto& Loot = Encounter.GetExpeditionLoot();
+            FGirlSaviorRunBagState Fixture = Loot.GetBagState();
+            for (const FName Id : Loot.GetMaterialTable()->GetRowNames())
+            {
+                Fixture.MaterialCounts.FindOrAdd(Id) = 1;
+            }
+            Bag->SetBagView(UGirlSaviorExpeditionBagWidget::BuildView(Fixture, *Loot.GetMaterialTable(),
+                Encounter.GetExpeditionLootWeaponTable(), Loot.GetOrdinaryMaterialId()));
+            bBagLayoutCaptured = false;
+            Advance(EStep::RestoreBagView);
+            return;
+        }
+        if (!bBagLayoutCaptured)
+        {
+            const auto& Geometry = Bag->GetCachedGeometry();
+            FVector2D TopLeft;
+            FVector2D BottomRight;
+            FVector2D Unused;
+            USlateBlueprintLibrary::LocalToViewport(&World, Geometry, FVector2D::ZeroVector, TopLeft, Unused);
+            USlateBlueprintLibrary::LocalToViewport(&World, Geometry, Geometry.GetLocalSize(), BottomRight, Unused);
+            int32 Width = 0;
+            int32 Height = 0;
+            Player.GetViewportSize(Width, Height);
+            UE_LOG(LogWeaponExpeditionPlaythrough, Display, TEXT("L3 BAG_LAYOUT viewport=%dx%d top=%s bottom=%s rows=%d"),
+                Width, Height, *TopLeft.ToString(), *BottomRight.ToString(), Bag->GetDisplayedBagView().Rows.Num());
+            if (Check(Bag->IsBagPanelVisible() && Bag->GetDisplayedBagView().Rows.Num() == 16
+                && TopLeft.Y > 95.0 && BottomRight.X < Width * 0.4 && BottomRight.Y < Height,
+                TEXT("All 16 rows fit below vitals and stay outside the aim area")))
+            {
+                CaptureBag(TEXT("BagFull.png"));
+                bBagLayoutCaptured = true;
+            }
+            return;
+        }
+        Bag->SetBagView(BagRealView);
+        if (bVerifyFeed)
+        {
+            FeedNaturalLootSnapshot = Encounter.GetExpeditionLoot().CaptureRunLoot();
+            Advance(EStep::CheckLootFeed);
+            return;
+        }
+        SendViewportKey(Player, EKeys::Tab, IE_Released);
+        if (Check(!Bag->IsBagPanelVisible(), TEXT("Releasing Tab hides the filled panel")))
+        {
+            FinishPickup(Hero, Search);
+        }
+    }
+
     bool IsLoadoutUnchanged(const UGirlSaviorWeaponProfileSubsystem& Profile) const
     {
         const auto& Confirmed = Profile.GetConfirmedLoadout();
         return Confirmed.Slot1 == RunLoadout.Slot1 && Confirmed.Slot2 == RunLoadout.Slot2 && Confirmed.Slot3 == RunLoadout.Slot3;
+    }
+
+    bool VerifyReplaySettlement(const FSearch& Search)
+    {
+        const auto* Campaign = Instance->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+        const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+        const auto* Receipt = State ? State->ExpeditionReceipts.FindByPredicate([this](const FGirlSaviorExpeditionReceipt& Entry)
+        {
+            return Entry.RunId == ReplayRunId;
+        }) : nullptr;
+        TMap<FName, int32> ExpectedWarehouse = WarehouseBeforeReplay;
+        for (const auto& Material : ReplayMaterials)
+        {
+            ExpectedWarehouse.FindOrAdd(Material.Key) += Material.Value;
+        }
+        return Check(Receipt && Receipt->MissionId == Search.MissionId && Receipt->ExtractedWeaponId.IsNone()
+            && Receipt->Outcome == EGirlSaviorExpeditionOutcome::Extracted && ReplayMaterials.Num() >= 2
+            && Receipt->ResourceCredits.OrderIndependentCompareEqual(ReplayMaterials)
+            && State->Warehouse.OrderIndependentCompareEqual(ExpectedWarehouse),
+            TEXT("Repeat receipt credits the full combat and cache materials to the warehouse with no weapon"));
     }
 
     void CheckOutcome(AGirlSaviorPlayerController& Player, AGirlSaviorCombatEncounter& Encounter,
@@ -942,17 +1896,20 @@ private:
             return;
         }
         const bool bDefeated = Search.Scenario == EScenario::DefeatWithWeapon;
-        const bool bExtracted = Search.Scenario == EScenario::Final || Search.Scenario == EScenario::EarlyWithWeapon;
+        const bool bExtractedWeapon = !Search.bReplayForResources
+            && (Search.Scenario == EScenario::Final || Search.Scenario == EScenario::EarlyWithWeapon);
         const auto& Outcome = Route.GetOutcome();
         const auto ExpectedStatus = bDefeated ? EGirlSaviorExpeditionWeaponOutcome::Lost
-            : bExtracted ? EGirlSaviorExpeditionWeaponOutcome::Extracted : EGirlSaviorExpeditionWeaponOutcome::None;
+            : bExtractedWeapon ? EGirlSaviorExpeditionWeaponOutcome::Extracted : EGirlSaviorExpeditionWeaponOutcome::None;
         const auto ExpectedExit = Search.Scenario == EScenario::Final
             ? EGirlSaviorExpeditionInteractionKind::FinalExtraction : EGirlSaviorExpeditionInteractionKind::EarlyExtraction;
         if (Check(Encounter.GetRunState() == (bDefeated ? EGirlSaviorRunState::Defeated : EGirlSaviorRunState::Succeeded)
             && Outcome.WeaponStatus == ExpectedStatus && (bDefeated ? !Outcome.ExtractionKind.IsSet()
                 : Outcome.ExtractionKind.IsSet() && Outcome.ExtractionKind.GetValue() == ExpectedExit)
-            && Profile.GetUnlockedWeaponIds().Contains(Search.RewardId) == bExtracted && IsLoadoutUnchanged(Profile),
+            && Profile.GetUnlockedWeaponIds().Contains(Search.RewardId) == (bExtractedWeapon || Search.bReplayForResources)
+            && IsLoadoutUnchanged(Profile),
             TEXT("Outcome, exit kind, durable weapon ownership and saved slots agree"))
+            && (!Search.bReplayForResources || VerifyReplaySettlement(Search))
             && Click(OutcomeWidget->GetRetryButton(), TEXT("Return to Camp through the outcome screen")))
         {
             ++SearchIndex;
@@ -973,12 +1930,38 @@ private:
     bool bFireHeld = false;
     bool bSelectingExtractedShotgun = false;
     bool bAllowBackgroundInput = false;
+    bool bVerifyCombatLoot = false;
+    bool bVerifyResourceReplay = false;
+    bool bVerifyCaches = false;
+    bool bVerifyBag = false;
+    EBagInputStep BagInputStep = EBagInputStep::InitialPress;
+    TStrongObjectPtr<UInputMappingContext> BagOverrideContext;
+    FString BagCaptureDir;
+    double BagShotDeadlineBefore = 0.0;
+    FGirlSaviorExpeditionBagView BagRealView;
+    bool bBagLayoutCaptured = false;
+    bool bVerifyFeed = false;
+    bool bSawCombatFeed = false;
+    EFeedStep FeedStep = EFeedStep::Arrivals;
+    int32 FeedArrivalIndex = 0;
+    double FeedFirstArrivalSeconds = 0.0;
+    TArray<double> FeedEntryDeadlines;
+    FGirlSaviorRunLootSnapshot FeedNaturalLootSnapshot;
+    FTSTicker::FDelegateHandle FeedPauseTicker;
+    FName ExpectedCacheMaterialId;
+    FString LootCaptureDir;
+    double CacheLidReadyAt = 0.0;
+    double CacheShotDeadlineBefore = 0.0;
+    FVector CacheDashStart = FVector::ZeroVector;
     double NextFireInputAt = 0.0;
     double NextPathQueryAt = 0.0;
     FVector PathDestination = FVector::ZeroVector;
     TArray<FVector> PathPoints;
     TSet<FKey> HeldMoveKeys;
     FGirlSaviorWeaponLoadout RunLoadout;
+    FGuid ReplayRunId;
+    TMap<FName, int32> WarehouseBeforeReplay;
+    TMap<FName, int32> ReplayMaterials;
     FString LegacySlotA;
     FString LegacySlotB;
     FString CampaignSlotA;

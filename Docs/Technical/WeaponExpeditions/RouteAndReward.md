@@ -1,5 +1,7 @@
 # Weapon expedition route, pickup and extraction
 
+This document records the original first-time weapon pickup path. The [repeat-run contract](../ExpeditionLoot/RepeatRuns.md) adds shared loot sources, combat-gated resource replays and warehouse settlement on both maps.
+
 ## Destination setup
 
 Add `Expeditions/GirlSaviorExpeditionRoute.h/.cpp` and `Expeditions/GirlSaviorExpeditionInteractionPoint.h/.cpp` under `GirlSavior/Source/GirlSavior/`. Add an optional `EditInstanceOnly` route reference to `AGirlSaviorCombatEncounter`. Assign it on the two weapon-search maps. The route has an authored `MissionId` and three map actor references `WeaponPickup`, `EarlyExtraction` and `FinalExtraction`. Each point has a scene root, a query-only pawn overlap volume and optional presentation components. Set each point's kind to `WeaponPickup`, `EarlyExtraction` or `FinalExtraction` using `EGirlSaviorExpeditionInteractionKind`. The map actor provides shape and placement. The launch spec supplies the reward row ID.

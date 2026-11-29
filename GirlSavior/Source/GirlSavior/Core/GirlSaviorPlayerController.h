@@ -46,6 +46,9 @@ public:
 	void RemoveWeaponInput();
 	bool RegisterExpeditionInteractionInput(AGirlSaviorExpeditionRoute& Route);
 	void RemoveExpeditionInteractionInput();
+	bool IsExpeditionBagHeld() const { return bExpeditionBagHeld; }
+	FText GetExpeditionBagKeyText() const;
+	FSimpleMulticastDelegate OnExpeditionBagInputChanged;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
 	void SetAllowBackgroundViewportInputForTest(bool bAllow) { bAllowBackgroundViewportInputForTest = bAllow; }
 #endif
@@ -80,9 +83,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Expedition|Input")
 	TObjectPtr<UInputAction> ExpeditionInteractionAction;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Expedition|Input")
+	TObjectPtr<UInputAction> ExpeditionBagAction;
+
 private:
 	void SelectWeaponSlot(int32 SlotIndex);
 	void InteractWithExpedition();
+	bool CanOpenExpeditionBag() const;
+	void StartExpeditionBagHold();
+	void CancelExpeditionBagInput();
+	UFUNCTION()
+	void RefreshExpeditionBagKeys();
 	void RegisterGameplayInput();
 	void RemoveGameplayInput();
 	FViewport* GetGameplayViewport() const;
@@ -113,6 +124,10 @@ private:
 
 	TWeakObjectPtr<AGirlSaviorExpeditionRoute> InteractionRoute;
 	TOptional<uint32> ExpeditionInteractionBindingHandle;
+	TArray<uint32, TInlineAllocator<3>> ExpeditionBagBindingHandles;
+	TArray<FKey> ExpeditionBagKeys;
+	bool bExpeditionBagPressPending = false;
+	bool bExpeditionBagHeld = false;
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem> RegisteredInputSubsystem;

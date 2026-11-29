@@ -8,6 +8,8 @@
 class UBorder;
 class UButton;
 class UCanvasPanel;
+class UGirlSaviorExpeditionBagWidget;
+class UGirlSaviorLootFeedWidget;
 class UHorizontalBox;
 class UImage;
 class UProgressBar;
@@ -25,6 +27,8 @@ public:
     void SetWeaponView(const FGirlSaviorWeaponView& InView);
     void SetExpeditionReadout(const FText& Objective, const FText& Prompt, const FText& Status);
     const FGirlSaviorWeaponView& GetDisplayedWeaponView() const { return DisplayedWeaponView; }
+    UGirlSaviorExpeditionBagWidget* GetExpeditionBagWidget() const { return ExpeditionBagWidget; }
+    UGirlSaviorLootFeedWidget* GetLootFeedWidget() const { return LootFeedWidget; }
 
     UFUNCTION(BlueprintPure, Category = "Combat HUD")
     double GetDisplayedHealth() const { return DisplayedHealth; }
@@ -50,6 +54,12 @@ protected:
     UPROPERTY(EditDefaultsOnly, Category = "Style")
     FLinearColor BarrierColor = FLinearColor(0.23f, 0.73f, 0.81f);
 
+    UPROPERTY(EditDefaultsOnly, Category = "Expedition HUD")
+    TSubclassOf<UGirlSaviorExpeditionBagWidget> ExpeditionBagWidgetClass;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Expedition HUD")
+    TSubclassOf<UGirlSaviorLootFeedWidget> LootFeedWidgetClass;
+
 private:
     void RefreshVitals();
     void BuildWeaponStrip(UCanvasPanel& Root);
@@ -61,6 +71,12 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UHorizontalBox> WeaponStrip;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorExpeditionBagWidget> ExpeditionBagWidget;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorLootFeedWidget> LootFeedWidget;
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UBorder>> WeaponSlotFrames;

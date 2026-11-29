@@ -68,6 +68,11 @@ FText ExpeditionEnemyLabel(EGirlSaviorEnemyRole EnemyRole)
     return FText::GetEmpty();
 }
 
+FText ResourceReplayObjective()
+{
+    return LOCTEXT("ResourceReplayObjective", "Соберите материалы и вернитесь в лагерь.");
+}
+
 TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSaviorCampDefinition& Camp, bool bTablePrerequisitesMet,
     const UGirlSaviorWeaponProfileSubsystem* LoadedProfile)
 {
@@ -117,7 +122,15 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
         if (LoadedProfile && LoadedProfile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
         {
             View.Status = EGirlSaviorExpeditionCardStatus::Completed;
-            View.StatusText = LOCTEXT("CompletedExpeditionCard", "Завершена · оружие вынесено");
+            if (Spec.CanReplayForResources() && bTablePrerequisitesMet)
+            {
+                View.StatusText = LOCTEXT("ResourceReplayExpeditionCard", "Оружие вынесено · сбор ресурсов");
+                View.Description = ResourceReplayObjective();
+            }
+            else
+            {
+                View.StatusText = LOCTEXT("CompletedExpeditionCard", "Завершена · оружие вынесено");
+            }
         }
         else if (LoadedProfile && bTablePrerequisitesMet)
         {
@@ -410,10 +423,15 @@ void AGirlSaviorCampPlayerController::SelectInitialExpedition(const UGirlSaviorC
     {
         return;
     }
+    FName FirstRepeatableMission;
     for (const FName MissionId : Catalog.GetListedMissionIds())
     {
         FGirlSaviorExpeditionSpec Spec;
-        if (Catalog.ResolveExpedition(MissionId, Spec, Error) && !Profile.GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
+        if (!Catalog.ResolveExpedition(MissionId, Spec, Error))
+        {
+            continue;
+        }
+        if (!Profile.GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId))
         {
             if (Draft.SelectMission(MissionId, Catalog, Error))
             {
@@ -421,6 +439,14 @@ void AGirlSaviorCampPlayerController::SelectInitialExpedition(const UGirlSaviorC
             }
             return;
         }
+        if (FirstRepeatableMission.IsNone() && Spec.CanReplayForResources())
+        {
+            FirstRepeatableMission = MissionId;
+        }
+    }
+    if (!FirstRepeatableMission.IsNone() && Draft.SelectMission(FirstRepeatableMission, Catalog, Error))
+    {
+        InspectedMissionId = FirstRepeatableMission;
     }
 }
 
@@ -850,7 +876,7 @@ bool AGirlSaviorCampPlayerController::ResolvePreparableExpedition(FGirlSaviorExp
         OutError = WeaponProfileLoadStatus;
         return false;
     }
-    if (Profile->GetUnlockedWeaponIds().Contains(OutSpec.RewardWeaponId))
+    if (Profile->GetUnlockedWeaponIds().Contains(OutSpec.RewardWeaponId) && !OutSpec.CanReplayForResources())
     {
         OutError = LOCTEXT("AlreadyExtracted", "Оружие из этой вылазки уже вынесено.");
         return false;
@@ -933,6 +959,12 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     if (!bCanPrepare && VisibleStatus.IsEmpty())
     {
         VisibleStatus = MissionError;
+    }
+    if (VisibleStatus.IsEmpty() && bOnPreparation && bCanPrepare && bProfileAvailable
+        && SelectedExpedition.CanReplayForResources()
+        && Profile->GetUnlockedWeaponIds().Contains(SelectedExpedition.RewardWeaponId))
+    {
+        VisibleStatus = ResourceReplayObjective();
     }
     const auto Labels = BuildWeaponSlotLabels(Catalog->WeaponTable.Get(),
         bProfileAvailable ? &Profile->GetConfirmedLoadout() : nullptr);

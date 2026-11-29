@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Сумка вылазки · GirlSavior</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.3 system-ui, sans-serif; color: #f3e7d2; background: #16141a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    .frame {
+      position: relative;
+      isolation: isolate;
+      container-type: inline-size;
+      aspect-ratio: 16 / 9;
+      margin-inline: auto;
+      max-width: 1920px;
+      background: #201c26 url('../../Abyss/Rooms/AbyssRoom-Saira-CaravanAntechamber-v2.png') center / cover;
+    }
+    .frame::before { content: ''; position: absolute; inset: 0; z-index: -1; background: #14141a35; pointer-events: none; }
+    .frame:focus-visible { outline: 2px solid #edc994; outline-offset: -2px; }
+    .hud { position: absolute; inset: 0; pointer-events: none; user-select: none; }
+    .vitals, .objective, .bag, .counter-strip {
+      background: #15131bed;
+      border: 1px solid #8d6c48;
+      border-radius: 5px;
+      box-shadow: 0 2px 8px #0008;
+    }
+    .vitals, .objective { position: absolute; top: 2.25%; padding: 9px 12px; font-size: clamp(12px, 1.3cqw, 17px); }
+    .vitals { left: 2.25%; }
+    .objective { right: 2.25%; text-align: right; }
+    .objective span { display: block; color: #dabd94; }
+    .readout { position: absolute; left: 2.25%; bottom: 2.25%; width: clamp(265px, 28cqw, 360px); max-width: 94%; }
+    .bag { margin-bottom: 8px; padding: 10px 12px; }
+    .bag h1 { font-size: 18px; font-weight: 680; margin: 0 0 6px; }
+    .bag ul { list-style: none; padding: 0; margin: 0; }
+    .bag li { padding-block: 2px; border-top: 1px solid #8d6c4838; }
+    .item, .empty { min-height: 28px; font-size: clamp(13px, 1.3cqw, 16px); }
+    .item { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; }
+    .item img, .item .find-icon { width: 24px; height: 24px; object-fit: contain; }
+    .find-icon { display: inline-grid; place-items: center; color: #e2bd85; }
+    .item strong, .counter { font-variant-numeric: tabular-nums; }
+    .empty { display: flex; align-items: center; margin: 0; color: #d2bfa6; }
+    .counter-strip { display: flex; gap: 9px; align-items: center; padding: 7px 9px; font-size: 13px; }
+    .counter-strip kbd { padding: 1px 5px; margin-right: 4px; background: #413128; border-radius: 3px; }
+    .counter { display: inline-flex; gap: 3px; align-items: center; }
+    .counter img { width: 17px; height: 17px; }
+    .counter-glyph { color: #e2bd85; }
+    .weapons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+    .weapon-slot { padding: 6px; background: #15131bed; border: 1px solid #675a5b; border-radius: 5px; font-size: 12px; }
+    .weapon-slot strong { display: block; font-size: 13px; }
+    .weapon-slot.active { border-color: #d8aa70; }
+    .weapon-slot.empty-slot { color: #c1b3aa; }
+    [hidden] { display: none !important; }
+    .demo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px clamp(12px, 2.25vw, 42px); background: #16141a; }
+    .demo button { font: inherit; color: inherit; background: #322a32; border: 1px solid #8d6c48; border-radius: 4px; padding: 5px 9px; cursor: pointer; }
+    .demo button:focus-visible { outline: 2px solid #edc994; outline-offset: 2px; }
+    .demo p { margin: 0 6px 0 0; color: #d2bfa6; }
+    @media (max-width: 740px) {
+      .frame { min-height: 292px; }
+      .vitals { display: none; }
+      .item, .empty { min-height: 23px; }
+      .item img, .item .find-icon { width: 20px; height: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="frame" tabindex="0" aria-label="Макет интерфейса вылазки" aria-describedby="hold-hint">
+    <div class="hud">
+      <div class="vitals">Здоровье 72 / 100</div>
+      <div class="objective">Хранилище припасов<span>Финальный выход после цели</span></div>
+      <div class="readout">
+        <section id="bag" class="bag" aria-labelledby="bag-title">
+          <h1 id="bag-title">Сумка</h1>
+          <p class="empty" id="empty" hidden>Сумка пуста</p>
+          <ul id="items"></ul>
+        </section>
+        <div class="counter-strip" aria-label="Счётчики добычи">
+          <span><kbd>Tab</kbd>Сумка</span>
+          <span class="counter" aria-label="Осколок сумеречного сплава"><img src="../../../Items/UpgradeMaterials/T_UI_Upgrade_TwilightAlloyShard.png" alt=""><b id="shards">0</b></span>
+          <span class="counter" aria-label="Закалённый сердечник"><img src="../../../Items/UpgradeMaterials/T_UI_Upgrade_HardenedCore.png" alt=""><b id="cores">0</b></span>
+          <span class="counter" aria-label="Стройматериалы"><span class="counter-glyph" aria-hidden="true">▤</span>0</span>
+          <span class="counter" aria-label="Монтажные узлы"><span class="counter-glyph" aria-hidden="true">⬡</span>0</span>
+          <span class="counter" id="find-counter" aria-label="Штучные находки"><span class="counter-glyph" aria-hidden="true">✦</span>1</span>
+        </div>
+        <div class="weapons" aria-label="Оружие героя">
+          <span class="weapon-slot active" aria-current="true">1 · ◆<strong>Пистолет</strong></span>
+          <span class="weapon-slot empty-slot">2<strong>Пусто</strong></span>
+          <span class="weapon-slot empty-slot">3<strong>Пусто</strong></span>
+        </div>
+      </div>
+    </div>
+  </main>
+  <aside class="demo" aria-label="Управление макетом">
+    <p id="hold-hint">Выберите кадр и удерживайте Tab. Esc переводит фокус на кнопки.</p>
+    <button type="button" id="show" aria-controls="bag" aria-pressed="true">Показать сумку</button>
+    <button type="button" id="clear">Опустошить</button>
+    <button type="button" id="fill">Заполнить</button>
+    <button type="button" id="award">Добавить осколок</button>
+  </aside>
+  <script>
+    const definitions = [
+      { id: 'TwilightAlloyShard', name: 'Осколок сумеречного сплава', description: 'Обломок тёмного металла из доспехов Бездны. В Мастерской его используют для усиления оружия.' },
+      { id: 'HardenedCore', name: 'Закалённый сердечник', description: 'Тяжёлая закалённая вставка, которая выдерживает сильную отдачу. Нужна для продвинутых улучшений оружия.' },
+      { id: 'ThunderIronBolt', name: 'Затвор громового железа', description: 'Массивная деталь с медной вставкой. Громовое железо выдерживает нагрузку тяжёлых залпов дробовика.' },
+      { id: 'Shotgun', name: 'Дробовик', description: 'Находку нужно вынести через точку возврата.', individualFind: true }
+    ];
+    const sampleCounts = { TwilightAlloyShard: 6, HardenedCore: 1, ThunderIronBolt: 1, Shotgun: 1 };
+    const iconFolder = '../../../Items/UpgradeMaterials/';
+    const frame = document.querySelector('.frame');
+    const bag = document.querySelector('#bag');
+    const itemList = document.querySelector('#items');
+    const showButton = document.querySelector('#show');
+    let counts = { ...sampleCounts };
+    let sampleOpen = true;
+    let tabHeld = false;
+
+    function renderVisibility() {
+      bag.hidden = !sampleOpen && !tabHeld;
+      showButton.setAttribute('aria-pressed', String(sampleOpen));
+    }
+
+    function makeRow(definition, count) {
+      const item = document.createElement('li');
+      item.className = 'item';
+      item.setAttribute('aria-label', `${definition.name}, ${count}. ${definition.description}`);
+      const icon = document.createElement(definition.individualFind ? 'span' : 'img');
+      if (definition.individualFind) {
+        icon.className = 'find-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = '✦';
+      } else {
+        icon.src = `${iconFolder}T_UI_Upgrade_${definition.id}.png`;
+        icon.alt = '';
+      }
+      const label = document.createElement('span');
+      label.textContent = definition.name;
+      const quantity = document.createElement('strong');
+      quantity.textContent = `${count}`;
+      item.append(icon, label, quantity);
+      return item;
+    }
+
+    function renderItems() {
+      const rows = definitions.filter(({ id }) => counts[id] > 0);
+      itemList.replaceChildren(...rows.map(definition => makeRow(definition, counts[definition.id])));
+      document.querySelector('#empty').hidden = rows.length > 0;
+      document.querySelector('#shards').textContent = counts.TwilightAlloyShard ?? 0;
+      document.querySelector('#cores').textContent = counts.HardenedCore ?? 0;
+      document.querySelector('#find-counter').hidden = !counts.Shotgun;
+    }
+
+    frame.addEventListener('keydown', event => {
+      if (event.code === 'Escape') {
+        showButton.focus();
+        return;
+      }
+      if (event.code !== 'Tab' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      sampleOpen = false;
+      tabHeld = true;
+      renderVisibility();
+    });
+    window.addEventListener('keyup', event => {
+      if (event.code !== 'Tab' || !tabHeld) return;
+      event.preventDefault();
+      tabHeld = false;
+      renderVisibility();
+    });
+    function clearHeldVisibility() {
+      tabHeld = false;
+      sampleOpen = false;
+      renderVisibility();
+    }
+
+    frame.addEventListener('blur', () => {
+      if (tabHeld) clearHeldVisibility();
+    });
+    window.addEventListener('blur', clearHeldVisibility);
+    showButton.addEventListener('click', () => {
+      sampleOpen = !sampleOpen;
+      renderVisibility();
+    });
+    document.querySelector('#clear').addEventListener('click', () => {
+      counts = {};
+      renderItems();
+    });
+    document.querySelector('#fill').addEventListener('click', () => {
+      counts = { ...sampleCounts };
+      renderItems();
+    });
+    document.querySelector('#award').addEventListener('click', () => {
+      counts.TwilightAlloyShard = (counts.TwilightAlloyShard ?? 0) + 1;
+      renderItems();
+    });
+
+    renderItems();
+    renderVisibility();
+  </script>
+</body>
+</html>

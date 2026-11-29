@@ -13,7 +13,8 @@ enum class EGirlSaviorExpeditionInteractionKind : uint8
 {
     WeaponPickup,
     EarlyExtraction,
-    FinalExtraction
+    FinalExtraction,
+    LootCache
 };
 
 UCLASS(Blueprintable)
@@ -27,6 +28,9 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     EGirlSaviorExpeditionInteractionKind InteractionKind = EGirlSaviorExpeditionInteractionKind::WeaponPickup;
 
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
+    FName SourceId;
+
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<UBoxComponent> InteractionVolume;
 
@@ -35,5 +39,9 @@ public:
 
     void SetPickupMesh(UStaticMesh* Mesh);
     void HideCollectedPickup();
+    void SetPickupCollected(bool bCollected);
     bool IsPawnInReach(const APawn& Pawn) const;
+
+protected:
+    virtual FVector GetInteractionTraceAnchor() const { return GetActorLocation(); }
 };

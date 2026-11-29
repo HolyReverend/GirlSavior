@@ -25,6 +25,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
     FGirlSaviorExpeditionSpec MissionSpec;
 
     UPROPERTY(Transient)
+    bool bReplayForResources = false;
+
+    UPROPERTY(Transient)
     TArray<FName> AbilityIds;
 
     UPROPERTY(Transient)

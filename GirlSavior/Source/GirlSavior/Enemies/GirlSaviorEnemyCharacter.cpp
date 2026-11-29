@@ -150,7 +150,7 @@ void AGirlSaviorEnemyCharacter::HandleDeath(const FGirlSaviorDamageResult& Resul
     Tags.Remove(TEXT("DashHardBlocker"));
     if (IsValid(Encounter))
     {
-        Encounter->NotifyEnemyKilled(*this);
+        Encounter->NotifyEnemyKilled(*this, Result);
         Encounter->UnregisterEnemy(this);
     }
 

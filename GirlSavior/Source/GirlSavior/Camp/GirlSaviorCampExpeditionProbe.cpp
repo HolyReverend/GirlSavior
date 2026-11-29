@@ -32,6 +32,8 @@
 #include "HAL/PlatformProperties.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -60,6 +62,7 @@ public:
         : GameInstance(World.GetGameInstance())
         , PlayWorldType(World.WorldType)
         , bPackaged(FPlatformProperties::RequiresCookedData())
+        , bAllowBackgroundInput(FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExpeditionTestBackgroundInput")))
     {
         if (!GameInstance.IsValid() || !IsCampWorld(World))
         {
@@ -74,6 +77,7 @@ public:
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
         StopCadence();
+        SetProbeInputController(nullptr);
         FTSTicker::GetCoreTicker().RemoveTicker(PauseHandle);
         if (auto* World = PausedWorld.Get())
         {
@@ -108,6 +112,7 @@ private:
     void Finish()
     {
         StopCadence();
+        SetProbeInputController(nullptr);
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
         TickHandle.Reset();
         UE_LOG(LogCampRoundTrips, Display, TEXT("%s completed: %d checks, %d failures, %d completed round trips."),
@@ -131,6 +136,19 @@ private:
             / (bPackaged ? TEXT("Camp4") : TEXT("Camp3")));
         IFileManager::Get().MakeDirectory(*Folder, true);
         FScreenshotRequest::RequestScreenshot(Folder / Filename, true, false);
+    }
+
+    void SetProbeInputController(AGirlSaviorPlayerController* Controller)
+    {
+        if (auto* Previous = ProbeInputController.Get())
+        {
+            Previous->SetAllowBackgroundViewportInputForTest(false);
+        }
+        ProbeInputController = Controller;
+        if (Controller)
+        {
+            Controller->SetAllowBackgroundViewportInputForTest(true);
+        }
     }
 
     // PIE can start with editor focus instead of game focus after a world change.
@@ -697,6 +715,14 @@ private:
         {
             return;
         }
+        if (bAllowBackgroundInput)
+        {
+            auto* Controller = Cast<AGirlSaviorPlayerController>(World->GetFirstPlayerController());
+            if (Controller != ProbeInputController.Get())
+            {
+                SetProbeInputController(Controller);
+            }
+        }
         if (FPlatformTime::Seconds() > Deadline)
         {
             Check(false, *FString::Printf(TEXT("timed out in %s"), *World->GetMapName()));
@@ -723,6 +749,8 @@ private:
     TWeakObjectPtr<UGameInstance> GameInstance;
     EWorldType::Type PlayWorldType;
     bool bPackaged;
+    bool bAllowBackgroundInput;
+    TWeakObjectPtr<AGirlSaviorPlayerController> ProbeInputController;
     TWeakObjectPtr<AGirlSaviorEnemyCharacter> TestedEnemy;
     TWeakObjectPtr<UGirlSaviorFireComponent> CueFire;
     TWeakObjectPtr<UWorld> PausedWorld;

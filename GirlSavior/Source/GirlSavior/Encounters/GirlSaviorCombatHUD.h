@@ -3,16 +3,22 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "GameFramework/HUD.h"
+#include "TimerManager.h"
 #include "GirlSaviorCombatHUD.generated.h"
 
 class AGirlSaviorCombatEncounter;
 class AGirlSaviorCharacter;
+class AGirlSaviorPlayerController;
 class UGirlSaviorCombatOutcomeWidget;
 class UGirlSaviorCombatVitalsWidget;
 class UGirlSaviorDamageReceiverComponent;
+class UGirlSaviorExpeditionBagWidget;
+class UGirlSaviorExpeditionLootComponent;
 class UGirlSaviorFireComponent;
+class UGirlSaviorLootFeedWidget;
 enum class EGirlSaviorRunState : uint8;
 struct FGirlSaviorDamageResult;
+struct FGirlSaviorLootCommit;
 
 UCLASS()
 class GIRLSAVIOR_API AGirlSaviorCombatHUD : public AHUD
@@ -24,6 +30,9 @@ public:
         TSubclassOf<UGirlSaviorCombatVitalsWidget> InVitalsClass,
         TSubclassOf<UGirlSaviorCombatOutcomeWidget> InOutcomeClass);
     void ReleasePresentation();
+
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    UGirlSaviorExpeditionBagWidget* GetExpeditionBagWidget() const;
 
     UFUNCTION(BlueprintPure, Category = "Combat HUD")
     UGirlSaviorCombatVitalsWidget* GetVitalsWidget() const { return VitalsWidget; }
@@ -47,6 +56,17 @@ private:
     void CacheDashDeadline();
     void RefreshDash();
     void RefreshWeaponView();
+    void RefreshExpeditionLootBinding();
+    void UnbindExpeditionLoot();
+    void HandleRunLootStateReplaced();
+    void RefreshExpeditionBagView();
+    void RefreshExpeditionBagInput();
+    void RefreshExpeditionBagLayout();
+    void HandleLootCommitted(const FGirlSaviorLootCommit& Commit);
+    UGirlSaviorLootFeedWidget* GetLootFeedWidget() const;
+    void ResetLootFeed();
+    void ScheduleLootFeedExpiry();
+    void ExpireLootFeedRows();
     void HandleWeaponChanged(int32 ActiveIndex);
     void RefreshOutcome();
     void RefreshExpeditionReadout();
@@ -78,6 +98,9 @@ private:
     TWeakObjectPtr<AGirlSaviorCharacter> BoundHero;
     TWeakObjectPtr<UGirlSaviorDamageReceiverComponent> Receiver;
     TWeakObjectPtr<UGirlSaviorFireComponent> FireComponent;
+    TWeakObjectPtr<UGirlSaviorExpeditionLootComponent> BoundLoot;
+    TWeakObjectPtr<AGirlSaviorPlayerController> BagController;
+    FTimerHandle LootFeedExpiry;
     double DashReadyTime = 0.0;
     EDashReadout DashReadout = EDashReadout::Unset;
     int32 DashCooldownTenths = 0;

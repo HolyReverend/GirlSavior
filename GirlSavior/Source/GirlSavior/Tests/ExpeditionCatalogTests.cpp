@@ -152,6 +152,8 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         FName(TEXT("/Game/Maps/TestMaps/AbandonedGuardroom")));
     TestEqual(TEXT("Shotgun search awards the shotgun row"), Shotgun.RewardWeaponId, FName(TEXT("Shotgun")));
     TestEqual(TEXT("Rifle search awards the rifle row"), Rifle.RewardWeaponId, FName(TEXT("AssaultRifle")));
+    TestTrue(TEXT("Both saved routes use the shared combat-loot profile"),
+        Shotgun.CombatLootProfile && Rifle.CombatLootProfile == Shotgun.CombatLootProfile);
     TestTrue(TEXT("Each saved search has three ordered rooms and unique location art"),
         Shotgun.Rooms.Num() == 3 && Rifle.Rooms.Num() == 3 && Shotgun.LocationIcon != Rifle.LocationIcon);
     return true;

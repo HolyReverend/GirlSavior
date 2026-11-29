@@ -8,6 +8,7 @@
 #include "Encounters/GirlSaviorWaveSpatial.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/World.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
 #include "NavigationData.h"
@@ -154,11 +155,18 @@ bool AGirlSaviorCombatEncounter::ValidateWaveRoute()
 }
 
 bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room,
-    bool bFixture, int64 GroupId)
+    FName LootRoomId, bool bFixture, int64 GroupId)
 {
     if (LiveEnemies.Contains(&Enemy) || !IsValid(Enemy.Definition)
         || (bFixture ? RunState != EGirlSaviorRunState::Waiting : RunState != EGirlSaviorRunState::Active))
     {
+        return false;
+    }
+    if (ExpeditionLoot->HasActiveRun() && !ExpeditionLoot->HasRoom(LootRoomId)
+        && (!bFixture || Room || bWeaponSearchBound || !LootRoomId.IsNone()))
+    {
+        UE_LOG(LogGirlSaviorWaves, Error, TEXT("Cannot register %s with unknown loot room %s."),
+            *Enemy.GetName(), *LootRoomId.ToString());
         return false;
     }
     const auto EnemyRole = Enemy.Definition->Role;
@@ -179,6 +187,7 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
     FEnemyRecord& Record = LiveEnemies.Add(&Enemy);
     Record.Role = EnemyRole;
     Record.Room = Room;
+    Record.LootRoomId = LootRoomId;
     Record.bFixture = bFixture;
     Record.bRetain = bFixture && Enemy.ActorHasTag(TEXT("CombatRetainFixture"));
     Record.GroupId = GroupId;
@@ -643,7 +652,7 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
             && Enemy->GetActorLocation().Equals(Member.Transform.GetLocation(), 1.0))
         {
             auto* SpawnRoom = FindRoomAt(Enemy->GetActorLocation());
-            bRegistered = RegisterEnemy(*Enemy, SpawnRoom ? SpawnRoom : Room, false, Group.Id);
+            bRegistered = RegisterEnemy(*Enemy, SpawnRoom ? SpawnRoom : Room, Room->RoomId, false, Group.Id);
         }
         if (Reservation.IsSet())
         {

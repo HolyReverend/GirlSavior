@@ -1,0 +1,67 @@
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
+#include "GirlSaviorExpeditionLootComponent.generated.h"
+
+class UDataTable;
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorLootCommitted, const FGirlSaviorLootCommit&);
+enum class EGirlSaviorCombatLootCountingMode : uint8;
+
+UCLASS()
+class GIRLSAVIOR_API UGirlSaviorExpeditionLootComponent : public UActorComponent
+{
+    GENERATED_BODY()
+
+public:
+    bool TryInitializeRun(const FGirlSaviorRunLootInit& Init, FText& OutError, FRandomStream* RandomStream = nullptr);
+    bool TryRestoreRunLoot(const FGirlSaviorRunLootInit& Init, const FGirlSaviorRunLootSnapshot& Snapshot, FText& OutError);
+    bool RecordCreditedOrdinaryKill(FName RoomId, EGirlSaviorEnemyRole EnemyRole);
+    bool TryOpenCache(FName CacheId, FText& OutError);
+    bool TryCollectWeapon(FName SourceId, FName WeaponId, FText& OutError);
+    void ResetRun();
+
+#if !UE_BUILD_SHIPPING
+    bool TryGrantFeedFixtureMaterials(const TArray<FGirlSaviorMaterialAward>& Awards);
+#endif
+
+    bool HasActiveRun() const { return State.RunId.IsValid(); }
+    bool HasRoom(FName RoomId) const { return RoomIds.Contains(RoomId); }
+    bool IsCacheOpened(FName CacheId) const;
+    FName GetCollectedWeaponId(FName SourceId) const;
+    const FGirlSaviorRunBagState& GetBagState() const { return State.Bag; }
+    const UDataTable* GetMaterialTable() const { return MaterialTable; }
+    FName GetOrdinaryMaterialId() const { return Rules.OrdinaryMaterialId; }
+    FGirlSaviorRunLootSnapshot CaptureRunLoot() const { return State; }
+
+    FGirlSaviorLootCommitted OnLootCommitted;
+    FSimpleMulticastDelegate OnRunLootStateReplaced;
+
+protected:
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+    void AdoptRun(const FGirlSaviorRunLootInit& Init, FGirlSaviorRunLootSnapshot Snapshot);
+    void PublishLoot(FGirlSaviorLootCommit Commit) const;
+
+    struct FCombatLootRules
+    {
+        FName OrdinaryMaterialId;
+        int32 OrdinaryUnitsPerRoom = 0;
+        EGirlSaviorCombatLootCountingMode CountingMode{};
+        int32 TotalKillsPerAward = 0;
+        TMap<EGirlSaviorEnemyRole, int32> KillsPerAwardByRole;
+    };
+
+    FCombatLootRules Rules;
+
+    UPROPERTY(Transient)
+    TObjectPtr<const UDataTable> MaterialTable;
+
+    FGirlSaviorRunLootSnapshot State;
+    TSet<FName> RoomIds;
+    FName WeaponPickupSourceId;
+    FName RewardWeaponId;
+    TSet<FName> WeaponGatedCacheIds;
+};

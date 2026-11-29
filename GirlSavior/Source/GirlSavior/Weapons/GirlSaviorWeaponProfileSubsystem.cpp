@@ -215,13 +215,14 @@ EGirlSaviorCampaignCommitResult UGirlSaviorWeaponProfileSubsystem::TryCommitExtr
 }
 
 EGirlSaviorCampaignCommitResult UGirlSaviorWeaponProfileSubsystem::TryCommitExpeditionSettlement(const UDataTable& Table,
-    FGuid ExpectedCampaignId, const FGirlSaviorExpeditionReceipt& Settlement, FText& OutError)
+    FGuid ExpectedCampaignId, const FGirlSaviorExpeditionReceipt& Settlement,
+    const TSet<FName>& KnownResourceIds, FText& OutError)
 {
     if (!EnsureLoaded(Table, OutError))
     {
         return HasUncertainWrite() ? EGirlSaviorCampaignCommitResult::Uncertain : EGirlSaviorCampaignCommitResult::Rejected;
     }
-    return GetCampaignSave()->TryCommitExpeditionSettlement(Table, ExpectedCampaignId, Settlement, {}, OutError);
+    return GetCampaignSave()->TryCommitExpeditionSettlement(Table, ExpectedCampaignId, Settlement, KnownResourceIds, OutError);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

@@ -28,7 +28,7 @@ public:
     EGirlSaviorCampaignCommitResult TryCommitExtractedWeapon(const UDataTable& Table, FGuid ExpectedCampaignId,
         FGuid RunId, FName MissionId, FName WeaponId, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitExpeditionSettlement(const UDataTable& Table, FGuid ExpectedCampaignId,
-        const FGirlSaviorExpeditionReceipt& Settlement, FText& OutError);
+        const FGirlSaviorExpeditionReceipt& Settlement, const TSet<FName>& KnownResourceIds, FText& OutError);
     bool ValidateLoadout(const UDataTable& Table, const FGirlSaviorWeaponLoadout& Draft,
         TArray<FGirlSaviorResolvedWeaponSlot>& OutSlots, FText& OutError) const;
 

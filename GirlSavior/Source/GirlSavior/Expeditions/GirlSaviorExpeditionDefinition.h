@@ -7,6 +7,7 @@
 
 class UTexture2D;
 class UWorld;
+class UGirlSaviorCombatLootProfile;
 
 UENUM(BlueprintType)
 enum class EGirlSaviorExpeditionRoomRule : uint8
@@ -68,6 +69,14 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
 
     UPROPERTY()
     TArray<FGirlSaviorExpeditionRoomStep> Rooms;
+
+    UPROPERTY()
+    TObjectPtr<const UGirlSaviorCombatLootProfile> CombatLootProfile;
+
+    bool CanReplayForResources() const
+    {
+        return Mode == EGirlSaviorExpeditionMode::WeaponSearch && CombatLootProfile != nullptr;
+    }
 };
 
 UCLASS(BlueprintType)
@@ -107,6 +116,10 @@ public:
     // Шаги в порядке прохождения. Последний шаг содержит находку.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(TitleProperty="RoomId"))
     TArray<FGirlSaviorExpeditionRoomStep> Rooms;
+
+    // Правила боевой добычи и каталог её материалов. Пустая ссылка отключает добычу с врагов.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    TObjectPtr<UGirlSaviorCombatLootProfile> CombatLootProfile;
 
     bool ValidateDefinition(FText& OutError) const;
     FGirlSaviorExpeditionSpec MakeSpec() const;

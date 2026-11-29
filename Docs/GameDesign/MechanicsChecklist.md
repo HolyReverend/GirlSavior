@@ -48,6 +48,13 @@
 
 Сохранение кампании восстанавливает открытое оружие, порядок слотов и записи об оружейных вылазках после перезапуска. Записываются вынос оружия, пустой выход и гибель. Продолжение с чекпоинта или с реплики новеллы и повторный показ полного экрана итогов ещё предстоят. [Проверки сохранения](../Technical/SaveSystem/ImplementationPlan.md#persistent-sessions-and-deferred-reset--2026-11-29)
 
+### Добыча
+
+- [Ресурсы для прокачки и их получение](Mechanics/Progression/UpgradeResources.md)
+- [Сумка вылазки и лента добычи](Mechanics/Interface/ExpeditionInventory.md)
+
+На обоих оружейных маршрутах работают добыча с врагов, сундуки, сумка, лента добычи и повторные заходы за ресурсами. Перенос материалов на склад и восстановление сумки после перезапуска ещё предстоит проверить. [Добыча в экспедиции](../Technical/ExpeditionLoot/ImplementationPlan.md)
+
 ## Не реализовано
 
 В игровом проекте пока нет реализации.
@@ -74,11 +81,9 @@
 
 ### Прокачка, интерфейс и сохранения
 
-- [Ресурсы для прокачки и их получение](Mechanics/Progression/UpgradeResources.md)
 - [Уровень, пассивки героя и ранги оружия](Mechanics/Progression/HeroProgression.md)
 - [Временные усиления в экспедиции](Mechanics/Progression/ExpeditionUpgrades.md)
 - [Стартовые карточки временных усилений](Mechanics/Progression/ExpeditionUpgradeCards.md)
-- [Сумка вылазки и лента добычи](Mechanics/Interface/ExpeditionInventory.md)
 - [Показ опыта и повышения уровня в вылазке](Mechanics/Interface/ExpeditionExperience.md)
 - [Окно выбора усиления](Mechanics/Interface/ExpeditionUpgradeChoice.md)
 - [Показ действующих усилений в вылазке](Mechanics/Interface/ExpeditionActiveUpgrades.md)

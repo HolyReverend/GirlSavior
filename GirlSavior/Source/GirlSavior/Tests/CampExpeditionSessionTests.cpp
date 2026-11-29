@@ -8,11 +8,13 @@
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionSessionTest, "GirlSavior.Camp.ExpeditionSession",
@@ -341,8 +343,35 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
     Session->SetNextDispatchForTest(CaptureDispatch);
     TestTrue(TEXT("Retry return to the original Camp"), Session->RequestReturn(*ShotgunRoute, Error));
     Session->NotifyCampReady(*Camp);
-    TestFalse(TEXT("An already-owned reward cannot be launched"),
+    TestFalse(TEXT("An already-owned route without resource loot stays unavailable"),
         Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error));
+
+    ShotgunSearch->CombatLootProfile = LoadObject<UGirlSaviorCombatLootProfile>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_CombatLoot_Weapon.DA_CombatLoot_Weapon"));
+    const FGuid FirstRunId = Claim.RunId;
+    Session->SetNextDispatchForTest(CaptureDispatch);
+    if (!TestNotNull(TEXT("The replay fixture uses the valid material catalog"), ShotgunSearch->CombatLootProfile.Get())
+        || !TestTrue(TEXT("An owned route with resource loot can be launched"),
+            Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error))
+        || !TestTrue(TEXT("The same route admits a new resources-only run"),
+            Session->ClaimLaunch(*ShotgunRoute, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Claimed
+            && Claim.RunId != FirstRunId && Claim.bReplayForResources)
+        || !TestTrue(TEXT("Commit replay admission"), Session->CommitLaunch(*ShotgunRoute, Claim.RunId, Error)))
+    {
+        return false;
+    }
+    TestEqual(TEXT("A replay cannot submit a duplicate weapon"), Session->TryCommitExtractedWeapon(
+        *ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::Rejected);
+    const TMap<FName, int32> Materials{{ShotgunSearch->CombatLootProfile->OrdinaryMaterialId, 2}};
+    TestEqual(TEXT("A resources-only settlement commits"),
+        Session->TryCommitWeaponSearchResult(*ShotgunRoute, Claim.RunId,
+            EGirlSaviorExpeditionOutcome::Extracted, NAME_None, Materials, Error), FCommit::Applied);
+    TestEqual(TEXT("Retrying that settlement does not add the materials again"),
+        Session->TryCommitWeaponSearchResult(*ShotgunRoute, Claim.RunId,
+            EGirlSaviorExpeditionOutcome::Extracted, NAME_None, Materials, Error), FCommit::AlreadyApplied);
+    Session->SetNextDispatchForTest(CaptureDispatch);
+    TestTrue(TEXT("Return from the resource replay"), Session->RequestReturn(*ShotgunRoute, Error));
+    Session->NotifyCampReady(*Camp);
 
     if (!TestTrue(TEXT("Select the other search"), Draft.SelectMission(RifleSearch->MissionId, *CampDefinition, Error)))
     {
