@@ -48,19 +48,22 @@
 
 ## Экспедиции
 
-- [Экспедиции](Mechanics/Expeditions/Expeditions.md) — запуск, четыре типа вылазок, условия целей и открытие регионов.
+- [Экспедиции](Mechanics/Expeditions/Expeditions.md) — запуск, пять типов вылазок, условия целей и открытие регионов.
 - [Факел](Mechanics/Expeditions/Torch.md) — свет в Бездне, первая находка и дальность света.
 - [Безопасные комнаты](Mechanics/Expeditions/SafeRooms.md) — розжиг малого костра и временная защита.
 - [Рост сложности](Mechanics/Expeditions/ExpeditionDifficulty.md) — знакомство с врагами и профили давления.
 - [Левел-дизайн экспедиций](Mechanics/Expeditions/ExpeditionLevelDesign.md) — планировки, подходы и требования к игровым пространствам.
 - [Структура и генерация экспедиций](Mechanics/Expeditions/ExpeditionRouteVision.md) — схема маршрута, сцепка готовых комнат, варианты наполнения и проверки сборки.
 - [Стандарт сцепки комнат](Mechanics/Expeditions/ExpeditionRoomConnections.md) — форма и разметка проёмов, совмещение модулей, двери и стеновые вставки.
+- [Подбор комнат и настроек](Mechanics/Expeditions/ExpeditionRoomSelection.md) — формулы длины, веса наполнения, сложность по типу миссии и постоянному прогрессу.
+- [Головоломки](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) — шесть вариантов, обязательные и боковые загадки, автоматический подбор и расчёт сундуков.
 - [Комнаты Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) — облик, атмосфера, отсылки к мирам героинь и сборка декораций.
 - [Спасение героинь](Mechanics/Expeditions/HeroineRescue.md) — зарядка портала, эвакуация и исход испытания.
 - [Возвращение из экспедиции](Mechanics/Expeditions/ExpeditionReturn.md) — выходы, перенос добычи и последствия гибели.
 
 ## Боевые встречи
 
+- [Расхождения боевого ГД с UE](CombatDesignUEDelta.md) — текущий срез реализации и изменения для следующих боевых проверок.
 - [Боевые комнаты](Mechanics/Encounters/CombatEncounters.md) — пространство боя и условия продвижения.
 - [Типы противников](Mechanics/Encounters/EnemyTypes.md) — боевые роли, атаки и поведение.
 - [Элитные враги](Mechanics/Encounters/EliteEnemies.md) — Камнелом и Ткач разломов, их способности и условия встречи.
