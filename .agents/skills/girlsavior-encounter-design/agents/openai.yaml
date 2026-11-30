@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Encounter Design"
+  short_description: "Design combat waves, pressure and expedition pacing"
+  default_prompt: "Use $girlsavior-encounter-design to design or review a combat encounter in GirlSavior."

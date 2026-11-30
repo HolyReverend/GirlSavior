@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Combat Design"
+  short_description: "Design combat actions, enemies and loadout balance"
+  default_prompt: "Use $girlsavior-combat-design to design an action, enemy kit or combat build in GirlSavior."

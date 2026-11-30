@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Puzzle Design"
+  short_description: "Design and polish GirlSavior expedition puzzles"
+  default_prompt: "Use $girlsavior-puzzle-design to design or review an expedition puzzle and its feedback."

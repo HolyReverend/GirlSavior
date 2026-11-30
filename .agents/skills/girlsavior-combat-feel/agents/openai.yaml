@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Combat Feel"
+  short_description: "Design and audit combat juice and readability"
+  default_prompt: "Use $girlsavior-combat-feel to improve the impact or readability of this combat moment."

@@ -17,12 +17,13 @@ At the end of every task, create the required [work reports](Codex/WorkReports.m
 
 | Task | Read |
 | --- | --- |
-| Inspect, change, build, test, or run the Unreal project | [Technical implementation rules](Docs/Technical/ImplementationRules.md) |
-| Design or review UI, UX, HUD, accessibility, audio systems, or sound effects | [UI and audio skill routing](Codex/UnrealSkills.md#ui-and-ux-design) |
-| Design or review in-world visual effects, or author Unreal material and Niagara assets | [Visual effect skill routing](Codex/UnrealSkills.md#visual-effects-and-materials) |
+| Design or review mechanics, progression, combat, game feel, levels, puzzles, UI, UX, HUD, accessibility, sound or visual cues | [Game design skill routing](Codex/GameDesignSkills.md) |
+| Inspect, change, build, test, or run the Unreal project | [Technical implementation rules](Docs/Technical/ImplementationRules.md) · [Unreal skill routing](Codex/UnrealSkills.md) |
 | Locate game design or technical documentation when the target is unknown | [Project documentation index](Docs/README.md) |
 | Write or update documentation or Codex instructions | [Documentation rules](Codex/Documentation.md) |
 | Work with Git | [Git workflow](Codex/Git.md) |
+
+For Unreal work that needs a design decision or a review of what the player experiences, also open the matching section of the [game design skill guide](Codex/GameDesignSkills.md).
 
 ## Unambiguous naming and self-documenting code
 

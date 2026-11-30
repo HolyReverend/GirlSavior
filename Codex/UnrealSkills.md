@@ -1,35 +1,43 @@
 # Unreal Engine skill routing
 
-Open the `SKILL.md` for the closest matching task. Add a skill when the work also matches its row. Start with the mechanic and relevant playtest card when the work changes what the player sees, hears, or does. [Open-item index](../Docs/OpenItems/Index.md)
+Open the `SKILL.md` for the closest implementation task. Add a skill when the work also matches its row.
 
 For direct Unreal work, follow the project's implementation rules and current architecture. Check the project's renderer settings, installed engine APIs, enabled plugins, and live tool schemas where relevant to the task. [Implementation rules](../Docs/Technical/ImplementationRules.md) · [Current architecture](../Docs/Technical/Architecture.md)
 
-## Level design
+<a id="combat-design"></a>
+<a id="expedition-puzzle-design"></a>
+
+## Player-facing changes
+
+When an Unreal task needs a design decision or a review of what the player experiences, start with the owning mechanic and relevant playtest card. Use the [game design skill guide](GameDesignSkills.md) for that work, then choose the Unreal skill for implementation. For example, use [combat feel](GameDesignSkills.md#combat-design) to diagnose why a shot is hard to read in a busy fight, then use the relevant camera, VFX or audio skills to build the response. For a puzzle interaction, use the [puzzle design route](GameDesignSkills.md#expedition-puzzle-design) when deciding rules or feedback. Use the existing design handoff when the requested behavior is already specified. [Open-item index](../Docs/OpenItems/Index.md)
+
+<a id="level-design"></a>
+
+## Expedition room assembly
+
+Use [girlsavior-expedition-world-assembly](../.agents/skills/girlsavior-expedition-world-assembly/SKILL.md) to place or load modules, verify room joins and readiness, and restore saved layouts. This covers step 11 fixed routes and procedural assembly and step 13 layout restoration. Use the [gameplay and world skills](#gameplay-and-world) for API details, PCG and navigation. For room shape, branch flow or extraction paths, open the [level design route](GameDesignSkills.md#level-design).
+
+<a id="ui-and-ux-design"></a>
+
+## UI and input
+
+For layout, player flows, HUD priorities and accessibility decisions, use [UI, UX, HUD and accessibility](GameDesignSkills.md#ui-ux-hud-and-accessibility).
 
 | Task | Skill |
 | --- | --- |
-| Design or review expedition layouts, room modules, branch pacing, extraction paths, or a proposed blockout | `level-design`[^level-design] |
-
-[^level-design]: Open the [project-local skill](../.agents/skills/level-design/SKILL.md) and its [GirlSavior expedition rules](../.agents/skills/level-design/references/girlsavior-expeditions.md). Use the skill to design and check routes from prepared room modules. For implementing room assembly or PCG in Unreal, use the corresponding [gameplay and world skills](#gameplay-and-world).
-
-## UI and UX design
-
-| Task | Skill |
-| --- | --- |
-| Define player flows, onboarding, navigation, or back and cancel behavior | `gamedev-ux-designer` |
-| Design screen layout, typography, icons, spacing, visual states, or the UMG handoff | `gamedev-ui-designer` |
-| Decide what the HUD shows, when it appears, and what takes priority | `gamedev-hud-engineer` |
-| Review subtitles, text scale, color independence, remapping, focus barriers, or flashing effects | `gamedev-accessibility-specialist` |
 | Implement widgets, bindings, widget lifecycle, or focus in UMG, Slate, Common UI, or MVVM | `ue-ui-umg-slate` |
 | Change Enhanced Input actions, mapping contexts, triggers, or modifiers | `ue-input-system` |
 
-Use the project's target displays, input devices, and art direction. For the Expedition Board, check focus, Esc, movement, and draft selection in PIE. [Art direction](../Arts/README.md) · [Camp interaction playtest](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
+For the Expedition Board, check focus, Esc, movement and draft selection in PIE. [Camp interaction playtest](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
 
-## Audio design and authoring
+<a id="audio-design-and-authoring"></a>
+
+## Audio authoring
+
+Use the [audio design route](GameDesignSkills.md#audio-design) when the task needs to decide what a cue should communicate or how it should sound in play.
 
 | Task | Skill |
 | --- | --- |
-| Define what a cue, music layer, or mix communicates and how it should sound in play | `gamedev-audio-designer` |
 | Plan shared events, assets, and mix routes across sounds or audio systems | `ue5-audio-builder` |
 | Specify or author a MetaSound graph, including signal flow, inputs, and one-shot or loop behavior | `ue5-metasound-dsp` |
 | Wire Blueprint events to playback, fades, or named sound parameters | `ue5-blueprint-audio` |
@@ -39,9 +47,10 @@ Use native Unreal audio. For a warning cue, check that the sound is audible in c
 
 ## Visual effects and materials
 
+Use the [visual effect design route](GameDesignSkills.md#visual-effect-design) when deciding the shape, timing or meaning of a cue.
+
 | Task | Skill |
 | --- | --- |
-| Design the shape, color, timing, and motion of an in-world effect | `rng-vfx` |
 | Author a reactive material graph for dissolve, emissive pulses, scrolling UVs, or vertex displacement | `ue-material-graph-effects` |
 | Create a shared master material with reusable controls, packed masks, or shader switches | `ue-master-material-authoring` |
 | Author Niagara sprites, flipbooks, mesh particles, ribbon trails, or renderer bindings | `ue-niagara-renderers-and-materials` |
@@ -56,7 +65,7 @@ Use the mechanic's gameplay area and timing. Check effects from the expedition c
 
 ### Lighting and shadows
 
-Use `ue-lighting-and-lumen` for these project lighting tasks. Use `rng-vfx` when designing flame, spark, or smoke effects.
+Use `ue-lighting-and-lumen` for project lighting. For the appearance of flames, sparks or smoke, use the [visual effect design route](GameDesignSkills.md#visual-effect-design).
 
 | Area | What to check |
 | --- | --- |
@@ -98,6 +107,7 @@ Use `ue-lighting-and-lumen` for these project lighting tasks. Use `rng-vfx` when
 | Save or load progress, manage slots, or version saved data | `ue-serialization-savegames` |
 | Configure collision, traces, sweeps, overlaps, or Chaos rigid bodies | `ue-physics-collision` |
 | Stream maps, level instances, or World Partition Data Layers | `ue-world-level-streaming` |
+| Author or load GirlSavior expedition room modules and bind their gameplay | `girlsavior-expedition-world-assembly` |
 | Generate content with PCG, runtime meshes, or seeded placement | `ue-procedural-generation` |
 | Implement AI controllers, Behavior Trees, perception, NavMesh, EQS, or Smart Objects | `ue-ai-navigation` |
 | Implement StateTree tasks, conditions, transitions, or events | `ue-state-trees` |
@@ -133,6 +143,6 @@ For live editor work, discover the exact operation in the current tool catalog. 
 
 ## Skill sources
 
-- Project-local `level-design` uses the MIT-licensed upstream revision `4f1e0ca6420619bc9d5ba7a10bfffe2b5c69ae76`. When updating it, carry forward the GirlSavior reference, worked route and link from `SKILL.md`, then rerun the example. [Upstream repository](https://github.com/Scouten2/LevelDesignSkill) · [Installed upstream revision](https://github.com/Scouten2/LevelDesignSkill/tree/4f1e0ca6420619bc9d5ba7a10bfffe2b5c69ae76)
-- Project-local `.agents/skills/` contains five game design skills and three audio authoring skills with MIT notices. [Game design source](https://github.com/bindaksu/gamedev-skills/tree/1ec60d3ba6585021c8d16a5c6db77c8c14425d9e/skills) · [Audio source](https://github.com/koshimazaki/UE-AUDIO-MCP/tree/898aca64be83f7aa2183c5ca863c5be52c43baed/.claude/skills)
-- User Codex skills include technical skills from Quod Soler and Kevin Buckley, and `rng-vfx`. [Quod Soler](https://github.com/quodsoler/unreal-engine-skills/tree/main#available-skills) · [Kevin Buckley](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core) · [RNG-VFX](https://github.com/MRRengi/rng-vfx/tree/0a76ccf6e853e69d36f7ff29a94bfac5a7ea4631/skills/rng-vfx)
+- `girlsavior-expedition-world-assembly` is authored for GirlSavior using Epic's documentation, the installed UE 5.9 Preview headers and the project roadmap. [Kevin Buckley's reference skill and reviewed revision](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core/ue-levels-and-world-partition)
+- The three project-local Unreal audio authoring skills carry MIT notices. [Audio source](https://github.com/koshimazaki/UE-AUDIO-MCP/tree/898aca64be83f7aa2183c5ca863c5be52c43baed/.claude/skills)
+- User Codex skills include technical skills from Quod Soler and Kevin Buckley. [Quod Soler](https://github.com/quodsoler/unreal-engine-skills/tree/main#available-skills) · [Kevin Buckley](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core)
