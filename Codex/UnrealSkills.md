@@ -4,6 +4,14 @@ Open the `SKILL.md` for the closest matching task. Add a skill when the work als
 
 For direct Unreal work, follow the project's implementation rules and current architecture. Check the project's renderer settings, installed engine APIs, enabled plugins, and live tool schemas where relevant to the task. [Implementation rules](../Docs/Technical/ImplementationRules.md) · [Current architecture](../Docs/Technical/Architecture.md)
 
+## Level design
+
+| Task | Skill |
+| --- | --- |
+| Design or review expedition layouts, room modules, branch pacing, extraction paths, or a proposed blockout | `level-design`[^level-design] |
+
+[^level-design]: Open the [project-local skill](../.agents/skills/level-design/SKILL.md) and its [GirlSavior expedition rules](../.agents/skills/level-design/references/girlsavior-expeditions.md). Use the skill to design and check routes from prepared room modules. For implementing room assembly or PCG in Unreal, use the corresponding [gameplay and world skills](#gameplay-and-world).
+
 ## UI and UX design
 
 | Task | Skill |
@@ -125,5 +133,6 @@ For live editor work, discover the exact operation in the current tool catalog. 
 
 ## Skill sources
 
+- Project-local `level-design` uses the MIT-licensed upstream revision `4f1e0ca6420619bc9d5ba7a10bfffe2b5c69ae76`. When updating it, carry forward the GirlSavior reference, worked route and link from `SKILL.md`, then rerun the example. [Upstream repository](https://github.com/Scouten2/LevelDesignSkill) · [Installed upstream revision](https://github.com/Scouten2/LevelDesignSkill/tree/4f1e0ca6420619bc9d5ba7a10bfffe2b5c69ae76)
 - Project-local `.agents/skills/` contains five game design skills and three audio authoring skills with MIT notices. [Game design source](https://github.com/bindaksu/gamedev-skills/tree/1ec60d3ba6585021c8d16a5c6db77c8c14425d9e/skills) · [Audio source](https://github.com/koshimazaki/UE-AUDIO-MCP/tree/898aca64be83f7aa2183c5ca863c5be52c43baed/.claude/skills)
 - User Codex skills include technical skills from Quod Soler and Kevin Buckley, and `rng-vfx`. [Quod Soler](https://github.com/quodsoler/unreal-engine-skills/tree/main#available-skills) · [Kevin Buckley](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core) · [RNG-VFX](https://github.com/MRRengi/rng-vfx/tree/0a76ccf6e853e69d36f7ff29a94bfac5a7ea4631/skills/rng-vfx)
