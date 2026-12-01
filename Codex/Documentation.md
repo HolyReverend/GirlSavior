@@ -2,6 +2,8 @@
 
 Write short Markdown files with one topic each. Give each mechanic whose rules can be used independently its own file. Use the [documentation index](../Docs/README.md) to locate an unfamiliar document. For a known task, open its owning document or section directly.
 
+When writing or revising a technical plan for a mechanic or roadmap step, use the [technical planning guide](TechnicalPlanning.md).
+
 | Location or content | Language |
 | --- | --- |
 | Game design and open-item cards | Plain Russian |

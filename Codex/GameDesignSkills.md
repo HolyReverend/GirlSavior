@@ -37,6 +37,17 @@ Use [girlsavior-puzzle-design](../.agents/skills/girlsavior-puzzle-design/SKILL.
 
 Use the project's target displays, input devices and art direction. For the Expedition Board, cover the intended focus, movement, Esc and draft-selection behavior. Use the [Unreal UI and input route](UnrealSkills.md#ui-and-input) for wiring and PIE checks. [Art direction](../Arts/README.md) · [Camp interaction playtest](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
 
+## Concept art and visual review
+
+Use [girlsavior-visual-review](../.agents/skills/girlsavior-visual-review/SKILL.md) when the first representative concept is ready for review, before choosing it as a reference or handing it to Unreal. Also use it for an explicit visual polish or unslop pass on an existing concept.
+
+| Concept | Review |
+| --- | --- |
+| UI or HUD | Check whether the player can find the main action, compare what matters, and understand the state shown. Use the relevant [UI, UX, HUD or accessibility skill](#ui-ux-hud-and-accessibility) for its design. |
+| Room, environment or gameplay view | Check whether the focal point, route, and GirlSavior-specific details read at the intended scale. Use the [visual direction](../Docs/GameDesign/VisualDirection.md) and the owning design. |
+
+When the concept is playable, check the relevant state in Play In Editor. [Unreal UI review](UnrealSkills.md#ui-and-input) · [Unreal gameplay visual review](UnrealSkills.md#gameplay-visual-review)
+
 ## Audio design
 
 Use [gamedev-audio-designer](../.agents/skills/gamedev-audio-designer/SKILL.md) to define what a sound cue, ambience, music layer or mix communicates in play. Give the cue a purpose, character, onset, priority and repetition behavior. For a combat impact or warning, use [combat feel](#combat-design) when sound must work alongside animation, VFX, camera and HUD. Check warnings with competing sounds and verify that the visual cue works with sound muted. Use the [Unreal audio route](UnrealSkills.md#audio-authoring) to build or wire the sound. [Attack readability playtest](../Docs/OpenItems/GS-028-EnemyAttackFeedbackPlaytest.md)
@@ -51,6 +62,7 @@ When an Unreal task changes the player-facing outcome, use the matching design s
 
 ## Skill sources
 
+- `girlsavior-visual-review` adapts task-first review and before-and-after comparison for GirlSavior concept art and playable scenes. [unslop-anything](https://github.com/erkamyaman/unslop-anything)
 - `girlsavior-combat-design`, `girlsavior-encounter-design` and `girlsavior-combat-feel` are authored for GirlSavior. GameStack informed readable counterplay, feedback priorities and balance comparisons. Open Game Skills informed action phases, control rules and repeated cues. Roguelike Game Designer informed role combinations, build synergies and pressure budgets. Game Juice informed the event-based audit. [GameStack](https://github.com/rondorkerin/gamestack) · [Open Game Skills](https://github.com/jammyfu/open-game-skills) · [Roguelike Game Designer](https://github.com/Hanjo92/roguelike-game-designer-skill) · [Game Juice](https://github.com/m4bwav/game-juice)
 - `girlsavior-puzzle-design` uses the local Level Design references for construction and verification, Puzzle Design for teaching through play, Casual Puzzle Skills for responsive cues and expressive reactions, and Game Design Agent Skills for prototype checks. [Local Level Design](../.agents/skills/level-design/SKILL.md) · [Puzzle Design](https://github.com/omer-metin/skills-for-antigravity/tree/main/skills/puzzle-design) · [Casual Puzzle Skills](https://github.com/Gvindor/casual-puzzle-skills#skills) · [Game Design Agent Skills](https://github.com/qiuaoru-coder/game-design-agent-skills)
 - Project-local `level-design` uses the MIT-licensed upstream revision `4f1e0ca6420619bc9d5ba7a10bfffe2b5c69ae76`. When updating it, carry forward the GirlSavior reference, worked route and link from `SKILL.md`, then rerun the example. [Installed upstream revision](https://github.com/Scouten2/LevelDesignSkill/tree/4f1e0ca6420619bc9d5ba7a10bfffe2b5c69ae76)

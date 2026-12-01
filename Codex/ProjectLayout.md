@@ -1,6 +1,6 @@
 # Unreal project layout and naming
 
-Read this guide only when creating a folder, file, or asset in `GirlSavior/`. Use the current project layout first. Create folders when the task needs them. Treat these examples as defaults and propose a simpler structure when it fits the feature better.
+Read this guide when creating a folder, file, or asset in `GirlSavior/` or naming a gameplay class or Blueprint. Use the current project layout first. Create folders when the task needs them. Treat these examples as defaults and propose a simpler structure when it fits the feature better.
 
 ## Placement
 
@@ -15,6 +15,10 @@ Paths in this table are relative to `GirlSavior/`.
 | Character animation and rigs | `Content/Animations/<Character>/`. Keep clips, rigs, and related data near the character. |
 | Shared materials and textures | `Content/Art/Materials/` and `Content/Art/Textures/`. |
 | Data assets, tables, and curves | `Content/Data/DataAssets/`, `Content/Data/DataTables/`, or `Content/Curves/`. |
+
+## Gameplay class and Blueprint names
+
+Name new or renamed C++ classes and Blueprints that directly participate in gameplay mechanics without `Prototype`. Use the existing identifiers when documenting the current implementation.
 
 ## Asset names
 

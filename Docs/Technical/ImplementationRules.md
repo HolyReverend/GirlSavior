@@ -1,6 +1,8 @@
 # Technical implementation rules
 
-Read this file only for direct work on Unreal code, assets, configuration, builds, tests, or the editor.
+Use these rules when planning or carrying out work on Unreal code, assets, configuration, builds, tests, or the editor.
+
+Open the [technical planning guide](../../Codex/TechnicalPlanning.md) only when the task includes writing or revising a technical plan. When implementing an existing plan, start with its `ImplementationPlan.md` and follow the links for the assigned work.
 
 ## Project approach
 
@@ -9,9 +11,9 @@ Read this file only for direct work on Unreal code, assets, configuration, build
 
 | Work | Read when needed |
 | --- | --- |
-| Gameplay C++ or Blueprint integration | [C++ and Blueprints](../../Codex/Cpp.md) |
+| C++ implementation, refactoring, code review, or Blueprint integration | [C++ and Blueprints](../../Codex/Cpp.md) |
 | Gameplay data, tuning, or content variants | [Data-driven design](../../Codex/DataDriven.md) |
-| New folders, files, or assets inside `GirlSavior/` | [Project layout and naming](../../Codex/ProjectLayout.md) |
+| New folders, files, or assets inside `GirlSavior/`, or naming gameplay classes and Blueprints | [Project layout and naming](../../Codex/ProjectLayout.md) |
 
 ## Architecture maintenance
 

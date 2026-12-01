@@ -17,6 +17,8 @@ When an Unreal task needs a design decision or a review of what the player exper
 
 Use [girlsavior-expedition-world-assembly](../.agents/skills/girlsavior-expedition-world-assembly/SKILL.md) to place or load modules, verify room joins and readiness, and restore saved layouts. This covers step 11 fixed routes and procedural assembly and step 13 layout restoration. Use the [gameplay and world skills](#gameplay-and-world) for API details, PCG and navigation. For room shape, branch flow or extraction paths, open the [level design route](GameDesignSkills.md#level-design).
 
+Use the [content validation route](#content-assets) when the question is whether the saved catalog, its room or profile references, and the cooked build agree.
+
 <a id="ui-and-ux-design"></a>
 
 ## UI and input
@@ -27,6 +29,8 @@ For layout, player flows, HUD priorities and accessibility decisions, use [UI, U
 | --- | --- |
 | Implement widgets, bindings, widget lifecycle, or focus in UMG, Slate, Common UI, or MVVM | `ue-ui-umg-slate` |
 | Change Enhanced Input actions, mapping contexts, triggers, or modifiers | `ue-input-system` |
+
+Use [girlsavior-visual-review](../.agents/skills/girlsavior-visual-review/SKILL.md) when designing a new or materially revised visible UMG or HUD layout, or reviewing it in Play In Editor (PIE). Define the primary action and state cues before building. In PIE, exercise the relevant flow with supported input and representative screen sizes and data.
 
 For the Expedition Board, check focus, Esc, movement and draft selection in PIE. [Camp interaction playtest](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
 
@@ -58,7 +62,7 @@ Use the [visual effect design route](GameDesignSkills.md#visual-effect-design) w
 | Add custom Niagara behavior such as Scratch Pad logic, attribute reads, or secondary particle events | `ue-niagara-custom-modules` |
 | Sample a mesh or animated pose to detach or reassemble particles along a dissolve front | `ue-niagara-mesh-disintegration` |
 | Spawn or reset Niagara systems, set parameters, or pass gameplay data | `ue-niagara-effects` |
-| Drive material instances, post-process settings, scene captures, or render targets from C++ | `ue-materials-rendering` |
+| Drive material instances, post-process settings, scene captures or render targets from C++, or diagnose Nanite material compatibility and TSR artifacts | `ue-materials-rendering` |
 | Configure light components, shadows, Lumen lighting and reflections, fog, or scene exposure | `ue-lighting-and-lumen` |
 
 Use the mechanic's gameplay area and timing. Check effects from the expedition camera under the base Torch and during overlapping effects. Check representative instances when changing a master material. [Visual direction](../Docs/GameDesign/VisualDirection.md) · [Attack readability playtest](../Docs/OpenItems/GS-028-EnemyAttackFeedbackPlaytest.md)
@@ -74,6 +78,10 @@ Use `ue-lighting-and-lumen` for project lighting. For the appearance of flames, 
 | Abyss rooms | Check for light leaks and exposure jumps at doorways. Use the base Torch and expedition camera to check that the room feels enclosed and routes and threats remain readable. |
 
 [Torch and campfire playtest](../Docs/OpenItems/GS-026-TorchAndCampfires.md) · [Abyss room design](../Docs/GameDesign/Mechanics/Expeditions/AbyssRoomDesign.md)
+
+## Gameplay visual review
+
+Use [girlsavior-visual-review](../.agents/skills/girlsavior-visual-review/SKILL.md) when reviewing a room or encounter's first playable presentation, or when changes to lighting, environment, camera, HUD, or effects can compete with routes, targets, or threat cues. Compare the same player-facing moment in PIE from the gameplay camera. In the Abyss, use the base Torch and reproduce the relevant overlap, such as a charge warning during heroine support. Use the focused [UI](#ui-and-input), [effects](#visual-effects-and-materials), or [combat feel](GameDesignSkills.md#combat-design) route for the specific change.
 
 ## Unreal Engine implementation
 
@@ -120,6 +128,7 @@ For subsystem scope, initialization, and teardown, use `ue-cpp-foundations`. Fol
 
 | Task | Skill |
 | --- | --- |
+| Validate saved expedition catalogs, room bindings or phase profiles across assets, or diagnose a selected package that fails to load in a cooked build | [girlsavior-expedition-content-validation](../.agents/skills/girlsavior-expedition-content-validation/SKILL.md) |
 | Import or reimport external meshes, textures, or audio and diagnose source or importer settings | `ue-importing-content` |
 | Set up or diagnose existing mesh assets and components, slots, sockets, LODs, or mesh collision geometry | `ue-meshes-static-and-skeletal` |
 
@@ -133,7 +142,7 @@ Follow the project layout and naming rules when placing new assets. [Project lay
 | Create or edit an Agent Skill registered with Unreal MCP | `unreal-engine-skills-for-codex:unreal-skill` |
 | Extend the editor with detail panels, menus, modes, or widgets | `ue-editor-tools` |
 | Reproduce an issue and narrow its cause using logs or asset state | `ue5-debug-validation` |
-| Write or debug tests, add logs or debug drawing, or instrument a profile | `ue-testing-debugging` |
+| Write or debug tests, add logs or debug drawing, or investigate CPU, GPU and memory costs with runtime stats and Unreal Insights | `ue-testing-debugging` |
 | Run existing Unreal Automation tests from the command line and verify the report and log | `ue-run-tests` |
 | Script a live PIE check of the game world, visible widgets, focus, input, or captures | `ue-pie-python` |
 | Audit content for large assets, redirectors, or potentially unused packages | `ue-content-audit` |
@@ -143,6 +152,7 @@ For live editor work, discover the exact operation in the current tool catalog. 
 
 ## Skill sources
 
+- `girlsavior-expedition-content-validation` uses GirlSavior's catalog and route contracts and UE 5.9 Preview validation APIs. Kevin Buckley's references informed the treatment of asset validation, editor scripting and package references. [Data validation](https://github.com/kevinpbuckley/unreal-engine-skills/blob/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core/ue-data-driven-design/references/data-assets-and-validation.md) · [Editor scripting](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core/ue-editor-scripting-and-python) · [Asset management](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core/ue-asset-management)
 - `girlsavior-expedition-world-assembly` is authored for GirlSavior using Epic's documentation, the installed UE 5.9 Preview headers and the project roadmap. [Kevin Buckley's reference skill and reviewed revision](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core/ue-levels-and-world-partition)
 - The three project-local Unreal audio authoring skills carry MIT notices. [Audio source](https://github.com/koshimazaki/UE-AUDIO-MCP/tree/898aca64be83f7aa2183c5ca863c5be52c43baed/.claude/skills)
 - User Codex skills include technical skills from Quod Soler and Kevin Buckley. [Quod Soler](https://github.com/quodsoler/unreal-engine-skills/tree/main#available-skills) · [Kevin Buckley](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core)

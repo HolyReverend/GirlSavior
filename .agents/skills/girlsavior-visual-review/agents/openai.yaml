@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Visual Review"
+  short_description: "Review concept art and gameplay readability"
+  default_prompt: "Use $girlsavior-visual-review to review this GirlSavior concept or playable scene."

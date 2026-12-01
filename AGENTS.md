@@ -17,7 +17,7 @@ At the end of every task, create the required [work reports](Codex/WorkReports.m
 
 | Task | Read |
 | --- | --- |
-| Design or review mechanics, progression, combat, game feel, levels, puzzles, UI, UX, HUD, accessibility, sound or visual cues | [Game design skill routing](Codex/GameDesignSkills.md) |
+| Design or review mechanics, progression, combat, game feel, levels, puzzles, concept art, UI, UX, HUD, accessibility, sound or visual cues | [Game design skill routing](Codex/GameDesignSkills.md) |
 | Inspect, change, build, test, or run the Unreal project | [Technical implementation rules](Docs/Technical/ImplementationRules.md) · [Unreal skill routing](Codex/UnrealSkills.md) |
 | Locate game design or technical documentation when the target is unknown | [Project documentation index](Docs/README.md) |
 | Write or update documentation or Codex instructions | [Documentation rules](Codex/Documentation.md) |

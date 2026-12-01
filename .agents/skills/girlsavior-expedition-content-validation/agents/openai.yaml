@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Expedition Content Validation"
+  short_description: "Verify expedition asset wiring, catalogs and cooked content"
+  default_prompt: "Use $girlsavior-expedition-content-validation to verify this expedition content and its launch path."
