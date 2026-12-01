@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
+#include "Progression/GirlSaviorProgressionItems.h"
 #include "GirlSaviorExpeditionSettlementTypes.generated.h"
 
 UENUM()

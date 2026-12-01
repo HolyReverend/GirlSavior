@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Combat/GirlSaviorDamageTypes.h"
 #include "Encounters/GirlSaviorWavePolicy.h"
-#include "Expeditions/GirlSaviorExpeditionSettlementTypes.h"
+#include "Progression/GirlSaviorExpeditionSettlementTypes.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "GameFramework/Actor.h"
 #include "SceneView.h"

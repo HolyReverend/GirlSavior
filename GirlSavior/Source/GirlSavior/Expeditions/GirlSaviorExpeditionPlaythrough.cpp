@@ -52,10 +52,10 @@
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "UnrealClient.h"
 #include "UObject/StrongObjectPtr.h"
-#include "Weapons/GirlSaviorWeaponLoadoutWidget.h"
+#include "Camp/GirlSaviorWeaponLoadoutWidget.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
-#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
-#include "Weapons/GirlSaviorWeaponSaveGame.h"
+#include "Save/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorWeaponSaveGame.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
 

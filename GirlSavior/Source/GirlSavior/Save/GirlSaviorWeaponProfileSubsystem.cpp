@@ -1,4 +1,5 @@
-#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorWeaponProfileSubsystem.h"
+#include "Weapons/GirlSaviorWeaponDefinition.h"
 
 #include "Engine/GameInstance.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
@@ -55,6 +56,11 @@ public:
     bool DeleteForReset(const FString& SlotName) override
     {
         return Storage->DeleteForReset(SlotName);
+    }
+
+    bool DeleteHistoryForReset(const FString& Prefix) override
+    {
+        return Storage->DeleteHistoryForReset(Prefix);
     }
 #endif
 

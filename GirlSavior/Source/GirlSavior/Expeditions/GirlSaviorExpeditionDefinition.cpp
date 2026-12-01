@@ -4,7 +4,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
-#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
+#include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Misc/PackageName.h"
 #include "Support/GirlSaviorSupportValidation.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"

@@ -1,7 +1,7 @@
 #include "Expeditions/Loot/GirlSaviorExpeditionBagProjection.h"
 
 #include "Engine/DataTable.h"
-#include "Expeditions/GirlSaviorExpeditionSettlementTypes.h"
+#include "Progression/GirlSaviorExpeditionSettlementTypes.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 

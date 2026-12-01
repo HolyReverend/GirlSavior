@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 
 class UGirlSaviorCampDefinition;
+class UGirlSaviorExpeditionSessionSubsystem;
+class UWorld;
 struct FGirlSaviorExpeditionSpec;
 struct FGirlSaviorSupportOffer;
 
@@ -27,6 +29,9 @@ struct GIRLSAVIOR_API FGirlSaviorCampPreparation
         const TSet<FName>& RescuedHeroineIds);
     bool ResolveForLaunch(const UGirlSaviorCampDefinition& Catalog, FGirlSaviorSupportOffer& OutFirst,
         FGirlSaviorSupportOffer& OutSecond, FText& OutError, FGirlSaviorExpeditionSpec* OutExpedition = nullptr) const;
+
+    bool RequestExpeditionLaunch(UWorld& World, const UGirlSaviorCampDefinition& Catalog,
+        UGirlSaviorExpeditionSessionSubsystem& Session, FText& OutError) const;
 
     FName GetMissionId() const { return MissionId; }
     TConstArrayView<FName> GetAbilityIds() const { return AbilityIds; }

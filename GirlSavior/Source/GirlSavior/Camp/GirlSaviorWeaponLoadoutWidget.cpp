@@ -1,4 +1,4 @@
-#include "Weapons/GirlSaviorWeaponLoadoutWidget.h"
+#include "Camp/GirlSaviorWeaponLoadoutWidget.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Camp/GirlSaviorCampPlayerController.h"

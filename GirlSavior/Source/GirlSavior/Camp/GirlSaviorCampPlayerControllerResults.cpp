@@ -6,7 +6,7 @@
 #include "Camp/GirlSaviorCampWidgets.h"
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
-#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorWeaponProfileSubsystem.h"
 #include "Engine/GameViewportClient.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"

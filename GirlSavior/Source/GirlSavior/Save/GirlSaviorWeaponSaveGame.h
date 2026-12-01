@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
 #include "Serialization/Archive.h"
-#include "Weapons/GirlSaviorWeaponDefinition.h"
+#include "Weapons/GirlSaviorWeaponLoadout.h"
 #include "GirlSaviorWeaponSaveGame.generated.h"
 
 UCLASS()

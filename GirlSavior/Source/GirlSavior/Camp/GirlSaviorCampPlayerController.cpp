@@ -27,8 +27,8 @@
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "TimerManager.h"
-#include "Weapons/GirlSaviorWeaponLoadoutWidget.h"
-#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Camp/GirlSaviorWeaponLoadoutWidget.h"
+#include "Save/GirlSaviorWeaponProfileSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCampPlayerController"
 
@@ -1179,7 +1179,7 @@ void AGirlSaviorCampPlayerController::RequestLaunch()
         return;
     }
     auto* Session = GetExpeditionSession();
-    if (!Session || !Session->RequestLaunch(*GetWorld(), *Catalog, Draft, Error))
+    if (!Session || !Draft.RequestExpeditionLaunch(*GetWorld(), *Catalog, *Session, Error))
     {
         HandleLaunchFailure(*GetWorld(), Error);
         return;

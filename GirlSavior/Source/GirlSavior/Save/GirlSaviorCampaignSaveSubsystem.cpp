@@ -6,6 +6,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
+#include "Weapons/GirlSaviorWeaponDefinition.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCampaignSave"
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorCampaignSave, Log, All);
@@ -14,6 +15,7 @@ namespace
 {
 using GirlSavior::CampaignStorage::EBankStatus;
 using GirlSavior::CampaignStorage::FBank;
+using GirlSavior::CampaignStorage::FBankRecord;
 using FLoadStatus = EGirlSaviorCampaignLoadStatus;
 using FCommitResult = EGirlSaviorCampaignCommitResult;
 
@@ -45,7 +47,7 @@ enum class ECampaignWriteKind : uint8
 struct FPendingCampaignWrite
 {
     FBank Candidate;
-    FBank PreviousTarget;
+    FBankRecord PreviousTarget;
     int32 TargetIndex;
     ECampaignWriteKind Kind;
     FGuid AcknowledgedRunId;
@@ -66,11 +68,6 @@ bool EqualExpeditionRequests(const FGirlSaviorExpeditionSettlementRequest& Left,
 {
     using GirlSavior::CampaignStorage::SerializeExpeditionIntentV1;
     return SerializeExpeditionIntentV1(Left) == SerializeExpeditionIntentV1(Right);
-}
-
-const FGirlSaviorArchivedExpeditionIntentV1* FindArchivedIntent(const FGirlSaviorCampaignState& State, FGuid RunId)
-{
-    return State.ArchivedExpeditionIntentsV1.FindByPredicate([RunId](const auto& Entry) { return Entry.RunId == RunId; });
 }
 
 const FGirlSaviorExpeditionReceipt* FindExpeditionReceipt(const FGirlSaviorCampaignState& State, FGuid RunId)
@@ -100,7 +97,7 @@ bool EqualLoadouts(const FGirlSaviorWeaponLoadout& Left, const FGirlSaviorWeapon
     return Left.Slot1 == Right.Slot1 && Left.Slot2 == Right.Slot2 && Left.Slot3 == Right.Slot3;
 }
 
-bool MatchesBank(const FGirlSaviorSlotRead& Slot, const FBank& Bank)
+bool MatchesBank(const FGirlSaviorSlotRead& Slot, const FBankRecord& Bank)
 {
     if (Bank.Status == EBankStatus::Missing)
     {
@@ -259,6 +256,26 @@ struct FGirlSaviorCampaignStorageState
     bool bAllowLegacyImport = true;
     int32 ActiveSlotIndex = INDEX_NONE;
     TOptional<FBank> Committed;
+    FBankRecord LastVerifiedCompanion;
+    TOptional<FGirlSaviorCampaignState> PreparedLegacyCommitState;
+    GirlSavior::CampaignStorage::FPreparedPages PreparedLegacyPages;
+    TMap<FGuid, GirlSavior::CampaignStorage::FHistoryValue> PreparedLegacyIndex;
+
+    TOptional<GirlSavior::CampaignStorage::FHistoryValue> FindArchivedIntent(FGuid RunId) const
+    {
+        using namespace GirlSavior::CampaignStorage;
+        if (const auto* Value = Committed->HistoryIndex.Find(RunId)) { return *Value; }
+        const auto Matches = [RunId](const auto& Entry) { return Entry.RunId == RunId; };
+        if (const auto* Full = Committed->State.ArchivedExpeditionIntentsV1.FindByPredicate(Matches))
+        {
+            return FHistoryValue{EHistoryKind::FullResult, Full->Digest};
+        }
+        if (const auto* Credit = Committed->State.ArchivedCreditIntentsV1.FindByPredicate(Matches))
+        {
+            return FHistoryValue{EHistoryKind::LegacyCredits, Credit->Digest};
+        }
+        return {};
+    }
     TOptional<FRecoveryCandidate> Recovery;
     TOptional<FPendingCampaignWrite> Pending;
 #if !UE_BUILD_SHIPPING
@@ -346,9 +363,17 @@ struct FGirlSaviorCampaignStorageState
         }
         const int32 LastIndex = ActiveSlotIndex == 1 ? 1 : 0;
         return Storage->DeleteForReset(GetSlotName(false, 1 - LastIndex))
-            && Storage->DeleteForReset(GetSlotName(false, LastIndex));
+            && Storage->DeleteForReset(GetSlotName(false, LastIndex))
+            && Storage->DeleteHistoryForReset(CampaignPrefix);
     }
 #endif
+
+    FBank ReadCampaignBank(FGirlSaviorSlotRead Slot) const
+    {
+        FBank Bank = GirlSavior::CampaignStorage::DecodeCampaignBank(MoveTemp(Slot));
+        GirlSavior::CampaignStorage::MountCampaignHistory(Bank, *Storage, CampaignPrefix);
+        return Bank;
+    }
 
     TStaticArray<FBank, BankCount> ReadBanks(bool bLegacy) const
     {
@@ -357,14 +382,35 @@ struct FGirlSaviorCampaignStorageState
         {
             FGirlSaviorSlotRead Slot = Storage->Read(GetSlotName(bLegacy, Index));
             Banks[Index] = bLegacy ? GirlSavior::CampaignStorage::DecodeLegacyBank(MoveTemp(Slot))
-                : GirlSavior::CampaignStorage::DecodeCampaignBank(MoveTemp(Slot));
+                : ReadCampaignBank(MoveTemp(Slot));
         }
         return Banks;
     }
 
-    void Publish(FBank Bank, int32 BankIndex)
+    const FGirlSaviorCampaignState& GetCommitBase() const
+    {
+        return PreparedLegacyCommitState.Get(Committed->State);
+    }
+
+    FBankRecord ClassifyCompanion(FGirlSaviorSlotRead Slot) const
+    {
+        if ((LastVerifiedCompanion.Status == EBankStatus::Valid || LastVerifiedCompanion.Status == EBankStatus::Missing)
+            && MatchesBank(Slot, LastVerifiedCompanion))
+        {
+            return {LastVerifiedCompanion.Status, LastVerifiedCompanion.CampaignId,
+                LastVerifiedCompanion.Generation, MoveTemp(Slot.Bytes)};
+        }
+        // Only byte-identical input can reuse an earlier payload validation.
+        return ReadCampaignBank(MoveTemp(Slot));
+    }
+
+    void Publish(FBank Bank, int32 BankIndex, FBankRecord Companion)
     {
         Committed.Emplace(MoveTemp(Bank));
+        LastVerifiedCompanion = MoveTemp(Companion);
+        PreparedLegacyCommitState.Reset();
+        PreparedLegacyPages.Reset();
+        PreparedLegacyIndex.Reset();
         ActiveSlotIndex = BankIndex;
         Recovery.Reset();
         Pending.Reset();
@@ -385,11 +431,32 @@ struct FGirlSaviorCampaignStorageState
         FGirlSaviorSlotRead Target = Storage->Read(GetSlotName(false, TargetIndex));
         if (MatchesBank(Target, Pending->Candidate))
         {
-            Publish(MoveTemp(Pending->Candidate), TargetIndex);
+            auto& Candidate = Pending->Candidate;
+            if (!GirlSavior::CampaignStorage::VerifyHistoryPages(Candidate.NewPages, *Storage, CampaignPrefix, false))
+            {
+                return FCommitResult::Uncertain;
+            }
+            if (!PreparedLegacyPages.IsEmpty())
+            {
+                Candidate.HistoryIndex = MoveTemp(PreparedLegacyIndex);
+            }
+            else if (Committed.IsSet())
+            {
+                Candidate.HistoryIndex = MoveTemp(Committed->HistoryIndex);
+            }
+            GirlSavior::CampaignStorage::IndexHistoryPages(
+                MakeArrayView(Candidate.NewPages).RightChop(PreparedLegacyPages.Num()), Candidate.HistoryIndex);
+            Candidate.NewPages.Reset();
+            FBankRecord PreviousBase;
+            if (Committed.IsSet())
+            {
+                PreviousBase = MoveTemp(*Committed);
+            }
+            Publish(MoveTemp(Pending->Candidate), TargetIndex, MoveTemp(PreviousBase));
             return FCommitResult::Applied;
         }
-        if (MatchesBank(Target, Pending->PreviousTarget) || Target.Status == EGirlSaviorSlotReadStatus::Missing
-            || GirlSavior::CampaignStorage::DecodeCampaignBank(MoveTemp(Target)).Status == EBankStatus::Damaged)
+        if ((Pending->PreviousTarget.Status == EBankStatus::Valid && MatchesBank(Target, Pending->PreviousTarget))
+            || Target.Status == EGirlSaviorSlotReadStatus::Missing || ReadCampaignBank(MoveTemp(Target)).Status == EBankStatus::Damaged)
         {
             Pending->bOutcomeUncertain = false;
             return FCommitResult::FailedUnchanged;
@@ -421,6 +488,11 @@ struct FGirlSaviorCampaignStorageState
             }
         }
         Pending->bWriteAttempted = true;
+        if (!GirlSavior::CampaignStorage::VerifyHistoryPages(Pending->Candidate.NewPages, *Storage, CampaignPrefix, true))
+        {
+            OutError = LOCTEXT("HistoryWriteFailed", "Не удалось проверить запись истории кампании. Повторите попытку.");
+            return FCommitResult::FailedUnchanged;
+        }
         // Even a failed backend write may have installed the full record. The bytes decide the outcome.
         Storage->Write(GetSlotName(false, Pending->TargetIndex), Pending->Candidate.Bytes);
         const FCommitResult Result = ReconcilePendingWrite();
@@ -455,7 +527,7 @@ struct FGirlSaviorCampaignStorageState
     {
         const int32 TargetIndex = ActiveSlotIndex == 0 ? 1 : 0;
         const FGirlSaviorSlotRead Base = Storage->Read(GetSlotName(false, 1 - TargetIndex));
-        FBank Target = GirlSavior::CampaignStorage::DecodeCampaignBank(Storage->Read(GetSlotName(false, TargetIndex)));
+        FBankRecord Target = ClassifyCompanion(Storage->Read(GetSlotName(false, TargetIndex)));
         const int64 BaseGeneration = Committed.IsSet() ? Committed->Generation : 0;
         const bool bBaseIsUnchanged = Committed.IsSet() ? MatchesBank(Base, *Committed)
             : Base.Status == EGirlSaviorSlotReadStatus::Missing;
@@ -475,7 +547,9 @@ struct FGirlSaviorCampaignStorageState
             return FCommitResult::Rejected;
         }
         Candidate.Generation = BaseGeneration + 1;
+        Candidate.NewPages = PreparedLegacyPages;
         GirlSavior::CampaignStorage::CompactExpeditionHistory(Candidate.State);
+        GirlSavior::CampaignStorage::SealHistoryPages(Candidate.CampaignId, Candidate.State, Candidate.NewPages);
         if (!GirlSavior::CampaignStorage::EncodeCampaignBank(Candidate))
         {
             if (Kind == ECampaignWriteKind::RescueObjective)
@@ -497,11 +571,11 @@ struct FGirlSaviorCampaignStorageState
 
     FLoadStatus Load(const UDataTable& Table, FText& OutError);
     FLoadStatus ApplySelection(const UDataTable& Table, FBank Bank, FBankSelection Selection, bool bLegacy,
-        FText& OutError);
+        FText& OutError, FBankRecord Companion = {});
 };
 
 FLoadStatus FGirlSaviorCampaignStorageState::ApplySelection(const UDataTable& Table, FBank Bank,
-    FBankSelection Selection, bool bLegacy, FText& OutError)
+    FBankSelection Selection, bool bLegacy, FText& OutError, FBankRecord Companion)
 {
     if (bLegacy)
     {
@@ -533,7 +607,22 @@ FLoadStatus FGirlSaviorCampaignStorageState::ApplySelection(const UDataTable& Ta
         return BeginCommit(MoveTemp(Imported), ECampaignWriteKind::LegacyImport, OutError) == FCommitResult::Applied
             ? FLoadStatus::Ready : FLoadStatus::Unavailable;
     }
-    Publish(MoveTemp(Bank), Selection.SlotIndex);
+    const bool bPrepareHistory = Bank.SchemaVersion > 0 && Bank.SchemaVersion < 6
+        && (Bank.State.ExpeditionReceipts.Num() > GirlSavior::CampaignStorage::RecentOrdinaryReports
+            || Bank.State.ArchivedExpeditionIntentsV1.Num() >= GirlSavior::CampaignStorage::IntentsPerPage);
+    Publish(MoveTemp(Bank), Selection.SlotIndex, MoveTemp(Companion));
+    if (bPrepareHistory)
+    {
+        // A pre-v5 read still exposes the original receipt history until the next verified write.
+        PreparedLegacyCommitState.Emplace(Committed->State);
+        GirlSavior::CampaignStorage::CompactExpeditionHistory(*PreparedLegacyCommitState);
+        GirlSavior::CampaignStorage::SealHistoryPages(Committed->CampaignId, *PreparedLegacyCommitState, PreparedLegacyPages);
+        GirlSavior::CampaignStorage::IndexHistoryPages(PreparedLegacyPages, PreparedLegacyIndex);
+        if (PreparedLegacyPages.IsEmpty() && PreparedLegacyCommitState->ExpeditionReceipts.Num() == Committed->State.ExpeditionReceipts.Num())
+        {
+            PreparedLegacyCommitState.Reset();
+        }
+    }
     OutError = FText::GetEmpty();
     return FLoadStatus::Ready;
 }
@@ -569,7 +658,8 @@ FLoadStatus FGirlSaviorCampaignStorageState::Load(const UDataTable& Table, FText
         const FBankSelection Selection = SelectBank(Banks, bLegacy);
         if (Selection.SlotIndex != INDEX_NONE)
         {
-            return ApplySelection(Table, MoveTemp(Banks[Selection.SlotIndex]), Selection, bLegacy, OutError);
+            return ApplySelection(Table, MoveTemp(Banks[Selection.SlotIndex]), Selection, bLegacy, OutError,
+                MoveTemp(Banks[1 - Selection.SlotIndex]));
         }
         if (Selection.Status != FLoadStatus::Ready)
         {
@@ -736,8 +826,8 @@ bool UGirlSaviorCampaignSaveSubsystem::ConfirmCampaignRecovery(const UDataTable&
         return false;
     }
     Selection.Status = FLoadStatus::Ready;
-    return StorageState->ApplySelection(WeaponTable, MoveTemp(Banks[Selection.SlotIndex]), Selection, bLegacy, OutError)
-        == FLoadStatus::Ready;
+    return StorageState->ApplySelection(WeaponTable, MoveTemp(Banks[Selection.SlotIndex]), Selection, bLegacy, OutError,
+        MoveTemp(Banks[1 - Selection.SlotIndex])) == FLoadStatus::Ready;
 }
 
 const FGirlSaviorCampaignRecoveryOffer* UGirlSaviorCampaignSaveSubsystem::GetRecoveryOffer() const
@@ -813,7 +903,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitWeaponLoadout(const UDa
 
     FBank Candidate;
     Candidate.CampaignId = ExpectedCampaignId;
-    Candidate.State = StorageState->Committed->State;
+    Candidate.State = StorageState->GetCommitBase();
     Candidate.State.ConfirmedLoadout = Draft;
     for (const FName WeaponId : {Draft.Slot1, Draft.Slot2, Draft.Slot3})
     {
@@ -908,7 +998,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitRescueObjective(const U
 
     const auto* Committed = GetCommittedCampaignState();
     if (Committed->RescuedHeroineIds.Contains(Expected.HeroineId) || FindExpeditionReceipt(*Committed, Expected.RunId)
-        || FindArchivedIntent(*Committed, Expected.RunId))
+        || StorageState->FindArchivedIntent(Expected.RunId).IsSet())
     {
         OutError = LOCTEXT("RescueObjectiveUnavailable", "Эту героиню уже спасли или вылазка завершена.");
         return FCommitResult::Rejected;
@@ -916,7 +1006,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitRescueObjective(const U
 
     FBank Candidate;
     Candidate.CampaignId = CampaignId;
-    Candidate.State = *Committed;
+    Candidate.State = StorageState->GetCommitBase();
     Candidate.State.RescuedHeroineIds.Add(Expected.HeroineId);
     Candidate.State.RescueObjectiveReceipts.Add(Expected);
     if (!ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError))
@@ -964,7 +1054,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitHeroineRescues(const UD
     }
     FBank Candidate;
     Candidate.CampaignId = CampaignId;
-    Candidate.State = StorageState->Committed->State;
+    Candidate.State = StorageState->GetCommitBase();
     Candidate.State.RescuedHeroineIds = MoveTemp(RescuedHeroineIds);
     return StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::HeroineRosterGrant, OutError);
 }
@@ -1015,8 +1105,14 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitLegacyExpeditionCredits
         return FCommitResult::Rejected;
     }
 
-    if (FindArchivedIntent(*CommittedState, Settlement.RunId))
+    if (const auto Archived = StorageState->FindArchivedIntent(Settlement.RunId); Archived.IsSet())
     {
+        if (Archived->Kind == GirlSavior::CampaignStorage::EHistoryKind::LegacyCredits
+            && Archived->Digest == GirlSavior::CampaignStorage::HashLegacyCreditsV1(Settlement))
+        {
+            OutError = FText::GetEmpty();
+            return FCommitResult::AlreadyApplied;
+        }
         OutError = LOCTEXT("ConflictingExtraction", "Для этой вылазки уже сохранён другой результат.");
         return FCommitResult::Rejected;
     }
@@ -1050,7 +1146,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitLegacyExpeditionCredits
     }
     FBank Candidate;
     Candidate.CampaignId = ExpectedCampaignId;
-    Candidate.State = *CommittedState;
+    Candidate.State = StorageState->GetCommitBase();
     for (const auto& Credit : Settlement.ResourceCredits)
     {
         int32& WarehouseCount = Candidate.State.Warehouse.FindOrAdd(Credit.Key);
@@ -1105,9 +1201,10 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         OutError = LOCTEXT("ConflictingExtraction", "Для этой вылазки уже сохранён другой результат.");
         return FCommitResult::Rejected;
     }
-    if (const auto* Archived = FindArchivedIntent(*CommittedState, Request.RunId))
+    if (const auto Archived = StorageState->FindArchivedIntent(Request.RunId); Archived.IsSet())
     {
-        if (Archived->Digest == GirlSavior::CampaignStorage::HashExpeditionIntentV1(CanonicalRequest))
+        if (Archived->Kind == GirlSavior::CampaignStorage::EHistoryKind::FullResult
+            && Archived->Digest == GirlSavior::CampaignStorage::HashExpeditionIntentV1(CanonicalRequest))
         {
             OutError = FText::GetEmpty();
             return FCommitResult::AlreadyApplied;
@@ -1148,7 +1245,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
 
     FBank Candidate;
     Candidate.CampaignId = ExpectedCampaignId;
-    Candidate.State = *CommittedState;
+    Candidate.State = StorageState->GetCommitBase();
     auto& Receipt = Candidate.State.ExpeditionReceipts.AddDefaulted_GetRef();
     Receipt.RunId = Request.RunId;
     Receipt.MissionId = Request.MissionId;
@@ -1236,7 +1333,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryAcknowledgeExpeditionResult(c
     }
     FBank Candidate;
     Candidate.CampaignId = ExpectedCampaignId;
-    Candidate.State = *CommittedState;
+    Candidate.State = StorageState->GetCommitBase();
     Candidate.State.PendingExpeditionResultRunId.Invalidate();
     return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
         ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::AcknowledgeExpeditionResult, OutError, ExpectedRunId)

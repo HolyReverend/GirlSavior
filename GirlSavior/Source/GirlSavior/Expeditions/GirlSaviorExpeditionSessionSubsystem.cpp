@@ -1,13 +1,11 @@
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 
-#include "Camp/GirlSaviorCampPreparation.h"
-#include "Camp/GirlSaviorCampDefinition.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
-#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
+#include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Kismet/GameplayStatics.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
@@ -15,7 +13,7 @@
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
-#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorWeaponProfileSubsystem.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionSession"
@@ -222,26 +220,26 @@ UGirlSaviorWeaponProfileSubsystem* UGirlSaviorExpeditionSessionSubsystem::GetWea
 }
 
 // Confirm and retain the entire draft before queuing the one effective travel request.
-bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const UGirlSaviorCampDefinition& Catalog,
-    const FGirlSaviorCampPreparation& Draft, FText& OutError)
+bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const TSoftObjectPtr<UWorld>& CampMap,
+    const UDataTable* WeaponTable, TFunctionRef<bool(FGirlSaviorExpeditionSelection&, FText&)> ResolveSelection, FText& OutError)
 {
     using namespace GirlSavior::ExpeditionTravel;
 
-    if (Phase != EPhase::Idle || !OwnsWorld(World) || !MatchesMap(World, Catalog.CampMap))
+    if (Phase != EPhase::Idle || !OwnsWorld(World) || !MatchesMap(World, CampMap))
     {
         OutError = LOCTEXT("LaunchUnavailable", "Сейчас нельзя отправиться на вылазку.");
         return false;
     }
 
     auto* Profile = GetWeaponProfile();
-    if (!Profile || !IsValid(Catalog.WeaponTable))
+    if (!Profile || !IsValid(WeaponTable))
     {
         OutError = LOCTEXT("WeaponsUnavailable", "Набор оружия недоступен.");
         return false;
     }
     TArray<FGirlSaviorResolvedWeaponSlot> WeaponSlots;
-    if (!Profile->EnsureLoaded(*Catalog.WeaponTable, OutError)
-        || !Profile->ValidateLoadout(*Catalog.WeaponTable, Profile->GetConfirmedLoadout(), WeaponSlots, OutError))
+    if (!Profile->EnsureLoaded(*WeaponTable, OutError)
+        || !Profile->ValidateLoadout(*WeaponTable, Profile->GetConfirmedLoadout(), WeaponSlots, OutError))
     {
         return false;
     }
@@ -256,17 +254,16 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
         return false;
     }
 
-    FGirlSaviorSupportOffer First;
-    FGirlSaviorSupportOffer Second;
-    FGirlSaviorExpeditionSpec SelectedExpedition;
+    FGirlSaviorExpeditionSelection Selection;
     FText ValidationError;
-    if (!Draft.ResolveForLaunch(Catalog, First, Second, ValidationError, &SelectedExpedition))
+    if (!ResolveSelection(Selection, ValidationError))
     {
         UE_LOG(LogGirlSaviorExpeditionSession, Warning, TEXT("Launch validation failed in %s: %s"),
             *MapPackage(World), *ValidationError.ToString());
         OutError = LOCTEXT("ValidateDraft", "Проверьте карты вылазки и выбранные умения.");
         return false;
     }
+    auto& SelectedExpedition = Selection.Mission;
     const bool bRewardOwned = SelectedExpedition.Mode == EGirlSaviorExpeditionMode::WeaponSearch
         && Profile->GetUnlockedWeaponIds().Contains(SelectedExpedition.RewardWeaponId);
     if (bRewardOwned && !SelectedExpedition.CanReplayForResources())
@@ -299,16 +296,15 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
         Launch = {};
         return false;
     }
-    const FGirlSaviorSupportOffer Offers[] = { First, Second };
-    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Offers); ++Index)
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Selection.SupportHeroines); ++Index)
     {
-        const auto& Offer = Offers[Index];
-        if (!Offer.Heroine)
+        const auto* Heroine = Selection.SupportHeroines[Index];
+        if (!Heroine)
         {
             continue;
         }
-        if (!RescuedHeroineIds.Contains(Offer.Heroine->HeroineId)
-            || !IsValid(Offer.Heroine->ActiveAbility) || !IsValid(Offer.Heroine->PassiveAbility))
+        if (!RescuedHeroineIds.Contains(Heroine->HeroineId)
+            || !IsValid(Heroine->ActiveAbility) || !IsValid(Heroine->PassiveAbility))
         {
             OutError = LOCTEXT("HeroineUnavailable", "Выбранная героиня больше недоступна.");
             Launch = {};
@@ -316,10 +312,10 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
         }
         auto& Slot = Launch.SupportSlots.AddDefaulted_GetRef();
         Slot.SlotIndex = Index;
-        Slot.Heroine = Offer.Heroine;
-        Slot.HeroineId = Offer.Heroine->HeroineId;
-        Slot.ActiveAbility = Offer.Heroine->ActiveAbility.Get();
-        Slot.PassiveAbility = Offer.Heroine->PassiveAbility.Get();
+        Slot.Heroine = Heroine;
+        Slot.HeroineId = Heroine->HeroineId;
+        Slot.ActiveAbility = Heroine->ActiveAbility.Get();
+        Slot.PassiveAbility = Heroine->PassiveAbility.Get();
         Slot.ActiveAbilityId = Slot.ActiveAbility->AbilityId;
         Slot.PassiveAbilityId = Slot.PassiveAbility->AbilityId;
         Launch.Abilities.Add(Slot.PassiveAbility);
@@ -334,8 +330,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     }
     Launch.WeaponLoadout = Profile->GetConfirmedLoadout();
     Launch.WeaponSlots = MoveTemp(WeaponSlots);
-    Launch.WeaponTable = Catalog.WeaponTable;
-    Launch.CampMap = Catalog.CampMap;
+    Launch.WeaponTable = WeaponTable;
+    Launch.CampMap = CampMap;
     Launch.ExpeditionMap = SelectedExpedition.DestinationMap;
     Launch.MissionSpec = MoveTemp(SelectedExpedition);
     Phase = EPhase::LaunchPending;

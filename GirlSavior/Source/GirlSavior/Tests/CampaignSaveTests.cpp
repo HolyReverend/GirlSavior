@@ -5,10 +5,14 @@
 #include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Crc.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
@@ -17,7 +21,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Sound/SoundWave.h"
 #include "Weapons/GirlSaviorPistol.h"
-#include "Weapons/GirlSaviorWeaponSaveGame.h"
+#include "Save/GirlSaviorWeaponSaveGame.h"
 
 namespace
 {
@@ -38,8 +42,12 @@ struct FCampaignTestBanks
 {
     TMap<FString, TArray<uint8>> BytesBySlot;
     TSet<FString> UnavailableSlots;
+    ECampaignTestWriteFault HistoryWriteFault = ECampaignTestWriteFault::None;
     ECampaignTestWriteFault WriteFault = ECampaignTestWriteFault::None;
     int32 WriteAttempts = 0;
+    int32 PageReads = 0;
+    int32 HeadWrites = 0;
+    FString RefuseDeleteSlot;
 };
 
 class FCampaignTestStorage final : public IGirlSaviorCampaignSlotStorage
@@ -49,6 +57,7 @@ public:
 
     virtual FGirlSaviorSlotRead Read(const FString& SlotName) override
     {
+        if (SlotName.Contains(TEXT("_H_"))) { ++Banks->PageReads; }
         if (Banks->UnavailableSlots.Contains(SlotName))
         {
             return {EGirlSaviorSlotReadStatus::Unavailable, {}};
@@ -63,7 +72,8 @@ public:
     virtual bool Write(const FString& SlotName, const TArray<uint8>& Bytes) override
     {
         ++Banks->WriteAttempts;
-        switch (Banks->WriteFault)
+        if (!SlotName.Contains(TEXT("_H_"))) { ++Banks->HeadWrites; }
+        switch (SlotName.Contains(TEXT("_H_")) ? Banks->HistoryWriteFault : Banks->WriteFault)
         {
         case ECampaignTestWriteFault::KeepPriorBytes:
             return false;
@@ -80,6 +90,22 @@ public:
             break;
         }
         Banks->BytesBySlot.Add(SlotName, Bytes);
+        return true;
+    }
+
+    bool DeleteForReset(const FString& Key) override
+    {
+        if (Key == Banks->RefuseDeleteSlot) { return false; }
+        Banks->BytesBySlot.Remove(Key);
+        return true;
+    }
+
+    bool DeleteHistoryForReset(const FString& Prefix) override
+    {
+        for (auto It = Banks->BytesBySlot.CreateIterator(); It; ++It)
+        {
+            if (It.Key().StartsWith(Prefix + TEXT("_H_"))) { It.RemoveCurrent(); }
+        }
         return true;
     }
 
@@ -469,7 +495,7 @@ bool FGirlSaviorCampaignRetentionTest::RunTest(const FString& Parameters)
         Row.OriginalCount = 3;
         Materials.Add(Row.MaterialId);
     }
-    const FGuid CampaignId = Campaign->GetCampaignId();
+    FGuid CampaignId = Campaign->GetCampaignId();
     TestTrue(TEXT("Version one intent retains its byte format across process and engine restarts"),
         HashExpeditionIntentV1(First) == FBlake3Hash(ANSITEXTVIEW("6cfab7eb1dab1dc65b8d12b87855178922b2c4694f1500d0a0d1519007bfab78")));
     const auto Commit = [&](const FGirlSaviorExpeditionSettlementRequest& Request)
@@ -480,6 +506,8 @@ bool FGirlSaviorCampaignRetentionTest::RunTest(const FString& Parameters)
     {
         return false;
     }
+    // Pin logical identities so a captured byte fixture can be replayed across builds.
+    CampaignId = FGuid(0x3E8179E1, 0x82934E05, 0x883F5481, 0x19527D22);
     FBank Old;
     Old.CampaignId = CampaignId;
     Old.Generation = 2;
@@ -488,7 +516,7 @@ bool FGirlSaviorCampaignRetentionTest::RunTest(const FString& Parameters)
     auto Template = Old.State.ExpeditionReceipts[0];
     const auto AddReceipt = [&]
     {
-        Template.RunId = FGuid::NewGuid();
+        Template.RunId = FGuid(0xDEB718A3, 0x3FFC4BC0, 0xB44A967D, Old.State.ExpeditionReceipts.Num());
         Template.Report.Request.RunId = Template.RunId;
         Old.State.ExpeditionReceipts.Add(Template);
     };
@@ -524,8 +552,104 @@ bool FGirlSaviorCampaignRetentionTest::RunTest(const FString& Parameters)
     }
     const double OldEncodeMs = (FPlatformTime::Seconds() - EncodeStart) * 1000;
     SetEnvelopeSchema(Old.Bytes, 4);
+    FString BenchmarkFile;
+    if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorCampaignHistoryBenchmarkFile="), BenchmarkFile))
+    {
+        auto& Files = IFileManager::Get();
+        const bool bLoadedOrCaptured = Files.FileExists(*BenchmarkFile)
+            ? Files.FileSize(*BenchmarkFile) == Old.Bytes.Num() && FFileHelper::LoadFileToArray(Old.Bytes, *BenchmarkFile)
+            : FFileHelper::SaveArrayToFile(Old.Bytes, *BenchmarkFile, &Files, FILEWRITE_NoReplaceExisting);
+        if (!TestTrue(TEXT("Capture or replay the requested history benchmark bytes"), bLoadedOrCaptured))
+        {
+            return false;
+        }
+    }
     const FString SlotA = Fixture.SlotName(false, 'A');
     const FString SlotB = Fixture.SlotName(false, 'B');
+    Fixture.Banks->BytesBySlot.Reset();
+    Fixture.Banks->BytesBySlot.Add(SlotA, Old.Bytes);
+    auto OlderPartner = Old.Bytes;
+    const auto SetGeneration = [](TArray<uint8>& Bytes, int64 Generation)
+    {
+        for (int32 Byte = 0; Byte < 8; ++Byte)
+        {
+            Bytes[8 + Byte] = static_cast<uint8>(Generation >> (8 * Byte));
+        }
+        SetEnvelopeSchema(Bytes, 4);
+    };
+    SetGeneration(OlderPartner, Old.Generation - 1);
+    Fixture.Banks->BytesBySlot.Add(SlotB, OlderPartner);
+    AddInfo(FString::Printf(TEXT("Old A/B BLAKE3 %s %s"), *LexToString(FBlake3::HashBuffer(Old.Bytes.GetData(), Old.Bytes.Num())),
+        *LexToString(FBlake3::HashBuffer(OlderPartner.GetData(), OlderPartner.Num()))));
+    Fixture.Banks->WriteAttempts = 0;
+    Campaign = Fixture.NewCampaign();
+    const double CampStart = FPlatformTime::Seconds();
+    if (!TestEqual(TEXT("Open two large existing banks in Camp"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready))
+    {
+        return false;
+    }
+    const double CampMs = (FPlatformTime::Seconds() - CampStart) * 1000;
+    TestTrue(TEXT("Camp preparation preserves both old byte streams"), Fixture.Banks->WriteAttempts == 0
+        && Fixture.Banks->BytesBySlot.FindChecked(SlotA) == Old.Bytes && Fixture.Banks->BytesBySlot.FindChecked(SlotB) == OlderPartner);
+    TestEqual(TEXT("Public read view retains the verified old full reports"), Campaign->GetCommittedCampaignState()->ExpeditionReceipts.Num(), OldRuns);
+    FGirlSaviorRescueObjectiveReceipt InExpedition;
+    InExpedition.RunId = FGuid(0xBB97B9B0, 0x284E419C, 0xA97E2251, 0xE62CDC81);
+    InExpedition.MissionId = TEXT("Rescue.Liora");
+    InExpedition.HeroineId = TEXT("Liora");
+    InExpedition.Awards.Add({First.BagRows[0].MaterialId, 1});
+    FGirlSaviorRescueObjectiveReceipt Evacuated;
+    const auto RescueCommit = [&]
+    {
+        return Campaign->TryCommitRescueObjective(*Fixture.Table, CampaignId, InExpedition, Evacuated, Error);
+    };
+    auto& Partner = Fixture.Banks->BytesBySlot.FindChecked(SlotB);
+    SetEnvelopeSchema(Partner, UGirlSaviorCampaignSaveGame::CurrentSchemaVersion + 1);
+    TestEqual(TEXT("Changed future partner cannot be overwritten"), RescueCommit(), FCommit::Uncertain);
+    Partner = OlderPartner;
+    SetGeneration(Partner, Old.Generation + 1);
+    const auto BeforeNewer = GetCampaignHistoryWorkForTests();
+    TestEqual(TEXT("Unfamiliar newer partner cannot be overwritten"), RescueCommit(), FCommit::Uncertain);
+    TestEqual(TEXT("Unfamiliar supported partner is fully decoded"), GetCampaignHistoryWorkForTests().PayloadsDecoded - BeforeNewer.PayloadsDecoded, int64{1});
+    TestEqual(TEXT("Changed partners do not dispatch a write"), Fixture.Banks->WriteAttempts, 0);
+    Partner = OlderPartner;
+    const auto BeforeRescue = GetCampaignHistoryWorkForTests();
+    const double RescueStart = FPlatformTime::Seconds();
+    TestEqual(TEXT("Active rescue commits against original pair"), RescueCommit(), FCommit::Applied);
+    const double RescueMs = (FPlatformTime::Seconds() - RescueStart) * 1000;
+    const auto AfterRescue = GetCampaignHistoryWorkForTests();
+    AddInfo(FString::Printf(TEXT("Old A/B %d reports each: Camp %.2f ms; active rescue %.2f ms, payloads decoded %lld, receipts archived %lld (injected byte store)"),
+        OldRuns, CampMs, RescueMs, AfterRescue.PayloadsDecoded - BeforeRescue.PayloadsDecoded, AfterRescue.ReceiptsArchived - BeforeRescue.ReceiptsArchived));
+    TestEqual(TEXT("Active rescue avoids repeated old payload deserialization"), AfterRescue.PayloadsDecoded - BeforeRescue.PayloadsDecoded, int64{0});
+    TestEqual(TEXT("Active rescue uses history already compacted in Camp"), AfterRescue.ReceiptsArchived - BeforeRescue.ReceiptsArchived, int64{0});
+    TestEqual(TEXT("First verified rescue switches to a compact published view"), Campaign->GetCommittedCampaignState()->ExpeditionReceipts.Num(), 8);
+    const auto BeforeRotation = GetCampaignHistoryWorkForTests();
+    TestEqual(TEXT("A subsequent change targets the previously active v4 bank"), Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(false), Error), FCommit::Applied);
+    TestEqual(TEXT("A bank previously active in this session retains its classification"), GetCampaignHistoryWorkForTests().PayloadsDecoded - BeforeRotation.PayloadsDecoded, int64{0});
+    Fixture.Banks->BytesBySlot.Add(SlotA, Old.Bytes);
+    Fixture.Banks->BytesBySlot.Add(SlotB, {0, 1, 2});
+    Fixture.Banks->WriteAttempts = 0;
+    Campaign = Fixture.NewCampaign();
+    TestEqual(TEXT("Damaged partner requires recovery"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::RecoveryRequired);
+    const auto* Recovery = Campaign->GetRecoveryOffer();
+    if (!TestNotNull(TEXT("Old campaign offers explicit recovery"), Recovery))
+    {
+        return false;
+    }
+    const auto Offer = *Recovery;
+    if (!TestTrue(TEXT("Recheck and select the old campaign"), Campaign->ConfirmCampaignRecovery(*Fixture.Table, Offer, Error)))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Recovery confirmation and preparation are read-only"), Fixture.Banks->WriteAttempts, 0);
+    const auto BeforeRecoveredRescue = GetCampaignHistoryWorkForTests();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("Failed rescue after recovery leaves the old view intact"), RescueCommit(), FCommit::FailedUnchanged);
+    TestEqual(TEXT("Retain original reports after uninstalled rescue"), Campaign->GetCommittedCampaignState()->ExpeditionReceipts.Num(), OldRuns);
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    TestEqual(TEXT("Retry rescue after recovery"), RescueCommit(), FCommit::Applied);
+    TestEqual(TEXT("Confirmed recovery prepares old receipts before either gameplay attempt"),
+        GetCampaignHistoryWorkForTests().ReceiptsArchived - BeforeRecoveredRescue.ReceiptsArchived, int64{0});
+
     Fixture.Banks->BytesBySlot.Reset();
     Fixture.Banks->BytesBySlot.Add(SlotA, Old.Bytes);
     Fixture.Banks->WriteAttempts = 0;
@@ -589,8 +713,8 @@ bool FGirlSaviorCampaignRetentionTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Encode one fewer archival key for measurement"), EncodeCampaignBank(Decoded));
             const int32 KeyBytes = CompleteBytes - Decoded.Bytes.Num();
             TestEqual(TEXT("One durable archived identity occupies 48 bytes"), KeyBytes, 48);
-            AddInfo(FString::Printf(TEXT("v5 re-encode %.2f ms; archived marginal %d bytes; %d additional such IDs fit this sample"),
-                EncodeMs, KeyBytes, (MaxCampaignSlotBytes - CompleteBytes) / FMath::Max(1, KeyBytes)));
+            AddInfo(FString::Printf(TEXT("v6 head re-encode %.2f ms; hot-tail marginal %d bytes; tail seals at %d IDs"),
+                EncodeMs, KeyBytes, IntentsPerPage));
         }
     };
     MeasureDisk(SlotA, Old.Bytes);
@@ -631,6 +755,308 @@ bool FGirlSaviorCampaignRetentionTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Each material credited exactly once per run"),
             Campaign->GetCommittedCampaignState()->Warehouse.FindRef(Row.MaterialId), (OldRuns + 1) * Row.OriginalCount);
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignLegacyArchiveTest, "GirlSavior.Save.Campaign.TypedCreditHistory",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignLegacyArchiveTest::RunTest(const FString& Parameters)
+{
+    using FCommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    Campaign->EnsureCampaignLoaded(*Fixture.Table, Error);
+    const auto Id = Campaign->GetCampaignId();
+    FGirlSaviorExpeditionReceipt First;
+    First.RunId = FGuid::NewGuid();
+    First.MissionId = TEXT("RepeatVault");
+    First.ExtractedWeaponId = CampaignTestShotgun;
+    First.ResourceCredits.Add(TEXT("Ore"), 2);
+    const TSet<FName> Resources{TEXT("Ore")};
+    const auto Credit = [&](const FGirlSaviorExpeditionReceipt& Receipt)
+    {
+        return Campaign->TryCommitLegacyExpeditionCredits(*Fixture.Table, Id, Receipt, Resources, Error);
+    };
+    auto Second = First;
+    Second.RunId = FGuid::NewGuid();
+    if (!TestEqual(TEXT("First delivery"), Credit(First), FCommit::Applied)
+        || !TestEqual(TEXT("Repeat presentation"), Credit(Second), FCommit::Applied))
+    {
+        return false;
+    }
+    for (int32 Index = 0; Index < 12; ++Index)
+    {
+        auto Later = First;
+        Later.RunId = FGuid::NewGuid();
+        if (!TestEqual(TEXT("Subsequent delivery"), Credit(Later), FCommit::Applied)) { return false; }
+    }
+    Campaign = Fixture.NewCampaign();
+    Campaign->EnsureCampaignLoaded(*Fixture.Table, Error);
+    const auto& Hot = Campaign->GetCommittedCampaignState()->ExpeditionReceipts;
+    TestTrue(TEXT("First delivery remains complete"), Hot.ContainsByPredicate([&](const auto& R){ return R.RunId == First.RunId; }));
+    TestFalse(TEXT("Older repeat presentation leaves the snapshot"), Hot.ContainsByPredicate([&](const auto& R){ return R.RunId == Second.RunId; }));
+    TestEqual(TEXT("Archived credit matches including weapon and rewards"), Credit(Second), FCommit::AlreadyApplied);
+    Second.ResourceCredits[TEXT("Ore")] = 3;
+    TestEqual(TEXT("Altered historical credit conflicts"), Credit(Second), FCommit::Rejected);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignLargePageMigrationTest, "GirlSavior.Save.Campaign.BeyondV5Capacity",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignLargePageMigrationTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    using FLoad = EGirlSaviorCampaignLoadStatus;
+    using FCommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    const auto Banks = Fixture.Banks;
+    const FString A = Fixture.SlotName(false, 'A'), B = Fixture.SlotName(false, 'B');
+    FText Error;
+    FBank Seed;
+    Seed.CampaignId = FGuid::NewGuid();
+    Seed.Generation = 12;
+    if (!TestTrue(TEXT("Create old envelope header"), EncodeCampaignBank(Seed))) { return false; }
+    auto* Old = NewObject<UGirlSaviorCampaignSaveGame>();
+    auto& Keys = Old->Campaign.ArchivedExpeditionIntentsV1;
+    FGirlSaviorExpeditionSettlementRequest First;
+    First.RunId = FGuid(1, 2, 3, 0);
+    First.MissionId = TEXT("Warehouse");
+    First.MissionName = FText::AsCultureInvariant(TEXT("Warehouse"));
+    First.Objective.ObjectiveId = TEXT("Find");
+    Keys.Add({First.RunId, HashExpeditionIntentV1(First)});
+    TArray<uint8> Payload;
+    if (!TestTrue(TEXT("Measure v5-shaped payload size"), UGameplayStatics::SaveGameToMemory(Old, Payload))) { return false; }
+    const int32 Count = 1 + (MaxCampaignPayloadBytes - Payload.Num()) / 48;
+    Keys.Reserve(Count);
+    for (int32 Run = 1; Run < Count; ++Run)
+    {
+        Keys.Add({FGuid(1, 2, 3, Run), FBlake3::HashBuffer(&Run, sizeof(Run))});
+    }
+    if (!TestTrue(TEXT("Serialize near-capacity v5 keys"), UGameplayStatics::SaveGameToMemory(Old, Payload)
+        && Payload.Num() <= MaxCampaignPayloadBytes && MaxCampaignPayloadBytes - Payload.Num() < 48)) { return false; }
+    Seed.Bytes.SetNum(CampaignHeaderBytes);
+    for (int32 Byte = 0; Byte < 4; ++Byte) { Seed.Bytes[32 + Byte] = static_cast<uint8>(Payload.Num() >> (Byte * 8)); }
+    Seed.Bytes.Append(Payload);
+    SetEnvelopeSchema(Seed.Bytes, 5);
+    Banks->BytesBySlot.Add(A, Seed.Bytes);
+    auto* Campaign = Fixture.NewCampaign();
+    const double Start = FPlatformTime::Seconds();
+    if (!TestEqual(TEXT("Open near-capacity v5"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready)) { return false; }
+    const double Opened = FPlatformTime::Seconds();
+    TestEqual(TEXT("Preparing all old archive pages does not write or change generation"), Banks->WriteAttempts, 0);
+    TestEqual(TEXT("Original v5 view remains intact"), Campaign->GetCommittedCampaignState()->ArchivedExpeditionIntentsV1.Num(), Count);
+    auto Request = First;
+    Request.RunId = FGuid::NewGuid();
+    const auto Commit = [&](const auto& Expected){ return Campaign->TryCommitExpeditionResult(*Fixture.Table, Seed.CampaignId, Expected, {}, Error); };
+    if (!TestEqual(TEXT("First command migrates and publishes pending result"), Commit(Request), FCommit::Applied)) { return false; }
+    const double Written = FPlatformTime::Seconds();
+    int64 PageBytes = 0;
+    int32 PageCopies = 0;
+    for (const auto& Pair : Banks->BytesBySlot)
+    {
+        if (Pair.Key.Contains(TEXT("_H_"))) { PageBytes += Pair.Value.Num(); ++PageCopies; }
+    }
+    TestEqual(TEXT("Every sealed page has two copies"), PageCopies, 2 * FMath::DivideAndRoundUp(Count / IntentsPerPage, MaxMigrationPageIntents / IntentsPerPage));
+    const auto MigratedHead = Banks->BytesBySlot[B];
+    TestTrue(TEXT("v6 head is small beside the prior snapshot"), MigratedHead.Num() < 256 * 1024);
+    TestEqual(TEXT("Detect exact oldest full intent"), Commit(First), FCommit::AlreadyApplied);
+    auto Conflict = First;
+    Conflict.MissionId = TEXT("Other");
+    TestEqual(TEXT("Reject modified oldest intent"), Commit(Conflict), FCommit::Rejected);
+    const int32 ReadsBefore = Banks->PageReads;
+    for (int32 Run = 0; Run < 128; ++Run)
+    {
+        if (!TestEqual(TEXT("Acknowledge pending report"), Campaign->TryAcknowledgeExpeditionResult(
+            *Fixture.Table, Seed.CampaignId, Request.RunId, Error), FCommit::Applied)) { return false; }
+        Request.RunId = FGuid::NewGuid();
+        if (!TestEqual(TEXT("Add settlement after original bank was full"), Commit(Request), FCommit::Applied)) { return false; }
+    }
+    TestTrue(TEXT("Logical historical IDs alone now exceed the old snapshot size"),
+        int64(Count + 128 - RecentOrdinaryReports) * 48 > MaxCampaignPayloadBytes);
+    TestTrue(TEXT("Steady writes only touch newly sealed pages"), Banks->PageReads - ReadsBefore <= 6);
+    Campaign->Deinitialize();
+    Campaign = Fixture.NewCampaign();
+    const double ReloadStart = FPlatformTime::Seconds();
+    if (!TestEqual(TEXT("Cold restart after exceeding prior capacity"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready)) { return false; }
+    const double Reloaded = FPlatformTime::Seconds();
+    const auto* Pending = Campaign->GetPendingExpeditionResult();
+    TestTrue(TEXT("Newest report survives cold restart"), Pending && Pending->RunId == Request.RunId);
+    TestEqual(TEXT("Oldest exact retry after cold restart"), Commit(First), FCommit::AlreadyApplied);
+    TestEqual(TEXT("Oldest changed retry after cold restart"), Commit(Conflict), FCommit::Rejected);
+    TestEqual(TEXT("Acknowledge the restored report"), Campaign->TryAcknowledgeExpeditionResult(
+        *Fixture.Table, Seed.CampaignId, Request.RunId, Error), FCommit::Applied);
+    AddInfo(FString::Printf(TEXT("v5 %d IDs / %d bytes; Camp %.2f ms; first v6 commit %.2f ms; %d mirrored pages / %lld bytes; head %d bytes; cold A/B %.2f ms (injected byte store)."),
+        Count, Seed.Bytes.Num(), (Opened - Start)*1000, (Written - Opened)*1000, PageCopies/2, PageBytes, MigratedHead.Num(), (Reloaded - ReloadStart)*1000));
+#if PLATFORM_WINDOWS && !UE_BUILD_SHIPPING
+    if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorHistoryDiskBenchmark")))
+    {
+        const FString Prefix = A.LeftChop(2);
+        auto Disk = MakeGirlSaviorLocalCampaignSlotStorage(Prefix, Error);
+        if (!TestTrue(TEXT("Acquire isolated migration benchmark namespace"), Disk.IsValid()
+            && Disk->Read(A).Status == EGirlSaviorSlotReadStatus::Missing && Disk->Read(B).Status == EGirlSaviorSlotReadStatus::Missing))
+        {
+            return false;
+        }
+        auto* DiskCampaign = NewObject<UGirlSaviorCampaignSaveSubsystem>(NewObject<UGameInstance>());
+        ON_SCOPE_EXIT
+        {
+            DiskCampaign->Deinitialize();
+            Disk.Reset();
+            auto Cleanup = MakeGirlSaviorLocalCampaignSlotStorage(Prefix, Error);
+            TestTrue(TEXT("Clear only the benchmark namespace"), Cleanup && Cleanup->DeleteForReset(A)
+                && Cleanup->DeleteForReset(B) && Cleanup->DeleteHistoryForReset(Prefix));
+        };
+        if (!TestTrue(TEXT("Seed measured legacy disk bank"), Disk->Write(A, Seed.Bytes))) { return false; }
+        DiskCampaign->SetStorageForTests(MoveTemp(Disk), Fixture.Namespace);
+        const double DiskStart = FPlatformTime::Seconds();
+        if (!TestEqual(TEXT("Open disk-backed near-limit bank"), DiskCampaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready)) { return false; }
+        const double DiskOpened = FPlatformTime::Seconds();
+        if (!TestEqual(TEXT("Persist mirrored migration on Win64"), DiskCampaign->TryCommitExpeditionResult(
+            *Fixture.Table, Seed.CampaignId, Request, {}, Error), FCommit::Applied)) { return false; }
+        const double DiskMigrated = FPlatformTime::Seconds();
+        if (!TestEqual(TEXT("Acknowledge without rewriting immutable pages"), DiskCampaign->TryAcknowledgeExpeditionResult(
+            *Fixture.Table, Seed.CampaignId, Request.RunId, Error), FCommit::Applied)) { return false; }
+        const double DiskAcknowledged = FPlatformTime::Seconds();
+        DiskCampaign->Deinitialize();
+        Disk = MakeGirlSaviorLocalCampaignSlotStorage(Prefix, Error);
+        if (!TestTrue(TEXT("Reacquire benchmark disk namespace"), Disk.IsValid())) { return false; }
+        DiskCampaign->SetStorageForTests(MoveTemp(Disk), Fixture.Namespace);
+        const double DiskReloadStart = FPlatformTime::Seconds();
+        if (!TestEqual(TEXT("Mount entire Win64 archive"), DiskCampaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready)) { return false; }
+        AddInfo(FString::Printf(TEXT("Win64 %d mirrored pages: old Camp %.2f ms; first commit %.2f ms; first acknowledgement %.2f ms; cold A/B mount %.2f ms"),
+            PageCopies / 2, (DiskOpened-DiskStart)*1000, (DiskMigrated-DiskOpened)*1000,
+            (DiskAcknowledged-DiskMigrated)*1000, (FPlatformTime::Seconds()-DiskReloadStart)*1000));
+    }
+#endif
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignHistoryPageTest, "GirlSavior.Save.Campaign.HistoryPageTransactions",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignHistoryPageTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    using FCommit = EGirlSaviorCampaignCommitResult;
+    using FLoad = EGirlSaviorCampaignLoadStatus;
+    FCampaignSaveFixture Fixture;
+    const auto Banks = Fixture.Banks;
+    const FGuid Id = FGuid::NewGuid();
+    const FString A = Fixture.SlotName(false, 'A'), B = Fixture.SlotName(false, 'B');
+    const FString Prefix = A.LeftChop(2);
+    FBank Base;
+    Base.CampaignId = Id;
+    Base.Generation = 1;
+    FGirlSaviorExpeditionReceipt Credit;
+    Credit.MissionId = TEXT("Supply");
+    Credit.ResourceCredits.Add(TEXT("Ore"), 2);
+    Credit.ResourceCredits.Add(TEXT("Wire"), 1);
+    const TSet<FName> Resources{TEXT("Ore"), TEXT("Wire")};
+    FGirlSaviorExpeditionReceipt OldCredit;
+    for (int32 Row = 0; Row < IntentsPerPage - 1; ++Row)
+    {
+        Credit.RunId = FGuid::NewGuid();
+        Base.State.ArchivedCreditIntentsV1.Add({Credit.RunId, HashLegacyCreditsV1(Credit)});
+        if (!Row) { OldCredit = Credit; }
+    }
+    for (int32 Row = 0; Row < RecentOrdinaryReports; ++Row)
+    {
+        Credit.RunId = FGuid::NewGuid();
+        Base.State.ExpeditionReceipts.Add(Credit);
+    }
+    Credit.RunId = FGuid::NewGuid();
+    if (!TestTrue(TEXT("Encode head just below page boundary"), EncodeCampaignBank(Base))) { return false; }
+    Banks->BytesBySlot.Add(A, Base.Bytes);
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    auto Open = [&] { Campaign = Fixture.NewCampaign(); return Campaign->EnsureCampaignLoaded(*Fixture.Table, Error); };
+    auto Commit = [&] { return Campaign->TryCommitLegacyExpeditionCredits(*Fixture.Table, Id, Credit, Resources, Error); };
+    TestEqual(TEXT("Open clean first head"), Open(), FLoad::Ready);
+    Banks->HistoryWriteFault = ECampaignTestWriteFault::WritePartialRecord;
+    TestEqual(TEXT("Incomplete page leaves the head unchanged"), Commit(), FCommit::FailedUnchanged);
+    TestEqual(TEXT("No new head was attempted"), Banks->HeadWrites, 0);
+    Banks->UnavailableSlots.Add(A);
+    Banks->HistoryWriteFault = ECampaignTestWriteFault::None;
+    TestEqual(TEXT("Exact retry still checks current base"), Commit(), FCommit::Uncertain);
+    Banks->UnavailableSlots.Reset();
+    Banks->HistoryWriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("Unreadable staged page cannot publish"), Commit(), FCommit::FailedUnchanged);
+    TestEqual(TEXT("Orphan remains invisible on restart"), Open(), FLoad::Ready);
+    TestEqual(TEXT("Orphan cannot publish its credit"), Campaign->GetCommittedCampaignState()->Warehouse.FindRef(TEXT("Ore")), 0);
+    Banks->UnavailableSlots.Reset();
+    Banks->HistoryWriteFault = ECampaignTestWriteFault::None;
+    Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("Verified pages survive an uninstalled head"), Commit(), FCommit::FailedUnchanged);
+    TestTrue(TEXT("Previous base remains exact"), Banks->BytesBySlot.FindChecked(A) == Base.Bytes);
+    Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("Unknown head readback is uncertain"), Commit(), FCommit::Uncertain);
+    Banks->WriteFault = ECampaignTestWriteFault::None;
+    Banks->UnavailableSlots.Reset();
+    TestEqual(TEXT("Reconcile exact installed head"), Commit(), FCommit::Applied);
+    const FString Hash = Campaign->GetCommittedCampaignState()->HistoryPageRoot;
+    const FString CopyA = Prefix + TEXT("_H_") + Hash + TEXT("_A");
+    const FString CopyB = Prefix + TEXT("_H_") + Hash + TEXT("_B");
+    if (!TestTrue(TEXT("Two independent verified page copies"), Banks->BytesBySlot.Contains(CopyA)
+        && Banks->BytesBySlot.Contains(CopyB) && Banks->BytesBySlot[CopyA] == Banks->BytesBySlot[CopyB])) { return false; }
+    const auto Page = Banks->BytesBySlot[CopyA];
+    const auto Head = Banks->BytesBySlot.FindChecked(B);
+    Banks->BytesBySlot.Remove(CopyA);
+    TestEqual(TEXT("Reopen using second copy only"), Open(), FLoad::Ready);
+    Banks->BytesBySlot.Add(CopyA, {1, 0});
+    TestEqual(TEXT("Corrupt first copy falls back to intact second"), Open(), FLoad::Ready);
+    OldCredit.ResourceCredits.Reset();
+    OldCredit.ResourceCredits.Add(TEXT("wire"), 1);
+    OldCredit.ResourceCredits.Add(TEXT("ore"), 2);
+    TestEqual(TEXT("Historical credit matches reordered keys across a page boundary"), Campaign->TryCommitLegacyExpeditionCredits(
+        *Fixture.Table, Id, OldCredit, {}, Error), FCommit::AlreadyApplied);
+    OldCredit.ResourceCredits[TEXT("Ore")] = 17;
+    TestEqual(TEXT("Historical credit conflict"), Campaign->TryCommitLegacyExpeditionCredits(
+        *Fixture.Table, Id, OldCredit, Resources, Error), FCommit::Rejected);
+    FGirlSaviorExpeditionSettlementRequest CrossKind;
+    CrossKind.RunId = OldCredit.RunId;
+    CrossKind.MissionId = OldCredit.MissionId;
+    TestEqual(TEXT("Typed full settlement cannot reuse archived credit"), Campaign->TryCommitExpeditionResult(
+        *Fixture.Table, Id, CrossKind, {}, Error), FCommit::Rejected);
+    Banks->UnavailableSlots.Add(CopyB);
+    TestEqual(TEXT("Unavailable remaining copy blocks version selection"), Open(), FLoad::Unavailable);
+    Banks->UnavailableSlots.Reset();
+    Banks->BytesBySlot.Remove(CopyB);
+    TestEqual(TEXT("Two missing or corrupt copies require explicit fallback"), Open(), FLoad::RecoveryRequired);
+    const auto* Recovery = Campaign->GetRecoveryOffer();
+    if (!TestNotNull(TEXT("Previous independent root is offered"), Recovery)) { return false; }
+    const auto Offer = *Recovery;
+    if (!TestTrue(TEXT("Use previous root"), Campaign->ConfirmCampaignRecovery(*Fixture.Table, Offer, Error))) { return false; }
+    TestTrue(TEXT("Recovered head has precisely its original root"), Campaign->GetCommittedCampaignState()->HistoryPageRoot.IsEmpty());
+    Banks->BytesBySlot.Add(CopyB, Page);
+    TestEqual(TEXT("Restored newer companion cannot be overwritten with a stale damage classification"), Commit(), FCommit::Uncertain);
+    TestTrue(TEXT("Newer header remains untouched"), Banks->BytesBySlot.FindChecked(B) == Head);
+    Banks->BytesBySlot.Add(CopyA, Page);
+    TestEqual(TEXT("Reopen healed newest generation"), Open(), FLoad::Ready);
+    const int32 PageReads = Banks->PageReads;
+    TestEqual(TEXT("Normal change with existing history"), Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(false), Error), FCommit::Applied);
+    TestEqual(TEXT("Normal unchanged-root commit does not traverse any page"), Banks->PageReads, PageReads);
+    FBank Foreign;
+    Foreign.CampaignId = FGuid::NewGuid();
+    Foreign.Generation = 4;
+    Foreign.State.HistoryPageRoot = Hash;
+    TestTrue(TEXT("Encode foreign reference fixture"), EncodeCampaignBank(Foreign));
+    Banks->BytesBySlot.Reset();
+    Banks->BytesBySlot.Add(A, Foreign.Bytes);
+    Banks->BytesBySlot.Add(CopyA, Page);
+    TestEqual(TEXT("Another campaign's valid page cannot mount"), Open(), FLoad::Damaged);
+
+    Banks->BytesBySlot.Add(A, Base.Bytes);
+    Banks->BytesBySlot.Add(B, Head);
+    TestEqual(TEXT("Restore pair for partial reset"), Open(), FLoad::Ready);
+    Banks->RefuseDeleteSlot = B;
+    AddExpectedError(TEXT("Deferred campaign reset could not clear all banks"), EAutomationExpectedErrorFlags::Contains, 1);
+    TestTrue(TEXT("Request isolated reset"), Campaign->RequestResetOnSessionEnd(Error));
+    Campaign->Deinitialize();
+    TestTrue(TEXT("Surviving active head keeps all referenced pages"), Banks->BytesBySlot.Contains(B) && Banks->BytesBySlot.Contains(CopyA));
+    TestEqual(TEXT("Surviving head reopens"), Open(), FLoad::Ready);
     return true;
 }
 
@@ -1584,7 +2010,7 @@ bool FGirlSaviorDeferredDiskResetTest::RunTest(const FString& Parameters)
     const FString Guid = Fixture.Namespace.ToString(EGuidFormats::Digits);
     const FString CampaignPrefix = TEXT("CampaignTest_") + Guid;
     const FString LegacyPrefix = TEXT("WeaponProfileTest_") + Guid;
-    const TArray<FString> Slots = {Fixture.SlotName(false, TEXT('A')), Fixture.SlotName(false, TEXT('B')),
+    TArray<FString> Slots = {Fixture.SlotName(false, TEXT('A')), Fixture.SlotName(false, TEXT('B')),
         Fixture.SlotName(true, TEXT('A')), Fixture.SlotName(true, TEXT('B'))};
     FText Error;
     auto Storage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, Error, LegacyPrefix);
@@ -1614,10 +2040,57 @@ bool FGirlSaviorDeferredDiskResetTest::RunTest(const FString& Parameters)
             }
         }
     };
+    using namespace GirlSavior::CampaignStorage;
+    FBank Boundary;
+    Boundary.CampaignId = FGuid::NewGuid();
+    Boundary.Generation = 1;
+    FGirlSaviorExpeditionReceipt Fee;
+    Fee.MissionId = TEXT("Supply");
+    Fee.ResourceCredits.Add(TEXT("Ore"), 1);
+    for (int32 Row = 0; Row < IntentsPerPage - 1; ++Row)
+    {
+        Fee.RunId = FGuid::NewGuid();
+        Boundary.State.ArchivedCreditIntentsV1.Add({Fee.RunId, HashLegacyCreditsV1(Fee)});
+    }
+    const auto HistoricalRun = Fee;
+    for (int32 Row = 0; Row < RecentOrdinaryReports; ++Row)
+    {
+        Fee.RunId = FGuid::NewGuid();
+        Boundary.State.ExpeditionReceipts.Add(Fee);
+    }
+    Fee.RunId = FGuid::NewGuid();
+    if (!TestTrue(TEXT("Place bounded prior head on isolated Win64 disk"), EncodeCampaignBank(Boundary)
+        && Storage->Write(Slots[0], Boundary.Bytes))) { return false; }
     Campaign->SetStorageForTests(MoveTemp(Storage), Fixture.Namespace);
     using ECommit = EGirlSaviorCampaignCommitResult;
     using ELoad = EGirlSaviorCampaignLoadStatus;
     if (!TestEqual(TEXT("Start the disk campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready)
+        || !TestEqual(TEXT("Ninth legacy result seals a mirrored page on disk"), Campaign->TryCommitLegacyExpeditionCredits(
+            *Fixture.Table, Boundary.CampaignId, Fee, {TEXT("Ore")}, Error), ECommit::Applied))
+    {
+        return false;
+    }
+    const FString Root = Campaign->GetCommittedCampaignState()->HistoryPageRoot;
+    if (!TestEqual(TEXT("Disk head contains a fixed hash reference"), Root.Len(), 64)) { return false; }
+    Slots.Add(CampaignPrefix + TEXT("_H_") + Root + TEXT("_A"));
+    Slots.Add(CampaignPrefix + TEXT("_H_") + Root + TEXT("_B"));
+    Campaign->Deinitialize();
+    Storage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, Error, LegacyPrefix);
+    if (!TestTrue(TEXT("Reacquire isolated campaign lease"), Storage.IsValid())) { return false; }
+    const FString OtherPrefix = CampaignPrefix + TEXT("Other");
+    const FString OtherPage = OtherPrefix + TEXT("_H_") + Root + TEXT("_A");
+    auto Other = MakeGirlSaviorLocalCampaignSlotStorage(OtherPrefix, Error);
+    if (!TestTrue(TEXT("Acquire independent neighbouring lease"), Other.IsValid())) { return false; }
+    ON_SCOPE_EXIT { Other->DeleteHistoryForReset(OtherPrefix); };
+    const auto Page = Storage->Read(Slots[4]);
+    TestTrue(TEXT("Both local archive copies contain exactly the same bytes"), Page.Status == EGirlSaviorSlotReadStatus::Present
+        && Page.Bytes == Storage->Read(Slots[5]).Bytes);
+    TestFalse(TEXT("Campaign cannot write another namespace's page"), Storage->Write(OtherPage, Page.Bytes));
+    TestTrue(TEXT("Neighbouring campaign can write its own page"), Other->Write(OtherPage, Page.Bytes));
+    Campaign->SetStorageForTests(MoveTemp(Storage), Fixture.Namespace);
+    if (!TestEqual(TEXT("Reopen real sealed page"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready)
+        || !TestEqual(TEXT("Exact archived disk credit is idempotent"), Campaign->TryCommitLegacyExpeditionCredits(
+            *Fixture.Table, Boundary.CampaignId, HistoricalRun, {}, Error), ECommit::AlreadyApplied)
         || !TestEqual(TEXT("Record shotgun extraction"), Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table,
             Campaign->GetCampaignId(), FGuid::NewGuid(), TEXT("WeaponSearch.Shotgun"), CampaignTestShotgun, Error),
             ECommit::Applied)
@@ -1640,13 +2113,14 @@ bool FGirlSaviorDeferredDiskResetTest::RunTest(const FString& Parameters)
         Campaign->GetCommittedCampaignState()->UnlockedWeaponIds.Contains(CampaignTestShotgun));
     for (const FString& Slot : Slots)
     {
-        TestTrue(TEXT("Queued reset keeps all four banks during play"), UGameplayStatics::DoesSaveGameExist(Slot, 0));
+        TestTrue(TEXT("Queued reset keeps banks and both archive copies during play"), UGameplayStatics::DoesSaveGameExist(Slot, 0));
     }
     Campaign->Deinitialize();
     for (const FString& Slot : Slots)
     {
         TestFalse(TEXT("Shutdown removed the fixture bank"), UGameplayStatics::DoesSaveGameExist(Slot, 0));
     }
+    TestTrue(TEXT("Reset preserves neighbouring namespace"), Other->Read(OtherPage).Bytes == Page.Bytes);
     auto FreshStorage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, Error, LegacyPrefix);
     if (!TestNotNull(TEXT("Next session acquires the cleared namespace"), FreshStorage.Get()))
     {

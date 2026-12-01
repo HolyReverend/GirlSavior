@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Enemies/GirlSaviorEnemyDefinition.h"
 #include "Engine/DataAsset.h"
-#include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
+#include "Progression/GirlSaviorProgressionItems.h"
 #include "GirlSaviorExpeditionDefinition.generated.h"
 
 class UTexture2D;

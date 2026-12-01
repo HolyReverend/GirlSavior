@@ -19,6 +19,14 @@ Open the [technical planning guide](../../Codex/TechnicalPlanning.md) only when 
 
 After each Unreal task, review [Architecture.md](Architecture.md) against the completed work. Update affected file responsibilities, relationships, assets, configuration, and integration contracts. Describe the verified current implementation and keep it concise. Edit the file when its contents need to change.
 
+## Lessons from previous work
+
+Before implementing, auditing, or refactoring, read the lessons that apply to the affected systems. When you document a reusable recommendation, add or update the link to its owning section here.
+
+- Campaign saves and history. [Work during active play](ImplementationLessons.md#moving-work-out-of-active-play) · [History growth and disk cost](ImplementationLessons.md#planning-for-history-growth-and-disk-cost) · [Commit failures and retries](ImplementationLessons.md#preserving-the-commit-boundary-during-failures)
+- C++ ownership and reflected identities. [C++ and saved assets](ImplementationLessons.md#moving-c-ownership-while-preserving-saved-assets)
+- Test data and verification. [Fixtures and test results](ImplementationLessons.md#choosing-fixtures-and-reading-test-results)
+
 ## Comments
 
 - Follow the [naming and self-documenting code rule](../../AGENTS.md#unambiguous-naming-and-self-documenting-code). Write C++ comments in clear, simple English and keep them consistent with the implementation.

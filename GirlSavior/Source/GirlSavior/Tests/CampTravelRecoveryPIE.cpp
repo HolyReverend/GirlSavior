@@ -19,7 +19,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
-#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorWeaponProfileSubsystem.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
@@ -188,7 +188,7 @@ private:
             return;
         }
         ExpectedWeapons = Profile->GetConfirmedLoadout();
-        if (!Check(Session.RequestLaunch(World, *Catalog.Get(), Draft, Error), TEXT("Camp accepted the launch request")))
+        if (!Check(Draft.RequestExpeditionLaunch(World, *Catalog.Get(), Session, Error), TEXT("Camp accepted the launch request")))
         {
             UE_LOG(LogCampRecoveryPIE, Error, TEXT("%s"), *Error.ToString());
             Finish();

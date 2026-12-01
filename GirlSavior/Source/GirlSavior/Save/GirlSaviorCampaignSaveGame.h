@@ -1,11 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Expeditions/GirlSaviorExpeditionSettlementTypes.h"
-#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
+#include "Progression/GirlSaviorExpeditionSettlementTypes.h"
+#include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "GameFramework/SaveGame.h"
 #include "Hash/Blake3.h"
-#include "Weapons/GirlSaviorWeaponDefinition.h"
+#include "Weapons/GirlSaviorWeaponLoadout.h"
 #include "GirlSaviorCampaignSaveGame.generated.h"
 
 UENUM()
@@ -100,6 +100,12 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
     FGuid PendingExpeditionResultRunId;
 
     UPROPERTY()
+    TArray<FGirlSaviorArchivedExpeditionIntentV1> ArchivedCreditIntentsV1;
+
+    UPROPERTY()
+    FString HistoryPageRoot;
+
+    UPROPERTY()
     TArray<FName> RescuedHeroineIds;
 
     UPROPERTY()
@@ -112,7 +118,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 5;
+    static constexpr int32 CurrentSchemaVersion = 6;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

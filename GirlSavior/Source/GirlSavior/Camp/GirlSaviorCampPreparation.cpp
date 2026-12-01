@@ -1,4 +1,6 @@
 #include "Camp/GirlSaviorCampPreparation.h"
+#include "Engine/DataTable.h"
+#include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
@@ -133,3 +135,21 @@ bool FGirlSaviorCampPreparation::ResolveForLaunch(const UGirlSaviorCampDefinitio
 }
 
 #undef LOCTEXT_NAMESPACE
+
+bool FGirlSaviorCampPreparation::RequestExpeditionLaunch(UWorld& World, const UGirlSaviorCampDefinition& Catalog,
+    UGirlSaviorExpeditionSessionSubsystem& Session, FText& OutError) const
+{
+    return Session.RequestLaunch(World, Catalog.CampMap, Catalog.WeaponTable.Get(),
+        [this, &Catalog](FGirlSaviorExpeditionSelection& Selection, FText& Error)
+        {
+            FGirlSaviorSupportOffer First;
+            FGirlSaviorSupportOffer Second;
+            if (!ResolveForLaunch(Catalog, First, Second, Error, &Selection.Mission))
+            {
+                return false;
+            }
+            Selection.SupportHeroines[0] = First.Heroine;
+            Selection.SupportHeroines[1] = Second.Heroine;
+            return true;
+        }, OutError);
+}

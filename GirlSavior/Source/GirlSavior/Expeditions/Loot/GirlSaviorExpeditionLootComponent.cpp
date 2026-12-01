@@ -3,7 +3,7 @@
 #include "Algo/AllOf.h"
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
-#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
+#include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Math/RandomStream.h"
 

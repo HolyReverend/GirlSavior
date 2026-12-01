@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Camp/GirlSaviorCampPreparation.h"
+#include "Camp/GirlSaviorWeaponLoadoutWidget.h"
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Misc/AutomationTest.h"
@@ -11,6 +12,20 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampDraftTest, "GirlSavior.Camp.Prep
 // Exercise the same native draft functions used by the expedition table.
 bool FGirlSaviorCampDraftTest::RunTest(const FString& Parameters)
 {
+    TestNotNull(TEXT("Authored weapon screen retains its native Blueprint parent"),
+        LoadClass<UGirlSaviorWeaponLoadoutWidget>(nullptr, TEXT("/Game/Blueprints/Camp/UI/WBP_WeaponLoadout.WBP_WeaponLoadout_C")));
+    for (const TCHAR* Name : {TEXT("GirlSaviorWeaponLoadoutWidget"), TEXT("GirlSaviorWeaponProfileSubsystem"),
+        TEXT("GirlSaviorWeaponSaveGame")})
+    {
+        const FString Path = FString(TEXT("/Script/GirlSavior.")) + Name;
+        TestNotNull(*Path, LoadObject<UClass>(nullptr, *Path));
+    }
+    for (const TCHAR* Name : {TEXT("GirlSaviorWeaponLoadout"), TEXT("GirlSaviorMaterialAward"), TEXT("GirlSaviorRunFind"),
+        TEXT("GirlSaviorExpeditionSettlementRequest"), TEXT("GirlSaviorExpeditionResultReport"), TEXT("GirlSaviorRescueObjectiveReceipt")})
+    {
+        const FString Path = FString(TEXT("/Script/GirlSavior.")) + Name;
+        TestNotNull(*Path, LoadObject<UScriptStruct>(nullptr, *Path));
+    }
     const auto* SavedCatalog = LoadObject<UGirlSaviorCampDefinition>(nullptr,
         TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
     if (!TestNotNull(TEXT("Camp catalog loads"), SavedCatalog))

@@ -15,8 +15,8 @@ Use one authored UWorld per route. The expedition definition orders room IDs and
 | `UGirlSaviorCampDefinition` | Existing Roster and Ability IDs, the shared `WeaponTable`, `CampMap` and a reference to the expedition catalog. |
 | `UGirlSaviorExpeditionCatalog` | Ordered list of definitions. Resolves an ID against this table's entries. |
 | `UGirlSaviorExpeditionDefinition` | Card metadata, destination, reward row ID and ordered route rules. Shared authored data with no mutable run state. |
-| `AGirlSaviorCampPlayerController`, `FGirlSaviorCampPreparation` | One table visit, selected mission ID, ordered support draft, modal focus and commands. The weapon editor still owns its separate confirmation flow through the controller. |
-| `UGirlSaviorExpeditionSessionSubsystem` and `FGirlSaviorExpeditionLaunch` | Existing travel handshake, immutable launch snapshot and trusted route ownership across world changes. Authorizes the final profile write for a resolved extraction. |
+| `AGirlSaviorCampPlayerController`, `FGirlSaviorCampPreparation` | One table visit, selected mission ID, ordered support draft, modal focus and commands. Camp resolves the mission and support choices through the same rules used by the preparation screen. |
+| `UGirlSaviorExpeditionSessionSubsystem` and `FGirlSaviorExpeditionLaunch` | Check the live world and verified weapon profile before requesting the resolved draft from Camp. Recheck ownership, then freeze the launch data and own the trusted travel handshake. Authorize the final profile write for a resolved extraction. |
 | `AGirlSaviorExpeditionRoute` | One route actor in the destination world. Resolves room IDs and receives the encounter's confirmed kills. Owns the room gate, single pending weapon and the authored interaction points. |
 | `AGirlSaviorCombatEncounter` | Existing hero, enemies, admission, support and cleanup. Owns the terminal result and arbitrates lethal damage and extraction before publishing the outcome. |
 | `UGirlSaviorWeaponProfileSubsystem` | Reads confirmed weapon slots and ownership from the campaign subsystem and forwards typed slot and extraction commands. |
@@ -27,8 +27,8 @@ flowchart LR
     Camp["Camp definition"] --> Catalog["Expedition catalog"]
     Catalog --> Definition["Expedition definition"]
     Definition -->|Room IDs and soft map| Level["Authored world"]
-    Table["Camp controller and table"] -->|Selected ID and confirmed loadout| Session["Expedition session"]
-    Catalog -->|Resolve and validate| Session
+    Catalog -->|Resolve mission| Table["Camp controller and table"]
+    Table -->|Resolved mission and support choices| Session["Expedition session"]
     Session -->|Claimed snapshot| Encounter["Combat encounter"]
     Encounter <-->|Kills and objective state| Route["Route actor and interaction points"]
     Encounter -->|Resolved extraction| Session

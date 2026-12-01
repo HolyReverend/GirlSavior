@@ -8,8 +8,8 @@
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Sound/SoundWave.h"
 #include "Weapons/GirlSaviorPistol.h"
-#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
-#include "Weapons/GirlSaviorWeaponSaveGame.h"
+#include "Save/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorWeaponSaveGame.h"
 #include "Combat/GirlSaviorTestProjectile.h"
 
 namespace

@@ -3,7 +3,7 @@
 #include "Engine/DataTable.h"
 #include "Engine/Texture2D.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
-#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
+#include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionBagProjection.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"

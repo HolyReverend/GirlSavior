@@ -23,7 +23,7 @@
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
-#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorWeaponProfileSubsystem.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorWeaponExpeditionRouteTest, "GirlSavior.Expeditions.WeaponSearch.Route",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -226,14 +226,14 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
         {
             return false;
         }
-        const FName MaterialId = LootProfile->OrdinaryMaterialId;
-        TestTrue(TEXT("Award three material units"), Encounter->ExpeditionLoot->TryGrantFeedFixtureMaterials({{MaterialId, 3}}));
-        MaterialTable->RemoveRow(MaterialId);
+        const FName OrdinaryMaterialId = LootProfile->OrdinaryMaterialId;
+        TestTrue(TEXT("Award three material units"), Encounter->ExpeditionLoot->TryGrantFeedFixtureMaterials({{OrdinaryMaterialId, 3}}));
+        MaterialTable->RemoveRow(OrdinaryMaterialId);
         const auto MissingMaterial = Encounter->CaptureSettlement(EGirlSaviorExpeditionEnding::EarlyExit);
         TestTrue(TEXT("A removed catalog row remains in the frozen settlement at its earned quantity"),
-            MissingMaterial.BagRows.ContainsByPredicate([MaterialId](const auto& Row)
+            MissingMaterial.BagRows.ContainsByPredicate([OrdinaryMaterialId](const auto& Row)
             {
-                return Row.MaterialId == MaterialId && Row.OriginalCount == 3 && Row.DisplayName.ToString() == MaterialId.ToString();
+                return Row.MaterialId == OrdinaryMaterialId && Row.OriginalCount == 3 && Row.DisplayName.ToString() == OrdinaryMaterialId.ToString();
             }));
         auto* RejectedProfile = NewObject<UGirlSaviorWeaponProfileSubsystem>(NewObject<UGameInstance>());
         RejectedProfile->SetTestStorage(FGuid::NewGuid(), false, true);
@@ -247,12 +247,12 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Rejected catalog mutation writes no receipt or credit"),
             !RejectedCampaign->GetPendingExpeditionResult() && RejectedCampaign->GetCommittedCampaignState()->Warehouse.IsEmpty()
             && !RejectedProfile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId));
-        const auto* SavedMaterial = SavedLoot->MaterialTable->FindRow<FGirlSaviorMaterialRow>(MaterialId, TEXT("RestoreCatalogFixture"));
+        const auto* SavedMaterial = SavedLoot->MaterialTable->FindRow<FGirlSaviorMaterialRow>(OrdinaryMaterialId, TEXT("RestoreCatalogFixture"));
         if (!TestNotNull(TEXT("Restore the isolated catalog before testing actor removal"), SavedMaterial))
         {
             return false;
         }
-        MaterialTable->AddRow(MaterialId, *SavedMaterial);
+        MaterialTable->AddRow(OrdinaryMaterialId, *SavedMaterial);
         Route->WeaponPickup->Destroy();
         TestTrue(TEXT("The objective stays complete when the collected actor is removed"), Route->IsObjectiveComplete());
         for (const auto Ending : {EGirlSaviorExpeditionEnding::EarlyExit, EGirlSaviorExpeditionEnding::Defeated})
@@ -266,7 +266,7 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
             auto* Campaign = Profile->GetCampaignSave();
             const auto Request = Encounter->CaptureSettlement(Ending);
             const auto Result = Campaign->TryCommitExpeditionResult(*WeaponTable, Profile->GetCampaignId(),
-                Request, {MaterialId}, Error);
+                Request, {OrdinaryMaterialId}, Error);
             TestEqual(TEXT("Collected weapon survives actor removal in verified result"), Result, EGirlSaviorCampaignCommitResult::Applied);
             if (const auto* Receipt = Campaign->GetPendingExpeditionResult())
             {
@@ -277,7 +277,7 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
                     && Receipt->Report.Request.BagRows.Last().Find.SourceId == PickupSourceId
                     && Receipt->Report.RowResults.Last().bFindDelivered == bDelivered
                     && Receipt->Report.RowResults.Last().bFindLost == !bDelivered
-                    && Receipt->ResourceCredits.FindRef(MaterialId) == (bDelivered ? 3 : 1)
+                    && Receipt->ResourceCredits.FindRef(OrdinaryMaterialId) == (bDelivered ? 3 : 1)
                     && Profile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId) == bDelivered);
             }
         }

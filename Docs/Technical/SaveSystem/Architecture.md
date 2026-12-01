@@ -22,7 +22,7 @@ flowchart LR
   Catalog["Data Tables and Data Assets"] --> Systems["Camp, combat and story systems"]
   Systems -->|Typed command or checkpoint| Campaign["Campaign subsystem in GameInstance"]
   Campaign -->|Committed snapshot| Systems
-  Campaign -->|A/B platform slots| Disk["Campaign storage"]
+  Campaign -->|A/B banks and mirrored history| Disk["Campaign storage"]
   Campaign -->|Saved destination and IDs| Travel["Expedition session in GameInstance"]
   Travel -->|Trusted handoff| Map["GameMode and map coordinators"]
   Menu["Settings panel"] --> User["Game User Settings"]
@@ -35,7 +35,7 @@ flowchart LR
 
 Schema v4 stores the rescued heroine IDs and the verified rescue objective receipts. An evacuation commits both the heroine and the receipt for the active run in one bank write. A pending evacuation can be verified by readback during terminal settlement. The saved terminal result uses the exact receipt for its run. Migration from v1 or v2 starts with an empty rescued set. Existing v3 ownership and terminal reports survive without generating new objective receipts or awards. [Rescue persistence and migration](../HeroineRescue/PersistenceAndLoot.md)
 
-Schema v5 retains recent full expedition reports and keeps compact durable intent for older ordinary settlements. The current reader accepts schemas 1 through 5. The first verified write after opening a previous schema publishes the new layout. [Retention and retry rules](Storage.md#expedition-history-retention)
+Schema v6 retains recent expedition reports and keeps durable retry history in verified pages linked to each A/B bank. The current reader accepts schemas v1 through v6. The first verified write after opening a previous schema publishes the new layout. [Retention and retry rules](Storage.md#expedition-history-retention)
 
 | Block | Saved values | Stage |
 | --- | --- | --- |

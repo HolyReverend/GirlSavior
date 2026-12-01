@@ -7,10 +7,10 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "GirlSaviorExpeditionSessionSubsystem.generated.h"
 
-class UGirlSaviorCampDefinition;
+class UGirlSaviorHeroineDefinition;
+class UDataTable;
 class UGirlSaviorWeaponProfileSubsystem;
 enum class EGirlSaviorCampaignCommitResult : uint8;
-struct FGirlSaviorCampPreparation;
 struct FGirlSaviorExpeditionSettlementRequest;
 struct FGirlSaviorExpeditionReceipt;
 struct FGirlSaviorRescueObjectiveReceipt;
@@ -25,6 +25,12 @@ enum class EGirlSaviorExpeditionClaim : uint8
     Duplicate
 };
 
+struct FGirlSaviorExpeditionSelection
+{
+    FGirlSaviorExpeditionSpec Mission;
+    const UGirlSaviorHeroineDefinition* SupportHeroines[2] = {};
+};
+
 // Owns the local session handoff and remembers only the most recently committed pair.
 UCLASS()
 class GIRLSAVIOR_API UGirlSaviorExpeditionSessionSubsystem : public UGameInstanceSubsystem
@@ -35,8 +41,8 @@ public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
 
-    bool RequestLaunch(UWorld& World, const UGirlSaviorCampDefinition& Catalog,
-        const FGirlSaviorCampPreparation& Draft, FText& OutError);
+    bool RequestLaunch(UWorld& World, const TSoftObjectPtr<UWorld>& CampMap, const UDataTable* WeaponTable,
+        TFunctionRef<bool(FGirlSaviorExpeditionSelection&, FText&)> ResolveSelection, FText& OutError);
     EGirlSaviorExpeditionClaim ClaimLaunch(UWorld& World, const FString& Options,
         FGirlSaviorExpeditionLaunch& OutLaunch, FText& OutError);
     bool CommitLaunch(UWorld& World, FGuid RunId, FText& OutError);

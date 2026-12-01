@@ -14,7 +14,7 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
-#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
+#include "Save/GirlSaviorWeaponProfileSubsystem.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 
@@ -133,7 +133,7 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
             && !Session->CanReturn(*Route) && Claim.Abilities.IsEmpty());
 
     Session->SetNextDispatchForTest(RejectDispatch);
-    TestFalse(TEXT("A rejected dispatch can be retried from the origin"), Session->RequestLaunch(*Camp, *Catalog, Draft, Error));
+    TestFalse(TEXT("A rejected dispatch can be retried from the origin"), Draft.RequestExpeditionLaunch(*Camp, *Catalog, *Session, Error));
     TestFalse(TEXT("A failed dispatch unlocks the Camp origin"), Session->IsLaunchPendingFrom(*Camp));
 
     const FString RejectedOptions[] = {
@@ -142,7 +142,7 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
     for (const FString& RejectedOption : RejectedOptions)
     {
         Session->SetNextDispatchForTest(CaptureDispatch);
-        if (!TestTrue(TEXT("Next request is possible after failure"), Session->RequestLaunch(*Camp, *Catalog, Draft, Error)))
+        if (!TestTrue(TEXT("Next request is possible after failure"), Draft.RequestExpeditionLaunch(*Camp, *Catalog, *Session, Error)))
         {
             return false;
         }
@@ -156,7 +156,7 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
     }
 
     Session->SetNextDispatchForTest(CaptureDispatch);
-    if (!TestTrue(TEXT("A valid pair begins one pending request"), Session->RequestLaunch(*Camp, *Catalog, Draft, Error)))
+    if (!TestTrue(TEXT("A valid pair begins one pending request"), Draft.RequestExpeditionLaunch(*Camp, *Catalog, *Session, Error)))
     {
         return false;
     }
@@ -164,7 +164,7 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
         Profile->TryConfirmLoadout(*Catalog->WeaponTable, FGirlSaviorWeaponLoadout{}, Error));
     TestTrue(TEXT("The pending URL carries only the run token"),
         Options.StartsWith(TEXT("?CampRunId=")) && !Options.Contains(TEXT("AssaultRifle")));
-    TestFalse(TEXT("A pending request rejects duplicate dispatch"), Session->RequestLaunch(*Camp, *Catalog, Draft, Error));
+    TestFalse(TEXT("A pending request rejects duplicate dispatch"), Draft.RequestExpeditionLaunch(*Camp, *Catalog, *Session, Error));
     TestTrue(TEXT("A matching route from another game instance cannot claim the request"),
         Session->ClaimLaunch(*ForeignRoute, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Rejected);
     if (!TestTrue(TEXT("The matching route claims the pending pair"),
@@ -220,7 +220,7 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
     for (const bool bClaimBeforePostLoad : {false, true})
     {
         Session->SetNextDispatchForTest(CaptureDispatch);
-        if (!TestTrue(TEXT("Launch the next receiver fixture"), Session->RequestLaunch(*Camp, *Catalog, Draft, Error)))
+        if (!TestTrue(TEXT("Launch the next receiver fixture"), Draft.RequestExpeditionLaunch(*Camp, *Catalog, *Session, Error)))
         {
             return false;
         }
@@ -309,7 +309,7 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
     const auto OriginalEntries = Catalog->Expeditions;
     Catalog->Expeditions.Remove(ShotgunSearch);
     TestFalse(TEXT("Removing a selected entry before launch rejects the stale selection"),
-        Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error));
+        Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
     Catalog->Expeditions = OriginalEntries;
 
     FString Options;
@@ -322,13 +322,13 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
         return true;
     };
     Session->SetNextDispatchForTest(CaptureDispatch);
-    if (!TestTrue(TEXT("Launch a selected weapon search"), Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error)))
+    if (!TestTrue(TEXT("Launch a selected weapon search"), Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error)))
     {
         return false;
     }
     TestTrue(TEXT("Shotgun selection dispatches the shotgun destination"),
         DispatchedMap == ShotgunSearch->DestinationMap && Options.StartsWith(TEXT("?CampRunId=")));
-    TestFalse(TEXT("One launch at a time"), Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error));
+    TestFalse(TEXT("One launch at a time"), Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
 
     FGirlSaviorExpeditionLaunch Claim;
     TestTrue(TEXT("A different authored route cannot claim the current request"),
@@ -415,7 +415,7 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Camp acknowledges the displayed full result"),
         Campaign->TryAcknowledgeExpeditionResult(*Claim.WeaponTable, Profile->GetCampaignId(), Claim.RunId, Error), FCommit::Applied);
     TestFalse(TEXT("An already-owned route without resource loot stays unavailable"),
-        Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error));
+        Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
 
     ShotgunSearch->CombatLootProfile = LoadObject<UGirlSaviorCombatLootProfile>(nullptr,
         TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_CombatLoot_Weapon.DA_CombatLoot_Weapon"));
@@ -423,7 +423,7 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
     Session->SetNextDispatchForTest(CaptureDispatch);
     if (!TestNotNull(TEXT("The replay fixture uses the valid material catalog"), ShotgunSearch->CombatLootProfile.Get())
         || !TestTrue(TEXT("An owned route with resource loot can be launched"),
-            Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error))
+            Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error))
         || !TestTrue(TEXT("The same route admits a new resources-only run"),
             Session->ClaimLaunch(*ShotgunRoute, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Claimed
             && Claim.RunId != FirstRunId && Claim.bReplayForResources)
@@ -460,7 +460,7 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
         return false;
     }
     Session->SetNextDispatchForTest(CaptureDispatch);
-    TestTrue(TEXT("The unowned rifle search can be launched"), Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error));
+    TestTrue(TEXT("The unowned rifle search can be launched"), Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
     TestTrue(TEXT("Rifle selection dispatches the rifle destination"), DispatchedMap == OtherMap);
     TestTrue(TEXT("Expected rifle world can claim its different launch"),
         Session->ClaimLaunch(*RifleRoute, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Claimed

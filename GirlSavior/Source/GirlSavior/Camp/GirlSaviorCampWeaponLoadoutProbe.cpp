@@ -24,7 +24,7 @@
 #include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "Weapons/GirlSaviorWeaponLoadoutWidget.h"
+#include "Camp/GirlSaviorWeaponLoadoutWidget.h"
 #include "Weapons/GirlSaviorFirearm.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"

@@ -11,6 +11,22 @@
 
 namespace
 {
+bool IsHistorySlot(const FString& Prefix, const FString& Key)
+{
+    const FString Stem = Prefix + TEXT("_H_");
+    if (Key.Len() != Stem.Len() + 66 || !Key.StartsWith(Stem, ESearchCase::CaseSensitive)
+        || !(Key.EndsWith(TEXT("_A"), ESearchCase::CaseSensitive) || Key.EndsWith(TEXT("_B"), ESearchCase::CaseSensitive)))
+    {
+        return false;
+    }
+    for (int32 Index = Stem.Len(); Index < Stem.Len() + 64; ++Index)
+    {
+        const TCHAR Ch = Key[Index];
+        if (!(Ch >= '0' && Ch <= '9') && !(Ch >= 'a' && Ch <= 'f')) { return false; }
+    }
+    return true;
+}
+
 class FMemoryCampaignSlotStorage final : public IGirlSaviorCampaignSlotStorage
 {
 public:
@@ -33,8 +49,17 @@ public:
 	bool DeleteForReset(const FString& SlotName) override
 	{
 		Slots.Remove(SlotName);
-		return true;
-	}
+        return true;
+    }
+
+    bool DeleteHistoryForReset(const FString& Prefix) override
+    {
+        for (auto It = Slots.CreateIterator(); It; ++It)
+        {
+            if (IsHistorySlot(Prefix, It.Key())) { It.RemoveCurrent(); }
+        }
+        return true;
+    }
 #endif
 
 private:
@@ -163,6 +188,7 @@ public:
 	FLocalCampaignSlotStorage(FString InStorageRoot, const FString& CampaignPrefix, HANDLE InLease,
 		const FString& LegacyPrefix, FString InCanonicalStorageRoot)
 		: StorageRoot(MoveTemp(InStorageRoot))
+		, NamespacePrefix(CampaignPrefix)
 		, SlotA(CampaignPrefix + TEXT("_A"))
 		, SlotB(CampaignPrefix + TEXT("_B"))
 #if !UE_BUILD_SHIPPING
@@ -225,7 +251,7 @@ public:
 
 	bool Write(const FString& SlotName, const TArray<uint8>& Bytes) override
 	{
-		return IsInGameThread() && (SlotName == SlotA || SlotName == SlotB)
+		return IsInGameThread() && (SlotName == SlotA || SlotName == SlotB || IsHistorySlot(NamespacePrefix, SlotName))
 			&& UGameplayStatics::SaveDataToSlot(Bytes, SlotName, CampaignLocalUserIndex);
 	}
 
@@ -235,7 +261,8 @@ public:
 		const bool bAllowedSlot = SlotName.Equals(SlotA, ESearchCase::CaseSensitive)
 			|| SlotName.Equals(SlotB, ESearchCase::CaseSensitive)
 			|| SlotName.Equals(LegacySlotA, ESearchCase::CaseSensitive)
-			|| SlotName.Equals(LegacySlotB, ESearchCase::CaseSensitive);
+			|| SlotName.Equals(LegacySlotB, ESearchCase::CaseSensitive)
+            || IsHistorySlot(NamespacePrefix, SlotName);
 		if (!IsInGameThread() || SlotName.IsEmpty()
 			|| !bAllowedSlot || !IsStorageRootStillLeased())
 		{
@@ -257,6 +284,27 @@ public:
 		return ::GetFileAttributesW(*SlotPath) == INVALID_FILE_ATTRIBUTES
 			&& IsMissingPathError(::GetLastError()) && IsStorageRootStillLeased();
 	}
+    bool DeleteHistoryForReset(const FString& Prefix) override
+    {
+        if (!Prefix.Equals(NamespacePrefix, ESearchCase::CaseSensitive) || !IsInGameThread() || !IsStorageRootStillLeased()) { return false; }
+        WIN32_FIND_DATAW Item;
+        const FString Pattern = ToWindowsPath(StorageRoot / (Prefix + TEXT("_H_*.sav")));
+        const HANDLE Search = ::FindFirstFileW(*Pattern, &Item);
+        if (Search == INVALID_HANDLE_VALUE) { return IsMissingPathError(::GetLastError()); }
+        bool bDeleted = true;
+        do
+        {
+            const FString Key = FPaths::GetBaseFilename(Item.cFileName);
+            if (IsHistorySlot(Prefix, Key) && !DeleteForReset(Key))
+            {
+                bDeleted = false;
+                break;
+            }
+        } while (::FindNextFileW(Search, &Item));
+        const DWORD LastError = ::GetLastError();
+        ::FindClose(Search);
+        return bDeleted && LastError == ERROR_NO_MORE_FILES && IsStorageRootStillLeased();
+    }
 #endif
 
 private:
@@ -270,6 +318,7 @@ private:
 #endif
 
 	const FString StorageRoot;
+	const FString NamespacePrefix;
 	const FString SlotA;
 	const FString SlotB;
 #if !UE_BUILD_SHIPPING

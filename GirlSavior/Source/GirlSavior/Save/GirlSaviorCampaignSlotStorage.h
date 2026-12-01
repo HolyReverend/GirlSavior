@@ -30,6 +30,7 @@ public:
 	virtual bool Write(const FString& SlotName, const TArray<uint8>& Bytes) = 0;
 #if !UE_BUILD_SHIPPING
 	virtual bool DeleteForReset(const FString& SlotName) { return false; }
+	virtual bool DeleteHistoryForReset(const FString& Prefix) { return false; }
 #endif
 };
 

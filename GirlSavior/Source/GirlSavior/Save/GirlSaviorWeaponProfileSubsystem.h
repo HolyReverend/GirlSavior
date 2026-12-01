@@ -2,13 +2,15 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
-#include "Weapons/GirlSaviorWeaponDefinition.h"
+#include "Weapons/GirlSaviorWeaponLoadout.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "UObject/StrongObjectPtrTemplates.h"
 #endif
 #include "GirlSaviorWeaponProfileSubsystem.generated.h"
 
+class UDataTable;
 class UGirlSaviorCampaignSaveSubsystem;
+struct FGirlSaviorResolvedWeaponSlot;
 enum class EGirlSaviorCampaignCommitResult : uint8;
 struct FGirlSaviorCampaignRecoveryOffer;
 struct FGirlSaviorCampaignState;

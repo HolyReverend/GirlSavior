@@ -5,15 +5,18 @@
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "Weapons/GirlSaviorWeaponSaveGame.h"
+#include "Save/GirlSaviorWeaponSaveGame.h"
 
 namespace GirlSavior::CampaignStorage
 {
 namespace
 {
+#if WITH_DEV_AUTOMATION_TESTS
+FCampaignHistoryWork HistoryWork;
+#endif
 constexpr uint32 CampaignMagic = 0x56415347; // GSAV
 constexpr int32 HeaderWithoutCrcBytes = CampaignHeaderBytes - sizeof(uint32);
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 5,
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 6,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -237,14 +240,23 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
     }
 
     TSet<FGuid> SettledRuns;
-    for (const auto& Archived : State.ArchivedExpeditionIntentsV1)
+    FBlake3Hash Root;
+    if (!State.HistoryPageRoot.IsEmpty() && (!TryLexFromString(Root, FStringView(State.HistoryPageRoot))
+        || Root.IsZero() || !LexToString(Root).Equals(State.HistoryPageRoot, ESearchCase::CaseSensitive)))
     {
-        if (!Archived.RunId.IsValid() || Archived.Digest.IsZero()
-            || SettledRuns.Contains(Archived.RunId) || RescueByRun.Contains(Archived.RunId))
+        return false;
+    }
+    for (const auto* Intents : {&State.ArchivedExpeditionIntentsV1, &State.ArchivedCreditIntentsV1})
+    {
+        for (const auto& Archived : *Intents)
         {
-            return false;
+            if (!Archived.RunId.IsValid() || Archived.Digest.IsZero() || SettledRuns.Contains(Archived.RunId)
+                || RescueByRun.Contains(Archived.RunId))
+            {
+                return false;
+            }
+            SettledRuns.Add(Archived.RunId);
         }
-        SettledRuns.Add(Archived.RunId);
     }
     TSet<FName> PreviouslyDeliveredWeapons{GirlSavior::Weapons::GetStarterWeaponId()};
     FGuid LatestFullResultRunId;
@@ -351,45 +363,61 @@ FBlake3Hash HashExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest&
     return FBlake3::HashBuffer(Bytes.GetData(), Bytes.Num());
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+FCampaignHistoryWork GetCampaignHistoryWorkForTests()
+{
+    return HistoryWork;
+}
+#endif
+
 void CompactExpeditionHistory(FGirlSaviorCampaignState& State)
 {
-    constexpr int32 RecentOrdinaryReports = 8;
     if (State.ExpeditionReceipts.Num() <= RecentOrdinaryReports)
     {
         return;
     }
-    TSet<FGuid> VerifiedRescues;
+    TSet<FGuid> PinnedRuns;
     for (const auto& Rescue : State.RescueObjectiveReceipts)
     {
-        VerifiedRescues.Add(Rescue.RunId);
+        PinnedRuns.Add(Rescue.RunId);
     }
-    int32 RemainingOrdinary = RecentOrdinaryReports;
-    int32 LastArchiveIndex = INDEX_NONE;
-    const auto IsOrdinary = [&VerifiedRescues](const FGirlSaviorExpeditionReceipt& Receipt)
+    TSet<FName> DeliveredWeapons;
+    for (const auto& Receipt : State.ExpeditionReceipts)
     {
-        return Receipt.bHasFullReport && Receipt.ExtractedWeaponId.IsNone() && !VerifiedRescues.Contains(Receipt.RunId);
-    };
-    for (int32 Index = State.ExpeditionReceipts.Num() - 1; Index >= 0; --Index)
-    {
-        if (IsOrdinary(State.ExpeditionReceipts[Index]) && --RemainingOrdinary == 0)
+        if (!Receipt.ExtractedWeaponId.IsNone() && !DeliveredWeapons.Contains(Receipt.ExtractedWeaponId))
         {
-            LastArchiveIndex = Index - 1;
-            break;
+            DeliveredWeapons.Add(Receipt.ExtractedWeaponId);
+            PinnedRuns.Add(Receipt.RunId);
         }
     }
-    if (LastArchiveIndex < 0)
+    int32 FullCount = 0;
+    int32 CreditCount = 0;
+    TSet<FGuid> Keep = PinnedRuns;
+    for (int32 Index = State.ExpeditionReceipts.Num() - 1; Index >= 0; --Index)
     {
-        return;
+        const auto& Receipt = State.ExpeditionReceipts[Index];
+        if (!PinnedRuns.Contains(Receipt.RunId))
+        {
+            int32& Count = Receipt.bHasFullReport ? FullCount : CreditCount;
+            if (++Count <= RecentOrdinaryReports || Receipt.RunId == State.PendingExpeditionResultRunId)
+            {
+                Keep.Add(Receipt.RunId);
+            }
+        }
     }
     int32 WriteIndex = 0;
     for (int32 Index = 0; Index < State.ExpeditionReceipts.Num(); ++Index)
     {
         auto& Receipt = State.ExpeditionReceipts[Index];
-        if (Index <= LastArchiveIndex && IsOrdinary(Receipt) && Receipt.RunId != State.PendingExpeditionResultRunId)
+        if (!Keep.Contains(Receipt.RunId))
         {
-            auto& Archived = State.ArchivedExpeditionIntentsV1.AddDefaulted_GetRef();
+            auto& Tail = Receipt.bHasFullReport ? State.ArchivedExpeditionIntentsV1 : State.ArchivedCreditIntentsV1;
+            auto& Archived = Tail.AddDefaulted_GetRef();
+#if WITH_DEV_AUTOMATION_TESTS
+            ++HistoryWork.ReceiptsArchived;
+#endif
             Archived.RunId = Receipt.RunId;
-            Archived.Digest = HashExpeditionIntentV1(Receipt.Report.Request);
+            Archived.Digest = Receipt.bHasFullReport ? HashExpeditionIntentV1(Receipt.Report.Request) : HashLegacyCreditsV1(Receipt);
             continue;
         }
         if (Index != WriteIndex)
@@ -475,7 +503,8 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
 
 bool EncodeCampaignBank(FBank& Bank)
 {
-    if (!Bank.CampaignId.IsValid() || Bank.Generation <= 0 || !HasValidCampaignValues(Bank.State))
+    if (!Bank.CampaignId.IsValid() || Bank.Generation <= 0 || !HasValidCampaignValues(Bank.State)
+        || int64(Bank.State.ArchivedCreditIntentsV1.Num()) + Bank.State.ArchivedExpeditionIntentsV1.Num() >= IntentsPerPage)
     {
         return false;
     }
@@ -536,19 +565,25 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
 
     Bank.CampaignId = CampaignId;
     Bank.Generation = static_cast<int64>(Generation);
+    Bank.SchemaVersion = static_cast<int32>(SchemaVersion);
     if (SchemaVersion > UGirlSaviorCampaignSaveGame::CurrentSchemaVersion)
     {
         Bank.Status = EBankStatus::FutureSchema;
         return Bank;
     }
 
+#if WITH_DEV_AUTOMATION_TESTS
+    ++HistoryWork.PayloadsDecoded;
+#endif
     const TArray<uint8> Payload(Field, static_cast<int32>(PayloadBytes));
     auto* Save = Cast<UGirlSaviorCampaignSaveGame>(UGameplayStatics::LoadGameFromMemory(Payload));
     if (!Save || Save->HasArchiveError())
     {
         return Bank;
     }
-    if (SchemaVersion < 5 && !Save->Campaign.ArchivedExpeditionIntentsV1.IsEmpty())
+    if ((SchemaVersion < 6 && (!Save->Campaign.HistoryPageRoot.IsEmpty() || !Save->Campaign.ArchivedCreditIntentsV1.IsEmpty()))
+        || (SchemaVersion == 6 && int64(Save->Campaign.ArchivedCreditIntentsV1.Num()) + Save->Campaign.ArchivedExpeditionIntentsV1.Num() >= IntentsPerPage)
+        || (SchemaVersion < 5 && !Save->Campaign.ArchivedExpeditionIntentsV1.IsEmpty()))
     {
         return Bank;
     }
@@ -573,6 +608,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case 3:
     case 4:
     case 5:
+    case 6:
         break;
     default:
         return Bank;

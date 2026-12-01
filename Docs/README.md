@@ -10,6 +10,7 @@ Use this index when you need to find a document. Start with the file and section
 | Open decisions, risks, and checks by topic | [Open-item index](OpenItems/Index.md) |
 | Current code, asset wiring, and shared integration contracts | [Architecture](Technical/Architecture.md) |
 | Direct Unreal implementation work | [Implementation rules](Technical/ImplementationRules.md) |
+| Lessons for save changes, C++ ownership moves, and test fixtures | [Implementation lessons](Technical/ImplementationLessons.md) |
 | Overall development order across prototype systems | [Technical development roadmap](Technical/DevelopmentRoadmap.md) |
 | Liora's rescue, evacuation verification, objective rewards and return | [Heroine rescue plan](Technical/HeroineRescue/ImplementationPlan.md) |
 | Prototype scope, stage order, or planned responsibilities | [Prototype 1 plan](Technical/Prototype%231/ImplementationPlan.md) |

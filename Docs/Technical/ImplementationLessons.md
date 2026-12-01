@@ -1,0 +1,47 @@
+# Lessons from the GirlSavior technical debt follow-up
+
+These tips come from the 1 December 2026 follow-up implemented by Astra and reviewed by Sol. Use the sections that match the change. The implementation and storage guides describe the current project contracts. [Implementation rules](ImplementationRules.md) · [Campaign storage](SaveSystem/Storage.md)
+
+## Moving work out of active play
+
+The first rescue save in a loaded v4 campaign decoded the companion bank again and compacted 2,334 old reports on the game thread. With identical bank bytes and the same injected byte store, the active save went from 285.07 ms to 9.61 ms. Opening the campaign in Camp still took about 333 ms.
+
+- Trace the first mutation against an old, large save as well as a fresh profile. Measure campaign opening, the first live write and later writes separately. Split raw I/O from decoding, hashing and validation when a total obscures the cause.
+- Prepare expensive legacy conversion in private at a safe boundary. Keep the existing read view and bank generation authoritative until a verified commit publishes the candidate.
+- Use identical input bytes for before-and-after timing and count the expensive operations. Label which measurements use an injected store and which use real files.
+
+## Planning for history growth and disk cost
+
+In v5, compact retry records still accumulated inside the 16 MiB campaign bank. The first v6 design moved them outside the bank and created 682 files while migrating a near-limit fixture. The real Win64 transfer took about 2.98 seconds. Larger bounded migration pages reduced that to 22 files and about 112 ms. Normal writes still use smaller batches. Cold loading must verify the referenced history as it grows.
+
+- For a growing collection, identify what the game must still remember after the visible report expires. In campaign history, an old run needs its ID, request kind and canonical input digest to distinguish an exact retry from conflicting input. Keep complete receipts when a game rule still relies on them.
+- Estimate maximum record count, bytes and storage operations separately. Exercise a data set near the current limit and then grow it beyond that limit. Measure migration, a normal write and cold reopen through the actual backend when physical I/O cost matters.
+- Record where the remaining cost lands. A one-time migration, a synchronous Camp load and an active gameplay write have different timing requirements.
+
+## Preserving the commit boundary during failures
+
+Review caught two retry hazards. Page staging could fail before the code marked the attempt, letting an exact retry skip fresh bank checks. A newer bank could also regain valid history after recovery of the older bank, even though its own bytes stayed the same.
+
+- Write down what becomes visible at each step. For a bank with separate history pages, verify the referenced copies before publishing the inactive bank. Keep the previous good bank and its required history readable until the candidate is verified.
+- Once staging can touch storage, recheck both banks under the same lease before retrying. Re-evaluate a previously damaged or unavailable candidate if its validity depends on files that can reappear. Matching bank bytes prove only that those bytes are the same.
+- Inject faults at the page write, page read-back, bank write and bank read-back boundaries. Verify the visible generation, rewards and exact replay after restart. Cover recovery after a page returns and keep history during reset whenever a bank survives.
+
+## Moving C++ ownership while preserving saved assets
+
+The audit found cycles between feature groups. The resolved file-level `#include` graph was already acyclic. The expedition session reached into the Camp draft, and saved receipts pulled in runtime loot and enemy types through an aggregate header. Four direct group dependencies were removed.
+
+- Trace each group edge to a concrete include and the value or action it actually needs. Keep immutable shared values in a narrow header. Keep live guards, callbacks and transitions with the subsystem that already owns them.
+- In a C++ move, check every caller, including Development probes. Preserve reflected class, struct and property identities used by Blueprints and saves. Exercise existing authored assets and the normal launch path, including the order of its guards.
+- When a compile error appears after moving or adding a source file, inspect the actual compile unit. A new unity grouping exposed an existing `MaterialId` shadowing collision. Fix the specific naming or include problem. The build log shows which units compiled. A run with `-DisableUnity` still logged grouped units in this project during the follow-up.
+
+## Choosing fixtures and reading test results
+
+An Editor-generated synthetic v4 save failed `FText` field deserialization in the baseline packaged game. Genuine v4 and v5 Win64 saves migrated to v6 successfully. The rendered W4 loadout check also needed the current test prerequisites for its weapons, route and unlocked support heroines. A missing roster first appeared as a cancel-and-focus failure.
+
+- Record the build and execution mode that produced a legacy save. Use genuine older packaged data for packaged migration, and use large synthetic data in the environment where it was produced for boundary and fault tests. Compare the original bank bytes, generation change and the result of a repeat in a fresh process.
+- Before changing a UI or gameplay rule in response to a failed test, check what the scenario assumes about the save, unlocks, map and input mode. Reproduce through the normal entry point with an isolated profile. Set prerequisites using existing fixture mechanisms so production gates retain their behavior.
+- Match the result to the claim. Use the build log to verify compile units, Automation results to verify completed tests, and packaged run markers and exit codes to verify packaged scenarios. Compare warning-bearing cases with the baseline and report any relevant check that remains open.
+
+## Follow-up evidence
+
+The local record is `Reports/Project/Report_Project_2026_12_01_15_47_TechnicalDebt.md`. Its supporting run directories under `GirlSavior/Saved/TechnicalRefactor/` include `DebtStep1PinnedRed`, `DebtStep1PinnedGreen`, `DebtStep2DiskBatched`, `DebtStep3Final` and `DebtVerifiedPackage`. These project-local artifacts record the benchmark inputs, fault checks, authored asset checks and packaged restart results.

@@ -14,7 +14,7 @@ Legacy import normalizes invalid choices and preserves valid positions, includin
 
 ## Weapon page at the table
 
-Extend `AGirlSaviorCampPlayerController`'s existing page flow and add `UGirlSaviorWeaponLoadoutWidget` in `Weapons/GirlSaviorWeaponLoadoutWidget.{h,cpp}` with `/Game/Blueprints/Camp/UI/WBP_WeaponLoadout`. The table uses its existing interaction target. Add «Набор оружия» on both the missions and preparation views in `WBP_CampPreparation`, and three read-only slot previews on preparation. Present the weapon page in the same managed Camp modal, with one input owner and explicit focus. Remember which view opened it, and keep the original mission and support draft while navigating.
+Extend `AGirlSaviorCampPlayerController`'s existing page flow and use `UGirlSaviorWeaponLoadoutWidget` in `Camp/GirlSaviorWeaponLoadoutWidget.{h,cpp}` with `/Game/Blueprints/Camp/UI/WBP_WeaponLoadout`. The table uses its existing interaction target. Add «Набор оружия» on both the missions and preparation views in `WBP_CampPreparation`, and three read-only slot previews on preparation. Present the weapon page in the same managed Camp modal, with one input owner and explicit focus. Remember which view opened it, and keep the original mission and support draft while navigating.
 
 ```text
 E at table → Missions ↔ Preparation

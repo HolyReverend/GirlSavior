@@ -8,7 +8,7 @@ Use `ue-serialization-savegames` for schema, recovery and commit semantics, `ue-
 
 ## Values and interfaces
 
-Add `Expeditions/GirlSaviorExpeditionSettlementTypes.h` for value types shared by the native encounter, session, save and report presenter. Put the pure loss calculation next to those types. Keep the writer in `Save/GirlSaviorCampaignSaveSubsystem`. The store owns the derived amounts and effective unlocks; UI consumes the committed record. Use reflected value fields only where required for serialization or the widget view.
+`Progression/GirlSaviorExpeditionSettlementTypes.h` defines the values shared by the native encounter, session, save and report presenter. Keep the writer in `Save/GirlSaviorCampaignSaveSubsystem`. The store owns the derived amounts and effective unlocks. The UI consumes the committed record. Use reflected value fields where serialization or the widget view requires them.
 
 | Value | Fields and rules |
 | --- | --- |
