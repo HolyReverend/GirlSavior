@@ -50,6 +50,55 @@ bool ContainsPortalZone(const AGirlSaviorCombatRoom& Room, const UBoxComponent& 
     }
     return true;
 }
+
+// An inter-room connector lies beyond one side face of each room, inside both faces' width and height.
+FVector GetFacingRoomNormal(const UBoxComponent& Room, const FVector& Point)
+{
+    const FTransform& Transform = Room.GetComponentTransform();
+    const FVector Local = Transform.InverseTransformPositionNoScale(Point);
+    const FVector Extent = Room.GetScaledBoxExtent();
+    const bool bOutsideX = FMath::Abs(Local.X) > Extent.X;
+    const bool bOutsideY = FMath::Abs(Local.Y) > Extent.Y;
+    if (bOutsideX == bOutsideY || FMath::Abs(Local.Z) > Extent.Z)
+    {
+        return FVector::ZeroVector;
+    }
+    return Transform.TransformVectorNoScale(bOutsideX ? FVector(FMath::Sign(Local.X), 0, 0)
+        : FVector(0, FMath::Sign(Local.Y), 0));
+}
+
+bool IsWeaponExitOnOpenApproach(const TArray<AGirlSaviorCombatRoom*>& Rooms, int32 FirstClosedLink,
+    const AGirlSaviorCombatDoor& Gate, const FVector& Point)
+{
+    for (int32 Index = FirstClosedLink + 1; Index < Rooms.Num(); ++Index)
+    {
+        if (Rooms[Index]->ContainsPoint(Point))
+        {
+            return false;
+        }
+    }
+    for (int32 Index = 0; Index <= FirstClosedLink; ++Index)
+    {
+        if (Rooms[Index]->ContainsPoint(Point))
+        {
+            return Index < FirstClosedLink || !Gate.Crosses(Rooms[Index]->Volume->GetComponentLocation(), Point);
+        }
+        const FVector Forward = GetFacingRoomNormal(*Rooms[Index]->Volume, Point);
+        const FVector Backward = GetFacingRoomNormal(*Rooms[Index + 1]->Volume, Point);
+        if (FVector::DotProduct(Forward, Backward) < -1.0 + UE_KINDA_SMALL_NUMBER)
+        {
+            if (Index < FirstClosedLink)
+            {
+                return true;
+            }
+            const FTransform& GateTransform = Gate.Bounds->GetComponentTransform();
+            const FVector LocalForward = GateTransform.InverseTransformVectorNoScale(Forward);
+            const double GateHalfDepth = FVector::BoxPushOut(LocalForward, Gate.Bounds->GetScaledBoxExtent());
+            return FVector::DotProduct(Point - GateTransform.GetLocation(), Forward) < -GateHalfDepth;
+        }
+    }
+    return false;
+}
 }
 
 AGirlSaviorExpeditionRoute::AGirlSaviorExpeditionRoute()
@@ -116,6 +165,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     TMap<AGirlSaviorCombatRoom*, int32> GateIndexByRoom;
     TSet<AGirlSaviorCombatDoor*> LinkedDoors;
     int32 RescueRoomIndex = INDEX_NONE;
+    int32 FirstClearanceRoomIndex = INDEX_NONE;
     AGirlSaviorCombatDoor* BoundRescueDoor = nullptr;
     for (int32 RoomIndex = 0; RoomIndex < OrderedRooms.Num(); ++RoomIndex)
     {
@@ -164,6 +214,10 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         }
         if (bRequiresClearance)
         {
+            if (FirstClearanceRoomIndex == INDEX_NONE)
+            {
+                FirstClearanceRoomIndex = RoomIndex;
+            }
             GateIndexByRoom.Add(Room, BoundGates.Add({Room, Door, 0}));
         }
         if (bRescueGate)
@@ -193,6 +247,12 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     TArray<FBox> InteractionBoxes{EarlyBox, FinalBox};
     if (bInWeaponSearch)
     {
+        if (!IsWeaponExitOnOpenApproach(OrderedRooms, FirstClearanceRoomIndex, *BoundGates[0].Door,
+            EarlyExtraction->InteractionVolume->GetComponentLocation()))
+        {
+            OutError = LOCTEXT("UnreachableWeaponExit", "Разместите досрочный выход на доступном участке маршрута до закрытых ворот.");
+            return false;
+        }
         const FBox PickupBox = GetWorldBox(*WeaponPickup->InteractionVolume);
         if (PickupBox.Intersect(FinalBox) || PickupBox.Intersect(EarlyBox))
         {
@@ -312,6 +372,11 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     RequiredEnemyCount = BoundRequiredEnemies.Num();
     GateIndexByRequiredEnemy = MoveTemp(BoundRequiredEnemies);
     RewardWeaponId = Spec.RewardWeaponId;
+    WeaponPickupSourceId = bInWeaponSearch ? WeaponPickup->SourceId : NAME_None;
+    if (bInWeaponSearch && WeaponPickupSourceId.IsNone())
+    {
+        WeaponPickupSourceId = TEXT("WeaponPickup");
+    }
     RewardWeaponName = bInWeaponSearch ? RewardRow->DisplayName : FText::GetEmpty();
     bResourceReplay = bInResourceReplay;
     bCombatClear = bInCombatClear;
@@ -459,8 +524,8 @@ bool AGirlSaviorExpeditionRoute::ValidateLootPoints(const FGirlSaviorExpeditionS
 
 void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Init) const
 {
-    const bool bHasWeaponFind = WeaponPickup && !bResourceReplay;
-    Init.WeaponPickupSourceId = bHasWeaponFind ? WeaponPickup->SourceId : NAME_None;
+    const bool bHasWeaponFind = !WeaponPickupSourceId.IsNone() && !bResourceReplay;
+    Init.WeaponPickupSourceId = bHasWeaponFind ? WeaponPickupSourceId : NAME_None;
     Init.RewardWeaponId = bResourceReplay ? NAME_None : RewardWeaponId;
     for (const AGirlSaviorLootCache* Cache : LootCaches)
     {
@@ -468,6 +533,10 @@ void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Ini
         if (Cache->bRequiresObjective && bHasWeaponFind)
         {
             Init.WeaponGatedCacheIds.Add(Cache->CacheId);
+        }
+        else if (Cache->bRequiresObjective && !RescueHeroineId.IsNone())
+        {
+            Init.RescueGatedCacheIds.Add(Cache->CacheId);
         }
     }
 }
@@ -505,9 +574,9 @@ FName AGirlSaviorExpeditionRoute::GetPendingWeaponId() const
     }
     if (const auto* BoundLoot = Loot.Get())
     {
-        return IsValid(WeaponPickup) ? BoundLoot->GetCollectedWeaponId(WeaponPickup->SourceId) : NAME_None;
+        return BoundLoot->GetCollectedWeaponId(WeaponPickupSourceId);
     }
-    return LegacyPendingWeaponId;
+    return LegacyPendingWeaponFind ? LegacyPendingWeaponFind->DefinitionId : NAME_None;
 }
 
 bool AGirlSaviorExpeditionRoute::IsRequiredEnemy(const AGirlSaviorEnemyCharacter& Enemy) const
@@ -784,14 +853,15 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     {
         if (auto* BoundLoot = Loot.Get())
         {
-            if (!BoundLoot->TryCollectWeapon(WeaponPickup->SourceId, RewardWeaponId, OutError))
+            if (!BoundLoot->TryCollectWeapon(WeaponPickupSourceId, RewardWeaponId, OutError))
             {
                 return false;
             }
         }
         else
         {
-            LegacyPendingWeaponId = RewardWeaponId;
+            LegacyPendingWeaponFind = FGirlSaviorRunFind{
+                FGuid::NewGuid(), EGirlSaviorRunFindKind::Weapon, RewardWeaponId, WeaponPickupSourceId};
         }
         WeaponPickup->HideCollectedPickup();
         InteractionStatus = LOCTEXT("WeaponInBag", "Оружие в сумке. Вернитесь в лагерь, чтобы открыть его.");
@@ -923,7 +993,7 @@ void AGirlSaviorExpeditionRoute::CompleteExtraction(EGirlSaviorExpeditionInterac
     Outcome = {Kind, IsObjectiveComplete(),
         bExtractedWeapon ? EGirlSaviorExpeditionWeaponOutcome::Extracted : EGirlSaviorExpeditionWeaponOutcome::None,
         bExtractedWeapon ? RewardWeaponName : FText::GetEmpty(), CreditedResourceUnits};
-    LegacyPendingWeaponId = NAME_None;
+    LegacyPendingWeaponFind.Reset();
     ExtractionRequest.Reset();
     bOutcomeFinalized = true;
 }
@@ -943,7 +1013,7 @@ void AGirlSaviorExpeditionRoute::RecordDefeat(int64 CreditedResourceUnits)
     Outcome = {{}, IsObjectiveComplete(),
         bLostWeapon ? EGirlSaviorExpeditionWeaponOutcome::Lost : EGirlSaviorExpeditionWeaponOutcome::None,
         bLostWeapon ? RewardWeaponName : FText::GetEmpty(), CreditedResourceUnits};
-    LegacyPendingWeaponId = NAME_None;
+    LegacyPendingWeaponFind.Reset();
     ExtractionRequest.Reset();
     bOutcomeFinalized = true;
 }

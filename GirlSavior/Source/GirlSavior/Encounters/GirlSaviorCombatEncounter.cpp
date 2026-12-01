@@ -13,7 +13,6 @@
 #include "Encounters/GirlSaviorCombatTarget.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionBagProjection.h"
 #include "Encounters/GirlSaviorWaveSpatial.h"
-#include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
@@ -661,42 +660,18 @@ FGirlSaviorExpeditionSettlementRequest AGirlSaviorCombatEncounter::CaptureSettle
         Request.Objective.TargetCount = Route.GetRequiredEnemyCount();
     }
 
-    const auto& Bag = ExpeditionLoot->GetBagState();
-    const UDataTable* MaterialTable = ExpeditionLoot->GetMaterialTable();
-    if (MaterialTable)
+    if (ExpeditionLoot->HasActiveRun())
     {
-        const auto Display = GirlSavior::ExpeditionBag::BuildView(Bag, *MaterialTable,
-            ExpeditionLootWeaponTable.Get(), ExpeditionLoot->GetOrdinaryMaterialId());
-        for (const auto& Row : Display.Rows)
-        {
-            auto& BagRow = Request.BagRows.AddDefaulted_GetRef();
-            BagRow.DisplayName = Row.DisplayName;
-            if (Row.bIndividualFind)
-            {
-                const auto* Find = Bag.IndividualFinds.FindByPredicate([&Row](const FGirlSaviorRunFind& Entry)
-                {
-                    return Entry.FindInstanceId == Row.FindInstanceId;
-                });
-                check(Find);
-                BagRow.Find = *Find;
-            }
-            else
-            {
-                BagRow.MaterialId = Row.DefinitionId;
-                BagRow.OriginalCount = Row.Count;
-            }
-        }
+        Request.BagRows = GirlSavior::ExpeditionBag::CaptureSettlementRows(ExpeditionLoot->GetBagState(),
+            ExpeditionLoot->GetMaterialTable(), ExpeditionLootWeaponTable.Get(), ExpeditionLoot->GetOrdinaryMaterialId());
     }
-    if (!MaterialTable && !Route.GetPendingWeaponId().IsNone())
+    else if (const auto* Find = Route.GetLegacyPendingWeaponFind())
     {
         auto& BagRow = Request.BagRows.AddDefaulted_GetRef();
-        BagRow.Find.FindInstanceId = FGuid::NewGuid();
-        BagRow.Find.SourceId = Route.WeaponPickup->SourceId.IsNone() ? FName(TEXT("WeaponPickup")) : Route.WeaponPickup->SourceId;
-        BagRow.Find.DefinitionId = Route.GetPendingWeaponId();
+        BagRow.Find = *Find;
         const auto* Weapon = ExpeditionLootWeaponTable
-            ? ExpeditionLootWeaponTable->FindRow<FGirlSaviorWeaponRow>(BagRow.Find.DefinitionId, TEXT("ExpeditionResult"), false)
-            : nullptr;
-        BagRow.DisplayName = Weapon ? Weapon->DisplayName : FText::FromName(BagRow.Find.DefinitionId);
+            ? ExpeditionLootWeaponTable->FindRow<FGirlSaviorWeaponRow>(Find->DefinitionId, TEXT("ExpeditionResult"), false) : nullptr;
+        BagRow.DisplayName = Weapon ? Weapon->DisplayName : FText::FromName(Find->DefinitionId);
     }
     return Request;
 }
@@ -914,27 +889,28 @@ bool AGirlSaviorCombatEncounter::CanEnemyEngage(const AActor& Source) const
     return IsRoomReachable(Room ? Room : Record->Room.Get(), CurrentRoom.Get());
 }
 
-bool AGirlSaviorCombatEncounter::AttachFeedback(AGirlSaviorCombatFeedbackPresenter& Presenter)
+bool AGirlSaviorCombatEncounter::TryAttachFeedbackPresenter(FCanPresentWarning WarningQuery)
 {
-    if (Feedback.IsValid() || Presenter.GetWorld() != GetWorld())
+    const auto* Presenter = Cast<AActor>(WarningQuery.GetUObject());
+    if (PresenterWarningQuery.IsBound() || !IsValid(Presenter) || Presenter->GetWorld() != GetWorld())
     {
         return false;
     }
-    Feedback = &Presenter;
+    PresenterWarningQuery = MoveTemp(WarningQuery);
     return true;
 }
 
-void AGirlSaviorCombatEncounter::DetachFeedback(const AGirlSaviorCombatFeedbackPresenter& Presenter)
+void AGirlSaviorCombatEncounter::DetachFeedback(const AActor& Presenter)
 {
-    if (Feedback.Get() == &Presenter)
+    if (PresenterWarningQuery.IsBoundToObject(&Presenter))
     {
-        Feedback.Reset();
+        PresenterWarningQuery.Unbind();
     }
 }
 
 bool AGirlSaviorCombatEncounter::CanPresentCombatWarning() const
 {
-    return !Feedback.IsValid() || Feedback->HasWarningClass();
+    return !PresenterWarningQuery.IsBound() || PresenterWarningQuery.Execute();
 }
 
 bool AGirlSaviorCombatEncounter::IsPresentationBoundsOffscreen(const FBox& Bounds) const

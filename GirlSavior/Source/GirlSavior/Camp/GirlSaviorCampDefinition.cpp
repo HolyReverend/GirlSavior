@@ -10,6 +10,10 @@
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
 #if WITH_EDITOR
+#include "Camp/GirlSaviorCampPlayerController.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/WorldSettings.h"
 #include "Misc/DataValidation.h"
 #endif
 
@@ -360,11 +364,35 @@ EDataValidationResult UGirlSaviorCampDefinition::IsDataValid(FDataValidationCont
     {
         Errors.Add(Error);
     }
+    else if (IsValid(ExpeditionCatalog))
+    {
+        const UWorld* World = CampMap.LoadSynchronous();
+        const auto* Settings = World ? World->GetWorldSettings(/*bCheckStreamingPersistent=*/false, /*bChecked=*/false) : nullptr;
+        const auto* Defaults = Settings && Settings->DefaultGameMode ? GetDefault<AGameModeBase>(Settings->DefaultGameMode) : nullptr;
+        if (!Defaults || !Defaults->PlayerControllerClass || !Defaults->DefaultPawnClass
+            || !Defaults->PlayerControllerClass->IsChildOf(AGirlSaviorCampPlayerController::StaticClass())
+            || !Defaults->DefaultPawnClass->IsChildOf(ACharacter::StaticClass()))
+        {
+            Errors.Add(FText::Format(LOCTEXT("MissingCampReceiver", "{0}: Camp requires a Camp player controller possessing a character."),
+                FText::FromString(CampMap.ToString())));
+        }
+    }
+    bool bValidDestinations = true;
+    if (IsValid(ExpeditionCatalog))
+    {
+        for (const UGirlSaviorExpeditionDefinition* Expedition : ExpeditionCatalog->Expeditions)
+        {
+            if (IsValid(Expedition) && Expedition->IsDataValid(Context) == EDataValidationResult::Invalid)
+            {
+                bValidDestinations = false;
+            }
+        }
+    }
     for (const FText& ValidationError : Errors)
     {
         Context.AddError(ValidationError);
     }
-    return Errors.IsEmpty() ? EDataValidationResult::Valid : EDataValidationResult::Invalid;
+    return Errors.IsEmpty() && bValidDestinations ? EDataValidationResult::Valid : EDataValidationResult::Invalid;
 }
 #endif
 

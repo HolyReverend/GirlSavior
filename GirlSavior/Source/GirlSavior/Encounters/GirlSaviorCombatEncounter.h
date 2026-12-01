@@ -14,7 +14,6 @@
 class AGirlSaviorCharacter;
 class AGirlSaviorCombatTarget;
 class AGirlSaviorCombatDoor;
-class AGirlSaviorCombatFeedbackPresenter;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
 class AGirlSaviorExpeditionRoute;
@@ -163,9 +162,10 @@ public:
     void NotifyHeroWeaponDamage(AActor* HitActor, const FGirlSaviorDamageResult& Result);
 
     bool CanEnemyEngage(const AActor& Source) const;
-    bool AttachFeedback(AGirlSaviorCombatFeedbackPresenter& Presenter);
-    void DetachFeedback(const AGirlSaviorCombatFeedbackPresenter& Presenter);
-    bool HasFeedbackPresenter() const { return Feedback.IsValid(); }
+    DECLARE_DELEGATE_RetVal(bool, FCanPresentWarning);
+    bool TryAttachFeedbackPresenter(FCanPresentWarning WarningQuery);
+    void DetachFeedback(const AActor& Presenter);
+    bool HasFeedbackPresenter() const { return PresenterWarningQuery.IsBound(); }
     bool CanPresentCombatWarning() const;
     bool IsPresentationBoundsOffscreen(const FBox& Bounds) const;
     TArray<AGirlSaviorEnemyCharacter*> GetLivingEnemies() const;
@@ -193,6 +193,7 @@ private:
     friend class FGirlSaviorOffensiveSupportTest;
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FGirlSaviorWeaponExpeditionRouteTest;
+    friend struct FGirlSaviorHUDRecoveryPIEProbe;
     friend class FGirlSaviorRescueExpeditionRouteTest;
     friend class FGirlSaviorRescueWaveRouteTest;
     friend class FGirlSaviorExpeditionLootKillCreditTest;
@@ -275,7 +276,7 @@ private:
     bool IsRoomReachable(const AGirlSaviorCombatRoom* From, const AGirlSaviorCombatRoom* To) const;
 
     TWeakObjectPtr<AGirlSaviorCharacter> Hero;
-    TWeakObjectPtr<AGirlSaviorCombatFeedbackPresenter> Feedback;
+    FCanPresentWarning PresenterWarningQuery;
     TMap<TWeakObjectPtr<AGirlSaviorEnemyCharacter>, FEnemyRecord> LiveEnemies;
     uint64 NextEnemyRegistrationOrder = 0;
     TSet<TWeakObjectPtr<AGirlSaviorTestProjectile>> LiveProjectiles;

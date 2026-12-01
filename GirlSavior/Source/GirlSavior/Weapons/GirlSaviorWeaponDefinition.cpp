@@ -14,6 +14,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorWeaponDefinition, Log, All);
 
 #define LOCTEXT_NAMESPACE "GirlSaviorWeapons"
 
+const FName& GirlSavior::Weapons::GetStarterWeaponId()
+{
+    static const FName StarterWeaponId(TEXT("Pistol"));
+    return StarterWeaponId;
+}
+
 namespace
 {
 bool IsPositiveFiniteWeaponParameter(float Value)

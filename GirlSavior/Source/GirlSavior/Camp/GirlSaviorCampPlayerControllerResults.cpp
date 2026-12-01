@@ -67,7 +67,7 @@ void AGirlSaviorCampPlayerController::ResolveCampArrival()
             ? LOCTEXT("CampCatalogMissing", "Данные лагеря недоступны.") : Error);
         return;
     }
-    const auto LoadStatus = Save->EnsureCampaignLoaded(*Catalog, Error);
+    const auto LoadStatus = Save->EnsureCampaignLoaded(Catalog->WeaponTable.Get(), Error);
     if (LoadStatus == EGirlSaviorCampaignLoadStatus::RecoveryRequired
         && PresentCampaignRecovery(*Catalog, EGirlSaviorCampPage::CampEntryRecovery, Error))
     {

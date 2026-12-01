@@ -1,13 +1,11 @@
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 
-#include "Camp/GirlSaviorCampDefinition.h"
 #include "Containers/StaticArray.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
-#include "Serialization/MemoryWriter.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCampaignSave"
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorCampaignSave, Log, All);
@@ -19,7 +17,6 @@ using GirlSavior::CampaignStorage::FBank;
 using FLoadStatus = EGirlSaviorCampaignLoadStatus;
 using FCommitResult = EGirlSaviorCampaignCommitResult;
 
-const FName StarterWeaponId(TEXT("Pistol"));
 constexpr int32 BankCount = 2;
 
 struct FBankSelection
@@ -64,47 +61,16 @@ bool EqualExpeditionSettlements(const FGirlSaviorExpeditionReceipt& Left, const 
         && Left.ResourceCredits.OrderIndependentCompareEqual(Right.ResourceCredits);
 }
 
-bool EqualTextHistories(const FText& Left, const FText& Right)
-{
-    const auto SerializeHistory = [](FText Text)
-    {
-        TArray<uint8> Bytes;
-        FMemoryWriter Writer(Bytes, true);
-        // SaveGame's archive forwards FText serialization to its inner memory writer.
-        Writer.SetPortFlags(PPF_Duplicate);
-        static_cast<FArchive&>(Writer) << Text;
-        return Bytes;
-    };
-    // Unreal's persistent archive omits the history of empty text.
-    if (Left.IsEmpty() || Right.IsEmpty())
-    {
-        return Left.IsEmpty() && Right.IsEmpty();
-    }
-    return SerializeHistory(Left) == SerializeHistory(Right);
-}
-
 bool EqualExpeditionRequests(const FGirlSaviorExpeditionSettlementRequest& Left,
     const FGirlSaviorExpeditionSettlementRequest& Right)
 {
-    if (Left.RunId != Right.RunId || Left.MissionId != Right.MissionId || Left.RunType != Right.RunType
-        || Left.Ending != Right.Ending || Left.Objective != Right.Objective || Left.BagRows.Num() != Right.BagRows.Num()
-        || !EqualTextHistories(Left.MissionName, Right.MissionName) || !EqualTextHistories(Left.DeathCause, Right.DeathCause))
-    {
-        return false;
-    }
-    for (int32 Index = 0; Index < Left.BagRows.Num(); ++Index)
-    {
-        const auto& LeftRow = Left.BagRows[Index];
-        const auto& RightRow = Right.BagRows[Index];
-        if (LeftRow.MaterialId != RightRow.MaterialId || LeftRow.OriginalCount != RightRow.OriginalCount
-            || LeftRow.Find.FindInstanceId != RightRow.Find.FindInstanceId || LeftRow.Find.FindKind != RightRow.Find.FindKind
-            || LeftRow.Find.DefinitionId != RightRow.Find.DefinitionId || LeftRow.Find.SourceId != RightRow.Find.SourceId
-            || !EqualTextHistories(LeftRow.DisplayName, RightRow.DisplayName))
-        {
-            return false;
-        }
-    }
-    return true;
+    using GirlSavior::CampaignStorage::SerializeExpeditionIntentV1;
+    return SerializeExpeditionIntentV1(Left) == SerializeExpeditionIntentV1(Right);
+}
+
+const FGirlSaviorArchivedExpeditionIntentV1* FindArchivedIntent(const FGirlSaviorCampaignState& State, FGuid RunId)
+{
+    return State.ArchivedExpeditionIntentsV1.FindByPredicate([RunId](const auto& Entry) { return Entry.RunId == RunId; });
 }
 
 const FGirlSaviorExpeditionReceipt* FindExpeditionReceipt(const FGirlSaviorCampaignState& State, FGuid RunId)
@@ -231,7 +197,7 @@ bool ValidateExpeditionRewards(const UDataTable& WeaponTable, const FGirlSaviorE
 
 bool ValidateCampaignWeaponContent(const UDataTable& Table, const FGirlSaviorCampaignState& State, FText& OutError)
 {
-    if (!HasValidWeaponRow(Table, StarterWeaponId))
+    if (!HasValidWeaponRow(Table, GirlSavior::Weapons::GetStarterWeaponId()))
     {
         OutError = LOCTEXT("MissingStarterWeapon", "В каталоге оружия нет пригодной записи для стартового пистолета.");
         return false;
@@ -252,7 +218,7 @@ void NormalizeLegacyWeapons(const UDataTable& Table, FGirlSaviorCampaignState& S
         OwnedWeapons.Add(Id);
         return false;
     });
-    State.UnlockedWeaponIds.AddUnique(StarterWeaponId);
+    State.UnlockedWeaponIds.AddUnique(GirlSavior::Weapons::GetStarterWeaponId());
 
     TSet<FName> EquippedWeapons;
     FName* Slots[] = { &State.ConfirmedLoadout.Slot1, &State.ConfirmedLoadout.Slot2, &State.ConfirmedLoadout.Slot3 };
@@ -268,7 +234,7 @@ void NormalizeLegacyWeapons(const UDataTable& Table, FGirlSaviorCampaignState& S
     }
     if (EquippedWeapons.IsEmpty())
     {
-        State.ConfirmedLoadout.Slot1 = StarterWeaponId;
+        State.ConfirmedLoadout.Slot1 = GirlSavior::Weapons::GetStarterWeaponId();
     }
 }
 
@@ -509,6 +475,7 @@ struct FGirlSaviorCampaignStorageState
             return FCommitResult::Rejected;
         }
         Candidate.Generation = BaseGeneration + 1;
+        GirlSavior::CampaignStorage::CompactExpeditionHistory(Candidate.State);
         if (!GirlSavior::CampaignStorage::EncodeCampaignBank(Candidate))
         {
             if (Kind == ECampaignWriteKind::RescueObjective)
@@ -711,9 +678,9 @@ bool UGirlSaviorCampaignSaveSubsystem::RequestResetOnSessionEnd(FText& OutError)
 }
 #endif
 
-FLoadStatus UGirlSaviorCampaignSaveSubsystem::EnsureCampaignLoaded(const UGirlSaviorCampDefinition& Camp, FText& OutError)
+FLoadStatus UGirlSaviorCampaignSaveSubsystem::EnsureCampaignLoaded(const UDataTable* WeaponTable, FText& OutError)
 {
-    if (!Camp.WeaponTable)
+    if (!WeaponTable)
     {
         if (StorageState)
         {
@@ -722,7 +689,7 @@ FLoadStatus UGirlSaviorCampaignSaveSubsystem::EnsureCampaignLoaded(const UGirlSa
         OutError = LOCTEXT("MissingWeaponTable", "Для лагеря не назначена таблица оружия.");
         return FLoadStatus::ContentError;
     }
-    return EnsureCampaignLoaded(*Camp.WeaponTable, OutError);
+    return EnsureCampaignLoaded(*WeaponTable, OutError);
 }
 
 FLoadStatus UGirlSaviorCampaignSaveSubsystem::EnsureCampaignLoaded(const UDataTable& WeaponTable, FText& OutError)
@@ -940,7 +907,8 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitRescueObjective(const U
     }
 
     const auto* Committed = GetCommittedCampaignState();
-    if (Committed->RescuedHeroineIds.Contains(Expected.HeroineId) || FindExpeditionReceipt(*Committed, Expected.RunId))
+    if (Committed->RescuedHeroineIds.Contains(Expected.HeroineId) || FindExpeditionReceipt(*Committed, Expected.RunId)
+        || FindArchivedIntent(*Committed, Expected.RunId))
     {
         OutError = LOCTEXT("RescueObjectiveUnavailable", "Эту героиню уже спасли или вылазка завершена.");
         return FCommitResult::Rejected;
@@ -1001,7 +969,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitHeroineRescues(const UD
     return StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::HeroineRosterGrant, OutError);
 }
 
-FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExtractedWeapon(const UDataTable& WeaponTable,
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitLegacyExtractedWeapon(const UDataTable& WeaponTable,
     FGuid ExpectedCampaignId, FGuid RunId, FName MissionId, FName WeaponId, FText& OutError)
 {
     if (WeaponId.IsNone())
@@ -1013,10 +981,10 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExtractedWeapon(const U
     Settlement.RunId = RunId;
     Settlement.MissionId = MissionId;
     Settlement.ExtractedWeaponId = WeaponId;
-    return TryCommitExpeditionSettlement(WeaponTable, ExpectedCampaignId, Settlement, {}, OutError);
+    return TryCommitLegacyExpeditionCredits(WeaponTable, ExpectedCampaignId, Settlement, {}, OutError);
 }
 
-FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionSettlement(const UDataTable& WeaponTable,
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitLegacyExpeditionCredits(const UDataTable& WeaponTable,
     FGuid ExpectedCampaignId, const FGirlSaviorExpeditionReceipt& Settlement, const TSet<FName>& KnownResourceIds,
     FText& OutError)
 {
@@ -1043,6 +1011,12 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionSettlement(co
             OutError = FText::GetEmpty();
             return FCommitResult::AlreadyApplied;
         }
+        OutError = LOCTEXT("ConflictingExtraction", "Для этой вылазки уже сохранён другой результат.");
+        return FCommitResult::Rejected;
+    }
+
+    if (FindArchivedIntent(*CommittedState, Settlement.RunId))
+    {
         OutError = LOCTEXT("ConflictingExtraction", "Для этой вылазки уже сохранён другой результат.");
         return FCommitResult::Rejected;
     }
@@ -1124,6 +1098,16 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
     if (const auto* Existing = FindExpeditionReceipt(*CommittedState, Request.RunId))
     {
         if (Existing->bHasFullReport && EqualExpeditionRequests(Existing->Report.Request, CanonicalRequest))
+        {
+            OutError = FText::GetEmpty();
+            return FCommitResult::AlreadyApplied;
+        }
+        OutError = LOCTEXT("ConflictingExtraction", "Для этой вылазки уже сохранён другой результат.");
+        return FCommitResult::Rejected;
+    }
+    if (const auto* Archived = FindArchivedIntent(*CommittedState, Request.RunId))
+    {
+        if (Archived->Digest == GirlSavior::CampaignStorage::HashExpeditionIntentV1(CanonicalRequest))
         {
             OutError = FText::GetEmpty();
             return FCommitResult::AlreadyApplied;

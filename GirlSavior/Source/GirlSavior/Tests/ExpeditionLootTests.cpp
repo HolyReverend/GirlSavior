@@ -362,6 +362,7 @@ bool FGirlSaviorRescueObjectiveLootTest::RunTest(const FString& Parameters)
     Cache->DisplayName = FText::FromString(TEXT("Test cache"));
     Cache->FixedAwards = {{MaterialId, 1}};
     Init.CacheDefinitions.Add(CacheId, Cache);
+    Init.RescueGatedCacheIds.Add(CacheId);
     auto* Loot = NewObject<UGirlSaviorExpeditionLootComponent>();
     FText Error;
     auto InvalidInit = Init;
@@ -378,6 +379,9 @@ bool FGirlSaviorRescueObjectiveLootTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Combat loot can arrive while rescue awaits save verification"),
         Loot->RecordCreditedOrdinaryKill(FirstRoomId, ERole::Shooter));
     const auto Before = Loot->CaptureRunLoot();
+    TestFalse(TEXT("Gated cache rejects a direct command before rescue"), Loot->TryOpenCache(CacheId, Error));
+    TestTrue(TEXT("Rejected cache leaves its award and state intact"), !Loot->IsCacheOpened(CacheId)
+        && Loot->GetBagState().MaterialCounts.OrderIndependentCompareEqual(Before.Bag.MaterialCounts));
     int32 Events = 0;
     Loot->OnLootCommitted.AddLambda([&Events](const FGirlSaviorLootCommit&) { ++Events; });
 
@@ -423,16 +427,46 @@ bool FGirlSaviorRescueObjectiveLootTest::RunTest(const FString& Parameters)
 
     auto* Restored = NewObject<UGirlSaviorExpeditionLootComponent>();
     auto InvalidSnapshot = Applied;
+    auto* PreRescue = NewObject<UGirlSaviorExpeditionLootComponent>();
+    TestTrue(TEXT("Closed pre-rescue snapshot restores without a receipt"), PreRescue->TryRestoreRunLoot(Init, Before, Error));
+    TestFalse(TEXT("Material totals and rescue marker alone cannot prove a durable rescue"),
+        Restored->TryRestoreRunLoot(Init, Applied, Error));
     InvalidSnapshot.AppliedRescueObjectiveId = NAME_None;
     TestFalse(TEXT("Awarded materials require their objective marker"), Restored->TryRestoreRunLoot(Init, InvalidSnapshot, Error));
     InvalidSnapshot = Before;
     InvalidSnapshot.AppliedRescueObjectiveId = Init.RescueObjectiveId;
-    TestFalse(TEXT("Marker requires the full awarded batch"), Restored->TryRestoreRunLoot(Init, InvalidSnapshot, Error));
-    TestTrue(TEXT("Snapshot with matching totals and marker restores"), Restored->TryRestoreRunLoot(Init, Applied, Error));
+    TestFalse(TEXT("Marker requires the full awarded batch"), Restored->TryRestoreRunLoot(Init, InvalidSnapshot, Error, &Receipt));
+    InvalidSnapshot = Before;
+    InvalidSnapshot.Caches.FindChecked(CacheId).bOpened = true;
+    ++InvalidSnapshot.Bag.MaterialCounts.FindOrAdd(MaterialId);
+    TestFalse(TEXT("Balanced opened cache before rescue is invalid even with durable evidence"),
+        Restored->TryRestoreRunLoot(Init, InvalidSnapshot, Error, &Receipt));
+    for (int32 Field = 0; Field < 4; ++Field)
+    {
+        auto WrongReceipt = Receipt;
+        switch (Field)
+        {
+        case 0: WrongReceipt.RunId = FGuid::NewGuid(); break;
+        case 1: WrongReceipt.MissionId = TEXT("OtherMission"); break;
+        case 2: WrongReceipt.HeroineId = TEXT("OtherHeroine"); break;
+        case 3: WrongReceipt.Awards.Swap(0, 1); break;
+        }
+        TestFalse(TEXT("Reject a mismatch in durable rescue identity or canonical award order"),
+            Restored->TryRestoreRunLoot(Init, Applied, Error, &WrongReceipt));
+    }
+    TestFalse(TEXT("Rejected restores publish no active run"), Restored->HasActiveRun());
+    TestTrue(TEXT("Closed post-rescue cache restores with matching verified receipt"),
+        Restored->TryRestoreRunLoot(Init, Applied, Error, &Receipt));
     TestEqual(TEXT("Restore also preserves award idempotency"),
         Restored->TryApplyVerifiedRescueAwards(Receipt, Commit), EGirlSaviorRescueAwardResult::AlreadyApplied);
+    TestTrue(TEXT("Verified rescue enables direct cache opening"), Restored->TryOpenCache(CacheId, Error));
+    auto* Opened = NewObject<UGirlSaviorExpeditionLootComponent>();
+    TestTrue(TEXT("Opened post-rescue cache restores with matching verified receipt"),
+        Opened->TryRestoreRunLoot(Init, Restored->CaptureRunLoot(), Error, &Receipt));
+    TestFalse(TEXT("Restored opened cache cannot credit again"), Opened->TryOpenCache(CacheId, Error));
 
     auto HeadroomInit = Init;
+    HeadroomInit.RescueGatedCacheIds.Reset();
     HeadroomInit.RescueObjectiveAwards.Last().Count = MAX_int32;
     auto* HeadroomLoot = NewObject<UGirlSaviorExpeditionLootComponent>();
     TestFalse(TEXT("Restore rejects unapplied bag with insufficient headroom"),

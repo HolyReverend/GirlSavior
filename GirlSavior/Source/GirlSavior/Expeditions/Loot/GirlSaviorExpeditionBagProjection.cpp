@@ -1,7 +1,7 @@
 #include "Expeditions/Loot/GirlSaviorExpeditionBagProjection.h"
 
 #include "Engine/DataTable.h"
-#include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
+#include "Expeditions/GirlSaviorExpeditionSettlementTypes.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
@@ -58,7 +58,8 @@ struct FSortableBagRow
     FGirlSaviorExpeditionBagRow Display;
     EBagRowCategory Category;
     int32 DisplayOrder;
-    FName SourceId;
+    const FGirlSaviorRunFind* Find = nullptr;
+    bool bVisibleInBag = true;
 };
 
 EBagRowCategory GetMaterialCategory(FName Id, const FGirlSaviorMaterialRow& Material, FName OrdinaryId, FName SpecialId)
@@ -79,6 +80,55 @@ EBagRowCategory GetMaterialCategory(FName Id, const FGirlSaviorMaterialRow& Mate
         ? EBagRowCategory::Construction : EBagRowCategory::OtherMaterials;
 }
 
+TArray<FSortableBagRow> BuildOrderedRows(const FGirlSaviorRunBagState& Bag, const UDataTable* MaterialTable,
+    const UDataTable* WeaponTable, FName OrdinaryMaterialId, FName SpecialMaterialId)
+{
+    TArray<FSortableBagRow> SortedRows;
+    SortedRows.Reserve(Bag.MaterialCounts.Num() + Bag.IndividualFinds.Num());
+    for (const auto& [Id, Count] : Bag.MaterialCounts)
+    {
+        const auto* Material = MaterialTable ? FindMaterial(*MaterialTable, Id) : nullptr;
+        if (Material)
+        {
+            SortedRows.Add({{Id, Material->DisplayName, Material->Description, Material->Icon, Count, false},
+                GetMaterialCategory(Id, *Material, OrdinaryMaterialId, SpecialMaterialId),
+                Material->DisplayOrder, nullptr, Count > 0});
+        }
+        else
+        {
+            SortedRows.Add({{Id, FText::FromName(Id), {}, nullptr, Count, false},
+                EBagRowCategory::OtherMaterials, MAX_int32, nullptr, false});
+        }
+    }
+    const bool bHasWeaponTable = WeaponTable && WeaponTable->GetRowStruct() == FGirlSaviorWeaponRow::StaticStruct();
+    for (const auto& Find : Bag.IndividualFinds)
+    {
+        const bool bWeaponFind = Find.FindKind == EGirlSaviorRunFindKind::Weapon && !Find.DefinitionId.IsNone();
+        const auto* Weapon = bWeaponFind && bHasWeaponTable
+            ? WeaponTable->FindRow<FGirlSaviorWeaponRow>(Find.DefinitionId, TEXT("ExpeditionBag"), false) : nullptr;
+        SortedRows.Add({{Find.DefinitionId, Weapon ? Weapon->DisplayName : FText::FromName(Find.DefinitionId),
+            Weapon ? Weapon->Description : FText::GetEmpty(), Weapon ? Weapon->Icon.Get() : nullptr, 1, true, Find.FindInstanceId},
+            EBagRowCategory::Find, Weapon ? Weapon->DisplayOrder : MAX_int32, &Find, bWeaponFind});
+    }
+    SortedRows.Sort([](const FSortableBagRow& A, const FSortableBagRow& B)
+    {
+        if (A.Category != B.Category)
+        {
+            return A.Category < B.Category;
+        }
+        if (A.DisplayOrder != B.DisplayOrder)
+        {
+            return A.DisplayOrder < B.DisplayOrder;
+        }
+        if (A.Display.DefinitionId != B.Display.DefinitionId)
+        {
+            return A.Display.DefinitionId.LexicalLess(B.Display.DefinitionId);
+        }
+        return A.Find && B.Find && A.Find->SourceId.LexicalLess(B.Find->SourceId);
+    });
+    return SortedRows;
+}
+
 }
 
 bool FGirlSaviorExpeditionBagRow::operator==(const FGirlSaviorExpeditionBagRow& Other) const
@@ -91,6 +141,31 @@ bool FGirlSaviorExpeditionBagRow::operator==(const FGirlSaviorExpeditionBagRow& 
 bool FGirlSaviorExpeditionBagCounter::operator==(const FGirlSaviorExpeditionBagCounter& Other) const
 {
     return Count == Other.Count && Icon == Other.Icon && Label.EqualTo(Other.Label);
+}
+
+TArray<FGirlSaviorExpeditionSettlementBagRow> GirlSavior::ExpeditionBag::CaptureSettlementRows(
+    const FGirlSaviorRunBagState& Bag, const UDataTable* MaterialTable, const UDataTable* WeaponTable, FName OrdinaryMaterialId)
+{
+    const auto* OrdinaryMaterial = MaterialTable ? FindMaterial(*MaterialTable, OrdinaryMaterialId) : nullptr;
+    const FName SpecialMaterialId = OrdinaryMaterial ? FindSpecialMaterialId(*MaterialTable, *OrdinaryMaterial) : NAME_None;
+    const auto OrderedRows = BuildOrderedRows(Bag, MaterialTable, WeaponTable, OrdinaryMaterialId, SpecialMaterialId);
+    TArray<FGirlSaviorExpeditionSettlementBagRow> SettlementRows;
+    SettlementRows.Reserve(OrderedRows.Num());
+    for (const auto& Entry : OrderedRows)
+    {
+        auto& Row = SettlementRows.AddDefaulted_GetRef();
+        Row.DisplayName = Entry.Display.DisplayName;
+        if (Entry.Find)
+        {
+            Row.Find = *Entry.Find;
+        }
+        else
+        {
+            Row.MaterialId = Entry.Display.DefinitionId;
+            Row.OriginalCount = Entry.Display.Count;
+        }
+    }
+    return SettlementRows;
 }
 
 FGirlSaviorExpeditionBagView GirlSavior::ExpeditionBag::BuildView(const FGirlSaviorRunBagState& Bag,
@@ -109,48 +184,15 @@ FGirlSaviorExpeditionBagView GirlSavior::ExpeditionBag::BuildView(const FGirlSav
     View.MountingAssemblies = MakeMaterialCounter(MaterialTable, TEXT("MountingAssembly"), Bag,
         LOCTEXT("MountingAssemblies", "Монтажные узлы"));
 
-    TArray<FSortableBagRow> SortedRows;
-    SortedRows.Reserve(Bag.MaterialCounts.Num() + Bag.IndividualFinds.Num());
-    for (const auto& [Id, Count] : Bag.MaterialCounts)
-    {
-        if (const auto* Material = FindMaterial(MaterialTable, Id); Material && Count > 0)
-        {
-            SortedRows.Add({{Id, Material->DisplayName, Material->Description, Material->Icon, Count, false},
-                GetMaterialCategory(Id, *Material, OrdinaryMaterialId, SpecialMaterialId),
-                Material->DisplayOrder, NAME_None});
-        }
-    }
-    const bool bHasWeaponTable = WeaponTable && WeaponTable->GetRowStruct() == FGirlSaviorWeaponRow::StaticStruct();
-    for (const auto& Find : Bag.IndividualFinds)
-    {
-        if (Find.FindKind != EGirlSaviorRunFindKind::Weapon || Find.DefinitionId.IsNone())
-        {
-            continue;
-        }
-        const auto* Weapon = bHasWeaponTable
-            ? WeaponTable->FindRow<FGirlSaviorWeaponRow>(Find.DefinitionId, TEXT("ExpeditionBag"), false) : nullptr;
-        SortedRows.Add({{Find.DefinitionId, Weapon ? Weapon->DisplayName : FText::FromName(Find.DefinitionId),
-            Weapon ? Weapon->Description : FText::GetEmpty(), Weapon ? Weapon->Icon.Get() : nullptr, 1, true, Find.FindInstanceId},
-            EBagRowCategory::Find, Weapon ? Weapon->DisplayOrder : MAX_int32, Find.SourceId});
-        ++View.IndividualFindCount;
-    }
-    SortedRows.Sort([](const FSortableBagRow& A, const FSortableBagRow& B)
-    {
-        if (A.Category != B.Category)
-        {
-            return A.Category < B.Category;
-        }
-        if (A.DisplayOrder != B.DisplayOrder)
-        {
-            return A.DisplayOrder < B.DisplayOrder;
-        }
-        return A.Display.DefinitionId != B.Display.DefinitionId
-            ? A.Display.DefinitionId.LexicalLess(B.Display.DefinitionId) : A.SourceId.LexicalLess(B.SourceId);
-    });
+    auto SortedRows = BuildOrderedRows(Bag, &MaterialTable, WeaponTable, OrdinaryMaterialId, SpecialMaterialId);
     View.Rows.Reserve(SortedRows.Num());
     for (auto& Row : SortedRows)
     {
-        View.Rows.Add(MoveTemp(Row.Display));
+        if (Row.bVisibleInBag)
+        {
+            View.IndividualFindCount += Row.Find ? 1 : 0;
+            View.Rows.Add(MoveTemp(Row.Display));
+        }
     }
     return View;
 }

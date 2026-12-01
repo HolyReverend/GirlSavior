@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "GameFramework/Actor.h"
 #include "GirlSaviorExpeditionRoute.generated.h"
 
@@ -118,6 +119,7 @@ public:
 
     bool TakeReadyExtractionRequest(const AGirlSaviorCharacter& Hero, EGirlSaviorExpeditionInteractionKind& OutKind);
     FName GetPendingWeaponId() const;
+    const FGirlSaviorRunFind* GetLegacyPendingWeaponFind() const { return LegacyPendingWeaponFind.GetPtrOrNull(); }
     bool IsResourceReplay() const { return bResourceReplay; }
     void CancelExtractionRequest() { ExtractionRequest.Reset(); }
     bool IsObjectiveComplete() const;
@@ -174,7 +176,8 @@ private:
     TMap<TWeakObjectPtr<const AGirlSaviorEnemyCharacter>, int32> GateIndexByRequiredEnemy;
     FName RewardWeaponId;
     FText RewardWeaponName;
-    FName LegacyPendingWeaponId;
+    FName WeaponPickupSourceId;
+    TOptional<FGirlSaviorRunFind> LegacyPendingWeaponFind;
     TOptional<FExtractionRequest> ExtractionRequest;
     FText InteractionStatus;
     FGirlSaviorExpeditionOutcome Outcome;

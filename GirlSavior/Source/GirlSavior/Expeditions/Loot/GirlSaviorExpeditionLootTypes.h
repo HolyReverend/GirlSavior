@@ -120,6 +120,7 @@ struct FGirlSaviorRunLootInit
     FName WeaponPickupSourceId;
     FName RewardWeaponId;
     TSet<FName> WeaponGatedCacheIds;
+    TSet<FName> RescueGatedCacheIds;
     FName RescueObjectiveId;
     TArray<FGirlSaviorMaterialAward> RescueObjectiveAwards;
 };

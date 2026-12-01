@@ -9,10 +9,61 @@
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "Enemies/GirlSaviorEnemyAttackComponent.h"
+#include "Enemies/GirlSaviorEnemyDefinition.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Weapons/GirlSaviorFirearm.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorChargerPresenterDetachTest, "GirlSavior.Combat.Feedback.ChargerPresenterDetach",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorChargerPresenterDetachTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    auto* Charger = World->SpawnActor<AGirlSaviorEnemyCharacter>();
+    Charger->Definition = NewObject<UGirlSaviorEnemyDefinition>(Charger);
+    Charger->Definition->Role = EGirlSaviorEnemyRole::Charger;
+    auto* Receiver = Charger->GetDamageReceiver();
+    if (!TestTrue(TEXT("The Charger starts alive"), Receiver->InitializeVitals(FGirlSaviorVitals{}, EGirlSaviorFaction::Enemy)
+        && Receiver->IsAlive()))
+    {
+        return false;
+    }
+    const FTransform Rest = Charger->BodyVisual->GetRelativeTransform();
+    FGirlSaviorAttackCue Cue;
+    Cue.Role = EGirlSaviorEnemyRole::Charger;
+    Cue.Phase = EGirlSaviorEnemyAttackPhase::Preparation;
+    for (int32 Replacement = 0; Replacement < 2; ++Replacement)
+    {
+        auto* Presenter = World->SpawnActor<AGirlSaviorCombatFeedbackPresenter>();
+        Presenter->BindEnemy(Charger);
+        Presenter->HandleAttack(*Charger, Cue);
+        Presenter->UpdateBodies(0., 0.1f);
+        TestFalse(TEXT("Wind-up moves the living Charger's mesh"), Charger->BodyVisual->GetRelativeTransform().Equals(Rest));
+        Presenter->UnbindBody(*Charger);
+        TestTrue(TEXT("Detaching either presenter restores the authored transform"),
+            Charger->BodyVisual->GetRelativeTransform().Equals(Rest));
+    }
+    auto* DeathPresenter = World->SpawnActor<AGirlSaviorCombatFeedbackPresenter>();
+    DeathPresenter->BindEnemy(Charger);
+    FGirlSaviorDamageSpec Lethal;
+    Lethal.SourceFaction = EGirlSaviorFaction::Hero;
+    Lethal.Physical = 150.f;
+    if (!TestTrue(TEXT("A lethal hit enters death presentation"), Receiver->ResolveDamage(Lethal).bKilled))
+    {
+        return false;
+    }
+    DeathPresenter->UpdateBodies(World->GetTimeSeconds() + 0.1, 0.1f);
+    const FTransform FallPose = Charger->BodyVisual->GetRelativeTransform();
+    TestFalse(TEXT("The Charge fall has left the standing transform"), FallPose.Equals(Rest));
+    DeathPresenter->UnbindBody(*Charger);
+    TestTrue(TEXT("Detaching a dead enemy preserves the displayed fall"), Charger->BodyVisual->GetRelativeTransform().Equals(FallPose));
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorWeaponFeedbackTest, "GirlSavior.Weapons.Feedback.GroupedCues",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

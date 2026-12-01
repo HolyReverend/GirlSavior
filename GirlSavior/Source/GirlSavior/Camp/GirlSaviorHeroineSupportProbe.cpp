@@ -252,8 +252,40 @@ private:
                 }
                 if (ExpectedCount == 2)
                 {
-                    Controller->AssignSupportSlot(0, TEXT("MechanismOverdrive"));
-                    Controller->AssignSupportSlot(1, TEXT("TravelersBarrier"));
+                    TArray<UUserWidget*> Panels;
+                    UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Panels, UGirlSaviorCampPreparationWidget::StaticClass());
+                    UUserWidget** CurrentPanel = Panels.FindByPredicate([Controller](const UUserWidget* Widget)
+                    {
+                        return Widget == Controller->GetModalWidget();
+                    });
+                    UUserWidget* Panel = CurrentPanel ? *CurrentPanel : nullptr;
+                    UFunction* Toggle = Panel ? Panel->FindFunction(TEXT("RequestAbility")) : nullptr;
+                    if (!Toggle || !Toggle->HasAnyFunctionFlags(FUNC_BlueprintCallable) || Toggle->ParmsSize != sizeof(FName))
+                    {
+                        Finish(false, TEXT("Camp preparation does not expose its Blueprint ability toggle"));
+                        return;
+                    }
+                    FName First(TEXT("MechanismOverdrive"));
+                    const FName Second(TEXT("TravelersBarrier"));
+                    const auto HasSlots = [&](FName SlotOne, FName SlotTwo)
+                    {
+                        const auto Slots = Controller->GetDraft().GetAbilityIds();
+                        return Slots.Num() == 2 && Slots[0] == SlotOne && Slots[1] == SlotTwo;
+                    };
+                    Controller->AssignSupportSlot(1, Second);
+                    Panel->ProcessEvent(Toggle, &First);
+                    if (!HasSlots(First, Second))
+                    {
+                        Finish(false, TEXT("Blueprint toggle did not fill the empty first slot"));
+                        return;
+                    }
+                    Panel->ProcessEvent(Toggle, &First);
+                    if (!HasSlots(NAME_None, Second))
+                    {
+                        Finish(false, TEXT("Blueprint removal changed the second slot"));
+                        return;
+                    }
+                    Panel->ProcessEvent(Toggle, &First);
                 }
                 bPrepared = true;
                 Capture(TEXT("Camp"));

@@ -6,6 +6,7 @@
 class UDataTable;
 class UTexture2D;
 struct FGirlSaviorRunBagState;
+struct FGirlSaviorExpeditionSettlementBagRow;
 
 USTRUCT()
 struct GIRLSAVIOR_API FGirlSaviorExpeditionBagRow
@@ -79,6 +80,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionBagView
 
 namespace GirlSavior::ExpeditionBag
 {
+TArray<FGirlSaviorExpeditionSettlementBagRow> CaptureSettlementRows(const FGirlSaviorRunBagState& Bag,
+    const UDataTable* MaterialTable, const UDataTable* WeaponTable, FName OrdinaryMaterialId);
 FGirlSaviorExpeditionBagView BuildView(const FGirlSaviorRunBagState& Bag, const UDataTable& MaterialTable,
     const UDataTable* WeaponTable, FName OrdinaryMaterialId);
 }

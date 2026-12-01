@@ -15,7 +15,7 @@ When an Unreal task needs a design decision or a review of what the player exper
 
 ## Expedition room assembly
 
-Use [girlsavior-expedition-world-assembly](../.agents/skills/girlsavior-expedition-world-assembly/SKILL.md) to place or load modules, verify room joins and readiness, and restore saved layouts. This covers step 11 fixed routes and procedural assembly and step 13 layout restoration. Use the [gameplay and world skills](#gameplay-and-world) for API details, PCG and navigation. For room shape, branch flow or extraction paths, open the [level design route](GameDesignSkills.md#level-design).
+Use [girlsavior-expedition-world-assembly](../.agents/skills/girlsavior-expedition-world-assembly/SKILL.md) to place or load modules, verify room joins and readiness, and restore saved layouts. This covers steps 12–14 for room connections and route assembly and step 17 for layout restoration. Use the [gameplay and world skills](#gameplay-and-world) for API details, PCG and navigation. For room shape, branch flow or extraction paths, open the [level design route](GameDesignSkills.md#level-design).
 
 Use the [content validation route](#content-assets) when the question is whether the saved catalog, its room or profile references, and the cooked build agree.
 

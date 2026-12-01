@@ -159,15 +159,14 @@ FGirlSaviorWeaponLoadout PistolInLaterSlot(bool bThirdSlot)
     return Loadout;
 }
 
-void MakeFutureSchemaEnvelope(TArray<uint8>& Bytes)
+void SetEnvelopeSchema(TArray<uint8>& Bytes, uint32 Schema)
 {
     constexpr int32 SchemaOffset = 4;
     constexpr int32 ChecksumOffset = 36;
     constexpr int32 PayloadOffset = 40;
-    constexpr uint32 FutureSchema = 0x7FFFFFFF;
     for (int32 ByteIndex = 0; ByteIndex < 4; ++ByteIndex)
     {
-        Bytes[SchemaOffset + ByteIndex] = static_cast<uint8>(FutureSchema >> (ByteIndex * 8));
+        Bytes[SchemaOffset + ByteIndex] = static_cast<uint8>(Schema >> (ByteIndex * 8));
     }
     const uint32 HeaderChecksum = FCrc::MemCrc32(Bytes.GetData(), ChecksumOffset);
     const uint32 Checksum = FCrc::MemCrc32(Bytes.GetData() + PayloadOffset, Bytes.Num() - PayloadOffset, HeaderChecksum);
@@ -441,6 +440,324 @@ bool FGirlSaviorCampaignCapacityTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignRetentionTest, "GirlSavior.Save.Campaign.SettlementHistoryRetention",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignRetentionTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    using FCommit = EGirlSaviorCampaignCommitResult;
+    using FLoad = EGirlSaviorCampaignLoadStatus;
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Open clean campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready))
+    {
+        return false;
+    }
+    FGirlSaviorExpeditionSettlementRequest First;
+    First.RunId = FGuid(0x9CC64403, 0x8432441A, 0x98114D10, 0x28207DDE);
+    First.MissionId = TEXT("Warehouse_3");
+    First.MissionName = NSLOCTEXT("Retention", "Warehouse", "Old Warehouse");
+    First.Objective.ObjectiveId = TEXT("Warehouse.Weapon");
+    TSet<FName> Materials;
+    for (const TCHAR* Id : {TEXT("Ore"), TEXT("Wire"), TEXT("Cloth"), TEXT("Steel"), TEXT("Copper"), TEXT("Gears")})
+    {
+        auto& Row = First.BagRows.AddDefaulted_GetRef();
+        Row.MaterialId = Id;
+        Row.DisplayName = FText::AsCultureInvariant(Id);
+        Row.OriginalCount = 3;
+        Materials.Add(Row.MaterialId);
+    }
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    TestTrue(TEXT("Version one intent retains its byte format across process and engine restarts"),
+        HashExpeditionIntentV1(First) == FBlake3Hash(ANSITEXTVIEW("6cfab7eb1dab1dc65b8d12b87855178922b2c4694f1500d0a0d1519007bfab78")));
+    const auto Commit = [&](const FGirlSaviorExpeditionSettlementRequest& Request)
+    {
+        return Campaign->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Request, Materials, Error);
+    };
+    if (!TestEqual(TEXT("Create authentic result with six material rows"), Commit(First), FCommit::Applied))
+    {
+        return false;
+    }
+    FBank Old;
+    Old.CampaignId = CampaignId;
+    Old.Generation = 2;
+    Old.State = *Campaign->GetCommittedCampaignState();
+    Old.State.PendingExpeditionResultRunId.Invalidate();
+    auto Template = Old.State.ExpeditionReceipts[0];
+    const auto AddReceipt = [&]
+    {
+        Template.RunId = FGuid::NewGuid();
+        Template.Report.Request.RunId = Template.RunId;
+        Old.State.ExpeditionReceipts.Add(Template);
+    };
+    if (!TestTrue(TEXT("Encode history sample"), EncodeCampaignBank(Old)))
+    {
+        return false;
+    }
+    const int32 OneSize = Old.Bytes.Num();
+    AddReceipt();
+    if (!TestTrue(TEXT("Encode history sample"), EncodeCampaignBank(Old)))
+    {
+        return false;
+    }
+    const int32 ReceiptBytes = Old.Bytes.Num() - OneSize;
+    if (!TestTrue(TEXT("Adding a report grows the serialized history"), ReceiptBytes > 0))
+    {
+        return false;
+    }
+    const int32 OldRuns = 1 + (MaxCampaignSlotBytes - OneSize) / ReceiptBytes;
+    while (Old.State.ExpeditionReceipts.Num() < OldRuns)
+    {
+        AddReceipt();
+    }
+    for (const auto& Row : First.BagRows)
+    {
+        Old.State.Warehouse.FindChecked(Row.MaterialId) = OldRuns * Row.OriginalCount;
+    }
+    Old.Generation = OldRuns * 2;
+    const double EncodeStart = FPlatformTime::Seconds();
+    if (!TestTrue(TEXT("Encode full history just below the size guard"), EncodeCampaignBank(Old)))
+    {
+        return false;
+    }
+    const double OldEncodeMs = (FPlatformTime::Seconds() - EncodeStart) * 1000;
+    SetEnvelopeSchema(Old.Bytes, 4);
+    const FString SlotA = Fixture.SlotName(false, 'A');
+    const FString SlotB = Fixture.SlotName(false, 'B');
+    Fixture.Banks->BytesBySlot.Reset();
+    Fixture.Banks->BytesBySlot.Add(SlotA, Old.Bytes);
+    Fixture.Banks->WriteAttempts = 0;
+    Campaign = Fixture.NewCampaign();
+    const double LoadStart = FPlatformTime::Seconds();
+    if (!TestEqual(TEXT("Read v4 bank"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready))
+    {
+        return false;
+    }
+    const double OldReadMs = (FPlatformTime::Seconds() - LoadStart) * 1000;
+    TestEqual(TEXT("Loading v4 performs no writes"), Fixture.Banks->WriteAttempts, 0);
+    AddInfo(FString::Printf(TEXT("v4 %d six-row reports, %d bytes, marginal %d bytes, encode %.2f ms, open %.2f ms"),
+        OldRuns, Old.Bytes.Num(), ReceiptBytes, OldEncodeMs, OldReadMs));
+    auto Next = First;
+    Next.RunId = FGuid::NewGuid();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    const double MigrationStart = FPlatformTime::Seconds();
+    if (!TestEqual(TEXT("Near-full v4 accepts another result and reaches interrupted readback"), Commit(Next), FCommit::Uncertain))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Original bank bytes survive interrupted migration"), Fixture.Banks->BytesBySlot.FindChecked(SlotA) == Old.Bytes);
+    Fixture.Banks->UnavailableSlots.Reset();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    if (!TestEqual(TEXT("Retry verifies the frozen migration bytes"), Commit(Next), FCommit::Applied))
+    {
+        return false;
+    }
+    const double MigrateMs = (FPlatformTime::Seconds() - MigrationStart) * 1000;
+    const auto& Compact = Fixture.Banks->BytesBySlot.FindChecked(SlotB);
+    TestTrue(TEXT("Compact snapshot releases over 90 percent of this bank"), Compact.Num() < Old.Bytes.Num() / 10);
+    TestEqual(TEXT("Eight most recent full reports retained"), Campaign->GetCommittedCampaignState()->ExpeditionReceipts.Num(), 8);
+    AddInfo(FString::Printf(TEXT("Migrated snapshot %d bytes, uncertain commit and recovery %.2f ms"), Compact.Num(), MigrateMs));
+#if PLATFORM_WINDOWS
+    const FString DiskPrefix = SlotA.LeftChop(2);
+    auto Disk = MakeGirlSaviorLocalCampaignSlotStorage(DiskPrefix, Error);
+    if (!TestTrue(TEXT("Acquire isolated local disk slots"), Disk.IsValid()))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT { Disk->DeleteForReset(SlotA); Disk->DeleteForReset(SlotB); };
+    const auto MeasureDisk = [&](const FString& Slot, const TArray<uint8>& Bytes)
+    {
+        const double Start = FPlatformTime::Seconds();
+        TestTrue(TEXT("Write measured bank"), Disk->Write(Slot, Bytes));
+        const double Written = FPlatformTime::Seconds();
+        auto Read = Disk->Read(Slot);
+        const double ReadAt = FPlatformTime::Seconds();
+        TestTrue(TEXT("Disk read preserves all bytes"), Read.Bytes == Bytes);
+        auto Decoded = DecodeCampaignBank(MoveTemp(Read));
+        TestTrue(TEXT("Verify decoded disk bank"), Decoded.Status == EBankStatus::Valid);
+        AddInfo(FString::Printf(TEXT("Game-thread disk sample %d bytes, write %.2f ms, read %.2f ms, compare+decode %.2f ms"),
+            Bytes.Num(), (Written - Start) * 1000, (ReadAt - Written) * 1000, (FPlatformTime::Seconds() - ReadAt) * 1000));
+        if (!Decoded.State.ArchivedExpeditionIntentsV1.IsEmpty())
+        {
+            const double EncodeAt = FPlatformTime::Seconds();
+            TestTrue(TEXT("Re-encode compact snapshot"), EncodeCampaignBank(Decoded));
+            const double EncodeMs = (FPlatformTime::Seconds() - EncodeAt) * 1000;
+            const int32 CompleteBytes = Decoded.Bytes.Num();
+            Decoded.State.ArchivedExpeditionIntentsV1.Pop();
+            TestTrue(TEXT("Encode one fewer archival key for measurement"), EncodeCampaignBank(Decoded));
+            const int32 KeyBytes = CompleteBytes - Decoded.Bytes.Num();
+            TestEqual(TEXT("One durable archived identity occupies 48 bytes"), KeyBytes, 48);
+            AddInfo(FString::Printf(TEXT("v5 re-encode %.2f ms; archived marginal %d bytes; %d additional such IDs fit this sample"),
+                EncodeMs, KeyBytes, (MaxCampaignSlotBytes - CompleteBytes) / FMath::Max(1, KeyBytes)));
+        }
+    };
+    MeasureDisk(SlotA, Old.Bytes);
+    MeasureDisk(SlotB, Compact);
+#endif
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Restart into compact bank"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Acknowledge new report after restart"), Campaign->TryAcknowledgeExpeditionResult(
+        *Fixture.Table, CampaignId, Next.RunId, Error), FCommit::Applied);
+    const int32 Writes = Fixture.Banks->WriteAttempts;
+    First.MissionId = TEXT("wareHOUSE_3");
+    TestEqual(TEXT("Exact archived intent with case-equivalent names replays"), Commit(First), FCommit::AlreadyApplied);
+    auto Changed = First;
+    Changed.BagRows.Swap(0, 1);
+    TestEqual(TEXT("Changed bag order conflicts"), Commit(Changed), FCommit::Rejected);
+    Changed = First;
+    Changed.MissionName = NSLOCTEXT("DifferentHistory", "Warehouse", "Old Warehouse");
+    TestEqual(TEXT("Same display with different text history conflicts"), Commit(Changed), FCommit::Rejected);
+    FGirlSaviorExpeditionReceipt Legacy;
+    Legacy.RunId = First.RunId;
+    Legacy.MissionId = First.MissionId;
+    TestEqual(TEXT("Credit-only command cannot reuse archived run"), Campaign->TryCommitLegacyExpeditionCredits(
+        *Fixture.Table, CampaignId, Legacy, Materials, Error), FCommit::Rejected);
+    FGirlSaviorRescueObjectiveReceipt Rescue;
+    Rescue.RunId = First.RunId;
+    Rescue.MissionId = First.MissionId;
+    Rescue.HeroineId = TEXT("Liora");
+    Rescue.Awards.Add({First.BagRows[0].MaterialId, 1});
+    FGirlSaviorRescueObjectiveReceipt Verified;
+    TestEqual(TEXT("Rescue cannot claim archived run"), Campaign->TryCommitRescueObjective(
+        *Fixture.Table, CampaignId, Rescue, Verified, Error), FCommit::Rejected);
+    TestEqual(TEXT("All historical commands leave both banks untouched"), Fixture.Banks->WriteAttempts, Writes);
+    for (const auto& Row : First.BagRows)
+    {
+        TestEqual(TEXT("Each material credited exactly once per run"),
+            Campaign->GetCommittedCampaignState()->Warehouse.FindRef(Row.MaterialId), (OldRuns + 1) * Row.OriginalCount);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignPinnedHistoryTest, "GirlSavior.Save.Campaign.PinnedSettlementHistory",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignPinnedHistoryTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    using FCommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("Open clean campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error),
+        EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+    const FGuid Id = Campaign->GetCampaignId();
+    FGirlSaviorExpeditionReceipt Credits;
+    Credits.RunId = FGuid::NewGuid();
+    Credits.MissionId = TEXT("OldCredits");
+    Credits.ResourceCredits.Add(TEXT("Ore"), 2);
+    if (!TestEqual(TEXT("Record credit-only receipt"), Campaign->TryCommitLegacyExpeditionCredits(
+        *Fixture.Table, Id, Credits, {TEXT("Ore")}, Error), FCommit::Applied))
+    {
+        return false;
+    }
+    FGirlSaviorRescueObjectiveReceipt Rescue;
+    Rescue.RunId = FGuid::NewGuid();
+    Rescue.MissionId = TEXT("Rescue.Liora");
+    Rescue.HeroineId = TEXT("Liora");
+    Rescue.Awards.Add({TEXT("Ore"), 1});
+    FGirlSaviorRescueObjectiveReceipt Verified;
+    if (!TestEqual(TEXT("Record verified rescue"), Campaign->TryCommitRescueObjective(
+        *Fixture.Table, Id, Rescue, Verified, Error), FCommit::Applied))
+    {
+        return false;
+    }
+    FGirlSaviorExpeditionSettlementRequest RescueResult;
+    RescueResult.RunId = Rescue.RunId;
+    RescueResult.MissionId = Rescue.MissionId;
+    RescueResult.MissionName = NSLOCTEXT("Retention", "Rescue", "Rescue Liora");
+    RescueResult.RunType = EGirlSaviorExpeditionResultRunType::HeroineRescue;
+    RescueResult.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
+    RescueResult.Objective.ObjectiveId = Rescue.HeroineId;
+    RescueResult.Objective.bCompleted = true;
+    const auto SettleAndAcknowledge = [&](const FGirlSaviorExpeditionSettlementRequest& Request)
+    {
+        return TestEqual(TEXT("Settle expedition"), Campaign->TryCommitExpeditionResult(
+            *Fixture.Table, Id, Request, {}, Error), FCommit::Applied)
+            && TestEqual(TEXT("Acknowledge result"), Campaign->TryAcknowledgeExpeditionResult(
+                *Fixture.Table, Id, Request.RunId, Error), FCommit::Applied);
+    };
+    if (!SettleAndAcknowledge(RescueResult))
+    {
+        return false;
+    }
+    FGirlSaviorExpeditionSettlementRequest Weapon;
+    Weapon.RunId = FGuid::NewGuid();
+    Weapon.MissionId = TEXT("Vault");
+    Weapon.MissionName = NSLOCTEXT("Retention", "Vault", "Vault");
+    Weapon.Objective.ObjectiveId = CampaignTestShotgun;
+    Weapon.Objective.bCompleted = true;
+    auto& Find = Weapon.BagRows.AddDefaulted_GetRef().Find;
+    Find.FindInstanceId = FGuid::NewGuid();
+    Find.SourceId = TEXT("Crate");
+    Find.DefinitionId = CampaignTestShotgun;
+    if (!SettleAndAcknowledge(Weapon))
+    {
+        return false;
+    }
+    auto Ordinary = Weapon;
+    Ordinary.BagRows.Reset();
+    Ordinary.Objective.bCompleted = false;
+    for (int32 Index = 0; Index < 12; ++Index)
+    {
+        Ordinary.RunId = FGuid::NewGuid();
+        if (!SettleAndAcknowledge(Ordinary))
+        {
+            return false;
+        }
+    }
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Reload pinned history"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error),
+        EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+    const auto& State = *Campaign->GetCommittedCampaignState();
+    TestEqual(TEXT("Eight ordinary receipts plus rescue, weapon and credit-only"), State.ExpeditionReceipts.Num(), 11);
+    TestEqual(TEXT("Four other ordinary receipts archived"), State.ArchivedExpeditionIntentsV1.Num(), 4);
+    for (const auto& Expected : {RescueResult, Weapon})
+    {
+        const auto* Full = State.ExpeditionReceipts.FindByPredicate([&Expected](const auto& Receipt)
+        {
+            return Receipt.RunId == Expected.RunId && Receipt.bHasFullReport;
+        });
+        if (TestNotNull(TEXT("Pinned report remains full"), Full))
+        {
+            TestEqual(TEXT("Pinned request still replays"), Campaign->TryCommitExpeditionResult(
+                *Fixture.Table, Id, Expected, {}, Error), FCommit::AlreadyApplied);
+        }
+    }
+    TestEqual(TEXT("Legacy exact credit-only retry preserved"), Campaign->TryCommitLegacyExpeditionCredits(
+        *Fixture.Table, Id, Credits, {}, Error), FCommit::AlreadyApplied);
+    Credits.ResourceCredits[TEXT("Ore")]++;
+    TestEqual(TEXT("Changed old credit amount rejected"), Campaign->TryCommitLegacyExpeditionCredits(
+        *Fixture.Table, Id, Credits, {}, Error), FCommit::Rejected);
+    FBank Invalid;
+    Invalid.Generation = Campaign->GetGeneration();
+    Invalid.CampaignId = Id;
+    Invalid.State = State;
+    if (Invalid.State.ArchivedExpeditionIntentsV1.IsEmpty())
+    {
+        return false;
+    }
+    const auto FirstArchived = Invalid.State.ArchivedExpeditionIntentsV1[0];
+    Invalid.State.ArchivedExpeditionIntentsV1.Add(FirstArchived);
+    TestFalse(TEXT("Duplicate archived keys fail validation"), EncodeCampaignBank(Invalid));
+    Invalid.State.ArchivedExpeditionIntentsV1.Last().RunId = Weapon.RunId;
+    TestFalse(TEXT("Full and archived keys cannot overlap"), EncodeCampaignBank(Invalid));
+    Invalid.State.ArchivedExpeditionIntentsV1.Last().RunId = Rescue.RunId;
+    TestFalse(TEXT("Rescue and archived keys cannot overlap"), EncodeCampaignBank(Invalid));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignV1MigrationTest, "GirlSavior.Save.Campaign.V1SettlementMigration",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -521,7 +838,7 @@ bool FGirlSaviorCampaignV1MigrationTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Keep original run identity"), OldReceipt.RunId, OldRunId);
     TestFalse(TEXT("Old receipt has no report"), OldReceipt.bHasFullReport);
     TestEqual(TEXT("Original exact credit retry still works"),
-        Campaign->TryCommitExpeditionSettlement(*Fixture.Table, CampaignId, OldReceipt, {Ore}, Error), FCommit::AlreadyApplied);
+        Campaign->TryCommitLegacyExpeditionCredits(*Fixture.Table, CampaignId, OldReceipt, {Ore}, Error), FCommit::AlreadyApplied);
     FGirlSaviorExpeditionSettlementRequest Request;
     Request.RunId = OldRunId;
     Request.MissionId = OldReceipt.MissionId;
@@ -707,6 +1024,13 @@ bool FGirlSaviorCampaignRecoveryTest::RunTest(const FString& Parameters)
         Fixture.CommitLoadout(*Reloaded, PistolInLaterSlot(true), Error), EGirlSaviorCampaignCommitResult::Rejected);
     TestTrue(TEXT("Offering recovery preserves both banks"),
         Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeRecovery));
+    TestEqual(TEXT("Missing weapon table reports a content error"),
+        Reloaded->EnsureCampaignLoaded(nullptr, Error), EGirlSaviorCampaignLoadStatus::ContentError);
+    TestNull(TEXT("Missing content invalidates the outstanding recovery offer"), Reloaded->GetRecoveryOffer());
+    TestTrue(TEXT("Missing content preserves both banks and returns a diagnostic"),
+        !Error.IsEmpty() && Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeRecovery));
+    TestEqual(TEXT("Restoring the table offers recovery again"),
+        Reloaded->EnsureCampaignLoaded(Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::RecoveryRequired);
     const auto* CurrentOffer = Reloaded->GetRecoveryOffer();
     if (!TestNotNull(TEXT("Recovery has a specific offer to confirm"), CurrentOffer))
     {
@@ -769,7 +1093,7 @@ bool FGirlSaviorCampaignUnsafeBanksTest::RunTest(const FString& Parameters)
     {
         return false;
     }
-    MakeFutureSchemaEnvelope(*OlderBytes);
+    SetEnvelopeSchema(*OlderBytes, 0x7FFFFFFF);
     const auto BeforeFuture = Fixture.Banks->BytesBySlot;
     auto* WithFutureSchema = Fixture.NewCampaign();
     TestEqual(TEXT("A verified future schema blocks even a newer supported generation"),
@@ -861,10 +1185,10 @@ bool FGirlSaviorCampaignExtractionReceiptTest::RunTest(const FString& Parameters
     const FGuid RunId = FGuid::NewGuid();
     const FName MissionId(TEXT("ShotgunSearch"));
     TestEqual(TEXT("First extraction commits"),
-        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
+        Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
         ECommit::Applied);
     TestEqual(TEXT("A distinct run gets a receipt even when the weapon is owned"),
-        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, FGuid::NewGuid(), MissionId, CampaignTestShotgun, Error),
+        Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table, CampaignId, FGuid::NewGuid(), MissionId, CampaignTestShotgun, Error),
         ECommit::Applied);
 
     auto* Reloaded = Fixture.NewCampaign();
@@ -881,13 +1205,13 @@ bool FGirlSaviorCampaignExtractionReceiptTest::RunTest(const FString& Parameters
     TestEqual(TEXT("Extraction leaves the third slot empty"), State.ConfirmedLoadout.Slot3, NAME_None);
     const int32 WritesBeforeRetry = Fixture.Banks->WriteAttempts;
     TestEqual(TEXT("Exact retry after reload is already applied"),
-        Reloaded->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
+        Reloaded->TryCommitLegacyExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
         ECommit::AlreadyApplied);
     TestEqual(TEXT("Reusing a run with a different weapon is rejected"),
-        Reloaded->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestRifle, Error),
+        Reloaded->TryCommitLegacyExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestRifle, Error),
         ECommit::Rejected);
     TestEqual(TEXT("Reusing a run with a different mission is rejected"),
-        Reloaded->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, TEXT("OtherMission"), CampaignTestShotgun, Error),
+        Reloaded->TryCommitLegacyExtractedWeapon(*Fixture.Table, CampaignId, RunId, TEXT("OtherMission"), CampaignTestShotgun, Error),
         ECommit::Rejected);
     TestEqual(TEXT("Receipt replay and conflicts skip storage writes"), Fixture.Banks->WriteAttempts, WritesBeforeRetry);
     return true;
@@ -914,7 +1238,7 @@ bool FGirlSaviorCampaignExtractionReadbackTest::RunTest(const FString& Parameter
     const FName MissionId(TEXT("ShotgunSearch"));
     Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
     TestEqual(TEXT("Lost readback leaves extraction uncertain"),
-        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
+        Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
         ECommit::Uncertain);
     TestTrue(TEXT("Campaign writes are blocked while the outcome is unknown"), Campaign->HasUncertainWrite());
     TestFalse(TEXT("Reward remains unpublished"), Campaign->GetCommittedCampaignState()->UnlockedWeaponIds.Contains(CampaignTestShotgun));
@@ -929,23 +1253,23 @@ bool FGirlSaviorCampaignExtractionReadbackTest::RunTest(const FString& Parameter
         Fixture.CommitLoadout(*Campaign, ConfirmedLoadout, Error), ECommit::Rejected);
     TestFalse(TEXT("Readback verification clears uncertainty"), Campaign->HasUncertainWrite());
     TestEqual(TEXT("The original extraction sees its adopted receipt"),
-        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
+        Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table, CampaignId, RunId, MissionId, CampaignTestShotgun, Error),
         ECommit::AlreadyApplied);
     TestEqual(TEXT("Adoption and receipt replay do not write again"), Fixture.Banks->WriteAttempts, WritesBeforeRetry);
 
     const FGuid NextRunId = FGuid::NewGuid();
     Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
     TestEqual(TEXT("A second extraction can lose readback"),
-        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, NextRunId, MissionId, CampaignTestRifle, Error),
+        Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table, CampaignId, NextRunId, MissionId, CampaignTestRifle, Error),
         ECommit::Uncertain);
     const int32 WritesBeforeExactRetry = Fixture.Banks->WriteAttempts;
     Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
     Fixture.Banks->UnavailableSlots.Reset();
     TestEqual(TEXT("The identical extraction adopts the pending candidate"),
-        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, NextRunId, MissionId, CampaignTestRifle, Error),
+        Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table, CampaignId, NextRunId, MissionId, CampaignTestRifle, Error),
         ECommit::Applied);
     TestEqual(TEXT("The same command after adoption returns the receipt"),
-        Campaign->TryCommitExtractedWeapon(*Fixture.Table, CampaignId, NextRunId, MissionId, CampaignTestRifle, Error),
+        Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table, CampaignId, NextRunId, MissionId, CampaignTestRifle, Error),
         ECommit::AlreadyApplied);
     TestEqual(TEXT("Exact retry adopts the candidate without another write"),
         Fixture.Banks->WriteAttempts, WritesBeforeExactRetry);
@@ -979,7 +1303,7 @@ bool FGirlSaviorCampaignSettlementRetryTest::RunTest(const FString& Parameters)
     Settlement.ResourceCredits.Add(SalvageId, 3);
     const auto Commit = [&](const FGirlSaviorExpeditionReceipt& Command, const TSet<FName>& ApprovedResourceIds)
     {
-        return Campaign->TryCommitExpeditionSettlement(*Fixture.Table, CampaignId, Command, ApprovedResourceIds, Error);
+        return Campaign->TryCommitLegacyExpeditionCredits(*Fixture.Table, CampaignId, Command, ApprovedResourceIds, Error);
     };
 
     Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
@@ -1025,10 +1349,10 @@ bool FGirlSaviorCampaignSettlementRetryTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("The receipt stores the final credit"), State.ExpeditionReceipts[0].ResourceCredits.FindRef(SupplyId), 7);
     }
     TestEqual(TEXT("A replay after reload returns the existing receipt"),
-        Reloaded->TryCommitExpeditionSettlement(*Fixture.Table, CampaignId, Reordered, {}, Error), FResult::AlreadyApplied);
+        Reloaded->TryCommitLegacyExpeditionCredits(*Fixture.Table, CampaignId, Reordered, {}, Error), FResult::AlreadyApplied);
     Reordered.ResourceCredits[SupplyId] = 8;
     TestEqual(TEXT("Different values under the same run ID conflict"),
-        Reloaded->TryCommitExpeditionSettlement(*Fixture.Table, CampaignId, Reordered, ResourceCatalog, Error),
+        Reloaded->TryCommitLegacyExpeditionCredits(*Fixture.Table, CampaignId, Reordered, ResourceCatalog, Error),
         FResult::Rejected);
     TestEqual(TEXT("Retry, replay and conflict dispatch no further writes"), Fixture.Banks->WriteAttempts,
         WritesBeforeVerification);
@@ -1059,7 +1383,7 @@ bool FGirlSaviorCampaignSettlementValidationTest::RunTest(const FString& Paramet
     Settlement.Outcome = EGirlSaviorExpeditionOutcome::Defeated;
     const auto Commit = [&]()
     {
-        return Campaign->TryCommitExpeditionSettlement(*Fixture.Table, Campaign->GetCampaignId(), Settlement,
+        return Campaign->TryCommitLegacyExpeditionCredits(*Fixture.Table, Campaign->GetCampaignId(), Settlement,
             ResourceCatalog, Error);
     };
 
@@ -1294,7 +1618,7 @@ bool FGirlSaviorDeferredDiskResetTest::RunTest(const FString& Parameters)
     using ECommit = EGirlSaviorCampaignCommitResult;
     using ELoad = EGirlSaviorCampaignLoadStatus;
     if (!TestEqual(TEXT("Start the disk campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready)
-        || !TestEqual(TEXT("Record shotgun extraction"), Campaign->TryCommitExtractedWeapon(*Fixture.Table,
+        || !TestEqual(TEXT("Record shotgun extraction"), Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table,
             Campaign->GetCampaignId(), FGuid::NewGuid(), TEXT("WeaponSearch.Shotgun"), CampaignTestShotgun, Error),
             ECommit::Applied)
         || !TestEqual(TEXT("Create the second bank"), Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(true), Error),
@@ -1652,9 +1976,10 @@ bool FGirlSaviorCampaignRescueV3MigrationTest::RunTest(const FString& Parameters
     TestEqual(TEXT("Acknowledge the old report"), Campaign->TryAcknowledgeExpeditionResult(*Fixture.Table,
         CampaignId, Request.RunId, Error), ECommit::Applied);
     const auto Bytes = Fixture.Banks->BytesBySlot.FindRef(Fixture.SlotName(false, TEXT('B')));
-    TestTrue(TEXT("Acknowledgement writes a v4 bank"), Bytes.Num() > 4 && Bytes[4] == 4);
+    TestTrue(TEXT("Acknowledgement writes the current schema"), Bytes.Num() > 4
+        && Bytes[4] == UGirlSaviorCampaignSaveGame::CurrentSchemaVersion);
     auto* Reopened = Fixture.NewCampaign();
-    if (!TestEqual(TEXT("Reopen schema v4"), Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    if (!TestEqual(TEXT("Reopen migrated bank"), Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
     {
         return false;
     }

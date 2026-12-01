@@ -11,7 +11,6 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Math/RotationMatrix.h"
 #include "SceneView.h"
@@ -51,69 +50,172 @@ void AGirlSaviorPlayerCameraManager::RequestFollowSnap()
 	bSnapRequested = true;
 }
 
-void AGirlSaviorPlayerCameraManager::RefreshBoundsCache()
+void AGirlSaviorPlayerCameraManager::InvalidateRoomListForActor(AActor* Actor)
 {
-	const TArray<ULevel*>& Levels = GetWorld()->GetLevels();
-	bool bChanged = CachedLevels.Num() != Levels.Num();
-	for (int32 Index = 0; !bChanged && Index < Levels.Num(); ++Index)
-		bChanged = CachedLevels[Index].Get() != Levels[Index];
-	if (!bChanged) return;
+	if (Actor && Actor->IsA<AGirlSaviorCameraRoomBounds>())
+	{
+		bRoomListDirty = true;
+	}
+}
+
+void AGirlSaviorPlayerCameraManager::ReleaseRoomDiscovery()
+{
+	if (UWorld* World = ObservedWorld.Get())
+	{
+		World->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
+		World->RemoveOnActorRemovedFromWorldHandler(ActorRemovedHandle);
+	}
+	ActorSpawnedHandle.Reset();
+	ActorRemovedHandle.Reset();
+	ObservedWorld.Reset();
 	CachedLevels.Reset();
 	Rooms.Reset();
+	EligibleRoomGeometry.Reset();
+	ActiveRooms.Reset();
 	RoomFraming.Reset();
-	for (ULevel* Level : Levels) CachedLevels.Add(Level);
-	for (TActorIterator<AGirlSaviorCameraRoomBounds> It(GetWorld()); It; ++It)
+	bRoomListDirty = true;
+}
+
+void AGirlSaviorPlayerCameraManager::RefreshBoundsCache()
+{
+	UWorld* World = GetWorld();
+	if (World != ObservedWorld.Get())
 	{
-		if (It->IsConfigurationValid()) Rooms.Add(*It);
-		else UE_LOG(LogGirlSaviorCamera, Warning, TEXT("Invalid camera room: %s"), *It->GetName());
+		ReleaseRoomDiscovery();
+		ObservedWorld = World;
+		ActorSpawnedHandle = World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(
+			this, &ThisClass::InvalidateRoomListForActor));
+		ActorRemovedHandle = World->AddOnActorRemovedFromWorldHandler(FOnActorRemovedFromWorld::FDelegate::CreateUObject(
+			this, &ThisClass::InvalidateRoomListForActor));
 	}
+
+	int32 VisibleLevelCount = 0;
+	for (ULevel* Level : World->GetLevels())
+	{
+		const FLevelCollection* Collection = Level->GetCachedLevelCollection();
+		if (!Level->bIsVisible || Level->bIsBeingRemoved || Level->bIsDisassociatingLevel
+			|| (Collection && World->GetActiveLevelCollection() && Collection != World->GetActiveLevelCollection()
+				&& Collection->GetType() != ELevelCollectionType::StaticLevels))
+		{
+			continue;
+		}
+		if (!CachedLevels.IsValidIndex(VisibleLevelCount))
+		{
+			CachedLevels.Add(Level);
+			bRoomListDirty = true;
+		}
+		else if (CachedLevels[VisibleLevelCount].Get() != Level)
+		{
+			CachedLevels[VisibleLevelCount] = Level;
+			bRoomListDirty = true;
+		}
+		++VisibleLevelCount;
+	}
+	if (CachedLevels.Num() != VisibleLevelCount)
+	{
+		CachedLevels.SetNum(VisibleLevelCount, EAllowShrinking::No);
+		bRoomListDirty = true;
+	}
+	if (!bRoomListDirty)
+	{
+		return;
+	}
+	Rooms.Reset();
+	for (const auto& Level : CachedLevels)
+	{
+		for (AActor* Actor : Level->Actors)
+		{
+			if (auto* Room = Cast<AGirlSaviorCameraRoomBounds>(Actor); IsValid(Room))
+			{
+				Rooms.Add(Room);
+				if (Room->IsActorInitialized() && !Room->IsConfigurationValid())
+				{
+					UE_LOG(LogGirlSaviorCamera, Warning, TEXT("Invalid camera room: %s"), *Room->GetName());
+				}
+			}
+		}
+	}
+	bRoomListDirty = false;
 }
 
 FVector AGirlSaviorPlayerCameraManager::ResolvePreferredPivot(const FVector& BodyCenter)
 {
 	RefreshBoundsCache();
-	ActiveRooms.Reset();
-	TArray<TArray<FVector2D>> Polygons;
-	TArray<TWeakObjectPtr<AGirlSaviorCameraRoomBounds>> EligibleRooms;
+	const double Inset = GetCameraSettings().WallInset;
+	bool bRebuild = !RoomFraming || CachedWallInset != Inset;
+	int32 EligibleCount = 0;
 	for (const auto& Entry : Rooms)
 	{
-		AGirlSaviorCameraRoomBounds* Room = Entry.Get();
-		if (!Room || !Room->IsConfigurationValid()) continue;
-		const UBoxComponent* Box = Room->MembershipBox;
-		const FTransform Transform = Box->GetComponentTransform();
-		const FVector Extent = Box->GetUnscaledBoxExtent();
-		if (FMath::Abs(Transform.InverseTransformPosition(BodyCenter).Z) > Extent.Z) continue;
-		TArray<FVector2D> Polygon;
-		for (const FVector Corner : {FVector(-Extent.X,-Extent.Y,0), FVector(Extent.X,-Extent.Y,0),
-			FVector(Extent.X,Extent.Y,0), FVector(-Extent.X,Extent.Y,0)})
+		const auto* Room = Entry.Get();
+		if (!Room || !Room->IsActorInitialized() || !Room->IsConfigurationValid() || !Room->MembershipBox->IsRegistered())
 		{
-			const FVector WorldCorner=Transform.TransformPosition(Corner);
-			Polygon.Add(FVector2D(WorldCorner.X,WorldCorner.Y));
+			continue;
 		}
-		Polygons.Add(MoveTemp(Polygon));
-		EligibleRooms.Add(Room);
+		const FTransform& Transform = Room->MembershipBox->GetComponentTransform();
+		const FVector Extent = Room->MembershipBox->GetUnscaledBoxExtent();
+		if (FMath::Abs(Transform.InverseTransformPosition(BodyCenter).Z) > Extent.Z)
+		{
+			continue;
+		}
+		if (!EligibleRoomGeometry.IsValidIndex(EligibleCount))
+		{
+			EligibleRoomGeometry.Add({Entry, Transform, Extent});
+			bRebuild = true;
+		}
+		else
+		{
+			auto& Cached = EligibleRoomGeometry[EligibleCount];
+			if (Cached.Room != Entry || !Cached.Transform.Equals(Transform, 0.) || Cached.Extent != Extent)
+			{
+				Cached = {Entry, Transform, Extent};
+				bRebuild = true;
+			}
+		}
+		++EligibleCount;
 	}
-	const double Inset=GetCameraSettings().WallInset;
-	// Пересчитываем контуры только при изменении геометрии, набора этажей или отступа.
-	if (!RoomFraming || CachedRoomPolygons!=Polygons || CachedWallInset!=Inset)
+	if (EligibleCount != EligibleRoomGeometry.Num())
 	{
-		RoomFraming=MakeShared<FGirlSaviorCameraRoomFraming>();
-		if (!RoomFraming->Build(Polygons,Inset) && !Polygons.IsEmpty())
+		EligibleRoomGeometry.SetNum(EligibleCount, EAllowShrinking::No);
+		bRebuild = true;
+	}
+	if (bRebuild)
+	{
+		TArray<TArray<FVector2D>> Polygons;
+		Polygons.Reserve(EligibleCount);
+		for (const auto& Geometry : EligibleRoomGeometry)
+		{
+			const FVector& Extent = Geometry.Extent;
+			auto& Polygon = Polygons.AddDefaulted_GetRef();
+			Polygon.Reserve(4);
+			for (const FVector Corner : {FVector(-Extent.X, -Extent.Y, 0), FVector(Extent.X, -Extent.Y, 0),
+				FVector(Extent.X, Extent.Y, 0), FVector(-Extent.X, Extent.Y, 0)})
+			{
+				Polygon.Add(FVector2D(Geometry.Transform.TransformPosition(Corner)));
+			}
+		}
+		RoomFraming = MakeShared<FGirlSaviorCameraRoomFraming>();
+		if (!RoomFraming->Build(Polygons, Inset) && !Polygons.IsEmpty())
+		{
 			UE_LOG(LogGirlSaviorCamera, Warning, TEXT("Could not build room camera framing."));
-		CachedRoomPolygons=Polygons;
-		CachedWallInset=Inset;
+		}
+		CachedWallInset = Inset;
 	}
-	const FVector2D BodyXY(BodyCenter.X,BodyCenter.Y);
-	const int32 Region=RoomFraming->GetRegionIndex(BodyXY);
-	if (Region==INDEX_NONE) return BodyCenter;
-	for (const auto& Entry : EligibleRooms)
+	ActiveRooms.Reset();
+	const FVector2D BodyXY(BodyCenter.X, BodyCenter.Y);
+	const int32 Region = RoomFraming->GetRegionIndex(BodyXY);
+	if (Region == INDEX_NONE)
 	{
-		const FVector Center=Entry->MembershipBox->GetComponentLocation();
-		if (RoomFraming->GetRegionIndex(FVector2D(Center.X,Center.Y))==Region)
-			ActiveRooms.Add(Entry);
+		return BodyCenter;
 	}
-	const FVector2D Pivot=RoomFraming->GetPreferredPivot(BodyXY);
-	return FVector(Pivot.X,Pivot.Y,BodyCenter.Z);
+	for (const auto& Geometry : EligibleRoomGeometry)
+	{
+		if (RoomFraming->GetRegionIndex(FVector2D(Geometry.Transform.GetLocation())) == Region)
+		{
+			ActiveRooms.Add(Geometry.Room);
+		}
+	}
+	const FVector2D Pivot = RoomFraming->GetPreferredPivot(BodyXY);
+	return FVector(Pivot.X, Pivot.Y, BodyCenter.Z);
 }
 
 bool AGirlSaviorPlayerCameraManager::BuildCandidateProjection(const FMinimalViewInfo& POV, FSceneViewProjectionData& Data) const
@@ -287,6 +389,7 @@ void AGirlSaviorPlayerCameraManager::RestoreOcclusion()
 
 void AGirlSaviorPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ReleaseRoomDiscovery();
 	RestoreOcclusion();
 	Super::EndPlay(EndPlayReason);
 }

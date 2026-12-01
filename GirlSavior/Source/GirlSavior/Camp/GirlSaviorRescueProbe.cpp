@@ -10,7 +10,9 @@
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
+#include "CollisionShape.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/ProgressBar.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
@@ -23,6 +25,8 @@
 #include "EnhancedPlayerInput.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
@@ -640,8 +644,128 @@ private:
         const FVector ScreenForward = Camera->ToWorldMoveIntent(FVector2D(0, 1));
         const FVector2D Intent(FVector::DotProduct(WorldDirection, ScreenRight),
             FVector::DotProduct(WorldDirection, ScreenForward));
+        if (bTraceWalking)
+        {
+            LastInjectedIntent = Intent;
+            LastInjectionFrame = GFrameCounter;
+        }
+        if (WorldDirection.IsNearlyZero())
+        {
+            WalkingLeg = NAME_None;
+            SidestepTarget.Reset();
+        }
         Input->InjectInputForAction(RescueWalkAction.Get(), FInputActionValue(Intent));
         return true;
+    }
+
+    static FHitResult SweepWalkPath(const AGirlSaviorCharacter& Hero, FVector Direction, double LengthCm)
+    {
+        const auto* Capsule = Hero.GetCapsuleComponent();
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(RescueProbeWalkPath), false, &Hero);
+        Query.AddIgnoredActors(Capsule->GetMoveIgnoreActors());
+        Query.AddIgnoredComponents(Capsule->GetMoveIgnoreComponents());
+        FHitResult Hit;
+        const FVector Start = Capsule->GetComponentLocation();
+        Hero.GetWorld()->SweepSingleByChannel(Hit, Start, Start + Direction * LengthCm, Capsule->GetComponentQuat(),
+            Capsule->GetCollisionObjectType(), Capsule->GetCollisionShape(), Query,
+            FCollisionResponseParams(Capsule->GetCollisionResponseToChannels()));
+        return Hit;
+    }
+
+    void WalkToward(AGirlSaviorCharacter& Hero, const FVector& Goal, FName Leg)
+    {
+        const FVector Position = Hero.GetActorLocation();
+        const double Now = Hero.GetWorld()->GetTimeSeconds();
+        const double Distance = FVector::Dist2D(Position, Goal);
+        const FVector Direct = (Goal - Position).GetSafeNormal2D();
+        if (WalkingLeg != Leg || (SidestepTarget.IsSet()
+            && (FVector::Dist2D(Position, SidestepTarget.GetValue()) <= 22.0 || Now >= SidestepEndTime)))
+        {
+            WalkingLeg = Leg;
+            WalkingGoal = Goal;
+            SidestepTarget.Reset();
+            NextProgressCheck = Now + 0.45;
+            PreviousGoalDistance = Distance;
+            NextWalkTrace = 0.0;
+        }
+        if (!SidestepTarget.IsSet() && Now >= NextProgressCheck)
+        {
+            if (PreviousGoalDistance - Distance < 6.0)
+            {
+                const FHitResult Blocked = SweepWalkPath(Hero, Direct, 85.0);
+                const auto* Enemy = Cast<AGirlSaviorEnemyCharacter>(Blocked.GetActor());
+                if (Enemy && Enemy->GetDamageReceiver()->IsAlive())
+                {
+                    // A moving pursuer can pin a straight input against another pawn. Walk around it like a player.
+                    constexpr double SidestepLengthCm = 185.0;
+                    double BestClearance = 0.0;
+                    FVector BestDirection = FVector::ZeroVector;
+                    for (const double Angle : {70.0, -70.0, 100.0, -100.0, 135.0, -135.0, 165.0, -165.0})
+                    {
+                        const FVector Direction = Direct.RotateAngleAxis(Angle, FVector::UpVector);
+                        const FHitResult Hit = SweepWalkPath(Hero, Direction, SidestepLengthCm);
+                        const double Clearance = Hit.bBlockingHit ? Hit.Distance : SidestepLengthCm;
+                        if (Clearance > BestClearance)
+                        {
+                            BestClearance = Clearance;
+                            BestDirection = Direction;
+                        }
+                        if (!Hit.bBlockingHit)
+                        {
+                            break;
+                        }
+                    }
+                    if (BestClearance >= 85.0)
+                    {
+                        SidestepTarget = Position + BestDirection * (BestClearance - 5.0);
+                        SidestepEndTime = Now + 1.25;
+                    }
+                    if (bTraceWalking)
+                    {
+                        UE_LOG(LogRescueProbe, Display, TEXT("Rescue walk obstacle leg=%s actor=%s component=%s normal=%s clearance=%.1f sidestep=%s"),
+                            *Leg.ToString(), *GetNameSafe(Enemy), *GetNameSafe(Blocked.GetComponent()),
+                            *Blocked.ImpactNormal.ToCompactString(), BestClearance,
+                            SidestepTarget.IsSet() ? *SidestepTarget.GetValue().ToCompactString() : TEXT("none"));
+                    }
+                }
+            }
+            NextProgressCheck = Now + 0.45;
+            PreviousGoalDistance = Distance;
+        }
+        const FVector Target = SidestepTarget.Get(Goal);
+        InjectRescueWalkInput(Hero, (Target - Position).GetSafeNormal2D());
+    }
+
+    void TraceWalking(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorExpeditionRoute& Route,
+        const AGirlSaviorCharacter& Hero)
+    {
+        const double Now = FPlatformTime::Seconds();
+        if (!bTraceWalking || WalkingLeg.IsNone() || Now < NextWalkTrace)
+        {
+            return;
+        }
+        NextWalkTrace = Now + 1.0;
+        const auto* Controller = Cast<AGirlSaviorPlayerController>(Hero.GetController());
+        const auto* Input = Controller ? Cast<UEnhancedPlayerInput>(Controller->PlayerInput) : nullptr;
+        const auto* Player = Controller ? Controller->GetLocalPlayer() : nullptr;
+        const auto* Viewport = Player && Player->ViewportClient ? Player->ViewportClient->Viewport : nullptr;
+        const auto* Movement = Hero.GetCharacterMovement();
+        const auto* Room = Encounter.GetPhysicalHeroRoom();
+        const FVector Position = Hero.GetActorLocation();
+        const FVector Target = SidestepTarget.Get(WalkingGoal);
+        const FHitResult Hit = SweepWalkPath(Hero, (Target - Position).GetSafeNormal2D(), 85.0);
+        const FVector2D Evaluated = Input && RescueWalkAction.IsValid()
+            ? Input->GetActionValue(RescueWalkAction.Get()).Get<FVector2D>() : FVector2D::ZeroVector;
+        UE_LOG(LogRescueProbe, Display, TEXT("Rescue walk trace leg=%s frame=%llu requestedFrame=%llu world=%.2f room=%s run=%d rescue=%d inZone=%d position=%s goal=%s steer=%s distance=%.1f velocity=%s acceleration=%s mode=%s/%u requested=%s evaluated=%s accepted=%s available=%d ignored=%d paused=%d focus=%d foreground=%d projectedBlocker=%s/%s"),
+            *WalkingLeg.ToString(), GFrameCounter, LastInjectionFrame, Hero.GetWorld()->GetTimeSeconds(),
+            Room ? *Room->RoomId.ToString() : TEXT("none"), static_cast<int32>(Encounter.GetRunState()),
+            static_cast<int32>(Route.GetRescuePhase()), Route.IsHeroInRescueZone(Hero), *Position.ToCompactString(),
+            *WalkingGoal.ToCompactString(), *Target.ToCompactString(), FVector::Dist2D(Position, WalkingGoal),
+            *Movement->Velocity.ToCompactString(), *Movement->GetCurrentAcceleration().ToCompactString(),
+            *Movement->GetMovementName(), Movement->CustomMovementMode, *LastInjectedIntent.ToString(), *Evaluated.ToString(),
+            Controller ? *Controller->GetScreenMoveIntent().ToString() : TEXT("none"), Controller && Controller->CanUseGameplayInput(),
+            Controller && Controller->IsMoveInputIgnored(), Hero.GetWorld()->IsPaused(), Viewport && Viewport->HasFocus(),
+            Viewport && Viewport->IsForegroundWindow(), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()));
     }
 
     static const FGirlSaviorRoomLink* FindForwardRescueLink(const AGirlSaviorExpeditionRoute& Route)
@@ -683,14 +807,14 @@ private:
             const FVector ToPastDoorway = PastDoorway - Hero.GetActorLocation();
             if (ToPastDoorway.SizeSquared2D() > FMath::Square(ArrivalToleranceCm))
             {
-                InjectRescueWalkInput(Hero, ToPastDoorway.GetSafeNormal2D());
+                WalkToward(Hero, PastDoorway, TEXT("ForwardGate"));
                 return false;
             }
             bWalkedThroughDoorway = true;
         }
         if (Encounter.GetPhysicalHeroRoom() != ForwardLink->Room.Get() || !Route.FinalExtraction->IsPawnInReach(Hero))
         {
-            InjectRescueWalkInput(Hero, (ExitPosition - Hero.GetActorLocation()).GetSafeNormal2D());
+            WalkToward(Hero, ExitPosition, TEXT("FinalExit"));
             return false;
         }
         if (!InjectRescueWalkInput(Hero, FVector::ZeroVector))
@@ -725,7 +849,7 @@ private:
             {
                 if (ToRetreatLocation.SizeSquared2D() > FMath::Square(ArrivalToleranceCm))
                 {
-                    InjectRescueWalkInput(Hero, ToRetreatLocation.GetSafeNormal2D());
+                    WalkToward(Hero, RetreatLocation, TEXT("Retreat"));
                     return;
                 }
                 if (Route.IsHeroInRescueZone(Hero) || Encounter.GetPhysicalHeroRoom() != Route.GetEntryRoom())
@@ -764,7 +888,7 @@ private:
         const FVector ToPortal = PortalLocation - Hero.GetActorLocation();
         if (ToPortal.SizeSquared2D() > FMath::Square(ArrivalToleranceCm) || !Route.IsHeroInRescueZone(Hero))
         {
-            InjectRescueWalkInput(Hero, ToPortal.GetSafeNormal2D());
+            WalkToward(Hero, PortalLocation, TEXT("PortalReturn"));
             return;
         }
         if (!InjectRescueWalkInput(Hero, FVector::ZeroVector))
@@ -1056,6 +1180,7 @@ private:
             auto* Route = It->GetBoundExpeditionRoute();
             if (Route && Route->MissionId == RescueMissionId)
             {
+                TraceWalking(**It, *Route, *It->GetHero());
                 if (It->bWavesEnabled && It->GetRunState() == EGirlSaviorRunState::Active)
                 {
                     // Reinforcements can join on any tick. Keep their navigation active for the rendered probe.
@@ -1090,6 +1215,16 @@ private:
     FDelegateHandle TickHandle;
     TWeakObjectPtr<UGameInstance> Instance;
     TWeakObjectPtr<UInputAction> RescueWalkAction;
+    FName WalkingLeg;
+    FVector WalkingGoal = FVector::ZeroVector;
+    TOptional<FVector> SidestepTarget;
+    double SidestepEndTime = 0.0;
+    double NextProgressCheck = 0.0;
+    double PreviousGoalDistance = 0.0;
+    const bool bTraceWalking = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueWalkDiagnostics"));
+    double NextWalkTrace = 0.0;
+    uint64 LastInjectionFrame = 0;
+    FVector2D LastInjectedIntent = FVector2D::ZeroVector;
     double Deadline;
     double ResumeAt = 0.0;
     TOptional<double> ObserveApproachUntil;

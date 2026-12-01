@@ -4,6 +4,7 @@
 #include "Misc/Crc.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "Weapons/GirlSaviorWeaponSaveGame.h"
 
 namespace GirlSavior::CampaignStorage
@@ -12,7 +13,7 @@ namespace
 {
 constexpr uint32 CampaignMagic = 0x56415347; // GSAV
 constexpr int32 HeaderWithoutCrcBytes = CampaignHeaderBytes - sizeof(uint32);
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 4,
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 5,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -212,7 +213,7 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
         }
         Owned.Add(WeaponId);
     }
-    if (!Owned.Contains(FName(TEXT("Pistol"))))
+    if (!Owned.Contains(GirlSavior::Weapons::GetStarterWeaponId()))
     {
         return false;
     }
@@ -236,7 +237,16 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
     }
 
     TSet<FGuid> SettledRuns;
-    TSet<FName> PreviouslyDeliveredWeapons{FName(TEXT("Pistol"))};
+    for (const auto& Archived : State.ArchivedExpeditionIntentsV1)
+    {
+        if (!Archived.RunId.IsValid() || Archived.Digest.IsZero()
+            || SettledRuns.Contains(Archived.RunId) || RescueByRun.Contains(Archived.RunId))
+        {
+            return false;
+        }
+        SettledRuns.Add(Archived.RunId);
+    }
+    TSet<FName> PreviouslyDeliveredWeapons{GirlSavior::Weapons::GetStarterWeaponId()};
     FGuid LatestFullResultRunId;
     for (const FGirlSaviorExpeditionReceipt& Receipt : State.ExpeditionReceipts)
     {
@@ -283,6 +293,112 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
     }
     return !State.PendingExpeditionResultRunId.IsValid() || State.PendingExpeditionResultRunId == LatestFullResultRunId;
 }
+}
+
+TArray<uint8> SerializeExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest& Request)
+{
+    TArray<uint8> Bytes;
+    FMemoryWriter Writer(Bytes, true);
+    Writer.SetPortFlags(PPF_Duplicate);
+    FArchive& Ar = Writer;
+    const auto Scalar = [&Ar](auto Value) { Ar << Value; };
+    const auto Name = [&Ar](FName Value)
+    {
+        // FName comparison ignores display casing; keep its numeric suffix distinct from the plain name.
+        FString Folded = Value.GetPlainNameString().ToLower();
+        int32 Number = Value.GetNumber();
+        Ar << Folded << Number;
+    };
+    const auto TextHistory = [&Ar](FText Value)
+    {
+        // Persistent SaveGame archives omit empty histories and retain localized source, namespace and key.
+        if (Value.IsEmpty())
+        {
+            Value = FText::GetEmpty();
+        }
+        Ar << Value;
+    };
+
+    Scalar(uint8{1});
+    Scalar(Request.RunId);
+    Name(Request.MissionId);
+    TextHistory(Request.MissionName);
+    Scalar(static_cast<uint8>(Request.RunType));
+    Scalar(static_cast<uint8>(Request.Ending));
+    Name(Request.Objective.ObjectiveId);
+    Scalar(static_cast<uint8>(Request.Objective.Kind));
+    Scalar(static_cast<uint8>(Request.Objective.bCompleted));
+    Scalar(Request.Objective.CurrentCount);
+    Scalar(Request.Objective.TargetCount);
+    TextHistory(Request.DeathCause);
+    Scalar(Request.BagRows.Num());
+    for (const auto& Row : Request.BagRows)
+    {
+        Name(Row.MaterialId);
+        Scalar(Row.OriginalCount);
+        Scalar(Row.Find.FindInstanceId);
+        Scalar(static_cast<uint8>(Row.Find.FindKind));
+        Name(Row.Find.DefinitionId);
+        Name(Row.Find.SourceId);
+        TextHistory(Row.DisplayName);
+    }
+    return Bytes;
+}
+
+FBlake3Hash HashExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest& Request)
+{
+    const TArray<uint8> Bytes = SerializeExpeditionIntentV1(Request);
+    return FBlake3::HashBuffer(Bytes.GetData(), Bytes.Num());
+}
+
+void CompactExpeditionHistory(FGirlSaviorCampaignState& State)
+{
+    constexpr int32 RecentOrdinaryReports = 8;
+    if (State.ExpeditionReceipts.Num() <= RecentOrdinaryReports)
+    {
+        return;
+    }
+    TSet<FGuid> VerifiedRescues;
+    for (const auto& Rescue : State.RescueObjectiveReceipts)
+    {
+        VerifiedRescues.Add(Rescue.RunId);
+    }
+    int32 RemainingOrdinary = RecentOrdinaryReports;
+    int32 LastArchiveIndex = INDEX_NONE;
+    const auto IsOrdinary = [&VerifiedRescues](const FGirlSaviorExpeditionReceipt& Receipt)
+    {
+        return Receipt.bHasFullReport && Receipt.ExtractedWeaponId.IsNone() && !VerifiedRescues.Contains(Receipt.RunId);
+    };
+    for (int32 Index = State.ExpeditionReceipts.Num() - 1; Index >= 0; --Index)
+    {
+        if (IsOrdinary(State.ExpeditionReceipts[Index]) && --RemainingOrdinary == 0)
+        {
+            LastArchiveIndex = Index - 1;
+            break;
+        }
+    }
+    if (LastArchiveIndex < 0)
+    {
+        return;
+    }
+    int32 WriteIndex = 0;
+    for (int32 Index = 0; Index < State.ExpeditionReceipts.Num(); ++Index)
+    {
+        auto& Receipt = State.ExpeditionReceipts[Index];
+        if (Index <= LastArchiveIndex && IsOrdinary(Receipt) && Receipt.RunId != State.PendingExpeditionResultRunId)
+        {
+            auto& Archived = State.ArchivedExpeditionIntentsV1.AddDefaulted_GetRef();
+            Archived.RunId = Receipt.RunId;
+            Archived.Digest = HashExpeditionIntentV1(Receipt.Report.Request);
+            continue;
+        }
+        if (Index != WriteIndex)
+        {
+            State.ExpeditionReceipts[WriteIndex] = MoveTemp(Receipt);
+        }
+        ++WriteIndex;
+    }
+    State.ExpeditionReceipts.SetNum(WriteIndex);
 }
 
 bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementRequest& Request)
@@ -432,6 +548,10 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     {
         return Bank;
     }
+    if (SchemaVersion < 5 && !Save->Campaign.ArchivedExpeditionIntentsV1.IsEmpty())
+    {
+        return Bank;
+    }
     if (SchemaVersion < 4)
     {
         Save->Campaign.RescueObjectiveReceipts.Reset();
@@ -452,6 +572,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
         break;
     case 3:
     case 4:
+    case 5:
         break;
     default:
         return Bank;

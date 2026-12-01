@@ -25,11 +25,11 @@ Use `stage-orchestrator` for a whole stage or this full plan, with `subagent-dri
 
 The first delivery used `SupplyVault` as the pilot. The [replay follow-up](RepeatRuns.md) added the same loot systems to `AbandonedGuardroom` and kept both routes available after ownership. Keep the Camp training launch and existing direct-map combat route as regressions. Put new tuning in the owning data definitions and use `FText` for player-facing text.
 
-Weapon searches and their resource replays already commit materials on return and defeat. Roadmap step 4 extends settlement to general missions and the itemized results screen. Step 13 wires the full active expedition checkpoint into the campaign. [Save handoff](Architecture.md#campaign-handoff)
+Weapon searches and their resource replays already commit materials on return and defeat. Roadmap step 4 extends settlement to general missions and the itemized results screen. Step 17 wires the full active expedition checkpoint into the campaign. [Save handoff](Architecture.md#campaign-handoff)
 
 ## Acceptance and evidence
 
 - [x] Build the UE 5.9 `GirlSaviorEditor` Win64 Development target after each stage and inspect the Unreal Automation reports for `GirlSavior.Expedition.Loot`. Evidence is under `GirlSavior/Saved/ExpeditionLoot/L1` through `L4`.
 - [x] At L4 run `Automation RunTests GirlSavior.` and package all six configured maps for Win64 Development. Confirm that the cooked material icons, chest and widget classes resolve in the packaged game. Use isolated profiles for runs that write saves. [L4 evidence](Stage04-LootFeed.md#execution-record--2026-11-29)
 - [x] Launch Supply Vault from Camp, earn combat materials, collect the shotgun, open the final chest, inspect the bag and feed, and verify the claimed chest on backtracking. Check the cap and backtracking in the combat fixture. Verify a fresh run resets loot. Exercise both weapon searches, early exit, defeat, a repeated interaction, and the existing save failure/retry cases. [Loot acceptance](../../OpenItems/GS-030-ExpeditionInventoryPlaytest.md) · [HUD acceptance](../../OpenItems/GS-024-ExpeditionHUDPlaytest.md)
-- [x] Update the [current implementation map](../Architecture.md) and the affected playtest cards. Keep the checks for roadmap steps 4 and 13 open until those paths run from the game.
+- [x] Update the [current implementation map](../Architecture.md) and the affected playtest cards. Keep the checks for roadmap steps 4 and 17 open until those paths run from the game.

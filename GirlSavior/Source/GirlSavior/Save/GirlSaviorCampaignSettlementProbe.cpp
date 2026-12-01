@@ -77,7 +77,7 @@ bool Run(UWorld& World, const UDataTable& WeaponTable, const FString& ProfileNam
     Settlement.RunId = TestRunId;
     Settlement.MissionId = TestMissionId;
     Settlement.ResourceCredits.Add(TestResourceId, TestResourceCount);
-    const ECommit Result = Campaign->TryCommitExpeditionSettlement(WeaponTable, CampaignId, Settlement,
+    const ECommit Result = Campaign->TryCommitLegacyExpeditionCredits(WeaponTable, CampaignId, Settlement,
         TestResourceCatalog, Error);
     if (Result != (bWrite ? ECommit::Applied : ECommit::AlreadyApplied)
         || Campaign->GetGeneration() != 1 || !HasTestSettlement(Campaign->GetCommittedCampaignState()))
@@ -87,7 +87,7 @@ bool Run(UWorld& World, const UDataTable& WeaponTable, const FString& ProfileNam
     if (!bWrite)
     {
         Settlement.ResourceCredits[TestResourceId] = TestResourceCount + 1;
-        if (Campaign->TryCommitExpeditionSettlement(WeaponTable, CampaignId, Settlement, TestResourceCatalog, Error)
+        if (Campaign->TryCommitLegacyExpeditionCredits(WeaponTable, CampaignId, Settlement, TestResourceCatalog, Error)
                 != ECommit::Rejected
             || Campaign->GetGeneration() != InitialGeneration || !HasTestSettlement(Campaign->GetCommittedCampaignState()))
         {

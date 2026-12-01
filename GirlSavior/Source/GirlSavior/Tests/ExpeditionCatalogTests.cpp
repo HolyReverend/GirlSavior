@@ -103,6 +103,14 @@ bool FGirlSaviorExpeditionCatalogTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Editor validation reports bad entries"), Camp->IsDataValid(Context) == EDataValidationResult::Invalid);
 
     Camp->ExpeditionCatalog->Expeditions = {Rifle, Shotgun};
+    FDataValidationContext MissingReceiver;
+    TestTrue(TEXT("A real map without the mission receiver fails authored expedition validation"),
+        Rifle->IsDataValid(MissingReceiver) == EDataValidationResult::Invalid);
+    auto* WrongCamp = DuplicateObject(SavedCamp, GetTransientPackage());
+    WrongCamp->CampMap = Rifle->DestinationMap;
+    FDataValidationContext MissingCampController;
+    TestTrue(TEXT("An authored Camp return map requires the Camp possession receiver"),
+        WrongCamp->IsDataValid(MissingCampController) == EDataValidationResult::Invalid);
     TestTrue(TEXT("A complete authored list validates with the existing Camp"),
         Camp->Validate(Error));
     FGirlSaviorCampPreparation Draft;

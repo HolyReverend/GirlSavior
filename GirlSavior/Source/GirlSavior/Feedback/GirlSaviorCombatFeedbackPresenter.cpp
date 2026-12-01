@@ -99,7 +99,8 @@ int32 AGirlSaviorCombatFeedbackPresenter::GetActiveWarningCount() const
 void AGirlSaviorCombatFeedbackPresenter::BeginPlay()
 {
     Super::BeginPlay();
-    if (!IsValid(Encounter) || !Encounter->AttachFeedback(*this))
+    if (!IsValid(Encounter) || !Encounter->TryAttachFeedbackPresenter(
+        AGirlSaviorCombatEncounter::FCanPresentWarning::CreateUObject(this, &ThisClass::HasWarningClass)))
     {
         UE_LOG(LogGirlSaviorFeedback, Warning, TEXT("%s requires a unique encounter in this world."), *GetName());
         SetActorTickEnabled(false);
@@ -261,15 +262,19 @@ void AGirlSaviorCombatFeedbackPresenter::BindEnemy(AGirlSaviorEnemyCharacter* En
 // Living registry removal may happen before the lethal presentation dispatch.
 void AGirlSaviorCombatFeedbackPresenter::UnbindBody(AActor& Actor)
 {
-    if (const auto* Pose = BodyPoses.Find(&Actor); Pose && Pose->bHero && Pose->Mesh.IsValid())
+    auto* Receiver = Actor.FindComponentByClass<UGirlSaviorDamageReceiverComponent>();
+    if (const auto* Pose = BodyPoses.Find(&Actor); Pose && Pose->Mesh.IsValid())
     {
-        if (Pose->HurtTime >= 0.0)
+        if (Pose->DeathTime < 0.0 && (Pose->bHero ? Pose->HurtTime >= 0.0 : Receiver && Receiver->IsAlive()))
         {
             Pose->Mesh->SetRelativeTransform(Pose->Rest);
         }
-        Pose->Mesh->SetCastShadow(Pose->bRestCastsShadow);
+        if (Pose->bHero)
+        {
+            Pose->Mesh->SetCastShadow(Pose->bRestCastsShadow);
+        }
     }
-    if (auto* Receiver = Actor.FindComponentByClass<UGirlSaviorDamageReceiverComponent>())
+    if (Receiver)
     {
         Receiver->OnDamagePresentation.RemoveAll(this);
     }

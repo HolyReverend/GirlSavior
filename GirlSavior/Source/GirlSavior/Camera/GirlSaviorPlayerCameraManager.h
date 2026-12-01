@@ -33,17 +33,33 @@ protected:
 	TObjectPtr<UGirlSaviorCameraSettings> CameraSettings;
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FGirlSaviorCameraRoomLifetimeTest;
+#endif
 	void RefreshBoundsCache();
+	void InvalidateRoomListForActor(AActor* Actor);
+	void ReleaseRoomDiscovery();
 	FVector ResolvePreferredPivot(const FVector& BodyCenter);
 	FVector ConstrainAnchor(const FVector& Anchor, const FVector& BodyCenter, const FMinimalViewInfo& POV) const;
 	bool BuildCandidateProjection(const FMinimalViewInfo& POV, FSceneViewProjectionData& Data) const;
 	void UpdateOcclusion(float DeltaTime, bool bImmediate);
 	void RestoreOcclusion();
 
+	struct FRoomGeometry
+	{
+		TWeakObjectPtr<AGirlSaviorCameraRoomBounds> Room;
+		FTransform Transform;
+		FVector Extent;
+	};
+
+	TWeakObjectPtr<UWorld> ObservedWorld;
+	FDelegateHandle ActorSpawnedHandle;
+	FDelegateHandle ActorRemovedHandle;
+	bool bRoomListDirty = true;
 	TArray<TWeakObjectPtr<ULevel>> CachedLevels;
 	TArray<TWeakObjectPtr<AGirlSaviorCameraRoomBounds>> Rooms;
 	TSharedPtr<FGirlSaviorCameraRoomFraming> RoomFraming;
-	TArray<TArray<FVector2D>> CachedRoomPolygons;
+	TArray<FRoomGeometry> EligibleRoomGeometry;
 	double CachedWallInset = -1.;
 	TArray<TWeakObjectPtr<AGirlSaviorCameraRoomBounds>> ActiveRooms;
 	TWeakObjectPtr<AActor> FollowTarget;

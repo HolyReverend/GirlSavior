@@ -12,7 +12,6 @@ class UGirlSaviorCampaignSaveSubsystem;
 enum class EGirlSaviorCampaignCommitResult : uint8;
 struct FGirlSaviorCampaignRecoveryOffer;
 struct FGirlSaviorCampaignState;
-struct FGirlSaviorExpeditionReceipt;
 struct FGirlSaviorWeaponProfileTestFaults;
 
 UCLASS()
@@ -27,8 +26,6 @@ public:
     bool TryConfirmLoadout(const UDataTable& Table, const FGirlSaviorWeaponLoadout& Draft, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitExtractedWeapon(const UDataTable& Table, FGuid ExpectedCampaignId,
         FGuid RunId, FName MissionId, FName WeaponId, FText& OutError);
-    EGirlSaviorCampaignCommitResult TryCommitExpeditionSettlement(const UDataTable& Table, FGuid ExpectedCampaignId,
-        const FGirlSaviorExpeditionReceipt& Settlement, const TSet<FName>& KnownResourceIds, FText& OutError);
     bool ValidateLoadout(const UDataTable& Table, const FGirlSaviorWeaponLoadout& Draft,
         TArray<FGirlSaviorResolvedWeaponSlot>& OutSlots, FText& OutError) const;
 

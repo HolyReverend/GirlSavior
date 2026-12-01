@@ -10,7 +10,6 @@
 class UGirlSaviorCampDefinition;
 class UGirlSaviorWeaponProfileSubsystem;
 enum class EGirlSaviorCampaignCommitResult : uint8;
-enum class EGirlSaviorExpeditionOutcome : uint8;
 struct FGirlSaviorCampPreparation;
 struct FGirlSaviorExpeditionSettlementRequest;
 struct FGirlSaviorExpeditionReceipt;
@@ -42,11 +41,6 @@ public:
         FGirlSaviorExpeditionLaunch& OutLaunch, FText& OutError);
     bool CommitLaunch(UWorld& World, FGuid RunId, FText& OutError);
     bool IsExpeditionActive(const UWorld& World, FGuid RunId) const;
-    EGirlSaviorCampaignCommitResult TryCommitExtractedWeapon(UWorld& World, FGuid RunId, FName WeaponId,
-        FText& OutError);
-    EGirlSaviorCampaignCommitResult TryCommitWeaponSearchResult(UWorld& World, FGuid RunId,
-        EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId,
-        const TMap<FName, int32>& ResourceCredits, FText& OutError);
     bool EnterRecovery(UWorld& World, FGuid RunId, const FText& Error);
     EGirlSaviorCampaignCommitResult TryCommitHeroineRescue(UWorld& World, FGuid RunId, FName HeroineId,
         FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
@@ -79,6 +73,10 @@ public:
 #endif
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+    friend class FGirlSaviorExpeditionSessionTest;
+    friend class FGirlSaviorWeaponSearchSessionTest;
+#endif
     enum class EPhase : uint8
     {
         Idle,
@@ -97,6 +95,9 @@ private:
     void HandleTravelFailure(UWorld* World, ETravelFailure::Type Failure, const FString& Error);
     void ResolveTravelFailure(TWeakObjectPtr<UWorld> FailedOriginWorld, FGuid FailedRunId, EPhase FailedPhase);
     void HandlePostLoadMap(UWorld* World);
+    void AwaitLoadedWorldAcknowledgement(UWorld& World);
+    void CancelLoadedWorldAcknowledgement();
+    void ExpireLoadedWorldAcknowledgement(TWeakObjectPtr<UWorld> ExpectedWorld, FGuid ExpectedRunId, EPhase ExpectedPhase);
 
     UPROPERTY(Transient)
     FGirlSaviorExpeditionLaunch Launch;
@@ -112,9 +113,11 @@ private:
     TWeakObjectPtr<UWorld> OriginWorld;
     TWeakObjectPtr<UWorld> ExpeditionWorld;
     FTSTicker::FDelegateHandle TravelFailureTicker;
+    FTSTicker::FDelegateHandle AcknowledgementTicker;
+    TWeakObjectPtr<UWorld> AwaitingAcknowledgementWorld;
+    bool bReturningFromMissingReceiver = false;
     bool bTravelFailed = false;
     bool bTerminalWriteBlocksReturn = false;
-    bool bVerifiedExpeditionResult = false;
 
 #if WITH_EDITOR
     FDispatchForTest NextDispatchForTest;

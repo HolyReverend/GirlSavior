@@ -174,6 +174,9 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
     }
 
     const FGuid AcceptedId = Claim.RunId;
+    Session->HandlePostLoadMap(Route);
+    TestTrue(TEXT("A claimed destination can finish setup after post-load"),
+        Session->AcknowledgementTicker.IsValid() && Session->IsLaunchPendingFrom(*Camp));
     TestTrue(TEXT("The claim retains the original gap and weapon row copies"),
         Claim.ValidateWeapons(Error) && Claim.WeaponLoadout.Slot1.IsNone()
             && Claim.WeaponSlots[1].WeaponId == TEXT("AssaultRifle")
@@ -195,6 +198,10 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
         Session->ClaimLaunch(*Route, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Duplicate && Claim.Abilities.IsEmpty());
     TestFalse(TEXT("Only the claiming run ID can commit"), Session->CommitLaunch(*Route, FGuid::NewGuid(), Error));
     TestTrue(TEXT("The claiming world commits the selected pair"), Session->CommitLaunch(*Route, AcceptedId, Error));
+    TestFalse(TEXT("Successful late setup cancels the acknowledgement deadline"), Session->AcknowledgementTicker.IsValid());
+    using FPhase = UGirlSaviorExpeditionSessionSubsystem::EPhase;
+    Session->ExpireLoadedWorldAcknowledgement(Route, AcceptedId, FPhase::LaunchPending);
+    TestTrue(TEXT("An expired launch callback cannot disturb the committed run"), Session->IsExpeditionActive(*Route, AcceptedId));
 
     const TConstArrayView<FName> Remembered = Session->GetLastConfirmedAbilityIds();
     TestTrue(TEXT("Only the committed pair is remembered in order"),
@@ -206,8 +213,40 @@ bool FGirlSaviorExpeditionSessionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Return can be retried"), Session->RequestReturn(*Route, Error));
     TestTrue(TEXT("Return travel carries no token"), Options == TEXT("?"));
     Session->NotifyCampReady(*Camp);
+    Session->HandlePostLoadMap(Camp);
+    TestFalse(TEXT("Camp possession before post-load leaves no timeout"), Session->AcknowledgementTicker.IsValid());
     TestTrue(TEXT("Ready Camp retires the run and retains its selection"),
         !Session->GetActiveRunId(*Route).IsValid() && Session->GetLastConfirmedAbilityIds().Num() == 2);
+    for (const bool bClaimBeforePostLoad : {false, true})
+    {
+        Session->SetNextDispatchForTest(CaptureDispatch);
+        if (!TestTrue(TEXT("Launch the next receiver fixture"), Session->RequestLaunch(*Camp, *Catalog, Draft, Error)))
+        {
+            return false;
+        }
+        if (bClaimBeforePostLoad)
+        {
+            TestEqual(TEXT("Reserve the route without finishing setup"), Session->ClaimLaunch(*Route, Options, Claim, Error),
+                EGirlSaviorExpeditionClaim::Claimed);
+        }
+        const FGuid MissingReceiverRunId = Session->Launch.RunId;
+        Session->HandlePostLoadMap(ForeignRoute);
+        TestFalse(TEXT("Another game instance cannot start a deadline"), Session->AcknowledgementTicker.IsValid());
+        Session->HandlePostLoadMap(Route);
+        TestTrue(TEXT("A loaded route without completed setup gets a deadline"), Session->AcknowledgementTicker.IsValid());
+        Session->ExpireLoadedWorldAcknowledgement(Route, AcceptedId, FPhase::LaunchPending);
+        TestTrue(TEXT("An earlier run cannot recover a newer launch"), Session->IsLaunchPendingFrom(*Camp));
+        Session->SetNextDispatchForTest(CaptureDispatch);
+        Session->ExpireLoadedWorldAcknowledgement(Route, MissingReceiverRunId, FPhase::LaunchPending);
+        TestTrue(TEXT("Missing receiver triggers one recovery return with no launch token"),
+            Session->IsReturnPendingFrom(*Route) && Options == TEXT("?"));
+        Session->HandlePostLoadMap(Camp);
+        Session->ExpireLoadedWorldAcknowledgement(Route, MissingReceiverRunId, FPhase::LaunchPending);
+        TestTrue(TEXT("Late expedition callback cannot disturb the Camp acknowledgement"),
+            Session->AcknowledgementTicker.IsValid() && Session->IsReturnPendingFrom(*Route));
+        Session->NotifyCampReady(*Camp);
+        TestFalse(TEXT("Returning to a working Camp cancels its deadline"), Session->AcknowledgementTicker.IsValid());
+    }
     return true;
 }
 
@@ -309,38 +348,53 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
     ShotgunSearch->RewardWeaponId = OriginalRewardId;
 
     using FCommit = EGirlSaviorCampaignCommitResult;
+    FGirlSaviorExpeditionSettlementRequest WeaponRequest;
+    WeaponRequest.RunId = Claim.RunId;
+    WeaponRequest.MissionId = Claim.MissionId;
+    WeaponRequest.MissionName = Claim.MissionSpec.DisplayName;
+    WeaponRequest.Ending = EGirlSaviorExpeditionEnding::EarlyExit;
+    WeaponRequest.Objective = {TEXT("FindWeapon"), EGirlSaviorExpeditionObjectiveKind::WeaponPickup, true};
+    auto& WeaponRow = WeaponRequest.BagRows.AddDefaulted_GetRef();
+    WeaponRow.Find = {FGuid::NewGuid(), EGirlSaviorRunFindKind::Weapon, ShotgunId, TEXT("Supply.Pickup")};
+    WeaponRow.DisplayName = FText::FromName(ShotgunId);
+    auto WrongRun = WeaponRequest;
+    WrongRun.RunId = FGuid::NewGuid();
+    auto WrongWeapon = WeaponRequest;
+    WrongWeapon.BagRows[0].Find.DefinitionId = RifleId;
     TestEqual(TEXT("Claim alone does not admit extraction"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::Rejected);
+        Session->TryCommitExpeditionResult(*ShotgunRoute, WeaponRequest, Error), FCommit::Rejected);
     if (!TestTrue(TEXT("Claiming world commits setup"), Session->CommitLaunch(*ShotgunRoute, Claim.RunId, Error)))
     {
         return false;
     }
     TestEqual(TEXT("The wrong world cannot commit the reward"),
-        Session->TryCommitExtractedWeapon(*RifleRoute, Claim.RunId, ShotgunId, Error), FCommit::Rejected);
+        Session->TryCommitExpeditionResult(*RifleRoute, WeaponRequest, Error), FCommit::Rejected);
     TestEqual(TEXT("The wrong run ID cannot commit the reward"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, FGuid::NewGuid(), ShotgunId, Error), FCommit::Rejected);
+        Session->TryCommitExpeditionResult(*ShotgunRoute, WrongRun, Error), FCommit::Rejected);
     TestEqual(TEXT("A different weapon cannot be substituted for the mission reward"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, RifleId, Error), FCommit::Rejected);
+        Session->TryCommitExpeditionResult(*ShotgunRoute, WrongWeapon, Error), FCommit::Rejected);
     Profile->SetTestWriteFailure(true);
     TestEqual(TEXT("An unsuccessful profile write leaves the reward pending"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::FailedUnchanged);
+        Session->TryCommitExpeditionResult(*ShotgunRoute, WeaponRequest, Error), FCommit::FailedUnchanged);
     TestFalse(TEXT("Failed extraction does not grant in-memory ownership"), Profile->GetUnlockedWeaponIds().Contains(ShotgunId));
     Profile->SetTestWriteFailure(false);
     Profile->SetTestReadbackUnavailable(true);
     TestEqual(TEXT("Unavailable read-back keeps extraction uncertain"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::Uncertain);
+        Session->TryCommitExpeditionResult(*ShotgunRoute, WeaponRequest, Error), FCommit::Uncertain);
     TestFalse(TEXT("Uncertain extraction cannot return to Camp"), Session->CanReturn(*ShotgunRoute));
     TestFalse(TEXT("Uncertain extraction does not publish ownership"), Profile->GetUnlockedWeaponIds().Contains(ShotgunId));
     Profile->SetTestReadbackUnavailable(false);
     Profile->SetTestWriteFailure(true);
     TestEqual(TEXT("Retry adopts the already-written reward even when another write cannot run"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::Applied);
+        Session->TryCommitExpeditionResult(*ShotgunRoute, WeaponRequest, Error), FCommit::Applied);
     TestTrue(TEXT("Only the committed reward becomes owned"),
         Profile->GetUnlockedWeaponIds().Contains(ShotgunId) && !Profile->GetUnlockedWeaponIds().Contains(RifleId));
+    TestNotNull(TEXT("A managed return requires a full result for the Camp screen"),
+        Session->GetVerifiedExpeditionReceipt(*ShotgunRoute, Claim.RunId));
     TestTrue(TEXT("Extraction preserves the confirmed pistol slot"),
         Profile->GetConfirmedLoadout().Slot1 == TEXT("Pistol") && Profile->GetConfirmedLoadout().Slot2.IsNone());
     TestEqual(TEXT("Repeated commit acknowledges the same unlock without writing again"),
-        Session->TryCommitExtractedWeapon(*ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::AlreadyApplied);
+        Session->TryCommitExpeditionResult(*ShotgunRoute, WeaponRequest, Error), FCommit::AlreadyApplied);
     Profile->SetTestWriteFailure(false);
 
     Session->SetNextDispatchForTest([](UWorld&, const TSoftObjectPtr<UWorld>&, const FString&) { return false; });
@@ -349,7 +403,17 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
         Profile->GetUnlockedWeaponIds().Contains(ShotgunId) && Session->CanReturn(*ShotgunRoute));
     Session->SetNextDispatchForTest(CaptureDispatch);
     TestTrue(TEXT("Retry return to the original Camp"), Session->RequestReturn(*ShotgunRoute, Error));
+    Session->HandlePostLoadMap(Camp);
+    TestTrue(TEXT("A loaded Camp without possession has a deadline"), Session->AcknowledgementTicker.IsValid());
+    Session->ExpireLoadedWorldAcknowledgement(Camp, Claim.RunId, UGirlSaviorExpeditionSessionSubsystem::EPhase::ReturnPending);
+    TestFalse(TEXT("Missing Camp receiver retires travel ownership"), Session->IsReturnPendingFrom(*ShotgunRoute));
+    TestTrue(TEXT("An unacknowledged return preserves the durable result for a later Camp opening"),
+        Profile->GetCampaignSave()->GetPendingExpeditionResult()
+        && Profile->GetCampaignSave()->GetPendingExpeditionResult()->RunId == Claim.RunId);
     Session->NotifyCampReady(*Camp);
+    auto* Campaign = Profile->GetCampaignSave();
+    TestEqual(TEXT("Camp acknowledges the displayed full result"),
+        Campaign->TryAcknowledgeExpeditionResult(*Claim.WeaponTable, Profile->GetCampaignId(), Claim.RunId, Error), FCommit::Applied);
     TestFalse(TEXT("An already-owned route without resource loot stays unavailable"),
         Session->RequestLaunch(*Camp, *CampDefinition, Draft, Error));
 
@@ -367,19 +431,30 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
     {
         return false;
     }
-    TestEqual(TEXT("A replay cannot submit a duplicate weapon"), Session->TryCommitExtractedWeapon(
-        *ShotgunRoute, Claim.RunId, ShotgunId, Error), FCommit::Rejected);
-    const TMap<FName, int32> Materials{{ShotgunSearch->CombatLootProfile->OrdinaryMaterialId, 2}};
+    WeaponRequest.RunId = Claim.RunId;
+    TestEqual(TEXT("A replay cannot submit a duplicate weapon"),
+        Session->TryCommitExpeditionResult(*ShotgunRoute, WeaponRequest, Error), FCommit::Rejected);
+    FGirlSaviorExpeditionSettlementRequest ReplayRequest;
+    ReplayRequest.RunId = Claim.RunId;
+    ReplayRequest.MissionId = Claim.MissionId;
+    ReplayRequest.MissionName = Claim.MissionSpec.DisplayName;
+    ReplayRequest.RunType = EGirlSaviorExpeditionResultRunType::ResourceReplay;
+    ReplayRequest.Ending = EGirlSaviorExpeditionEnding::FinalExit;
+    ReplayRequest.Objective = {TEXT("ClearRequiredEnemies"), EGirlSaviorExpeditionObjectiveKind::CombatClear, true, 1, 1};
+    auto& MaterialRow = ReplayRequest.BagRows.AddDefaulted_GetRef();
+    MaterialRow.MaterialId = ShotgunSearch->CombatLootProfile->OrdinaryMaterialId;
+    MaterialRow.OriginalCount = 2;
+    MaterialRow.DisplayName = FText::FromName(MaterialRow.MaterialId);
     TestEqual(TEXT("A resources-only settlement commits"),
-        Session->TryCommitWeaponSearchResult(*ShotgunRoute, Claim.RunId,
-            EGirlSaviorExpeditionOutcome::Extracted, NAME_None, Materials, Error), FCommit::Applied);
+        Session->TryCommitExpeditionResult(*ShotgunRoute, ReplayRequest, Error), FCommit::Applied);
     TestEqual(TEXT("Retrying that settlement does not add the materials again"),
-        Session->TryCommitWeaponSearchResult(*ShotgunRoute, Claim.RunId,
-            EGirlSaviorExpeditionOutcome::Extracted, NAME_None, Materials, Error), FCommit::AlreadyApplied);
+        Session->TryCommitExpeditionResult(*ShotgunRoute, ReplayRequest, Error), FCommit::AlreadyApplied);
     Session->SetNextDispatchForTest(CaptureDispatch);
     TestTrue(TEXT("Return from the resource replay"), Session->RequestReturn(*ShotgunRoute, Error));
     Session->NotifyCampReady(*Camp);
 
+    TestEqual(TEXT("Acknowledge the replay report"),
+        Campaign->TryAcknowledgeExpeditionResult(*Claim.WeaponTable, Profile->GetCampaignId(), Claim.RunId, Error), FCommit::Applied);
     if (!TestTrue(TEXT("Select the other search"), Draft.SelectMission(RifleSearch->MissionId, *CampDefinition, Error)))
     {
         return false;
@@ -390,6 +465,14 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Expected rifle world can claim its different launch"),
         Session->ClaimLaunch(*RifleRoute, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Claimed
         && Claim.MissionSpec.RewardWeaponId == RifleId);
+    TestTrue(TEXT("Commit the final mission setup"), Session->CommitLaunch(*RifleRoute, Claim.RunId, Error));
+    TestEqual(TEXT("Legacy storage fixture records a historical credit-only receipt"),
+        Campaign->TryCommitLegacyExtractedWeapon(*Claim.WeaponTable, Profile->GetCampaignId(), Claim.RunId,
+            Claim.MissionId, RifleId, Error), FCommit::Applied);
+    TestEqual(TEXT("Identical historical credit replays exactly once"),
+        Campaign->TryCommitLegacyExtractedWeapon(*Claim.WeaponTable, Profile->GetCampaignId(), Claim.RunId,
+            Claim.MissionId, RifleId, Error), FCommit::AlreadyApplied);
+    TestFalse(TEXT("A historical credit-only receipt cannot authorize a managed return"), Session->CanReturn(*RifleRoute));
     return true;
 }
 

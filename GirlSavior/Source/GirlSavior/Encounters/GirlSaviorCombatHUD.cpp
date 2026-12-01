@@ -1,6 +1,7 @@
 #include "Encounters/GirlSaviorCombatHUD.h"
 
 #include "Characters/GirlSaviorCharacter.h"
+#include "Blueprint/GameViewportSubsystem.h"
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Characters/GirlSaviorDashSettings.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
@@ -19,12 +20,18 @@
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Support/GirlSaviorSupportRun.h"
 #include "TimerManager.h"
 #include "Widgets/SViewport.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCombatHUD"
+
+AGirlSaviorCombatHUD::AGirlSaviorCombatHUD()
+{
+    PrimaryActorTick.bTickEvenWhenPaused = true;
+}
 
 void AGirlSaviorCombatHUD::ReleasePresentation()
 {
@@ -38,6 +45,39 @@ const FLinearColor DashUnavailableColor(0.55f, 0.61f, 0.65f);
 const FLinearColor ReadyColor(0.74f, 0.84f, 0.78f);
 const FLinearColor ProtectedColor(0.35f, 0.85f, 0.96f);
 const FLinearColor CooldownColor(0.93f, 0.64f, 0.38f);
+
+template<typename TWidget>
+TWidget* CreateAttachedWidget(APlayerController* Controller, ULocalPlayer& LocalPlayer,
+    UGameViewportSubsystem& Viewport, TSubclassOf<TWidget> AuthoredClass, int32 ZOrder)
+{
+    const auto TryClass = [&](UClass* WidgetClass) -> TWidget*
+    {
+        if (!WidgetClass || WidgetClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+        {
+            return nullptr;
+        }
+        TWidget* Widget = CreateWidget<TWidget>(Controller, WidgetClass);
+        FGameViewportWidgetSlot Slot = Viewport.GetWidgetSlot(Widget);
+        Slot.ZOrder = ZOrder;
+        if (Widget && Viewport.AddWidgetForPlayer(Widget, &LocalPlayer, Slot) && Widget->IsInViewport())
+        {
+            return Widget;
+        }
+        if (Widget)
+        {
+            Widget->RemoveFromParent();
+        }
+        return nullptr;
+    };
+    if (AuthoredClass && AuthoredClass.Get() != TWidget::StaticClass())
+    {
+        if (TWidget* AuthoredWidget = TryClass(AuthoredClass.Get()))
+        {
+            return AuthoredWidget;
+        }
+    }
+    return TryClass(TWidget::StaticClass());
+}
 
 FText GetDefeatCause(const AGirlSaviorCombatEncounter& Encounter)
 {
@@ -81,7 +121,7 @@ void AGirlSaviorCombatHUD::BeginPlay()
 {
     Super::BeginPlay();
     const auto* Controller = GetOwningPlayerController();
-    if (!Controller || !Controller->GetLocalPlayer())
+    if (!Controller || !Controller->IsLocalController())
     {
         return;
     }
@@ -103,7 +143,7 @@ void AGirlSaviorCombatHUD::ConfigurePresentation(AGirlSaviorCombatEncounter& InE
     UClass* ResolvedVitalsClass = InVitalsClass ? InVitalsClass.Get() : UGirlSaviorCombatVitalsWidget::StaticClass();
     UClass* ResolvedOutcomeClass = InOutcomeClass ? InOutcomeClass.Get() : UGirlSaviorCombatOutcomeWidget::StaticClass();
     if (Encounter.Get() == &InEncounter && VitalsClass.Get() == ResolvedVitalsClass
-        && OutcomeClass.Get() == ResolvedOutcomeClass && VitalsWidget && OutcomeWidget)
+        && OutcomeClass.Get() == ResolvedOutcomeClass && IsPresentationAttached())
     {
         return;
     }
@@ -124,23 +164,23 @@ void AGirlSaviorCombatHUD::ConfigurePresentation(AGirlSaviorCombatEncounter& InE
 void AGirlSaviorCombatHUD::RebuildPresentation()
 {
     RemovePresentation();
+    NextPresentationRetrySeconds = FPlatformTime::Seconds() + 0.25;
     APlayerController* Controller = GetOwningPlayerController();
-    const ULocalPlayer* LocalPlayer = Controller ? Controller->GetLocalPlayer() : nullptr;
-    if (!LocalPlayer || !LocalPlayer->ViewportClient)
+    ULocalPlayer* LocalPlayer = Controller ? Controller->GetLocalPlayer() : nullptr;
+    auto* Viewport = UGameViewportSubsystem::Get();
+    if (!Encounter.IsValid() || !LocalPlayer || !LocalPlayer->ViewportClient || !Viewport || GetWorld()->bIsTearingDown)
     {
         return;
     }
-    VitalsWidget = CreateWidget<UGirlSaviorCombatVitalsWidget>(Controller, VitalsClass);
-    OutcomeWidget = CreateWidget<UGirlSaviorCombatOutcomeWidget>(Controller, OutcomeClass);
-    if (!VitalsWidget || !OutcomeWidget)
+    VitalsWidget = CreateAttachedWidget(Controller, *LocalPlayer, *Viewport, VitalsClass, 20);
+    OutcomeWidget = CreateAttachedWidget(Controller, *LocalPlayer, *Viewport, OutcomeClass, 30);
+    if (!IsPresentationAttached())
     {
         RemovePresentation();
         return;
     }
     VitalsWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
     OutcomeWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-    VitalsWidget->AddToPlayerScreen(20);
-    OutcomeWidget->AddToPlayerScreen(30);
     OutcomeWidget->OnRetryRequested.AddUObject(this, &ThisClass::HandleRetry);
 
     BindHero(Encounter->GetHero());
@@ -150,8 +190,14 @@ void AGirlSaviorCombatHUD::RebuildPresentation()
     GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &ThisClass::FocusGameplayViewport));
 }
 
+bool AGirlSaviorCombatHUD::IsPresentationAttached() const
+{
+    return IsValid(VitalsWidget) && VitalsWidget->IsInViewport() && IsValid(OutcomeWidget) && OutcomeWidget->IsInViewport();
+}
+
 void AGirlSaviorCombatHUD::RemovePresentation()
 {
+    ReleaseOutcomeFocus();
     UnbindExpeditionLoot();
     if (VitalsWidget)
     {
@@ -515,6 +561,7 @@ void AGirlSaviorCombatHUD::RefreshDash()
 
 void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
 {
+    ReleaseOutcomeFocus();
     RefreshSupportCards();
     const bool bPausedForSave = State == EGirlSaviorRunState::ExtractionSavePending && GetWorld()->IsPaused();
     if (State != EGirlSaviorRunState::Active && State != EGirlSaviorRunState::Waiting && !bPausedForSave)
@@ -555,7 +602,7 @@ void AGirlSaviorCombatHUD::RefreshSupportCards()
 
 void AGirlSaviorCombatHUD::RefreshOutcome()
 {
-    if (!OutcomeWidget || !Encounter.IsValid() || OutcomeWidget->IsOutcomePanelVisible()
+    if (!IsPresentationAttached() || !Encounter.IsValid() || OutcomeWidget->IsOutcomePanelVisible()
         || !Encounter->IsOutcomeVisible() || Encounter->IsWaitingForAutomaticCampReturn())
     {
         return;
@@ -631,17 +678,35 @@ void AGirlSaviorCombatHUD::HandleTravelRequestFailed(UWorld& OriginWorld, const 
 // The visible action owns focus. A token without a trusted return still has a diagnostic panel.
 void AGirlSaviorCombatHUD::FocusOutcome()
 {
-    if (APlayerController* Controller = GetOwningPlayerController())
+    auto* Controller = GetOwningPlayerController();
+    UButton* Action = IsPresentationAttached() ? OutcomeWidget->GetRetryButton() : nullptr;
+    if (Controller && Action && OutcomeWidget->IsOutcomePanelVisible() && !OutcomeWidget->GetDisplayedActionLabel().IsEmpty()
+        && Action->IsVisible() && Action->GetIsEnabled())
     {
         Controller->bShowMouseCursor = true;
-        UWidget* FocusWidget = OutcomeWidget->GetDisplayedActionLabel().IsEmpty()
-            ? static_cast<UWidget*>(OutcomeWidget.Get()) : OutcomeWidget->GetRetryButton();
-        OutcomeWidget->SetIsFocusable(true);
         FInputModeUIOnly Mode;
-        Mode.SetWidgetToFocus(FocusWidget->TakeWidget());
+        Mode.SetWidgetToFocus(Action->TakeWidget());
         Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
         Controller->SetInputMode(Mode);
-        FocusWidget->SetUserFocus(Controller);
+        Action->SetUserFocus(Controller);
+        bOwnsOutcomeFocus = true;
+    }
+}
+
+void AGirlSaviorCombatHUD::ReleaseOutcomeFocus()
+{
+    if (!bOwnsOutcomeFocus)
+    {
+        return;
+    }
+    bOwnsOutcomeFocus = false;
+    auto* Controller = Cast<AGirlSaviorPlayerController>(GetOwningPlayerController());
+    auto* Player = Controller ? Controller->GetLocalPlayer() : nullptr;
+    const auto SlateUser = Player ? Player->GetSlateUser() : nullptr;
+    if (Controller && OutcomeWidget && SlateUser && !GetWorld()->bIsTearingDown
+        && (!SlateUser->GetFocusedWidget() || OutcomeWidget->HasUserFocusedDescendants(Controller)))
+    {
+        Controller->RestoreGameplayInputMode();
     }
 }
 
@@ -684,6 +749,18 @@ void AGirlSaviorCombatHUD::FocusGameplayViewport()
 void AGirlSaviorCombatHUD::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (Encounter.IsValid() && !IsPresentationAttached())
+    {
+        if (!GetWorld()->bIsTearingDown && FPlatformTime::Seconds() >= NextPresentationRetrySeconds)
+        {
+            RebuildPresentation();
+        }
+        return;
+    }
+    if (GetWorld()->IsPaused())
+    {
+        return;
+    }
     if (Encounter.IsValid() && Encounter->GetSupportRun() && GetWorld()->GetTimeSeconds() >= NextSupportRefreshAt)
     {
         RefreshSupportCards();

@@ -26,6 +26,7 @@ class GIRLSAVIOR_API AGirlSaviorCombatHUD : public AHUD
     GENERATED_BODY()
 
 public:
+    AGirlSaviorCombatHUD();
     void ConfigurePresentation(AGirlSaviorCombatEncounter& InEncounter,
         TSubclassOf<UGirlSaviorCombatVitalsWidget> InVitalsClass,
         TSubclassOf<UGirlSaviorCombatOutcomeWidget> InOutcomeClass);
@@ -49,6 +50,8 @@ private:
     enum class EDashReadout : uint8 { Unset, Unavailable, Ready, Protected, Dashing, Cooldown };
 
     void RebuildPresentation();
+    bool IsPresentationAttached() const;
+    void ReleaseOutcomeFocus();
     void RemovePresentation();
     void UnbindEncounter();
     void FocusGameplayViewport();
@@ -102,6 +105,8 @@ private:
     TWeakObjectPtr<UGirlSaviorExpeditionLootComponent> BoundLoot;
     TWeakObjectPtr<AGirlSaviorPlayerController> BagController;
     FTimerHandle LootFeedExpiry;
+    double NextPresentationRetrySeconds = 0.0;
+    bool bOwnsOutcomeFocus = false;
     double DashReadyTime = 0.0;
     double NextSupportRefreshAt = 0.0;
     EDashReadout DashReadout = EDashReadout::Unset;

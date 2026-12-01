@@ -25,7 +25,7 @@ flowchart LR
   Catalog[Item table and loot profiles] --> Loot
   Loot -->|Committed batch and read model| HUD[Bag and feed]
   Loot -->|Frozen bag at outcome · step 4| Save[Existing campaign subsystem]
-  Loot <-->|Run loot snapshot · step 13| Checkpoint[Coordinated expedition checkpoint]
+  Loot <-->|Run loot snapshot · step 17| Checkpoint[Coordinated expedition checkpoint]
   Checkpoint --> Save
 ```
 
@@ -56,7 +56,7 @@ Use one private batch-apply path. Validate the active run, known IDs, positive u
 | **4** | Extend terminal settlement to general missions and the itemized results. Preserve the current weapon route rules. Extraction credits full counts. Defeat credits `Count / 2` per resource ID and loses individual finds. Clear the bag and allow travel after the verified transaction. |
 | **13** | Put `FGirlSaviorRunLootSnapshot` inside the full expedition checkpoint. Capture in the same update as the matching enemy, room, objective and route data. Restore after resolving authored definitions and before enabling actor updates, input or HUD subscriptions. Restore the resolved closed-cache reward without reroll, and restore opened visual states without emitting an award. A full checkpoint and its resume destination commit together. |
 
-At step 13 writes occur at validated run start, first entry into a new room, pre-rescue activation, and goal completion under the [game design checkpoint rules](../../GameDesign/Mechanics/Progression/SaveProgress.md#что-сохраняется-в-вылазке). Ordinary deaths, cache opening and other pickups do not schedule a write. A later resume returns to the saved totals, source flags, preselected contents, enemy/wave state and the original run ID. Clear presentation state on restore. A subsequent new award goes through the regular path.
+At step 17 writes occur at validated run start, first entry into a new room, pre-rescue activation, and goal completion under the [game design checkpoint rules](../../GameDesign/Mechanics/Progression/SaveProgress.md#что-сохраняется-в-вылазке). Ordinary deaths, cache opening and other pickups do not schedule a write. A later resume returns to the saved totals, source flags, preselected contents, enemy/wave state and the original run ID. Clear presentation state on restore. A subsequent new award goes through the regular path.
 
 During an uncertain write keep the exact pending snapshot and receipt for reconciliation while gameplay is paused. When a living hero's extraction write is verified to have failed, keep the bag and source state, release the pause and return to active play. A later exit attempt can capture additional loot for the same run. A defeated hero stays in the retry flow with the original snapshot. If the commit succeeds but travel fails, retry travel using the stored result. [Current retry behavior](../SaveSystem/GameplayIntegration.md#camp-and-weapon-search-integration)
 

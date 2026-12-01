@@ -4,6 +4,7 @@
 #include "Expeditions/GirlSaviorExpeditionSettlementTypes.h"
 #include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
 #include "GameFramework/SaveGame.h"
+#include "Hash/Blake3.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "GirlSaviorCampaignSaveGame.generated.h"
 
@@ -50,6 +51,29 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionReceipt
 };
 
 USTRUCT()
+struct FGirlSaviorArchivedExpeditionIntentV1
+{
+    GENERATED_BODY()
+
+    FGuid RunId;
+    FBlake3Hash Digest;
+
+    bool Serialize(FArchive& Ar)
+    {
+        Ar << RunId << Digest;
+        return true;
+    }
+
+    bool operator==(const FGirlSaviorArchivedExpeditionIntentV1&) const = default;
+};
+
+template<>
+struct TStructOpsTypeTraits<FGirlSaviorArchivedExpeditionIntentV1> : TStructOpsTypeTraitsBase2<FGirlSaviorArchivedExpeditionIntentV1>
+{
+    enum { WithSerializer = true, WithIdenticalViaEquality = true };
+};
+
+USTRUCT()
 struct GIRLSAVIOR_API FGirlSaviorCampaignState
 {
     GENERATED_BODY()
@@ -58,7 +82,7 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
     EGirlSaviorResumeDestination ResumeDestination = EGirlSaviorResumeDestination::Camp;
 
     UPROPERTY()
-    TArray<FName> UnlockedWeaponIds = { FName(TEXT("Pistol")) };
+    TArray<FName> UnlockedWeaponIds = { GirlSavior::Weapons::GetStarterWeaponId() };
 
     UPROPERTY()
     FGirlSaviorWeaponLoadout ConfirmedLoadout;
@@ -68,6 +92,9 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
 
     UPROPERTY()
     TArray<FGirlSaviorExpeditionReceipt> ExpeditionReceipts;
+
+    UPROPERTY()
+    TArray<FGirlSaviorArchivedExpeditionIntentV1> ArchivedExpeditionIntentsV1;
 
     UPROPERTY()
     FGuid PendingExpeditionResultRunId;
@@ -85,7 +112,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 4;
+    static constexpr int32 CurrentSchemaVersion = 5;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

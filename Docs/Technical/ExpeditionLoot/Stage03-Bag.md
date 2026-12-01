@@ -16,7 +16,7 @@ Use `gamedev-ui-designer`, `gamedev-ux-designer`, `gamedev-hud-engineer`, `gamed
 ## Hold behavior
 
 - [x] Add Boolean `/Game/Input/Actions/IA_ShowExpeditionBag` to the existing `IMC_ExpeditionInteraction` on `Tab`. Configure stable player-mappable name `Expedition.ShowBag`. Use a digital action with immediate `Started` to open and `Completed`/`Canceled` to close. Bind in `AGirlSaviorPlayerController` along with the expedition interaction context, using binding handles and matching teardown. Guard open with the current valid loot run, `CanUseGameplayInput()` and active phase. A release always clears the held view. Use the held state as the future shared input signal for the early-exit heading. Step 3 keeps the current route guidance path.
-- [x] Clear the held state on pause, `SetGameplayInputAvailable(false)`, pressed-key flush, phase change to death/save/return, unpossess, mapping removal and travel. In `PostProcessInput`, use loss of the existing viewport-focus/foreground check to close as a fallback when a release gets lost. On recovery require a fresh press. Suppress held-key leakage when recreating the context, using the same Enhanced Input options as the existing interaction input. Step 20 owns persisted remapping. Test the stable mapping in L3 with a temporary override in PIE.
+- [x] Clear the held state on pause, `SetGameplayInputAvailable(false)`, pressed-key flush, phase change to death/save/return, unpossess, mapping removal and travel. In `PostProcessInput`, use loss of the existing viewport-focus/foreground check to close as a fallback when a release gets lost. On recovery require a fresh press. Suppress held-key leakage when recreating the context, using the same Enhanced Input options as the existing interaction input. Step 24 owns persisted remapping. Test the stable mapping in L3 with a temporary override in PIE.
 
 ## Checks
 
@@ -27,7 +27,7 @@ Use `gamedev-ui-designer`, `gamedev-ux-designer`, `gamedev-hud-engineer`, `gamed
 
 The HUD projects the authoritative run bag into a view shared by the compact counters and expandable rows. It reads once on attachment and again on successful commits. Rows use catalog icons, names and accessible descriptions. Input stays with the player controller. It permits a new mapped key press only during active gameplay on a loot-enabled route, and collapses the panel when input becomes unavailable.
 
-The two future resource categories use draft glyphs with zero counts. The temporary B binding exercises live mapping and label refresh. Step 20 owns persisted remapping.
+The two future resource categories use draft glyphs with zero counts. The temporary B binding exercises live mapping and label refresh. Step 24 owns persisted remapping.
 
 | Check | Result |
 | --- | --- |
@@ -37,4 +37,4 @@ The two future resource categories use draft glyphs with zero counts. The tempor
 | Rendered PIE | Passed 75 checks with two Camp returns. The fixture sent input through the viewport and changed Slate keyboard focus. It checked empty and live-updated rows, movement, shooting, dash, pause, focus loss, release, a temporary B binding, the existing extraction retry and a rifle route without a loot panel. [PIE log](../../../GirlSavior/Saved/ExpeditionLoot/L3/PIE720Play/PIE.log) |
 | Standalone editor game | Exact 1280 × 720 and 1920 × 1080 game viewports. Each isolated run passed 75 checks with two Camp returns. The 16-row fixture included all authored icons and longer Cyrillic names. The captures show the panel below vitals and left of the aim area. [720p log](../../../GirlSavior/Saved/ExpeditionLoot/L3/Game720/Game.log) · [1080p log](../../../GirlSavior/Saved/ExpeditionLoot/L3/Game1080/Game.log) · [Empty](../../../GirlSavior/Saved/ExpeditionLoot/L3/Game720/BagEmpty.png) · [Full at 720p](../../../GirlSavior/Saved/ExpeditionLoot/L3/Game720/BagFull.png) · [Full at 1080p](../../../GirlSavior/Saved/ExpeditionLoot/L3/Game1080/BagFull.png) · [Temporary B](../../../GirlSavior/Saved/ExpeditionLoot/L3/Game720/BagRemapped.png) |
 
-L4 owns the combined bag, feed and attack warning review and the packaged build. Live resource settlement and campaign checkpoint integration remain roadmap steps 4 and 13.
+L4 owns the combined bag, feed and attack warning review and the packaged build. Live resource settlement and campaign checkpoint integration remain roadmap steps 4 and 17.

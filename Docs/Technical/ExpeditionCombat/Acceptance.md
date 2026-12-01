@@ -29,9 +29,9 @@ Use `ue-run-tests` for Automation evidence, `ue5-performance-packaging` for Win6
 
 ## Evidence for later steps
 
-- Step 8 uses the visibility and protected-area observations when adding the production Torch and timed safe rooms. Step 8A uses the same pressure and warning overlap to compare support loadouts.
-- Step 9 uses the cue priority checks for upgrade feedback. Step 10 uses the existing dangerous-attack slot for the first elite Hunt. Additional enemy roles enter through their own encounters and playtests.
-- Step 11 uses the measured approach timings, slot visibility and closed-gate retreat when authoring the fixed two-branch route and its later assembly. Step 13 owns durable wave and room state. Step 12 and Step 19 own permanent hero, weapon and support rank behavior.
+- Step 8 uses the visibility and protected-area observations when adding the production Torch and timed safe rooms. Step 9 uses the same pressure and warning overlap to compare support loadouts.
+- Step 10 uses the cue priority checks for upgrade feedback. Step 11 uses the existing dangerous-attack slot for the first elite Hunt. Additional enemy roles enter through their own encounters and playtests.
+- Steps 13 and 14 use the measured approach timings, slot visibility and closed-gate retreat when authoring the fixed two-branch route and its later assembly. Step 17 owns durable wave and room state. Steps 16 and 23 own permanent hero, weapon and support rank behavior.
 
 ## Manual play checklist
 

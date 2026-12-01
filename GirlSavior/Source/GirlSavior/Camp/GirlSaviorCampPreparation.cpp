@@ -34,25 +34,28 @@ bool FGirlSaviorCampPreparation::SelectMission(FName RequestedMissionId, const U
     return true;
 }
 
-// A picked card removes itself. Removing one card preserves the order of the others.
 EGirlSaviorCampSelectionChange FGirlSaviorCampPreparation::ToggleAbility(
     const UGirlSaviorCampDefinition& Catalog, FName AbilityId)
 {
-    if (AbilityIds.RemoveSingle(AbilityId) != 0)
-    {
-        return EGirlSaviorCampSelectionChange::Removed;
-    }
-    if (!Catalog.FindOffer(AbilityId).Ability)
+    if (AbilityId.IsNone())
     {
         return EGirlSaviorCampSelectionChange::Unavailable;
     }
-    if (AbilityIds.Num() == SlotCount)
+    const int32 SelectedSlot = AbilityIds.IndexOfByKey(AbilityId);
+    if (SelectedSlot != INDEX_NONE)
     {
-        return EGirlSaviorCampSelectionChange::Full;
+        TryAssignSupportSlot(Catalog, SelectedSlot, NAME_None);
+        return EGirlSaviorCampSelectionChange::Removed;
     }
-
-    AbilityIds.Add(AbilityId);
-    return EGirlSaviorCampSelectionChange::Selected;
+    for (int32 SlotIndex = 0; SlotIndex < SlotCount; ++SlotIndex)
+    {
+        if (!AbilityIds.IsValidIndex(SlotIndex) || AbilityIds[SlotIndex].IsNone())
+        {
+            return TryAssignSupportSlot(Catalog, SlotIndex, AbilityId)
+                ? EGirlSaviorCampSelectionChange::Selected : EGirlSaviorCampSelectionChange::Unavailable;
+        }
+    }
+    return Catalog.FindOffer(AbilityId).Ability ? EGirlSaviorCampSelectionChange::Full : EGirlSaviorCampSelectionChange::Unavailable;
 }
 
 bool FGirlSaviorCampPreparation::TryAssignSupportSlot(const UGirlSaviorCampDefinition& Catalog,

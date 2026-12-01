@@ -7,18 +7,18 @@ metadata:
 
 # GirlSavior expedition world assembly
 
-Start with the [room connection standard](../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md), [step 11 delivery order](../../../Docs/Technical/DevelopmentRoadmap.md#step-11-modular-rooms-and-expedition-assembly) and [Unreal implementation rules](../../../Docs/Technical/ImplementationRules.md). Use the [level-design skill](../level-design/SKILL.md) for the route, room roles and pacing. Its [extraction rules and graph checks](../level-design/references/girlsavior-expeditions.md#extraction-checks) define what the playable assembly must preserve.
+Start with the [room connection standard](../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md), [room assembly steps 12–14](../../../Docs/Technical/DevelopmentRoadmap.md#expedition-room-assembly) and [Unreal implementation rules](../../../Docs/Technical/ImplementationRules.md). Use the [level-design skill](../level-design/SKILL.md) for the route, room roles and pacing. Its [extraction rules and graph checks](../level-design/references/girlsavior-expeditions.md#extraction-checks) define what the playable assembly must preserve.
 
 ## Choose the room representation
 
 | Work | Starting point |
 | --- | --- |
-| 11A, prove room joins | Hand-place two differently sized graybox rooms in one expedition map. Use their shared grid, floor pivot, centered openings and allowed quarter turns. Test a straight join, a turn, an unused opening sealed by a wall, and a paired opening with one shared gate. |
-| 11B, fixed rescue route | Hand-assemble the approved two-branch layout. Use an authored Level Instance if a room needs in-context editing and reuse of several actors. Keep the route resident during the run. |
-| 11C, bounded procedural assembly | Choose the route, fit and validate the modules, then place them. Use reusable actors for rooms whose geometry and markers fit that representation. Consider `ULevelStreamingDynamic` when the templates need to be authored as separate map packages. Keep both branches and the return route resident in the first experiment. |
+| 12, prove room joins | Hand-place two differently sized graybox rooms in one expedition map. Use their shared grid, floor pivot, centered openings and allowed quarter turns. Test a straight join, a turn, an unused opening sealed by a wall, and a paired opening with one shared gate. |
+| 13, fixed rescue route | Hand-assemble the approved two-branch layout. Use an authored Level Instance if a room needs in-context editing and reuse of several actors. Keep the route resident during the run. |
+| 14, bounded procedural assembly | Choose the route, fit and validate the modules, then place them. Use reusable actors for rooms whose geometry and markers fit that representation. Consider `ULevelStreamingDynamic` when the templates need to be authored as separate map packages. Keep both branches and the return route resident in the first experiment. |
 | Decorative static geometry | Consider a Packed Level Actor for visual mesh assemblies. Use ordinary gameplay actors for doors, markers, triggers, spawners, rescue objectives and extraction points. Verify collision after packing. |
 
-Keep the existing Camp travel and expedition session handoff for 11A–11C. The expedition map owns the run and the room layout, any room loading happens inside that world. World Partition, Data Layers and HLOD become relevant when a larger map has a measured need for spatial loading, content sets or distant rendering. Door state, objective completion and exit availability belong to expedition gameplay.
+Keep the existing Camp travel and expedition session handoff for steps 12–14. The expedition map owns the run and the room layout, any room loading happens inside that world. World Partition, Data Layers and HLOD become relevant when a larger map has a measured need for spatial loading, content sets or distant rendering. Door state, objective completion and exit availability belong to expedition gameplay.
 
 ## Admission and doors
 
@@ -29,7 +29,7 @@ Keep the existing Camp travel and expedition session handoff for 11A–11C. The 
 
 ## Reproduce and resume
 
-For a generated route, record the seed, resolved room instance and template IDs, transforms, paired opening IDs and content variants. In step 13, rebuild that exact layout, then restore the checkpoint entry marker, doors, objective and other saved gameplay state before releasing the player. Apply the same admission checks after restore. Compare a short and a long assembly, and exercise a missing room package, a mismatched join and a blocked retreat in a test build. [Step 13 and checkpoint acceptance](../../../Docs/Technical/DevelopmentRoadmap.md#c-progress-between-expeditions) · [Room connection playtest](../../../Docs/OpenItems/GS-035-ExpeditionRoomConnections.md)
+For a generated route, record the seed, resolved room instance and template IDs, transforms, paired opening IDs and content variants. In step 17, rebuild that exact layout, then restore the checkpoint entry marker, doors, objective and other saved gameplay state before releasing the player. Apply the same admission checks after restore. Compare a short and a long assembly, and exercise a missing room package, a mismatched join and a blocked retreat in a test build. [Step 17 and checkpoint acceptance](../../../Docs/Technical/DevelopmentRoadmap.md#c-progress-between-expeditions) · [Room connection playtest](../../../Docs/OpenItems/GS-035-ExpeditionRoomConnections.md)
 
 ## Engine references
 

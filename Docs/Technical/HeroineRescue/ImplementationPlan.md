@@ -18,10 +18,10 @@ Use `stage-orchestrator` for the whole roadmap step and `test-driven-development
 | Storage | Campaign schema v3 saves heroine ownership. Add an objective receipt for the exact run in the same verified write. Keep the existing terminal receipt, loss policy, pending result and Camp travel. |
 | Presentation | The current route supplies objective text and percent. Add the zone outline, explicit charge bar and seconds, pending-verification feedback, and named rescue result using the current HUD and Camp modal. |
 | Rewards | Use the existing bag, feed, cache and settlement for the design’s rescue awards. The amounts in the material and Camp design are starting playtest values. |
-| Steps 7 and 13 | Step 7 authors reinforcement profiles, admission and combat pressure. Step 13 persists and restores the active expedition. Test Step 6 with the current placed-enemy route. |
+| Steps 7 and 17 | Step 7 authors reinforcement profiles, admission and combat pressure. Step 17 persists and restores the active expedition. Test Step 6 with the current placed-enemy route. |
 | Later content | The contract supports a different heroine ID and authored room chain. Deliver Liora’s route here. The roadmap schedules the other two routes after the first rescue and relationship line, and the design orders availability Liora → Ida → Saira. |
 
-[Rescue design](../../GameDesign/Mechanics/Expeditions/HeroineRescue.md) · [Expedition types](../../GameDesign/Mechanics/Expeditions/Expeditions.md) · [Current architecture](../Architecture.md) · [Step 7](../ExpeditionCombat/ImplementationPlan.md) · [Step 13](../SaveSystem/GameplayIntegration.md#expedition-checkpoint-capture-in-step-13)
+[Rescue design](../../GameDesign/Mechanics/Expeditions/HeroineRescue.md) · [Expedition types](../../GameDesign/Mechanics/Expeditions/Expeditions.md) · [Current architecture](../Architecture.md) · [Step 7](../ExpeditionCombat/ImplementationPlan.md) · [Step 17](../SaveSystem/GameplayIntegration.md#expedition-checkpoint-capture-in-step-17)
 
 ## Delivery order
 

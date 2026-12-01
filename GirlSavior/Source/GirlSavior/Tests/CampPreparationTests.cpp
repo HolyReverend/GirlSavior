@@ -48,9 +48,12 @@ bool FGirlSaviorCampDraftTest::RunTest(const FString& Parameters)
         Draft.ToggleAbility(*Catalog, Barrier) == EGirlSaviorCampSelectionChange::Full);
     TestTrue(TEXT("Reselecting a picked card removes it"),
         Draft.ToggleAbility(*Catalog, Rate) == EGirlSaviorCampSelectionChange::Removed);
-    Draft.ToggleAbility(*Catalog, Barrier);
-    TestEqual(TEXT("Remaining card stays first"), Draft.GetAbilityIds()[0], Slow);
-    TestEqual(TEXT("Replacement is appended"), Draft.GetAbilityIds()[1], Barrier);
+    TestTrue(TEXT("Removing slot one preserves the occupied second slot"),
+        Draft.GetAbilityIds().Num() == 2 && Draft.GetAbilityIds()[0].IsNone() && Draft.GetAbilityIds()[1] == Slow);
+    TestTrue(TEXT("Toggling a new card fills the first vacant slot"),
+        Draft.ToggleAbility(*Catalog, Barrier) == EGirlSaviorCampSelectionChange::Selected);
+    TestEqual(TEXT("Replacement occupies the first slot"), Draft.GetAbilityIds()[0], Barrier);
+    TestEqual(TEXT("Second slot keeps its original card"), Draft.GetAbilityIds()[1], Slow);
     TestTrue(TEXT("Replacement creates a valid pair"), Draft.ResolveForLaunch(*Catalog, First, Second, Error));
     Draft.ToggleAbility(*Catalog, Slow);
     Draft.ToggleAbility(*Catalog, Rate);
@@ -62,6 +65,15 @@ bool FGirlSaviorCampDraftTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Sparse selection launches"), Draft.ResolveForLaunch(*Catalog, First, Second, Error));
     TestTrue(TEXT("The first slot stays empty"), First.Heroine == nullptr);
     TestTrue(TEXT("The second slot has the selected heroine"), Second.Heroine != nullptr);
+    TestTrue(TEXT("An empty ID cannot toggle a sparse slot"),
+        Draft.ToggleAbility(*Catalog, NAME_None) == EGirlSaviorCampSelectionChange::Unavailable);
+    TestTrue(TEXT("An unavailable card cannot fill a sparse slot"),
+        Draft.ToggleAbility(*Catalog, TEXT("Unavailable")) == EGirlSaviorCampSelectionChange::Unavailable);
+    TestTrue(TEXT("A toggle fills slot one after assigning slot two explicitly"),
+        Draft.ToggleAbility(*Catalog, Slow) == EGirlSaviorCampSelectionChange::Selected
+        && Draft.GetAbilityIds().Num() == 2 && Draft.GetAbilityIds()[0] == Slow && Draft.GetAbilityIds()[1] == Rate);
+    TestTrue(TEXT("Explicit removal preserves the other toggle assignment"), Draft.TryAssignSupportSlot(*Catalog, 0, NAME_None)
+        && Draft.GetAbilityIds().Num() == 2 && Draft.GetAbilityIds()[0].IsNone() && Draft.GetAbilityIds()[1] == Rate);
     TestTrue(TEXT("Removing the second slot clears the selection"), Draft.TryAssignSupportSlot(*Catalog, 1, NAME_None));
     TestTrue(TEXT("No occupied slots remain"), Draft.GetAbilityIds().IsEmpty());
 

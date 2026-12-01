@@ -6,7 +6,7 @@ The campaign holds one committed snapshot. A snapshot contains permanent Camp pr
 
 | Lifetime | Owner | Responsibility |
 | --- | --- | --- |
-| Application and local user | `UGirlSaviorGameUserSettings : UGameUserSettings` in step 20 | Confirmed graphics, audio, input and reading preferences, shared across campaigns. |
+| Application and local user | `UGirlSaviorGameUserSettings : UGameUserSettings` in step 24 | Confirmed graphics, audio, input and reading preferences, shared across campaigns. |
 | One GameInstance, across `OpenLevel` | New `UGirlSaviorCampaignSaveSubsystem` | Loaded committed snapshot, read-only views, candidate transaction, generation, load status, storage namespace and the durable result receipts. |
 | One GameInstance, across `OpenLevel` | Existing `UGirlSaviorExpeditionSessionSubsystem` | Trusted launch snapshot, pending destination and token, active run ID, travel attempts and recovery phase. Keeps the existing session-only remembered support pair until step 5 changes support. Rebuilds transient handoffs after restart from saved IDs. |
 | One GameInstance | Existing `UGirlSaviorWeaponProfileSubsystem` | Typed facade for inventory, slot confirmation, loadout validation and extraction. Read the campaign snapshot on demand. |
@@ -35,6 +35,8 @@ flowchart LR
 
 Schema v4 stores the rescued heroine IDs and the verified rescue objective receipts. An evacuation commits both the heroine and the receipt for the active run in one bank write. A pending evacuation can be verified by readback during terminal settlement. The saved terminal result uses the exact receipt for its run. Migration from v1 or v2 starts with an empty rescued set. Existing v3 ownership and terminal reports survive without generating new objective receipts or awards. [Rescue persistence and migration](../HeroineRescue/PersistenceAndLoot.md)
 
+Schema v5 retains recent full expedition reports and keeps compact durable intent for older ordinary settlements. The current reader accepts schemas 1 through 5. The first verified write after opening a previous schema publishes the new layout. [Retention and retry rules](Storage.md#expedition-history-retention)
+
 | Block | Saved values | Stage |
 | --- | --- | --- |
 | Resume | `ResumeDestination` enum `Camp`, `Expedition`, `Story`. The destination selects a restore path. Camp shows a pending result first. | Step 2 uses `Camp`. Later stages enable the other values. |
@@ -43,8 +45,8 @@ Schema v4 stores the rescued heroine IDs and the verified rescue objective recei
 | Receipts | Typed operation kind and stable occurrence ID, with the canonical request fields needed to detect conflicts and an immutable applied outcome. Begin with extracted-weapon and test/settlement data. Retain durable keys after UI dismissal. | Step 2 and extension by domain. |
 | Permanent progression | Hero XP total within the design cap, purchased hero/weapon/support ranks, rescued heroine IDs, construction levels, permanent region and route flags when they have independent state. Derive levels, stats and access conditions where existing rules can compute them. | Steps 6, 12, 15–16 and 19 |
 | Last expedition result | Optional summary plus pending display state, keyed to the committed run. Store historical totals, awarded/lost entries, cause of death, levels before/after, source XP and unlocks so reopening the report shows what happened at commit. | Step 4, extend with each mechanic. |
-| Expedition | Optional `FGirlSaviorExpeditionCheckpoint` with the original `RunId`, mission, route, marker and coordinated snapshot. Use an explicit presence flag with the struct for reflected storage. | Step 13 |
-| Story | Optional `FGirlSaviorStoryCheckpoint` with scene, line and typed draft choices. Persist read line IDs, completed outcomes, heroine relationships and request state under Camp progress. Use scoped line IDs in each scene. | Steps 17–19 |
+| Expedition | Optional `FGirlSaviorExpeditionCheckpoint` with the original `RunId`, mission, route, marker and coordinated snapshot. Use an explicit presence flag with the struct for reflected storage. | Step 17 |
+| Story | Optional `FGirlSaviorStoryCheckpoint` with scene, line and typed draft choices. Persist read line IDs, completed outcomes, heroine relationships and request state under Camp progress. Use scoped line IDs in each scene. | Steps 21–23 |
 
 Store enums, counts, IDs, value structs, transforms where required and bounded remaining durations. Keep live actor and UObject references, widgets, timer handles, delegates, cached stats, camera transitions and draft Camp UI out of the payload. Persistent fields require reflection in every nested struct. Unreal's standard SaveGame serialization includes non-transient reflected fields. [Epic SaveGame API](https://dev.epicgames.com/documentation/en-us/unreal-engine/saving-and-loading-your-game-in-unreal-engine)
 
@@ -56,7 +58,7 @@ Store enums, counts, IDs, value structs, transforms where required and bounded r
 | `ConfirmCampaignRecovery` | Accept a specific recovery offer, re-check its source and generation, and publish the recovered campaign or import the recovered legacy profile. |
 | `GetCommittedCampaignState` | Provide a const view or value copy to ready C++ callers. UI receives read-only projections and localized status. |
 | `TryCommitWeaponLoadout` | Accept the proposed ordered slots and the expected campaign ID. Validate and commit only the slot block. Called via the existing weapons facade. |
-| `TryCommitExpeditionSettlement` | Accept the campaign ID, a typed receipt with the final reward values, and the set of resource IDs approved by the caller's catalog. Match a saved receipt by run ID, compare reward maps by key and quantity, and commit warehouse credits, the optional weapon and the receipt in one candidate. Step 2 uses this for live weapon grants and isolated resource tests. |
+| `TryCommitLegacyExpeditionCredits` | Accept the campaign ID, a credit-only receipt and the resource IDs approved by the caller's catalog. Match a historical receipt by run ID and compare reward maps by key and quantity. This compatibility path supports existing receipt replay and isolated fixtures. Managed expedition returns use `TryCommitExpeditionResult` and a full verified report. |
 
 Keep candidate mutations and the common commit routine private. Expose presentation and button actions through existing controllers or their Blueprint-facing APIs. A widget cannot set a field in the campaign or trigger a general-purpose save.
 
@@ -72,6 +74,6 @@ For a new persistent mechanic, define a small typed record in its owning domain,
 
 ## User settings
 
-In step 20 add `UGirlSaviorGameUserSettings`, register `GameUserSettingsClassName=/Script/GirlSavior.GirlSaviorGameUserSettings` under `[/Script/Engine.Engine]` and obtain the engine-owned instance via `UGameUserSettings::GetGameUserSettings()`. Use the built-in window mode, resolution and framerate limit and typed `UPROPERTY(Config)` fields for master/music/SFX volumes, reading speed including instant text, auto-read delay and the reduced-motion option if enabled. Store the confirmed key overrides by stable mapping ID and slot. At startup, apply those overrides through the Enhanced Input local-player path once its mapping contexts are registered. Choose one disk owner for bindings. With this settings record as the owner, do not also persist the Enhanced Input runtime profile.
+In step 24 add `UGirlSaviorGameUserSettings`, register `GameUserSettingsClassName=/Script/GirlSavior.GirlSaviorGameUserSettings` under `[/Script/Engine.Engine]` and obtain the engine-owned instance via `UGameUserSettings::GetGameUserSettings()`. Use the built-in window mode, resolution and framerate limit and typed `UPROPERTY(Config)` fields for master/music/SFX volumes, reading speed including instant text, auto-read delay and the reduced-motion option if enabled. Store the confirmed key overrides by stable mapping ID and slot. At startup, apply those overrides through the Enhanced Input local-player path once its mapping contexts are registered. Choose one disk owner for bindings. With this settings record as the owner, do not also persist the Enhanced Input runtime profile.
 
 Sound and reading changes save immediately. Binding changes use a draft, validate conflicting bindings and preserve the escape/back action before applying the confirmed values. For video preview call `ApplyResolutionSettings` without calling `ApplySettings`, which saves. Use a 15-second real-time confirmation so pause cannot freeze the timer. On confirmation use `ConfirmVideoMode` and save. On cancel or timeout restore the previous confirmed display state via `RevertVideoMode` and apply it without saving the preview. Skip writes of other preferences while a resolution preview is active or save only after reverting or confirming that preview. Load and validate settings independently. Campaign commits, New Game and recovery leave settings untouched. [Settings behavior](../../GameDesign/Mechanics/Interface/GameMenus.md#настройки)

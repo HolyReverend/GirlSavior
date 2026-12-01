@@ -6,7 +6,6 @@
 
 class IGirlSaviorCampaignSlotStorage;
 class UDataTable;
-class UGirlSaviorCampDefinition;
 struct FGirlSaviorCampaignState;
 struct FGirlSaviorCampaignStorageState;
 struct FGirlSaviorExpeditionReceipt;
@@ -65,7 +64,7 @@ public:
     virtual ~UGirlSaviorCampaignSaveSubsystem() override;
     virtual void Deinitialize() override;
 
-    EGirlSaviorCampaignLoadStatus EnsureCampaignLoaded(const UGirlSaviorCampDefinition& Camp, FText& OutError);
+    EGirlSaviorCampaignLoadStatus EnsureCampaignLoaded(const UDataTable* WeaponTable, FText& OutError);
     EGirlSaviorCampaignLoadStatus EnsureCampaignLoaded(const UDataTable& WeaponTable, FText& OutError);
     // The offer is rechecked against storage before it can be applied.
     bool ConfirmCampaignRecovery(const UDataTable& WeaponTable, const FGirlSaviorCampaignRecoveryOffer& Offer,
@@ -89,10 +88,10 @@ public:
 
     EGirlSaviorCampaignCommitResult TryCommitWeaponLoadout(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
         const FGirlSaviorWeaponLoadout& Draft, FText& OutError);
-    EGirlSaviorCampaignCommitResult TryCommitExtractedWeapon(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
+    EGirlSaviorCampaignCommitResult TryCommitLegacyExtractedWeapon(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
         FGuid RunId, FName MissionId, FName WeaponId, FText& OutError);
     // Settlement contains the final credits after the expedition has applied its reward and loss rules.
-    EGirlSaviorCampaignCommitResult TryCommitExpeditionSettlement(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
+    EGirlSaviorCampaignCommitResult TryCommitLegacyExpeditionCredits(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
         const FGirlSaviorExpeditionReceipt& Settlement, const TSet<FName>& KnownResourceIds, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitExpeditionResult(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
         const FGirlSaviorExpeditionSettlementRequest& Request, const TSet<FName>& KnownResourceIds, FText& OutError);

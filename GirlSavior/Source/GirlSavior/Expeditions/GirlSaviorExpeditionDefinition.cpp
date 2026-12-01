@@ -7,8 +7,15 @@
 #include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
 #include "Misc/PackageName.h"
 #include "Support/GirlSaviorSupportValidation.h"
+#include "Weapons/GirlSaviorWeaponDefinition.h"
 
 #if WITH_EDITOR
+#include "Characters/GirlSaviorCharacter.h"
+#include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Engine/Level.h"
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/WorldSettings.h"
 #include "Misc/DataValidation.h"
 #endif
 
@@ -118,7 +125,7 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     {
         return Reject(TEXT("Mode"), LOCTEXT("InvalidMode", "Choose a supported authored mission mode."));
     }
-    if (bWeaponSearch ? (RewardWeaponId.IsNone() || RewardWeaponId == FName(TEXT("Pistol"))) : !RewardWeaponId.IsNone())
+    if (bWeaponSearch ? (RewardWeaponId.IsNone() || RewardWeaponId == GirlSavior::Weapons::GetStarterWeaponId()) : !RewardWeaponId.IsNone())
     {
         return Reject(TEXT("RewardWeaponId"), LOCTEXT("InvalidReward", "Assign a weapon reward for a weapon search only."));
     }
@@ -224,6 +231,31 @@ EDataValidationResult UGirlSaviorExpeditionDefinition::IsDataValid(FDataValidati
     if (!ValidateDefinition(Error))
     {
         Context.AddError(Error);
+        return EDataValidationResult::Invalid;
+    }
+    const UWorld* World = DestinationMap.LoadSynchronous();
+    const auto* Settings = World ? World->GetWorldSettings(/*bCheckStreamingPersistent=*/false, /*bChecked=*/false) : nullptr;
+    const auto* ModeDefaults = Settings && Settings->DefaultGameMode ? GetDefault<AGameModeBase>(Settings->DefaultGameMode) : nullptr;
+    const AGirlSaviorCombatEncounter* Receiver = nullptr;
+    int32 ReceiverCount = 0;
+    if (World && World->PersistentLevel)
+    {
+        for (const AActor* Actor : World->PersistentLevel->Actors)
+        {
+            if (const auto* Encounter = Cast<AGirlSaviorCombatEncounter>(Actor))
+            {
+                Receiver = Encounter;
+                ++ReceiverCount;
+            }
+        }
+    }
+    if (ReceiverCount != 1 || !IsValid(Receiver->ExpeditionRoute) || Receiver->ExpeditionRoute->GetWorld() != World
+        || Receiver->ExpeditionRoute->MissionId != MissionId || !ModeDefaults
+        || !ModeDefaults->DefaultPawnClass || !ModeDefaults->DefaultPawnClass->IsChildOf(AGirlSaviorCharacter::StaticClass()))
+    {
+        Context.AddError(FText::Format(LOCTEXT("MissingMissionReceiver",
+            "{0}: {1} must spawn a GirlSavior character and contain one encounter bound to this mission's route."),
+            FText::FromName(MissionId), FText::FromString(DestinationMap.ToString())));
         return EDataValidationResult::Invalid;
     }
     return EDataValidationResult::Valid;

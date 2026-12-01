@@ -16,6 +16,7 @@
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorRescuePortal.h"
+#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
@@ -144,6 +145,7 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
             Profile->CountingMode = EGirlSaviorCombatLootCountingMode::TotalKills;
             Profile->TotalKillsPerAward = 2;
             Definition->CombatLootProfile = Profile;
+            Definition->RescueObjectiveAwards = {{FixtureMaterialId, 2}};
 
             Cache = World->SpawnActor<AGirlSaviorLootCache>(FVector(1060, 0, 0), FRotator::ZeroRotator);
             Cache->CacheId = Cache->SourceId = TEXT("Fixture.GoalCache");
@@ -229,6 +231,8 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
             LootInit.RunId = Encounter->CampRunId;
             LootInit.MissionId = Spec.MissionId;
             LootInit.CombatLootProfile = Spec.CombatLootProfile;
+            LootInit.RescueObjectiveId = Spec.RescuedHeroineId;
+            LootInit.RescueObjectiveAwards = Spec.RescueObjectiveAwards;
             LootInit.RoomIds = {Approach->RoomId, Arena->RoomId, FinalRoom->RoomId};
             Route->PopulateLootSources(LootInit);
             if (!TestTrue(TEXT("The route initializes its goal-gated cache"),
@@ -238,6 +242,8 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
                 return;
             }
             Route->BindLoot(*Encounter->ExpeditionLoot);
+            TestFalse(TEXT("Bound goal cache also rejects a direct loot command before rescue"),
+                Encounter->ExpeditionLoot->TryOpenCache(Cache->CacheId, Error));
             Encounter->Tick(1.f);
             TestTrue(TEXT("Entering the transformed box alone leaves activation pending"),
                 Route->GetRescuePhase() == EGirlSaviorRescuePhase::AwaitingActivation);
@@ -325,8 +331,13 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
             // Model a later engine frame without ticking unrelated worlds or affecting other tests.
             TGuardValue<uint64> NextFrame(GFrameCounter, GFrameCounter + 1);
             TestTrue(TEXT("A live hero can commit on a later frame after leaving the zone"), Route->IsRescueCommitReady(*Hero));
-            // Apply the encounter's verified result at the route boundary. This fixture does not open a campaign.
-            Route->CompleteRescue();
+            FGirlSaviorRescueObjectiveReceipt Verified;
+            Verified.RunId = Encounter->CampRunId;
+            Verified.MissionId = Spec.MissionId;
+            Verified.HeroineId = Spec.RescuedHeroineId;
+            Verified.Awards = Spec.RescueObjectiveAwards;
+            TestTrue(TEXT("Deliver the verified receipt through the encounter"),
+                Encounter->ApplyVerifiedRescueReceipt(Verified, Error));
             TestTrue(TEXT("Verified completion enters Evacuated"), Route->GetRescuePhase() == EGirlSaviorRescuePhase::Evacuated);
             TestTrue(TEXT("Verified completion opens the door"), Gate->IsOpen());
             TestFalse(TEXT("Evacuation does not stage an exit"), Route->TakeReadyExtractionRequest(*Hero, ExitKind));

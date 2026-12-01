@@ -79,7 +79,7 @@ void GrantAllCampHeroines(const TArray<FString>& Args, UWorld* World, FOutputDev
 	}
 
 	FText Error;
-	if (Campaign->EnsureCampaignLoaded(*Camp, Error) != EGirlSaviorCampaignLoadStatus::Ready)
+	if (Campaign->EnsureCampaignLoaded(Camp->WeaponTable.Get(), Error) != EGirlSaviorCampaignLoadStatus::Ready)
 	{
 		Output.Logf(TEXT("sv_giveallheroines: %s"), *Error.ToString());
 		return;

@@ -139,6 +139,7 @@ protected:
 private:
     friend class FGirlSaviorWeaponFeedbackTest;
     friend class FGirlSaviorHeroHurtPoseTest;
+    friend class FGirlSaviorChargerPresenterDetachTest;
 
     struct FContactCue
     {

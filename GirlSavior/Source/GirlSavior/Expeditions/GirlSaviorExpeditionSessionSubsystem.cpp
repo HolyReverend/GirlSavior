@@ -25,6 +25,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorExpeditionSession, Log, All);
 namespace GirlSavior::ExpeditionTravel
 {
 constexpr const TCHAR* RunOption = TEXT("CampRunId");
+constexpr float LoadedWorldAcknowledgementSeconds = 15.f;
 
 // Compare full asset packages after removing only Unreal's play-world prefix.
 FString MapPackage(const UWorld& World)
@@ -423,6 +424,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
 
     LastConfirmedAbilityIds = Launch.AbilityIds;
     LastSupportCampaignId = LaunchCampaignId;
+    CancelLoadedWorldAcknowledgement();
     Phase = EPhase::InExpedition;
     OriginWorld.Reset();
     UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Launch committed RunId=%s Map=%s"),
@@ -434,65 +436,6 @@ bool UGirlSaviorExpeditionSessionSubsystem::IsExpeditionActive(const UWorld& Wor
 {
     return Phase == EPhase::InExpedition && ExpeditionWorld.Get() == &World && OwnsWorld(World)
         && RunId.IsValid() && Launch.RunId == RunId;
-}
-
-EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommitExtractedWeapon(
-    UWorld& World, FGuid RunId, FName WeaponId, FText& OutError)
-{
-    if (WeaponId.IsNone())
-    {
-        OutError = LOCTEXT("ExtractionRejected", "Не удалось подтвердить награду вылазки.");
-        return EGirlSaviorCampaignCommitResult::Rejected;
-    }
-    return TryCommitWeaponSearchResult(World, RunId, EGirlSaviorExpeditionOutcome::Extracted, WeaponId, {}, OutError);
-}
-
-EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommitWeaponSearchResult(
-    UWorld& World, FGuid RunId, EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId,
-    const TMap<FName, int32>& ResourceCredits, FText& OutError)
-{
-    using FResult = EGirlSaviorCampaignCommitResult;
-    const bool bDefeated = Outcome == EGirlSaviorExpeditionOutcome::Defeated;
-    if (!IsExpeditionActive(World, RunId) || Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::WeaponSearch
-        || !IsValid(Launch.WeaponTable) || (Outcome != EGirlSaviorExpeditionOutcome::Extracted && !bDefeated)
-        || (!ExtractedWeaponId.IsNone() && (bDefeated || Launch.bReplayForResources
-            || ExtractedWeaponId != Launch.MissionSpec.RewardWeaponId)))
-    {
-        OutError = LOCTEXT("SettlementRejected", "Не удалось подтвердить итог вылазки.");
-        return FResult::Rejected;
-    }
-    auto* Profile = GetWeaponProfile();
-    if (!Profile)
-    {
-        OutError = LOCTEXT("ProfileUnavailable", "Профиль оружия недоступен.");
-        if (bTerminalWriteBlocksReturn)
-        {
-            return FResult::Uncertain;
-        }
-        bTerminalWriteBlocksReturn = bDefeated;
-        return FResult::Rejected;
-    }
-    FGirlSaviorExpeditionReceipt Receipt;
-    Receipt.RunId = RunId;
-    Receipt.MissionId = Launch.MissionId;
-    Receipt.Outcome = Outcome;
-    Receipt.ExtractedWeaponId = ExtractedWeaponId;
-    Receipt.ResourceCredits = ResourceCredits;
-    TSet<FName> KnownResourceIds;
-    if (!ResourceCredits.IsEmpty() && Launch.MissionSpec.CombatLootProfile && Launch.MissionSpec.CombatLootProfile->MaterialTable)
-    {
-        for (const FName Id : Launch.MissionSpec.CombatLootProfile->MaterialTable->GetRowNames())
-        {
-            KnownResourceIds.Add(Id);
-        }
-    }
-    const FResult Result = Profile->TryCommitExpeditionSettlement(*Launch.WeaponTable, LaunchCampaignId, Receipt,
-        KnownResourceIds, OutError);
-    const bool bCommitted = Result == FResult::Applied || Result == FResult::AlreadyApplied;
-    bVerifiedExpeditionResult |= bCommitted;
-    const bool bWriteUncertain = Result == FResult::Uncertain || (!bCommitted && Profile->HasUncertainWrite());
-    bTerminalWriteBlocksReturn = bWriteUncertain || (bDefeated && !bCommitted);
-    return bWriteUncertain ? FResult::Uncertain : Result;
 }
 
 bool UGirlSaviorExpeditionSessionSubsystem::TryDescribeActiveRescue(const UWorld& World, FGuid RunId,
@@ -516,7 +459,7 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
     using FResult = EGirlSaviorCampaignCommitResult;
     OutReceipt = {};
     FGirlSaviorRescueObjectiveReceipt Expected;
-    if (bTerminalWriteBlocksReturn || bVerifiedExpeditionResult || !TryDescribeActiveRescue(World, RunId, Expected)
+    if (bTerminalWriteBlocksReturn || GetVerifiedExpeditionReceipt(World, RunId) || !TryDescribeActiveRescue(World, RunId, Expected)
         || HeroineId.IsNone() || HeroineId != Expected.HeroineId)
     {
         OutError = LOCTEXT("InvalidRescueSave", "Не удалось подтвердить спасение героини.");
@@ -600,7 +543,6 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
     const FResult Result = Campaign->TryCommitExpeditionResult(*Launch.WeaponTable, LaunchCampaignId,
         Request, KnownResourceIds, OutError);
     const bool bCommitted = Result == FResult::Applied || Result == FResult::AlreadyApplied;
-    bVerifiedExpeditionResult |= bCommitted;
     const bool bUncertain = Result == FResult::Uncertain || (!bCommitted && Campaign->HasUncertainWrite());
     bTerminalWriteBlocksReturn = bUncertain || (!bCommitted
         && (Request.Ending == EGirlSaviorExpeditionEnding::Defeated || Result == FResult::Rejected));
@@ -612,9 +554,10 @@ const FGirlSaviorExpeditionReceipt* UGirlSaviorExpeditionSessionSubsystem::GetVe
 {
     const auto* Profile = GetWeaponProfile();
     const auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
-    const auto* Receipt = Campaign && IsExpeditionActive(World, RunId) && bVerifiedExpeditionResult
+    const auto* Receipt = Campaign && Campaign->GetCampaignId() == LaunchCampaignId && IsExpeditionActive(World, RunId)
         ? Campaign->GetPendingExpeditionResult() : nullptr;
-    return Receipt && Receipt->RunId == RunId ? Receipt : nullptr;
+    return Receipt && Receipt->bHasFullReport && Receipt->RunId == RunId && Receipt->MissionId == Launch.MissionId
+        ? Receipt : nullptr;
 }
 
 // Recovery is available only to a world that received this session's trusted launch.
@@ -627,6 +570,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::EnterRecovery(UWorld& World, FGuid R
         return false;
     }
 
+    CancelLoadedWorldAcknowledgement();
     Phase = EPhase::Recovery;
     OriginWorld.Reset();
     UE_LOG(LogGirlSaviorExpeditionSession, Warning, TEXT("Expedition recovery RunId=%s Map=%s Details=%s"),
@@ -639,7 +583,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::CanReturn(const UWorld& World) const
 {
     return !bTerminalWriteBlocksReturn && (Phase == EPhase::InExpedition || Phase == EPhase::Recovery)
         && (Phase == EPhase::Recovery || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
-            || bVerifiedExpeditionResult)
+            || GetVerifiedExpeditionReceipt(World, Launch.RunId))
         && ExpeditionWorld.Get() == &World && OwnsWorld(World);
 }
 
@@ -724,6 +668,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::Dispatch(UWorld& World, const TSoftO
 // Discard travel ownership and references without changing the last committed pair.
 void UGirlSaviorExpeditionSessionSubsystem::ClearRun()
 {
+    CancelLoadedWorldAcknowledgement();
+    bReturningFromMissingReceiver = false;
     if (TravelFailureTicker.IsValid())
     {
         FTSTicker::RemoveTicker(TravelFailureTicker);
@@ -737,11 +683,11 @@ void UGirlSaviorExpeditionSessionSubsystem::ClearRun()
     ExpeditionWorld.Reset();
     bTravelFailed = false;
     bTerminalWriteBlocksReturn = false;
-    bVerifiedExpeditionResult = false;
 }
 
 void UGirlSaviorExpeditionSessionSubsystem::RestorePhaseAfterFailedReturn()
 {
+    CancelLoadedWorldAcknowledgement();
     Phase = PhaseBeforeReturn;
     PhaseBeforeReturn = EPhase::Idle;
     OriginWorld.Reset();
@@ -758,6 +704,7 @@ void UGirlSaviorExpeditionSessionSubsystem::HandleTravelFailure(UWorld* World, E
     }
 
     bTravelFailed = true;
+    CancelLoadedWorldAcknowledgement();
     UE_LOG(LogGirlSaviorExpeditionSession, Warning, TEXT("Engine travel failure RunId=%s Map=%s Type=%s Details=%s"),
         *Launch.RunId.ToString(), *GirlSavior::ExpeditionTravel::MapPackage(*World),
         ETravelFailure::ToString(Failure), *Error);
@@ -793,7 +740,7 @@ void UGirlSaviorExpeditionSessionSubsystem::ResolveTravelFailure(TWeakObjectPtr<
     }
 
     const bool bFailedLaunch = FailedPhase == EPhase::LaunchPending;
-    if (bFailedLaunch)
+    if (bFailedLaunch || bReturningFromMissingReceiver)
     {
         ClearRun();
     }
@@ -807,19 +754,88 @@ void UGirlSaviorExpeditionSessionSubsystem::ResolveTravelFailure(TWeakObjectPtr<
     OnTravelRequestFailed.Broadcast(*World, Message);
 }
 
-// Ignore notifications from other PIE sessions. Allow the expected new world to finish its handshake.
+void UGirlSaviorExpeditionSessionSubsystem::CancelLoadedWorldAcknowledgement()
+{
+    if (AcknowledgementTicker.IsValid())
+    {
+        FTSTicker::RemoveTicker(AcknowledgementTicker);
+        AcknowledgementTicker.Reset();
+    }
+    AwaitingAcknowledgementWorld.Reset();
+}
+
+void UGirlSaviorExpeditionSessionSubsystem::AwaitLoadedWorldAcknowledgement(UWorld& World)
+{
+    if (AwaitingAcknowledgementWorld.Get() == &World)
+    {
+        return;
+    }
+    CancelLoadedWorldAcknowledgement();
+    AwaitingAcknowledgementWorld = &World;
+    // The core ticker continues while gameplay time is paused.
+    AcknowledgementTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
+        [this, ExpectedWorld = AwaitingAcknowledgementWorld, RunId = Launch.RunId, ExpectedPhase = Phase](float)
+        {
+            if (AwaitingAcknowledgementWorld == ExpectedWorld && Launch.RunId == RunId && Phase == ExpectedPhase)
+            {
+                AcknowledgementTicker.Reset();
+                ExpireLoadedWorldAcknowledgement(ExpectedWorld, RunId, ExpectedPhase);
+            }
+            return false;
+        }), GirlSavior::ExpeditionTravel::LoadedWorldAcknowledgementSeconds);
+}
+
+void UGirlSaviorExpeditionSessionSubsystem::ExpireLoadedWorldAcknowledgement(
+    TWeakObjectPtr<UWorld> ExpectedWorld, FGuid ExpectedRunId, EPhase ExpectedPhase)
+{
+    if (ExpectedWorld != AwaitingAcknowledgementWorld || Launch.RunId != ExpectedRunId || Phase != ExpectedPhase || bTravelFailed)
+    {
+        return;
+    }
+    CancelLoadedWorldAcknowledgement();
+    UWorld* World = ExpectedWorld.Get();
+    const FWorldContext* Context = GetGameInstance()->GetWorldContext();
+    if (!World || World->bIsTearingDown || !OwnsWorld(*World) || (Context && Context->World() != World))
+    {
+        ClearRun();
+        return;
+    }
+    if (Phase == EPhase::ReturnPending)
+    {
+        UE_LOG(LogGirlSaviorExpeditionSession, Warning,
+            TEXT("Camp did not acknowledge return RunId=%s Map=%s. Retiring travel; campaign result remains available."),
+            *ExpectedRunId.ToString(), *GirlSavior::ExpeditionTravel::MapPackage(*World));
+        ClearRun();
+        return;
+    }
+    ExpeditionWorld = World;
+    FText Error;
+    bReturningFromMissingReceiver = true;
+    if (!EnterRecovery(*World, ExpectedRunId, LOCTEXT("MissingReceiver", "Карта не подтвердила запуск вылазки. Возврат в лагерь."))
+        || !RequestReturn(*World, Error))
+    {
+        UE_LOG(LogGirlSaviorExpeditionSession, Warning, TEXT("Could not return from unacknowledged launch RunId=%s Details=%s"),
+            *ExpectedRunId.ToString(), *Error.ToString());
+        ClearRun();
+    }
+}
+
 void UGirlSaviorExpeditionSessionSubsystem::HandlePostLoadMap(UWorld* World)
 {
     using namespace GirlSavior::ExpeditionTravel;
 
-    if (!World || !OwnsWorld(*World) || Phase == EPhase::Idle || OriginWorld.Get() == World
-        || ExpeditionWorld.Get() == World)
+    if (!World || !OwnsWorld(*World) || Phase == EPhase::Idle || OriginWorld.Get() == World)
     {
         return;
     }
 
     if (!bTravelFailed && ((Phase == EPhase::LaunchPending && MatchesMap(*World, Launch.ExpeditionMap))
         || (Phase == EPhase::ReturnPending && MatchesMap(*World, Launch.CampMap))))
+    {
+        AwaitLoadedWorldAcknowledgement(*World);
+        return;
+    }
+    if (ExpeditionWorld.Get() == World)
     {
         return;
     }

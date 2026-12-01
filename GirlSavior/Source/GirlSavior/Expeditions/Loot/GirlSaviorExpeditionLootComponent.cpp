@@ -58,6 +58,14 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
             return false;
         }
     }
+    for (const FName CacheId : Init.RescueGatedCacheIds)
+    {
+        if (Init.RescueObjectiveId.IsNone() || !Init.CacheDefinitions.Contains(CacheId) || Init.WeaponGatedCacheIds.Contains(CacheId))
+        {
+            OutError = LOCTEXT("InvalidRescueCacheGate", "Сундук с условием спасения должен ссылаться на цель этой вылазки.");
+            return false;
+        }
+    }
 
     for (const auto& Entry : Init.CacheDefinitions)
     {
@@ -172,8 +180,15 @@ bool MatchesResolvedAwards(const FValidatedCacheAwards& Definition, const TArray
     });
 }
 
+bool MatchesRescueObjective(const FGirlSaviorRescueObjectiveReceipt& Receipt, FGuid RunId, FName MissionId,
+    FName HeroineId, const TArray<FGirlSaviorMaterialAward>& CanonicalAwards)
+{
+    return !HeroineId.IsNone() && Receipt.RunId == RunId && Receipt.MissionId == MissionId
+        && Receipt.HeroineId == HeroineId && Receipt.Awards == CanonicalAwards;
+}
+
 bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FValidatedCacheAwards>& Caches,
-    const FGirlSaviorRunLootSnapshot& Snapshot)
+    const FGirlSaviorRunLootSnapshot& Snapshot, const FGirlSaviorRescueObjectiveReceipt* VerifiedRescueReceipt)
 {
     if (Snapshot.RunId != Init.RunId || Snapshot.MissionId != Init.MissionId || Snapshot.Caches.Num() != Caches.Num())
     {
@@ -196,6 +211,7 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
         const auto& Cache = Entry.Value;
         if (!Definition || !MatchesResolvedAwards(*Definition, Cache.ResolvedAwards)
             || (Cache.bOpened && Init.WeaponGatedCacheIds.Contains(Entry.Key) && Snapshot.Bag.IndividualFinds.IsEmpty())
+            || (Cache.bOpened && Init.RescueGatedCacheIds.Contains(Entry.Key) && Snapshot.AppliedRescueObjectiveId.IsNone())
             || (Cache.bOpened && !TryAddMaterialAwards(ExpectedMaterialCounts, Cache.ResolvedAwards)))
         {
             return false;
@@ -210,6 +226,8 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
         }
     }
     else if (Snapshot.AppliedRescueObjectiveId != Init.RescueObjectiveId
+        || !VerifiedRescueReceipt || !MatchesRescueObjective(*VerifiedRescueReceipt, Init.RunId, Init.MissionId,
+            Init.RescueObjectiveId, Init.RescueObjectiveAwards)
         || !TryAddMaterialAwards(ExpectedMaterialCounts, Init.RescueObjectiveAwards))
     {
         return false;
@@ -275,7 +293,7 @@ bool UGirlSaviorExpeditionLootComponent::TryInitializeRun(const FGirlSaviorRunLo
 }
 
 bool UGirlSaviorExpeditionLootComponent::TryRestoreRunLoot(const FGirlSaviorRunLootInit& Init,
-    const FGirlSaviorRunLootSnapshot& Snapshot, FText& OutError)
+    const FGirlSaviorRunLootSnapshot& Snapshot, FText& OutError, const FGirlSaviorRescueObjectiveReceipt* VerifiedRescueReceipt)
 {
     if (HasActiveRun())
     {
@@ -287,7 +305,7 @@ bool UGirlSaviorExpeditionLootComponent::TryRestoreRunLoot(const FGirlSaviorRunL
     {
         return false;
     }
-    if (!ValidateSnapshot(Init, Caches, Snapshot))
+    if (!ValidateSnapshot(Init, Caches, Snapshot, VerifiedRescueReceipt))
     {
         OutError = LOCTEXT("InvalidSnapshot", "Сумка или счётчики добычи не совпадают с данными вылазки.");
         return false;
@@ -306,6 +324,7 @@ void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& 
     WeaponPickupSourceId = Init.WeaponPickupSourceId;
     RewardWeaponId = Init.RewardWeaponId;
     WeaponGatedCacheIds = Init.WeaponGatedCacheIds;
+    RescueGatedCacheIds = Init.RescueGatedCacheIds;
     RescueObjectiveId = Init.RescueObjectiveId;
     RescueObjectiveAwards = Init.RescueObjectiveAwards;
     State = MoveTemp(Snapshot);
@@ -363,6 +382,7 @@ bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutE
     auto* Cache = HasActiveRun() ? State.Caches.Find(CacheId) : nullptr;
     if (!Cache || Cache->bOpened
         || (WeaponGatedCacheIds.Contains(CacheId) && GetCollectedWeaponId(WeaponPickupSourceId).IsNone())
+        || (RescueGatedCacheIds.Contains(CacheId) && State.AppliedRescueObjectiveId != RescueObjectiveId)
         || !TryAddRunMaterialAwards(Cache->ResolvedAwards))
     {
         OutError = LOCTEXT("CacheUnavailable", "Не удалось забрать содержимое сундука.");
@@ -399,9 +419,7 @@ EGirlSaviorRescueAwardResult UGirlSaviorExpeditionLootComponent::TryApplyVerifie
     const FGirlSaviorRescueObjectiveReceipt& Receipt, FGirlSaviorLootCommit& OutCommit)
 {
     OutCommit = {};
-    if (!HasActiveRun() || RescueObjectiveId.IsNone() || Receipt.RunId != State.RunId
-        || Receipt.MissionId != State.MissionId || Receipt.HeroineId != RescueObjectiveId
-        || Receipt.Awards != RescueObjectiveAwards)
+    if (!HasActiveRun() || !MatchesRescueObjective(Receipt, State.RunId, State.MissionId, RescueObjectiveId, RescueObjectiveAwards))
     {
         return EGirlSaviorRescueAwardResult::Rejected;
     }
@@ -492,6 +510,7 @@ void UGirlSaviorExpeditionLootComponent::ResetRun()
     WeaponPickupSourceId = NAME_None;
     RewardWeaponId = NAME_None;
     WeaponGatedCacheIds.Reset();
+    RescueGatedCacheIds.Reset();
     RescueObjectiveId = NAME_None;
     RescueObjectiveAwards.Reset();
     if (bWasActive)

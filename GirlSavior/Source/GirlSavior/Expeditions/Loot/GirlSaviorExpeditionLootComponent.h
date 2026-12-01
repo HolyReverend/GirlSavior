@@ -17,7 +17,8 @@ class GIRLSAVIOR_API UGirlSaviorExpeditionLootComponent : public UActorComponent
 
 public:
     bool TryInitializeRun(const FGirlSaviorRunLootInit& Init, FText& OutError, FRandomStream* RandomStream = nullptr);
-    bool TryRestoreRunLoot(const FGirlSaviorRunLootInit& Init, const FGirlSaviorRunLootSnapshot& Snapshot, FText& OutError);
+    bool TryRestoreRunLoot(const FGirlSaviorRunLootInit& Init, const FGirlSaviorRunLootSnapshot& Snapshot, FText& OutError,
+        const FGirlSaviorRescueObjectiveReceipt* VerifiedRescueReceipt = nullptr);
     bool RecordCreditedOrdinaryKill(FName RoomId, EGirlSaviorEnemyRole EnemyRole);
     bool TryOpenCache(FName CacheId, FText& OutError);
     bool TryCollectWeapon(FName SourceId, FName WeaponId, FText& OutError);
@@ -69,6 +70,7 @@ private:
     FName WeaponPickupSourceId;
     FName RewardWeaponId;
     TSet<FName> WeaponGatedCacheIds;
+    TSet<FName> RescueGatedCacheIds;
     FName RescueObjectiveId;
     TArray<FGirlSaviorMaterialAward> RescueObjectiveAwards;
 };

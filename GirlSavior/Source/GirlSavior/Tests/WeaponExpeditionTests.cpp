@@ -8,15 +8,22 @@
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
 #include "Engine/TriggerBox.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
+#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorWeaponExpeditionRouteTest, "GirlSavior.Expeditions.WeaponSearch.Route",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -72,6 +79,8 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
     };
     Route->MissionId = TEXT("WeaponSearch.Fixture");
     Route->WeaponPickup = SpawnPoint(EGirlSaviorExpeditionInteractionKind::WeaponPickup, 1100);
+    const FName PickupSourceId(TEXT("Fixture.WeaponCrate"));
+    Route->WeaponPickup->SourceId = PickupSourceId;
     Route->FinalExtraction = SpawnPoint(EGirlSaviorExpeditionInteractionKind::FinalExtraction, 1300);
     Route->EarlyExtraction = SpawnPoint(EGirlSaviorExpeditionInteractionKind::EarlyExtraction, 300);
     FGirlSaviorExpeditionSpec Spec;
@@ -89,6 +98,18 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A missing reciprocal link refuses binding"), Route->BindRoute(*Encounter, Spec, RewardRow, false, Error));
     TestTrue(TEXT("The missing link diagnostic identifies the room to repair"), Error.ToString().Contains(Fight->RoomId.ToString()));
     Reward->Neighbors = {{Fight, Gate}};
+    const FVector EarlyLocation = Route->EarlyExtraction->GetActorLocation();
+    for (const FVector Unreachable : {FVector(300, 2400, 0), FVector(960, 0, 0), FVector(300, 0, 500)})
+    {
+        Route->EarlyExtraction->SetActorLocation(Unreachable);
+        const bool bAdmitted = Route->BindRoute(*Encounter, Spec, RewardRow, false, Error);
+        TestFalse(TEXT("Reject an off-route exit or an exit beyond the first closed gate"), bAdmitted);
+        if (bAdmitted)
+        {
+            return false;
+        }
+    }
+    Route->EarlyExtraction->SetActorLocation(EarlyLocation);
     if (!TestTrue(TEXT("Reordered authored rooms bind through stable IDs"), Route->BindRoute(*Encounter, Spec, RewardRow, false, Error)))
     {
         AddError(Error.ToString());
@@ -168,6 +189,101 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Saving failure retains the weapon for retry"), Route->GetPendingWeaponId(), Spec.RewardWeaponId);
         TestFalse(TEXT("Saving failure reports status"), Route->GetInteractionView(*Hero).Status.IsEmpty());
         TestTrue(TEXT("Saving failure permits a fresh exit request"), Route->TryInteract(*Hero, Error));
+        Encounter->MissionName = FText::FromName(Spec.MissionId);
+        auto* PickupActor = Route->WeaponPickup.Get();
+        Route->WeaponPickup = nullptr;
+        const auto LegacyRequest = Encounter->CaptureSettlement(EGirlSaviorExpeditionEnding::EarlyExit);
+        TestTrue(TEXT("A no-loot pickup retains its admitted source through settlement"),
+            LegacyRequest.BagRows.Num() == 1 && LegacyRequest.BagRows[0].Find.SourceId == PickupSourceId);
+        Route->WeaponPickup = PickupActor;
+
+        const auto* SavedLoot = LoadObject<UGirlSaviorCombatLootProfile>(nullptr,
+            TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_CombatLoot_Weapon.DA_CombatLoot_Weapon"));
+        const auto* WeaponTable = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DataTables/Weapons/DT_Weapons.DT_Weapons"));
+        if (!TestNotNull(TEXT("Saved loot profile"), SavedLoot) || !TestNotNull(TEXT("Weapon catalog"), WeaponTable))
+        {
+            return false;
+        }
+        auto* LootProfile = DuplicateObject(SavedLoot, World);
+        auto* MaterialTable = DuplicateObject(LootProfile->MaterialTable.Get(), World);
+        LootProfile->MaterialTable = MaterialTable;
+        FGirlSaviorRunLootInit LootInit;
+        LootInit.RunId = Encounter->CampRunId;
+        LootInit.MissionId = Spec.MissionId;
+        LootInit.RoomIds = {Entry->RoomId, Fight->RoomId, Reward->RoomId};
+        LootInit.CombatLootProfile = LootProfile;
+        Route->PopulateLootSources(LootInit);
+        if (!TestTrue(TEXT("Admit an isolated material catalog"), Encounter->ExpeditionLoot->TryInitializeRun(LootInit, Error)))
+        {
+            AddError(Error.ToString());
+            return false;
+        }
+        Route->BindLoot(*Encounter->ExpeditionLoot);
+        Encounter->ExpeditionLootWeaponTable = WeaponTable;
+        Route->CancelExtractionRequest();
+        MoveTo(*Route->WeaponPickup);
+        if (!TestTrue(TEXT("Collect weapon into the authoritative bag"), Route->TryInteract(*Hero, Error)))
+        {
+            return false;
+        }
+        const FName MaterialId = LootProfile->OrdinaryMaterialId;
+        TestTrue(TEXT("Award three material units"), Encounter->ExpeditionLoot->TryGrantFeedFixtureMaterials({{MaterialId, 3}}));
+        MaterialTable->RemoveRow(MaterialId);
+        const auto MissingMaterial = Encounter->CaptureSettlement(EGirlSaviorExpeditionEnding::EarlyExit);
+        TestTrue(TEXT("A removed catalog row remains in the frozen settlement at its earned quantity"),
+            MissingMaterial.BagRows.ContainsByPredicate([MaterialId](const auto& Row)
+            {
+                return Row.MaterialId == MaterialId && Row.OriginalCount == 3 && Row.DisplayName.ToString() == MaterialId.ToString();
+            }));
+        auto* RejectedProfile = NewObject<UGirlSaviorWeaponProfileSubsystem>(NewObject<UGameInstance>());
+        RejectedProfile->SetTestStorage(FGuid::NewGuid(), false, true);
+        if (!TestTrue(TEXT("Open campaign for unknown-material attempt"), RejectedProfile->EnsureLoaded(*WeaponTable, Error)))
+        {
+            return false;
+        }
+        auto* RejectedCampaign = RejectedProfile->GetCampaignSave();
+        TestEqual(TEXT("An unknown material explicitly rejects the entire result"), RejectedCampaign->TryCommitExpeditionResult(
+            *WeaponTable, RejectedProfile->GetCampaignId(), MissingMaterial, {}, Error), EGirlSaviorCampaignCommitResult::Rejected);
+        TestTrue(TEXT("Rejected catalog mutation writes no receipt or credit"),
+            !RejectedCampaign->GetPendingExpeditionResult() && RejectedCampaign->GetCommittedCampaignState()->Warehouse.IsEmpty()
+            && !RejectedProfile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId));
+        const auto* SavedMaterial = SavedLoot->MaterialTable->FindRow<FGirlSaviorMaterialRow>(MaterialId, TEXT("RestoreCatalogFixture"));
+        if (!TestNotNull(TEXT("Restore the isolated catalog before testing actor removal"), SavedMaterial))
+        {
+            return false;
+        }
+        MaterialTable->AddRow(MaterialId, *SavedMaterial);
+        Route->WeaponPickup->Destroy();
+        TestTrue(TEXT("The objective stays complete when the collected actor is removed"), Route->IsObjectiveComplete());
+        for (const auto Ending : {EGirlSaviorExpeditionEnding::EarlyExit, EGirlSaviorExpeditionEnding::Defeated})
+        {
+            auto* Profile = NewObject<UGirlSaviorWeaponProfileSubsystem>(NewObject<UGameInstance>());
+            Profile->SetTestStorage(FGuid::NewGuid(), false, true);
+            if (!TestTrue(TEXT("Open isolated campaign"), Profile->EnsureLoaded(*WeaponTable, Error)))
+            {
+                return false;
+            }
+            auto* Campaign = Profile->GetCampaignSave();
+            const auto Request = Encounter->CaptureSettlement(Ending);
+            const auto Result = Campaign->TryCommitExpeditionResult(*WeaponTable, Profile->GetCampaignId(),
+                Request, {MaterialId}, Error);
+            TestEqual(TEXT("Collected weapon survives actor removal in verified result"), Result, EGirlSaviorCampaignCommitResult::Applied);
+            if (const auto* Receipt = Campaign->GetPendingExpeditionResult())
+            {
+                const bool bDelivered = Ending == EGirlSaviorExpeditionEnding::EarlyExit;
+                TestTrue(TEXT("The full report keeps the find's original identity and outcome"),
+                    Receipt->bHasFullReport && Receipt->Report.Request.Objective.bCompleted
+                    && Receipt->Report.Request.BagRows.Num() == 2 && Receipt->Report.RowResults.Num() == 2
+                    && Receipt->Report.Request.BagRows.Last().Find.SourceId == PickupSourceId
+                    && Receipt->Report.RowResults.Last().bFindDelivered == bDelivered
+                    && Receipt->Report.RowResults.Last().bFindLost == !bDelivered
+                    && Receipt->ResourceCredits.FindRef(MaterialId) == (bDelivered ? 3 : 1)
+                    && Profile->GetUnlockedWeaponIds().Contains(Spec.RewardWeaponId) == bDelivered);
+            }
+        }
+        MoveTo(*Route->FinalExtraction);
+        Route->CancelExtractionRequest();
+        TestTrue(TEXT("The final gate remains usable after removing the collected pickup"), Route->TryInteract(*Hero, Error));
         Encounter->OnHeroDied({});
     }
     {
