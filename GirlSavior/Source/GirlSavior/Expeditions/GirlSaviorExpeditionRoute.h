@@ -12,6 +12,8 @@ class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
 class AGirlSaviorLootCache;
 class UGirlSaviorExpeditionLootComponent;
+class UGirlSaviorWaveProfile;
+enum class EGirlSaviorEnemyRole : uint8;
 struct FGirlSaviorExpeditionSpec;
 struct FGirlSaviorRunLootInit;
 struct FGirlSaviorWeaponRow;
@@ -83,6 +85,10 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionInteractionPoint> RescuePortal;
 
+    // Профиль волн в комнате портала с начала зарядки до подтверждения эвакуации.
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition|Rescue")
+    TObjectPtr<UGirlSaviorWaveProfile> ActiveRescueWaveProfile;
+
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionInteractionPoint> EarlyExtraction;
 
@@ -124,6 +130,9 @@ public:
     bool HasValidRescueActors() const;
     EGirlSaviorRescuePhase GetRescuePhase() const { return RescuePhase; }
     const AGirlSaviorCombatRoom* GetRescueRoom() const { return RescueRoom.Get(); }
+    const UGirlSaviorWaveProfile* GetActiveRescueWaveProfile(const AGirlSaviorCombatRoom& Room) const;
+    bool TryGetAuthoredRescueWaveRoles(const AGirlSaviorCombatEncounter& InEncounter,
+        const AGirlSaviorCombatRoom& Arena, TSet<EGirlSaviorEnemyRole>& OutWaveRoles) const;
     FName GetRescueHeroineId() const { return RescueHeroineId; }
     float GetRescueChargeFraction() const { return FMath::Clamp(RescueChargeSeconds / RescueTargetSeconds, 0.f, 1.f); }
     int32 GetRequiredEnemyCount() const { return RequiredEnemyCount; }

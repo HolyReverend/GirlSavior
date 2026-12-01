@@ -192,7 +192,10 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
 // Bind receiver admission and every authored participant before opening combat.
 bool AGirlSaviorCombatEncounter::InitializeCombat(AGirlSaviorCharacter& Pawn)
 {
-    if (!IsValid(SafeArea) || (bWavesEnabled ? !ValidateWaveRoute() : PlacedEnemies.IsEmpty()) || !BindHero(Pawn))
+    const bool bHasValidOpposition = bWavesEnabled
+        ? bSettlementRouteBound || ValidateWaveRoute()
+        : !PlacedEnemies.IsEmpty();
+    if (!IsValid(SafeArea) || !bHasValidOpposition || !BindHero(Pawn))
     {
         UE_LOG(LogGirlSaviorEncounter, Error, TEXT("%s is missing a safe area, enemy, hero vitals or a valid weapon table."), *GetName());
         return false;

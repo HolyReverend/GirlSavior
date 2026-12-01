@@ -39,6 +39,8 @@ using ERole = EGirlSaviorEnemyRole;
 using EPhase = EGirlSaviorEnemyAttackPhase;
 using ECue = EGirlSaviorFeedbackCue;
 constexpr double FallSeconds = 0.32;
+constexpr double HeroHurtSeconds = 0.15;
+constexpr double HeroHurtPitchDegrees = 6.0;
 constexpr double CorpseMinimum = 3.0;
 constexpr double CorpseFadeStart = 9.15;
 constexpr double CorpseEnd = 10.0;
@@ -261,6 +263,10 @@ void AGirlSaviorCombatFeedbackPresenter::UnbindBody(AActor& Actor)
 {
     if (const auto* Pose = BodyPoses.Find(&Actor); Pose && Pose->bHero && Pose->Mesh.IsValid())
     {
+        if (Pose->HurtTime >= 0.0)
+        {
+            Pose->Mesh->SetRelativeTransform(Pose->Rest);
+        }
         Pose->Mesh->SetCastShadow(Pose->bRestCastsShadow);
     }
     if (auto* Receiver = Actor.FindComponentByClass<UGirlSaviorDamageReceiverComponent>())
@@ -422,9 +428,9 @@ void AGirlSaviorCombatFeedbackPresenter::HandleDamage(AActor& Target, const FGir
     }
     const int64 ShotGroupId = Result.Spec.SourceFaction == EGirlSaviorFaction::Hero && !Result.Spec.WeaponId.IsNone()
         ? Result.Spec.ShotGroupId : 0;
-    // A discharge emits one barrier reaction per target even if a later pellet breaks it.
+    const ECue BarrierCue = Result.bBarrierBroken ? ECue::BarrierBreak : ECue::BarrierSustain;
     if (Result.BarrierLost > 0.0 && ShouldPlayContact(ShotGroupId,
-        {&Target, FIntVector::ZeroValue, SurfaceType_Default, ECue::BarrierSustain}))
+        {&Target, FIntVector::ZeroValue, SurfaceType_Default, BarrierCue}))
     {
         AddBarrier(Target, Result.bBarrierBroken, Result.bKilled);
     }
@@ -436,6 +442,7 @@ void AGirlSaviorCombatFeedbackPresenter::HandleDamage(AActor& Target, const FGir
         {
             Pose->DeathTime = GetWorld()->GetTimeSeconds();
             Pose->FallStart = Pose->Mesh.IsValid() ? Pose->Mesh->GetRelativeTransform() : Pose->Rest;
+            Pose->HurtTime = -1.0;
         }
         const bool bHero = &Target == Hero.Get();
         const ECue Kind = bHero ? ECue::HeroDefeat : ECue::EnemyDeath;
@@ -449,11 +456,17 @@ void AGirlSaviorCombatFeedbackPresenter::HandleDamage(AActor& Target, const FGir
             AddBurst(Position, Normal, FLinearColor(1.f, 0.37f, 0.19f), 43.f, 8, 0.32f);
         }
     }
-    else if (Result.HealthLost > 0.0
-        && ShouldPlayContact(ShotGroupId, {&Target, FIntVector::ZeroValue, SurfaceType_Default, ECue::HealthHit}))
+    else if (Result.HealthLost > 0.0)
     {
-        PlayCue(ECue::HealthHit, HealthHit, Position);
-        AddBurst(Position, Normal, FLinearColor(1.f, 0.20f, 0.16f), 26.f, 4, 0.15f, &Target);
+        if (auto* Pose = BodyPoses.Find(&Target); Pose && Pose->bHero && Pose->DeathTime < 0.0)
+        {
+            Pose->HurtTime = GetWorld()->GetTimeSeconds();
+        }
+        if (ShouldPlayContact(ShotGroupId, {&Target, FIntVector::ZeroValue, SurfaceType_Default, ECue::HealthHit}))
+        {
+            PlayCue(ECue::HealthHit, HealthHit, Position);
+            AddBurst(Position, Normal, FLinearColor(1.f, 0.20f, 0.16f), 26.f, 4, 0.15f, &Target);
+        }
     }
 }
 
@@ -812,6 +825,22 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateBodies(double Now, float DeltaSec
         }
         if (Pose.bHero)
         {
+            if (Pose.HurtTime >= 0.0)
+            {
+                FTransform HurtTransform = Pose.Rest;
+                const double HurtAge = Now - Pose.HurtTime;
+                if (HurtAge < HeroHurtSeconds)
+                {
+                    const double Strength = 1.0 - FMath::SmoothStep(0.0, HeroHurtSeconds, HurtAge);
+                    const FQuat LocalPitch = FRotator(HeroHurtPitchDegrees * Strength, 0, 0).Quaternion();
+                    HurtTransform.SetRotation((Pose.Rest.GetRotation() * LocalPitch).GetNormalized());
+                }
+                else
+                {
+                    Pose.HurtTime = -1.0;
+                }
+                Mesh->SetRelativeTransform(HurtTransform);
+            }
             continue;
         }
 

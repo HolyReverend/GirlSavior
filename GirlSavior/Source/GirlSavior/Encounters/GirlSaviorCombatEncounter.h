@@ -89,6 +89,8 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Combat|Waves")
     TMap<EGirlSaviorEnemyRole, TSubclassOf<AGirlSaviorEnemyCharacter>> EnemyClasses;
 
+    bool ValidateWaveRoute() const;
+
     UPROPERTY(BlueprintAssignable, Category = "Combat")
     FGirlSaviorCombatantEvent OnEnemyRegistered;
 
@@ -192,6 +194,7 @@ private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FGirlSaviorWeaponExpeditionRouteTest;
     friend class FGirlSaviorRescueExpeditionRouteTest;
+    friend class FGirlSaviorRescueWaveRouteTest;
     friend class FGirlSaviorExpeditionLootKillCreditTest;
 #endif
 
@@ -221,7 +224,7 @@ private:
     {
         int64 Id = 0;
         TWeakObjectPtr<AGirlSaviorCombatRoom> Room;
-        TWeakObjectPtr<UGirlSaviorWaveProfile> Profile;
+        TWeakObjectPtr<const UGirlSaviorWaveProfile> Profile;
         FName EntranceId;
         TArray<FWaveMember> Members;
         double CreatedAt = 0.0;
@@ -253,7 +256,7 @@ private:
     bool RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room, FName LootRoomId,
         bool bFixture, int64 GroupId);
     void ActivateRegisteredEnemy(AGirlSaviorEnemyCharacter& Enemy);
-    bool ValidateWaveRoute();
+    const UGirlSaviorWaveProfile* ResolveWaveProfileForRoom(const AGirlSaviorCombatRoom& Room) const;
     AGirlSaviorCombatRoom* FindRoomAt(const FVector& Location) const;
     void RefreshHeroRoom();
     void UpdateWaves(double Now);

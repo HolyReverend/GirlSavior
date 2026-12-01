@@ -8,6 +8,7 @@
 #include "Encounters/GirlSaviorWaveSpatial.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/World.h"
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
@@ -88,7 +89,7 @@ const AGirlSaviorEnemyCharacter* AGirlSaviorCombatEncounter::GetEnemyDefaults(ER
 }
 
 // The ordered room list also supplies a deterministic tie break for exact boundary contacts.
-bool AGirlSaviorCombatEncounter::ValidateWaveRoute()
+bool AGirlSaviorCombatEncounter::ValidateWaveRoute() const
 {
     if (!IsValid(WaveSettings) || !WaveSettings->IsConfigurationValid() || Rooms.IsEmpty())
     {
@@ -190,7 +191,9 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
     Record.Room = Room;
     Record.LootRoomId = LootRoomId;
     Record.bFixture = bFixture;
-    Record.bRetain = bFixture && Enemy.ActorHasTag(TEXT("CombatRetainFixture"));
+    const auto* Route = GetBoundExpeditionRoute();
+    Record.bRetain = bFixture
+        && (Enemy.ActorHasTag(TEXT("CombatRetainFixture")) || (Route && Route->IsRequiredEnemy(Enemy)));
     Record.GroupId = GroupId;
     return true;
 }
@@ -257,7 +260,7 @@ bool AGirlSaviorCombatEncounter::CanTraverseCombatSegment(const FVector& Start, 
 
 void AGirlSaviorCombatEncounter::RefreshHeroRoom()
 {
-    if (bSettlementRouteBound)
+    if (bSettlementRouteBound && !bWavesEnabled)
     {
         CurrentRoom = IsHeroProtected() ? nullptr : FindRoomAt(Hero->GetActorLocation());
         return;
@@ -271,13 +274,29 @@ void AGirlSaviorCombatEncounter::RefreshHeroRoom()
     {
         CurrentRoom = Room;
         UE_LOG(LogGirlSaviorWaves, Display, TEXT("t=%.3f entered room=%s profile=%s."),
-            GetWorld()->GetTimeSeconds(), *Room->RoomId.ToString(), *GetNameSafe(Room->Profile));
+            GetWorld()->GetTimeSeconds(), *Room->RoomId.ToString(), *GetNameSafe(ResolveWaveProfileForRoom(*Room)));
     }
     LastOutsideApproach = Location;
 }
 
+const UGirlSaviorWaveProfile* AGirlSaviorCombatEncounter::ResolveWaveProfileForRoom(const AGirlSaviorCombatRoom& Room) const
+{
+    if (const auto* Route = GetBoundExpeditionRoute())
+    {
+        if (const auto* ActiveProfile = Route->GetActiveRescueWaveProfile(Room))
+        {
+            return ActiveProfile;
+        }
+    }
+    return IsValid(Room.Profile) ? Room.Profile.Get() : nullptr;
+}
+
 void AGirlSaviorCombatEncounter::UpdateWaves(double Now)
 {
+    if (RunState != EGirlSaviorRunState::Active || GetWorld()->IsPaused())
+    {
+        return;
+    }
     if (IsHeroProtected())
     {
         CancelReservation(TEXT("protected-hero"));
@@ -293,17 +312,23 @@ void AGirlSaviorCombatEncounter::UpdateWaves(double Now)
     {
         return;
     }
+    auto* Room = CurrentRoom.Get();
+    const auto* Profile = Room ? ResolveWaveProfileForRoom(*Room) : nullptr;
     if (Reservation.IsSet())
     {
-        if (Now >= Reservation->DueAt)
+        if (!Profile || Room != Reservation->Room.Get() || Profile != Reservation->Profile.Get())
+        {
+            CancelReservation(TEXT("room-or-profile-changed"));
+        }
+        else if (Now >= Reservation->DueAt)
         {
             RevalidateAndCommit(Now);
         }
         return;
     }
-    if (bQueryDue && bViewValid && CurrentRoom.IsValid() && IsValid(CurrentRoom->Profile))
+    if (bQueryDue && bViewValid && Profile)
     {
-        TryReserveGroup(Now, *CurrentRoom.Get(), *CurrentRoom->Profile);
+        TryReserveGroup(Now, *Room, *Profile);
     }
 }
 
@@ -572,7 +597,7 @@ void AGirlSaviorCombatEncounter::TryReserveGroup(double Now, AGirlSaviorCombatRo
             FWaveReservation& Group = Reservation.Emplace();
             Group.Id = ++LastGroupId;
             Group.Room = &Room;
-            Group.Profile = Room.Profile;
+            Group.Profile = &Profile;
             Group.EntranceId = BestEntrance->EntranceId;
             Group.Members = MoveTemp(BestMembers);
             Group.CreatedAt = Now;
@@ -588,7 +613,7 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
 {
     const FWaveReservation& Pending = Reservation.GetValue();
     auto* Room = CurrentRoom.Get();
-    auto* Profile = Room ? Room->Profile.Get() : nullptr;
+    const auto* Profile = Room ? ResolveWaveProfileForRoom(*Room) : nullptr;
     if (!Room || !Profile || Room != Pending.Room.Get() || Profile != Pending.Profile.Get())
     {
         CancelReservation(TEXT("room-or-profile-changed"));

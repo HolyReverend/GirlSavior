@@ -20,15 +20,19 @@
 #include "Encounters/GirlSaviorCombatWidgets.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "EnhancedPlayerInput.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/PlatformMisc.h"
+#include "InputAction.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
@@ -65,7 +69,13 @@ public:
         }
     }
 
-    ~FRescueProbe() { FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle); }
+    ~FRescueProbe()
+    {
+        FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
+#if WITH_DEV_AUTOMATION_TESTS
+        UnbindObjectiveAwards();
+#endif
+    }
 
 private:
     bool ExpectsRescue() const
@@ -83,6 +93,9 @@ private:
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
         TickHandle.Reset();
+#if WITH_DEV_AUTOMATION_TESTS
+        UnbindObjectiveAwards();
+#endif
         UE_LOG(LogRescueProbe, Display, TEXT("LIORA RESCUE RESULT %s mode=%d %s"),
             bPassed ? TEXT("PASS") : TEXT("FAIL"), int32(Mode), Description);
         FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 1);
@@ -400,19 +413,51 @@ private:
     }
 
 #if WITH_DEV_AUTOMATION_TESTS
+    void UnbindObjectiveAwards()
+    {
+        if (auto* Encounter = ObjectiveAwardEncounter.Get())
+        {
+            Encounter->GetExpeditionLoot().OnLootCommitted.Remove(ObjectiveAwardHandle);
+        }
+        ObjectiveAwardEncounter.Reset();
+        ObjectiveAwardHandle.Reset();
+    }
+
     bool HandleReadbackAndExit(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, AGirlSaviorCharacter& Hero)
     {
+        FText Error;
+        if (bWaitingForResumedWave)
+        {
+            if (Encounter.GetRunState() != EGirlSaviorRunState::Active || !Route.IsObjectiveComplete())
+            {
+                Finish(false, TEXT("the resumed rescue stopped before a fresh wave could commit"));
+                return true;
+            }
+            if (Encounter.GetLastCommittedGroupTime() <= LastGroupTimeBeforePendingExit)
+            {
+                return true;
+            }
+            UE_LOG(LogRescueProbe, Display, TEXT("Rescue extraction retry committed a fresh wave at %.3fs (previous %.3fs)"),
+                Encounter.GetLastCommittedGroupTime(), LastGroupTimeBeforePendingExit);
+            bWaitingForResumedWave = false;
+            bExitRequested = Route.TryInteract(Hero, Error);
+            if (!bExitRequested)
+            {
+                Finish(false, TEXT("the resumed hero could not retry the early exit after a fresh wave"));
+            }
+            return true;
+        }
         if ((Mode != ERescueProbeMode::RetryExit && Mode != ERescueProbeMode::DefeatPending)
             || Route.GetRescuePhase() != EGirlSaviorRescuePhase::AwaitingCommit)
         {
             return false;
         }
         auto* Profile = Hero.GetGameInstance()->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
-        FText Error;
         if (!bReadbackFaultArmed)
         {
             Profile->SetTestReadbackUnavailable(true);
-            Encounter.GetExpeditionLoot().OnLootCommitted.AddLambda([this](const FGirlSaviorLootCommit& Commit)
+            ObjectiveAwardEncounter = &Encounter;
+            ObjectiveAwardHandle = Encounter.GetExpeditionLoot().OnLootCommitted.AddLambda([this](const FGirlSaviorLootCommit& Commit)
             {
                 if (Commit.SourceKind == EGirlSaviorLootSourceKind::Objective)
                 {
@@ -423,6 +468,11 @@ private:
         }
         else if (Encounter.GetRunState() == EGirlSaviorRunState::ExtractionSavePending)
         {
+            const auto WaveStatePreserved = [&Encounter, this]()
+            {
+                return Encounter.GetReservedEnemyCount() == 0
+                    && Encounter.GetLastCommittedGroupTime() == LastGroupTimeBeforePendingExit;
+            };
             Profile->SetTestReadbackUnavailable(false);
             if (Mode == ERescueProbeMode::DefeatPending)
             {
@@ -433,6 +483,11 @@ private:
                 }
                 return true;
             }
+            if (Encounter.bWavesEnabled && !WaveStatePreserved())
+            {
+                Finish(false, TEXT("pending extraction must cancel its reservation and preserve the group clock"));
+                return true;
+            }
             Profile->SetTestWriteFailure(true);
             const bool bSettled = Encounter.RetryExtractionSave(Error);
             Profile->SetTestWriteFailure(false);
@@ -440,6 +495,18 @@ private:
                 || Route.RescuePortal->RescueSubjectVisual->IsVisible() || PublishedObjectiveAwards != 1)
             {
                 Finish(false, TEXT("a failed exit did not resume with one adopted rescue and one loot event"));
+                return true;
+            }
+            if (Encounter.bWavesEnabled)
+            {
+                if (!WaveStatePreserved())
+                {
+                    Finish(false, TEXT("resume must keep the group clock and leave the canceled reservation released"));
+                    return true;
+                }
+                UE_LOG(LogRescueProbe, Display, TEXT("Rescue extraction pending and resume preserved the %.3fs group clock and released %d reserved places"),
+                    LastGroupTimeBeforePendingExit, ReservedEnemiesBeforePendingExit);
+                bWaitingForResumedWave = true;
                 return true;
             }
             bExitRequested = Route.TryInteract(Hero, Error);
@@ -467,7 +534,36 @@ private:
                 DefeatHero(Hero);
                 return true;
             }
-            MoveWithCamera(Hero, Route.EarlyExtraction->GetActorLocation());
+            if (!Encounter.bWavesEnabled || !bStagedWaveRetryApproach)
+            {
+                MoveWithCamera(Hero, Route.EarlyExtraction->GetActorLocation());
+                if (Encounter.bWavesEnabled)
+                {
+                    // Free the quiet room's budget for a real reservation without crediting a kill.
+                    for (auto* Enemy : Encounter.GetLivingEnemies())
+                    {
+                        Enemy->StopForEncounter();
+                        Encounter.UnregisterEnemy(Enemy);
+                        Enemy->Destroy();
+                    }
+                    bStagedWaveRetryApproach = true;
+                    return true;
+                }
+            }
+            if (Encounter.bWavesEnabled)
+            {
+                ReservedEnemiesBeforePendingExit = Encounter.GetReservedEnemyCount();
+                if (Encounter.GetCurrentRoom() != Route.GetEntryRoom() || ReservedEnemiesBeforePendingExit == 0)
+                {
+                    return true;
+                }
+                LastGroupTimeBeforePendingExit = Encounter.GetLastCommittedGroupTime();
+                if (LastGroupTimeBeforePendingExit < 0.0)
+                {
+                    Finish(false, TEXT("the retry probe requires a committed wave before staging extraction"));
+                    return true;
+                }
+            }
             bFaultExitStaged = Route.TryInteract(Hero, Error);
             if (!bFaultExitStaged || PublishedObjectiveAwards != 0)
             {
@@ -525,6 +621,162 @@ private:
     }
 #endif
 
+    bool InjectRescueWalkInput(AGirlSaviorCharacter& Hero, const FVector& WorldDirection)
+    {
+        const auto* Controller = Cast<APlayerController>(Hero.GetController());
+        const auto* Camera = Controller ? Cast<AGirlSaviorPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
+        auto* Input = Controller ? Cast<UEnhancedPlayerInput>(Controller->PlayerInput) : nullptr;
+        if (!RescueWalkAction.IsValid())
+        {
+            RescueWalkAction = LoadObject<UInputAction>(nullptr, TEXT("/Game/Input/Actions/IA_Move.IA_Move"));
+        }
+        if (!Camera || !Input || !RescueWalkAction.IsValid())
+        {
+            Finish(false, TEXT("the rescue walk requires the local movement action and camera"));
+            return false;
+        }
+        // The controller clears raw pawn movement and evaluates the camera-relative action every frame.
+        const FVector ScreenRight = Camera->ToWorldMoveIntent(FVector2D(1, 0));
+        const FVector ScreenForward = Camera->ToWorldMoveIntent(FVector2D(0, 1));
+        const FVector2D Intent(FVector::DotProduct(WorldDirection, ScreenRight),
+            FVector::DotProduct(WorldDirection, ScreenForward));
+        Input->InjectInputForAction(RescueWalkAction.Get(), FInputActionValue(Intent));
+        return true;
+    }
+
+    static const FGirlSaviorRoomLink* FindForwardRescueLink(const AGirlSaviorExpeditionRoute& Route)
+    {
+        const auto* Arena = Route.GetRescueRoom();
+        const FVector FinalExitLocation = Route.FinalExtraction->GetActorLocation();
+        return Arena ? Arena->Neighbors.FindByPredicate([&FinalExitLocation](const auto& Link)
+        {
+            return Link.Room && Link.Room->ContainsPoint(FinalExitLocation);
+        }) : nullptr;
+    }
+
+    bool WalkThroughForwardGate(const AGirlSaviorCombatEncounter& Encounter,
+        const AGirlSaviorExpeditionRoute& Route, AGirlSaviorCharacter& Hero)
+    {
+        const auto* ForwardLink = FindForwardRescueLink(Route);
+        if (!ForwardLink || !ForwardLink->Door || !ForwardLink->Door->IsOpen())
+        {
+            Finish(false, TEXT("verified evacuation must open the forward gate before the walking exit"));
+            return false;
+        }
+
+        const auto& DoorBounds = *ForwardLink->Door->Bounds;
+        const FVector DoorCenter = DoorBounds.GetComponentLocation();
+        const FVector ExitPosition = Route.FinalExtraction->GetActorLocation();
+        const FVector DoorExtent = DoorBounds.GetScaledBoxExtent();
+        const bool bDoorThinnerAlongX = DoorExtent.X < DoorExtent.Y;
+        const FQuat DoorRotation = DoorBounds.GetComponentQuat();
+        FVector DoorNormal = bDoorThinnerAlongX ? DoorRotation.GetAxisX() : DoorRotation.GetAxisY();
+        if (FVector::DotProduct(DoorNormal, ExitPosition - DoorCenter) < 0.0)
+        {
+            DoorNormal = -DoorNormal;
+        }
+        if (!bWalkedThroughDoorway)
+        {
+            constexpr double ArrivalToleranceCm = 45.0;
+            const double DoorHalfThicknessCm = bDoorThinnerAlongX ? DoorExtent.X : DoorExtent.Y;
+            const FVector PastDoorway = DoorCenter + DoorNormal * (DoorHalfThicknessCm + 90.0);
+            const FVector ToPastDoorway = PastDoorway - Hero.GetActorLocation();
+            if (ToPastDoorway.SizeSquared2D() > FMath::Square(ArrivalToleranceCm))
+            {
+                InjectRescueWalkInput(Hero, ToPastDoorway.GetSafeNormal2D());
+                return false;
+            }
+            bWalkedThroughDoorway = true;
+        }
+        if (Encounter.GetPhysicalHeroRoom() != ForwardLink->Room.Get() || !Route.FinalExtraction->IsPawnInReach(Hero))
+        {
+            InjectRescueWalkInput(Hero, (ExitPosition - Hero.GetActorLocation()).GetSafeNormal2D());
+            return false;
+        }
+        if (!InjectRescueWalkInput(Hero, FVector::ZeroVector))
+        {
+            return false;
+        }
+        Hero.GetCharacterMovement()->StopMovementImmediately();
+        UE_LOG(LogRescueProbe, Display, TEXT("Rescue walked through the verified forward gate into %s at %.3fs"),
+            *ForwardLink->Room->RoomId.ToString(), Hero.GetWorld()->GetTimeSeconds());
+        return true;
+    }
+
+    void WalkRescueRetreatAndReturn(const AGirlSaviorCombatEncounter& Encounter,
+        const AGirlSaviorExpeditionRoute& Route, AGirlSaviorCharacter& Hero)
+    {
+        const FVector PortalLocation = Route.RescuePortal->GetActorLocation();
+        const auto* ForwardLink = FindForwardRescueLink(Route);
+        if (!ForwardLink || !ForwardLink->Door || ForwardLink->Door->IsOpen())
+        {
+            Finish(false, TEXT("the forward gate must stay closed during the walking retreat and return"));
+            return;
+        }
+
+        const double Now = Hero.GetWorld()->GetTimeSeconds();
+        constexpr double ArrivalToleranceCm = 50.0;
+        if (!bWalkingBackToPortal)
+        {
+            const FVector EarlyExitLocation = Route.EarlyExtraction->GetActorLocation();
+            const FVector RetreatLocation = EarlyExitLocation + (EarlyExitLocation - PortalLocation).GetSafeNormal2D() * 120.0;
+            const FVector ToRetreatLocation = RetreatLocation - Hero.GetActorLocation();
+            if (ResumeAt == 0.f)
+            {
+                if (ToRetreatLocation.SizeSquared2D() > FMath::Square(ArrivalToleranceCm))
+                {
+                    InjectRescueWalkInput(Hero, ToRetreatLocation.GetSafeNormal2D());
+                    return;
+                }
+                if (Route.IsHeroInRescueZone(Hero) || Encounter.GetPhysicalHeroRoom() != Route.GetEntryRoom())
+                {
+                    Finish(false, TEXT("walking retreat did not reach the approach room outside the charge zone"));
+                    return;
+                }
+                if (!InjectRescueWalkInput(Hero, FVector::ZeroVector))
+                {
+                    return;
+                }
+                Hero.GetCharacterMovement()->StopMovementImmediately();
+                SavedFraction = Route.GetRescueChargeFraction();
+                ResumeAt = Now + 0.6;
+                UE_LOG(LogRescueProbe, Display, TEXT("Rescue walking retreat reached the approach at %.2fs charge=%.3f"),
+                    Now, SavedFraction);
+                return;
+            }
+            if (!bCapturedRetreat)
+            {
+                Capture(TEXT("RescueRetreat.png"));
+                bCapturedRetreat = true;
+            }
+            if (!FMath::IsNearlyEqual(Route.GetRescueChargeFraction(), SavedFraction))
+            {
+                Finish(false, TEXT("portal charge advanced during the walking retreat pause"));
+                return;
+            }
+            if (Now >= ResumeAt)
+            {
+                bWalkingBackToPortal = true;
+            }
+            return;
+        }
+
+        const FVector ToPortal = PortalLocation - Hero.GetActorLocation();
+        if (ToPortal.SizeSquared2D() > FMath::Square(ArrivalToleranceCm) || !Route.IsHeroInRescueZone(Hero))
+        {
+            InjectRescueWalkInput(Hero, ToPortal.GetSafeNormal2D());
+            return;
+        }
+        if (!InjectRescueWalkInput(Hero, FVector::ZeroVector))
+        {
+            return;
+        }
+        Hero.GetCharacterMovement()->StopMovementImmediately();
+        bVerifiedPause = true;
+        UE_LOG(LogRescueProbe, Display, TEXT("Rescue walking return reached the charge zone at %.2fs charge=%.3f"),
+            Now, Route.GetRescueChargeFraction());
+    }
+
     void RunRescueRoute(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         AGirlSaviorCharacter& Hero)
     {
@@ -551,6 +803,18 @@ private:
             return;
         }
         bRanRescue = true;
+        if (Encounter.bWavesEnabled && Mode == ERescueProbeMode::Success && !bCheckedCaches)
+        {
+            const double Now = Hero.GetWorld()->GetTimeSeconds();
+            if (!ObserveApproachUntil.IsSet())
+            {
+                ObserveApproachUntil = Now + 2.6;
+            }
+            if (Now < ObserveApproachUntil.GetValue())
+            {
+                return;
+            }
+        }
         FText Error;
         if (!bCheckedCaches)
         {
@@ -591,6 +855,10 @@ private:
             MoveWithCamera(Hero, Route.RescuePortal->GetActorLocation());
             if (!bCapturedReady)
             {
+                if (Encounter.bWavesEnabled && Mode == ERescueProbeMode::Success)
+                {
+                    UE_LOG(LogRescueProbe, Display, TEXT("Rescue probe uses scripted positioning for entry and cache checks"));
+                }
                 Capture(TEXT("RescueReady.png"));
                 bCapturedReady = true;
                 return;
@@ -607,14 +875,17 @@ private:
                 Finish(false, TEXT("exactly one portal activation must be accepted"));
                 return;
             }
-            // Keep the roster alive while making settlement independent of attacks in this scripted run.
-            for (auto* Enemy : Encounter.GetLivingEnemies())
+            if (!Encounter.bWavesEnabled)
             {
-                if (auto* Controller = Enemy->GetController())
+                // Preserve the stationary roster used by the placed-enemy rescue probe.
+                for (auto* Enemy : Encounter.GetLivingEnemies())
                 {
-                    Controller->SetActorTickEnabled(false);
+                    if (auto* Controller = Enemy->GetController())
+                    {
+                        Controller->SetActorTickEnabled(false);
+                    }
+                    Enemy->GetAttackComponent()->SetComponentTickEnabled(false);
                 }
-                Enemy->GetAttackComponent()->SetComponentTickEnabled(false);
             }
             return;
         }
@@ -630,6 +901,11 @@ private:
                 }
                 Capture(TEXT("RescuePortal.png"));
                 bCapturedPortal = true;
+                return;
+            }
+            if (Encounter.bWavesEnabled && Mode == ERescueProbeMode::Success)
+            {
+                WalkRescueRetreatAndReturn(Encounter, Route, Hero);
                 return;
             }
             if (ResumeAt == 0.f)
@@ -679,7 +955,7 @@ private:
             if (!Encounter.GetLivingEnemies().ContainsByPredicate([](const AGirlSaviorEnemyCharacter* Enemy)
                 { return Enemy->GetDamageReceiver()->IsAlive(); }))
             {
-                Finish(false, TEXT("the saved rescue must complete with a placed enemy alive"));
+                Finish(false, TEXT("the saved rescue must complete with an enemy alive"));
                 return;
             }
             Capture(TEXT("RescueDeparture.png"));
@@ -709,9 +985,19 @@ private:
             }
             return;
         }
+        const bool bWalkToFinalExit = Encounter.bWavesEnabled && Mode == ERescueProbeMode::Success;
+        if (bWalkToFinalExit && !bWalkedToFinalExit)
+        {
+            bWalkedToFinalExit = WalkThroughForwardGate(Encounter, Route, Hero);
+            if (!bWalkedToFinalExit)
+            {
+                return;
+            }
+        }
         if (FinalCacheAwardId.IsNone())
         {
             auto* Cache = FindCache(Route, TEXT("Rescue.Liora.FinalCache"));
+            const FVector BeforeCacheCheck = Hero.GetActorLocation();
             MoveToCache(Hero, *Cache);
             const auto PresetAward = Encounter.GetExpeditionLoot().CaptureRunLoot().Caches.FindChecked(Cache->CacheId).ResolvedAwards;
             if (PresetAward.Num() != 1 || PresetAward[0].Count != 1 || !Route.TryInteract(Hero, Error)
@@ -722,8 +1008,15 @@ private:
             }
             FinalCacheAwardId = PresetAward[0].MaterialId;
             UE_LOG(LogRescueProbe, Display, TEXT("Rescue final cache award: %s"), *FinalCacheAwardId.ToString());
+            if (bWalkToFinalExit)
+            {
+                MoveWithCamera(Hero, BeforeCacheCheck);
+            }
         }
-        MoveWithCamera(Hero, Route.FinalExtraction->GetActorLocation());
+        if (!bWalkToFinalExit)
+        {
+            MoveWithCamera(Hero, Route.FinalExtraction->GetActorLocation());
+        }
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
         if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueRetryTravel")) && !bTravelFaultArmed)
         {
@@ -763,6 +1056,19 @@ private:
             auto* Route = It->GetBoundExpeditionRoute();
             if (Route && Route->MissionId == RescueMissionId)
             {
+                if (It->bWavesEnabled && It->GetRunState() == EGirlSaviorRunState::Active)
+                {
+                    // Reinforcements can join on any tick. Keep their navigation active for the rendered probe.
+                    for (auto* Enemy : It->GetLivingEnemies())
+                    {
+                        auto* Attack = Enemy->GetAttackComponent();
+                        if (Attack->IsComponentTickEnabled())
+                        {
+                            Attack->CancelForTargetChange();
+                            Attack->SetComponentTickEnabled(false);
+                        }
+                    }
+                }
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
                 if (RetryCampTravel(**It, *World))
                 {
@@ -783,13 +1089,18 @@ private:
     ERescueProbeMode Mode;
     FDelegateHandle TickHandle;
     TWeakObjectPtr<UGameInstance> Instance;
+    TWeakObjectPtr<UInputAction> RescueWalkAction;
     double Deadline;
-    float ResumeAt = 0.f;
+    double ResumeAt = 0.0;
+    TOptional<double> ObserveApproachUntil;
     float SavedFraction = 0.f;
     bool bRescueLaunched = false;
     bool bRanRescue = false;
     bool bPortalStarted = false;
     bool bVerifiedPause = false;
+    bool bWalkingBackToPortal = false;
+    bool bWalkedThroughDoorway = false;
+    bool bWalkedToFinalExit = false;
     bool bExitRequested = false;
     bool bCapturedMission = false;
     bool bCapturedResults = false;
@@ -808,10 +1119,16 @@ private:
     int64 TravelRetryGeneration = 0;
 #endif
 #if WITH_DEV_AUTOMATION_TESTS
+    TWeakObjectPtr<AGirlSaviorCombatEncounter> ObjectiveAwardEncounter;
+    FDelegateHandle ObjectiveAwardHandle;
     bool bFaultStorageReady = false;
     bool bReadbackFaultArmed = false;
     bool bCapturedVerification = false;
     bool bFaultExitStaged = false;
+    bool bStagedWaveRetryApproach = false;
+    bool bWaitingForResumedWave = false;
+    double LastGroupTimeBeforePendingExit = -1.0;
+    int32 ReservedEnemiesBeforePendingExit = 0;
     int32 PublishedObjectiveAwards = 0;
 #endif
 };

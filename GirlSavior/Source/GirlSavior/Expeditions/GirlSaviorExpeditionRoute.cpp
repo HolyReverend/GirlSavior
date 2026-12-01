@@ -8,6 +8,7 @@
 #include "Core/GirlSaviorPlayerController.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
+#include "Encounters/GirlSaviorWaveSettings.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/TriggerBox.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
@@ -63,7 +64,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     const bool bInRescue = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
     const bool bInCombatClear = Spec.Mode == EGirlSaviorExpeditionMode::CombatClear;
     const bool bInWeaponSearch = Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
-    if (Encounter.IsValid() || InEncounter.GetWorld() != World || InEncounter.bWavesEnabled
+    if (Encounter.IsValid() || InEncounter.GetWorld() != World || (InEncounter.bWavesEnabled && !bInRescue)
         || (!bInCombatClear && !bInWeaponSearch && !bInRescue) || MissionId.IsNone() || Spec.MissionId != MissionId
         || (bInWeaponSearch && (Spec.RewardWeaponId.IsNone() || !RewardRow || RewardRow->DisplayName.IsEmptyOrWhitespace()))
         || ((bInCombatClear || bInRescue) && (!Spec.RewardWeaponId.IsNone() || WeaponPickup || bInResourceReplay))
@@ -236,6 +237,13 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     TMap<TWeakObjectPtr<const AGirlSaviorEnemyCharacter>, int32> BoundRequiredEnemies;
     TSet<AGirlSaviorEnemyCharacter*> AuthoredEnemies;
     TSet<EGirlSaviorEnemyRole> AuthoredEnemyRoles;
+    FGirlSaviorWavePopulation PlacedPopulation;
+    if (InEncounter.bWavesEnabled
+        && !TryGetAuthoredRescueWaveRoles(InEncounter, *OrderedRooms[RescueRoomIndex], AuthoredEnemyRoles))
+    {
+        OutError = LOCTEXT("InvalidRescueWaves", "Проверьте входы подкреплений, профили волн и лимиты ролей.");
+        return false;
+    }
     for (AGirlSaviorEnemyCharacter* Enemy : InEncounter.PlacedEnemies)
     {
         if (!IsValid(Enemy) || Enemy->GetWorld() != World || AuthoredEnemies.Contains(Enemy)
@@ -265,8 +273,20 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             OutError = LOCTEXT("InvalidEnemyRoom", "Размещайте врагов внутри комнат до комнаты с находкой.");
             return false;
         }
+        const auto EnemyRole = Enemy->Definition->Role;
+        if (InEncounter.bWavesEnabled)
+        {
+            const auto& Settings = *InEncounter.WaveSettings;
+            if (PlacedPopulation.Total >= Settings.GlobalCap
+                || PlacedPopulation.Get(EnemyRole) >= Settings.GetRoleCap(EnemyRole))
+            {
+                OutError = LOCTEXT("PlacedWavePopulationCap", "Расставленные враги превышают общий лимит или лимит роли.");
+                return false;
+            }
+            PlacedPopulation.Add(EnemyRole);
+        }
         AuthoredEnemies.Add(Enemy);
-        AuthoredEnemyRoles.Add(Enemy->Definition->Role);
+        AuthoredEnemyRoles.Add(EnemyRole);
         if (const int32* GateIndex = GateIndexByRoom.Find(EnemyRoom))
         {
             BoundRequiredEnemies.Add(Enemy, *GateIndex);
@@ -317,6 +337,60 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     }
     OutError = FText::GetEmpty();
     return true;
+}
+
+bool AGirlSaviorExpeditionRoute::TryGetAuthoredRescueWaveRoles(const AGirlSaviorCombatEncounter& InEncounter,
+    const AGirlSaviorCombatRoom& Arena, TSet<EGirlSaviorEnemyRole>& OutWaveRoles) const
+{
+    const UGirlSaviorWaveSettings* Settings = InEncounter.WaveSettings.Get();
+    if (!InEncounter.bWavesEnabled || !IsValid(ActiveRescueWaveProfile) || !IsValid(Arena.Profile)
+        || ActiveRescueWaveProfile == Arena.Profile || Arena.Profile->bHasIntroduction
+        || !InEncounter.Rooms.Contains(&Arena) || !InEncounter.ValidateWaveRoute()
+        || !ActiveRescueWaveProfile->IsConfigurationValid(Settings))
+    {
+        return false;
+    }
+
+    TSet<EGirlSaviorEnemyRole> WaveRoles;
+    const auto AddProfileRoles = [Settings, &WaveRoles](const UGirlSaviorWaveProfile& Profile)
+    {
+        if (Profile.bHasIntroduction)
+        {
+            WaveRoles.Add(Profile.IntroductionRole);
+        }
+        for (const FGirlSaviorWaveRecipe& Recipe : Profile.Recipes)
+        {
+            for (const EGirlSaviorEnemyRole Role : Recipe.Roles)
+            {
+                if (Settings->GetRoleCap(Role) == 0)
+                {
+                    return false;
+                }
+                WaveRoles.Add(Role);
+            }
+        }
+        return true;
+    };
+    if (!AddProfileRoles(*ActiveRescueWaveProfile))
+    {
+        return false;
+    }
+    for (const AGirlSaviorCombatRoom* Room : InEncounter.Rooms)
+    {
+        if (!AddProfileRoles(*Room->Profile))
+        {
+            return false;
+        }
+    }
+    OutWaveRoles = MoveTemp(WaveRoles);
+    return true;
+}
+
+const UGirlSaviorWaveProfile* AGirlSaviorExpeditionRoute::GetActiveRescueWaveProfile(const AGirlSaviorCombatRoom& Room) const
+{
+    return RescueRoom.Get() == &Room && IsValid(ActiveRescueWaveProfile)
+        && (RescuePhase == EGirlSaviorRescuePhase::Charging || RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit)
+        ? ActiveRescueWaveProfile.Get() : nullptr;
 }
 
 bool AGirlSaviorExpeditionRoute::ValidateLootPoints(const FGirlSaviorExpeditionSpec& Spec,

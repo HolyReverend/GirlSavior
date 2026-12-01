@@ -2,9 +2,13 @@
 
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorCampPreparation.h"
+#include "Combat/GirlSaviorSafeArea.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
+#include "Encounters/GirlSaviorWaveSettings.h"
+#include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/DataTable.h"
 #include "Engine/Level.h"
 #include "Engine/Texture2D.h"
@@ -183,6 +187,7 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     }
     const AGirlSaviorCombatEncounter* Encounter = nullptr;
     const AGirlSaviorExpeditionRoute* Route = nullptr;
+    int32 PlacedCombatantCount = 0;
     for (const AActor* Actor : RescueWorld->PersistentLevel->Actors)
     {
         if (const auto* Candidate = Cast<AGirlSaviorCombatEncounter>(Actor))
@@ -193,6 +198,7 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         {
             Route = Candidate;
         }
+        PlacedCombatantCount += Actor && Actor->IsA<AGirlSaviorEnemyCharacter>();
     }
     if (!TestNotNull(TEXT("Saved rescue encounter"), Encounter) || !TestNotNull(TEXT("Saved rescue route"), Route)
         || !TestNotNull(TEXT("Saved early extraction point"), Route->EarlyExtraction.Get())
@@ -201,6 +207,10 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     {
         return false;
     }
+    TestTrue(TEXT("Saved encounter binds the Liora route and its protected pocket"),
+        Encounter->ExpeditionRoute == Route && Route->MissionId == RescueMission
+        && Encounter->SafeArea && Encounter->SafeArea->GetWorld() == RescueWorld);
+    TestEqual(TEXT("Saved portal source identity"), Route->RescuePortal->SourceId, FName(TEXT("Rescue.Liora.Portal")));
     TestEqual(TEXT("Saved portal uses 30 seconds"), Rescue.RescueChargeDurationSeconds, 30.f);
     const auto FindRoom = [Encounter](FName Id) -> const AGirlSaviorCombatRoom*
     {
@@ -225,11 +235,113 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     {
         return false;
     }
+    TestTrue(TEXT("The saved rescue keeps its ordered room identities and rules"),
+        Approach->RoomId == FName(TEXT("Supply.Entry")) && Arena->RoomId == FName(TEXT("Supply.Storage"))
+        && ExitRoom->RoomId == FName(TEXT("Supply.Cache"))
+        && Rescue.Rooms[0].Rule == EGirlSaviorExpeditionRoomRule::PassThrough
+        && Rescue.Rooms[2].Rule == EGirlSaviorExpeditionRoomRule::PassThrough);
+    TestTrue(TEXT("The saved rescue uses wave-only opposition"),
+        Encounter->bWavesEnabled && Encounter->PlacedEnemies.IsEmpty() && PlacedCombatantCount == 0);
+
+    const UGirlSaviorWaveSettings* Settings = Encounter->WaveSettings.Get();
+    TestTrue(TEXT("The rescue uses the shared combat wave settings asset"),
+        Settings && Settings->GetPathName() ==
+            TEXT("/Game/Data/DataAssets/Combat/DA_CombatWaveSettings.DA_CombatWaveSettings"));
+    TestTrue(TEXT("Shared wave settings keep the approved pressure and spatial limits"),
+        Settings && Settings->GlobalCap == 8 && Settings->MaxGroupSize == 4 && Settings->ShooterCap == 2
+        && Settings->ChargerCap == 1 && FMath::IsNearlyEqual(Settings->MinimumGroupGap, 3.f)
+        && FMath::IsNearlyEqual(Settings->ReservationDelay, 0.20f) && Settings->ScreenMargin == 32
+        && FMath::IsNearlyEqual(Settings->MinimumApproachDistance, 300.f)
+        && FMath::IsNearlyEqual(Settings->ImminentApproachTime, 1.f));
+
+    using ERole = EGirlSaviorEnemyRole;
+    const TPair<ERole, const TCHAR*> ExpectedClasses[] = {
+        {ERole::Pursuer, TEXT("/Game/Blueprints/Combat/BP_EnemyPursuer.BP_EnemyPursuer_C")},
+        {ERole::Shooter, TEXT("/Game/Blueprints/Combat/BP_EnemyShooter.BP_EnemyShooter_C")},
+        {ERole::Charger, TEXT("/Game/Blueprints/Combat/BP_EnemyCharger.BP_EnemyCharger_C")}
+    };
+    TestEqual(TEXT("The rescue binds all three shared spawn classes"), Encounter->EnemyClasses.Num(), 3);
+    for (const auto& ExpectedClass : ExpectedClasses)
+    {
+        const auto* BoundClass = Encounter->EnemyClasses.Find(ExpectedClass.Key);
+        TestTrue(FString::Printf(TEXT("Saved spawn class for role %d"), int32(ExpectedClass.Key)),
+            BoundClass && BoundClass->Get() && BoundClass->Get()->GetPathName() == ExpectedClass.Value);
+    }
+
+    const UGirlSaviorWaveProfile* Quiet = Approach->Profile.Get();
+    const FString QuietPath = GetPathNameSafe(Quiet);
+    TestTrue(TEXT("All three rooms use the same approved quiet profile as their default"),
+        (QuietPath == TEXT("/Game/Data/DataAssets/Combat/DA_WaveProfile_Quiet.DA_WaveProfile_Quiet")
+         || QuietPath == TEXT("/Game/Data/DataAssets/Combat/DA_WaveProfile_RescueQuiet.DA_WaveProfile_RescueQuiet"))
+        && Arena->Profile == Quiet && ExitRoom->Profile == Quiet);
+    TestTrue(TEXT("Quiet defaults refill two Pursuers at one or fewer every ten seconds"),
+        Quiet && Quiet->TargetCount == 2 && Quiet->RefillThreshold == 1 && FMath::IsNearlyEqual(Quiet->Interval, 10.f)
+        && !Quiet->bHasIntroduction && !Quiet->bAccelerateEmptyFrame && Quiet->Recipes.Num() == 1
+        && Quiet->Recipes[0].Roles == TArray<ERole>({ERole::Pursuer, ERole::Pursuer}));
+
+    const UGirlSaviorWaveProfile* Active = Route->ActiveRescueWaveProfile.Get();
+    TestTrue(TEXT("The rescue route binds the dedicated active pressure asset"),
+        Active && Active->GetPathName() ==
+            TEXT("/Game/Data/DataAssets/Combat/DA_WaveProfile_RescueActive.DA_WaveProfile_RescueActive"));
+    TestTrue(TEXT("Active pressure starts with a Shooter and has the approved ordered refill recipes"),
+        Active && Active->TargetCount == 6 && Active->RefillThreshold == 4 && FMath::IsNearlyEqual(Active->Interval, 4.f)
+        && Active->bHasIntroduction && Active->IntroductionRole == ERole::Shooter
+        && Active->bAccelerateEmptyFrame && Active->Recipes.Num() == 2
+        && Active->Recipes[0].Roles == TArray<ERole>({ERole::Pursuer, ERole::Shooter, ERole::Pursuer, ERole::Pursuer})
+        && Active->Recipes[1].Roles == TArray<ERole>({ERole::Pursuer, ERole::Pursuer, ERole::Pursuer, ERole::Pursuer}));
+
+    double MinimumSlotSeparationCm = 0.0;
+    for (const ERole SpawnRole : {ERole::Pursuer, ERole::Shooter})
+    {
+        const auto SpawnClass = Encounter->EnemyClasses.FindRef(SpawnRole);
+        if (const auto* Defaults = SpawnClass.GetDefaultObject())
+        {
+            MinimumSlotSeparationCm = FMath::Max(MinimumSlotSeparationCm,
+                2.0 * Defaults->GetCapsuleComponent()->GetScaledCapsuleRadius());
+        }
+    }
+    for (const AGirlSaviorCombatRoom* Room : {Approach, Arena, ExitRoom})
+    {
+        TestFalse(FString::Printf(TEXT("%s has a saved entrance"), *Room->RoomId.ToString()), Room->Entrances.IsEmpty());
+        for (const FGirlSaviorWaveEntrance& Entrance : Room->Entrances)
+        {
+            TestEqual(FString::Printf(TEXT("%s/%s has four exact authored slots"),
+                *Room->RoomId.ToString(), *Entrance.EntranceId.ToString()), Entrance.Slots.Num(), 4);
+            TArray<FVector> SlotCenters;
+            bool bAllSlotsSeparated = true;
+            for (const FTransform& Slot : Entrance.Slots)
+            {
+                const FVector Center = Room->GetActorTransform().TransformPosition(Slot.GetLocation());
+                bAllSlotsSeparated &= !SlotCenters.ContainsByPredicate([&](const FVector& OtherCenter)
+                {
+                    return FVector::DistSquared2D(Center, OtherCenter) < FMath::Square(MinimumSlotSeparationCm);
+                });
+                SlotCenters.Add(Center);
+            }
+            TestTrue(FString::Printf(TEXT("%s/%s has enough separation for simultaneous wave capsules"),
+                *Room->RoomId.ToString(), *Entrance.EntranceId.ToString()), bAllSlotsSeparated);
+        }
+    }
+
+    TSet<ERole> AuthoredWaveRoles;
+    TestTrue(TEXT("The saved route passes rescue wave admission with valid rooms, entrances and classes"),
+        Route->TryGetAuthoredRescueWaveRoles(*Encounter, *Arena, AuthoredWaveRoles));
+    TestTrue(TEXT("The Table roster lists exactly the two roles discovered in the saved rescue wave profiles"),
+        Rescue.EnemyRoles.Num() == 2 && AuthoredWaveRoles.Num() == Rescue.EnemyRoles.Num()
+        && Rescue.EnemyRoles.Contains(ERole::Pursuer) && AuthoredWaveRoles.Contains(ERole::Pursuer)
+        && Rescue.EnemyRoles.Contains(ERole::Shooter) && AuthoredWaveRoles.Contains(ERole::Shooter));
+
+    const auto* Retreat = Arena->Neighbors.FindByPredicate([Approach](const auto& Link) { return Link.Room == Approach; });
+    const auto* Return = Approach->Neighbors.FindByPredicate([Arena](const auto& Link) { return Link.Room == Arena; });
+    TestTrue(TEXT("The saved retreat connection is reciprocal and initially open"),
+        Retreat && Return && Retreat->Door == Return->Door && (!Retreat->Door || Retreat->Door->bStartsOpen));
     const auto* Forward = Arena->Neighbors.FindByPredicate([ExitRoom](const auto& Link) { return Link.Room == ExitRoom; });
     const auto* Back = ExitRoom->Neighbors.FindByPredicate([Arena](const auto& Link) { return Link.Room == Arena; });
     TestTrue(TEXT("The saved forward evacuation door is reciprocal and initially shut"),
         Rescue.Rooms[1].Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine
-        && Forward && Back && Forward->Door && Forward->Door == Back->Door && !Forward->Door->bStartsOpen);
+        && Forward && Back && Forward->Door && Forward->Door == Back->Door && !Forward->Door->bStartsOpen
+        && (Forward->Door->GetFName() == FName(TEXT("SupplyVault_ArmoryGate"))
+            || Forward->Door->GetActorLabel() == TEXT("SupplyVault_ArmoryGate")));
     TestTrue(TEXT("The saved interaction points belong to their route rooms"),
         Approach->ContainsPoint(Route->EarlyExtraction->GetActorLocation())
         && Arena->ContainsPoint(Route->RescuePortal->GetActorLocation())

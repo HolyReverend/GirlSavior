@@ -128,7 +128,7 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
         AGirlSaviorLootCache* Cache = nullptr;
         if (bSurvives)
         {
-            const FName MaterialId(TEXT("Fixture.Material"));
+            const FName FixtureMaterialId(TEXT("Fixture.Material"));
             auto* Profile = NewObject<UGirlSaviorCombatLootProfile>(Definition);
             Profile->MaterialTable = NewObject<UDataTable>(Profile);
             Profile->MaterialTable->RowStruct = FGirlSaviorMaterialRow::StaticStruct();
@@ -138,8 +138,8 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
             Material.Group = EGirlSaviorMaterialGroup::Weapon;
             Material.Tier = EGirlSaviorMaterialTier::Ordinary;
             Material.DisplayOrder = 10;
-            Profile->MaterialTable->AddRow(MaterialId, Material);
-            Profile->OrdinaryMaterialId = MaterialId;
+            Profile->MaterialTable->AddRow(FixtureMaterialId, Material);
+            Profile->OrdinaryMaterialId = FixtureMaterialId;
             Profile->OrdinaryUnitsPerRoom = 1;
             Profile->CountingMode = EGirlSaviorCombatLootCountingMode::TotalKills;
             Profile->TotalKillsPerAward = 2;
@@ -151,7 +151,7 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
             Cache->bRequiresObjective = true;
             Cache->CacheDefinition = NewObject<UGirlSaviorLootCacheDefinition>(Cache);
             Cache->CacheDefinition->DisplayName = FText::FromString(TEXT("Fixture cache"));
-            Cache->CacheDefinition->FixedAwards = {{MaterialId, 1}};
+            Cache->CacheDefinition->FixedAwards = {{FixtureMaterialId, 1}};
             Route->LootCaches = {Cache};
         }
 

@@ -30,7 +30,7 @@ const FLinearColor BagOutline(0.30f, 0.18f, 0.08f, 1.f);
 const FLinearColor BagInk(0.96f, 0.88f, 0.77f, 1.f);
 const FLinearColor BagMutedInk(0.71f, 0.61f, 0.48f, 1.f);
 
-UTextBlock* MakeText(UWidgetTree& Tree, const FText& Text, int32 Size, bool bBold = false,
+UTextBlock* MakeBagText(UWidgetTree& Tree, const FText& Text, int32 Size, bool bBold = false,
     const FLinearColor& Color = BagInk)
 {
     auto* Widget = Tree.ConstructWidget<UTextBlock>();
@@ -40,7 +40,7 @@ UTextBlock* MakeText(UWidgetTree& Tree, const FText& Text, int32 Size, bool bBol
     return Widget;
 }
 
-UBorder* MakePanel(UWidgetTree& Tree, FMargin Padding)
+UBorder* MakeBagPanel(UWidgetTree& Tree, FMargin Padding)
 {
     auto* Panel = Tree.ConstructWidget<UBorder>();
     Panel->SetBrush(FSlateRoundedBoxBrush(BagFill, 3.f, BagOutline, 1.f));
@@ -84,21 +84,21 @@ void AddBagRow(UWidgetTree& Tree, UVerticalBox& Column, const FGirlSaviorExpedit
     }
     else
     {
-        auto* Glyph = MakeText(Tree, Data.bIndividualFind ? LOCTEXT("FindGlyph", "✦") : LOCTEXT("MaterialGlyph", "◇"),
+        auto* Glyph = MakeBagText(Tree, Data.bIndividualFind ? LOCTEXT("FindGlyph", "✦") : LOCTEXT("MaterialGlyph", "◇"),
             bCompact ? 13 : 16, false, BagMutedInk);
         Glyph->SetJustification(ETextJustify::Center);
         IconBox->AddChild(Glyph);
     }
 
     const int32 TextSize = bCompact ? 14 : 16;
-    auto* Name = MakeText(Tree, Data.DisplayName, TextSize);
+    auto* Name = MakeBagText(Tree, Data.DisplayName, TextSize);
     Name->SetAutoWrapText(true);
     auto* NameSlot = Row->AddChildToHorizontalBox(Name);
     NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
     NameSlot->SetVerticalAlignment(VAlign_Center);
 
     const FText CountText = FText::AsNumber(Data.Count);
-    auto* Quantity = MakeText(Tree, CountText, TextSize, true);
+    auto* Quantity = MakeBagText(Tree, CountText, TextSize, true);
     Quantity->SetJustification(ETextJustify::Right);
     auto* QuantitySlot = Row->AddChildToHorizontalBox(Quantity);
     QuantitySlot->SetVerticalAlignment(VAlign_Center);
@@ -129,12 +129,12 @@ TSharedRef<SWidget> UGirlSaviorExpeditionBagWidget::RebuildWidget()
 
         auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
         Width->AddChild(Column);
-        BagPanel = MakePanel(*WidgetTree, FMargin(12.f, 9.f));
+        BagPanel = MakeBagPanel(*WidgetTree, FMargin(12.f, 9.f));
         Column->AddChildToVerticalBox(BagPanel)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 
         auto* Contents = WidgetTree->ConstructWidget<UVerticalBox>();
         BagPanel->AddChild(Contents);
-        Contents->AddChildToVerticalBox(MakeText(*WidgetTree, LOCTEXT("BagTitle", "Сумка"), 18, true))
+        Contents->AddChildToVerticalBox(MakeBagText(*WidgetTree, LOCTEXT("BagTitle", "Сумка"), 18, true))
             ->SetPadding(FMargin(0.f, 0.f, 0.f, 5.f));
         RowColumn = WidgetTree->ConstructWidget<UVerticalBox>();
         Contents->AddChildToVerticalBox(RowColumn);
@@ -148,7 +148,7 @@ TSharedRef<SWidget> UGirlSaviorExpeditionBagWidget::RebuildWidget()
 
 void UGirlSaviorExpeditionBagWidget::BuildCounterStrip(UVerticalBox& Column)
 {
-    auto* Panel = MakePanel(*WidgetTree, FMargin(8.f, 5.f));
+    auto* Panel = MakeBagPanel(*WidgetTree, FMargin(8.f, 5.f));
     Column.AddChildToVerticalBox(Panel);
     auto* Scale = WidgetTree->ConstructWidget<UScaleBox>();
     Scale->SetStretch(EStretch::ScaleToFitX);
@@ -157,11 +157,11 @@ void UGirlSaviorExpeditionBagWidget::BuildCounterStrip(UVerticalBox& Column)
     auto* Strip = WidgetTree->ConstructWidget<UHorizontalBox>();
     Scale->AddChild(Strip);
 
-    KeyLabel = MakeText(*WidgetTree, BagKeyText, 13, true, BagMutedInk);
+    KeyLabel = MakeBagText(*WidgetTree, BagKeyText, 13, true, BagMutedInk);
     auto* KeySlot = Strip->AddChildToHorizontalBox(KeyLabel);
     KeySlot->SetVerticalAlignment(VAlign_Center);
     KeySlot->SetPadding(FMargin(0.f, 0.f, 4.f, 0.f));
-    Strip->AddChildToHorizontalBox(MakeText(*WidgetTree, LOCTEXT("BagLabel", "Сумка"), 13, true))
+    Strip->AddChildToHorizontalBox(MakeBagText(*WidgetTree, LOCTEXT("BagLabel", "Сумка"), 13, true))
         ->SetVerticalAlignment(VAlign_Center);
 
     const FText Glyphs[] = {
@@ -182,11 +182,11 @@ void UGirlSaviorExpeditionBagWidget::BuildCounterStrip(UVerticalBox& Column)
         IconBox->AddChild(IconStack);
         Widgets.Icon = WidgetTree->ConstructWidget<UImage>();
         IconStack->AddChildToOverlay(Widgets.Icon);
-        Widgets.Glyph = MakeText(*WidgetTree, Glyph, 13, false, BagMutedInk);
+        Widgets.Glyph = MakeBagText(*WidgetTree, Glyph, 13, false, BagMutedInk);
         auto* GlyphSlot = IconStack->AddChildToOverlay(Widgets.Glyph);
         GlyphSlot->SetHorizontalAlignment(HAlign_Center);
         GlyphSlot->SetVerticalAlignment(VAlign_Center);
-        Widgets.Quantity = MakeText(*WidgetTree, FText::GetEmpty(), 13, true);
+        Widgets.Quantity = MakeBagText(*WidgetTree, FText::GetEmpty(), 13, true);
         Widgets.Cell->AddChildToHorizontalBox(Widgets.Quantity)->SetVerticalAlignment(VAlign_Center);
     }
 }
@@ -261,7 +261,7 @@ void UGirlSaviorExpeditionBagWidget::RefreshRows()
     RowColumn->ClearChildren();
     if (DisplayedBagView.Rows.IsEmpty())
     {
-        RowColumn->AddChildToVerticalBox(MakeText(*WidgetTree, LOCTEXT("EmptyBag", "Сумка пуста"),
+        RowColumn->AddChildToVerticalBox(MakeBagText(*WidgetTree, LOCTEXT("EmptyBag", "Сумка пуста"),
             bCompactLayout ? 14 : 16, false, BagMutedInk));
         return;
     }

@@ -138,6 +138,7 @@ protected:
 
 private:
     friend class FGirlSaviorWeaponFeedbackTest;
+    friend class FGirlSaviorHeroHurtPoseTest;
 
     struct FContactCue
     {
@@ -175,6 +176,7 @@ private:
         FTransform Rest;
         FTransform FallStart;
         double DeathTime = -1.0;
+        double HurtTime = -1.0;
         double SwingUntil = 0.0;
         int64 AttackId = 0;
         EGirlSaviorEnemyRole EnemyRole = EGirlSaviorEnemyRole::Pursuer;
