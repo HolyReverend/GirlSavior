@@ -41,6 +41,8 @@ Use the project's target displays, input devices and art direction. For the Expe
 
 Use [girlsavior-visual-review](../.agents/skills/girlsavior-visual-review/SKILL.md) when the first representative concept is ready for review, before choosing it as a reference or handing it to Unreal. Also use it for an explicit visual polish or unslop pass on an existing concept.
 
+When replacing a concept or reference, follow the [artwork archive rules](../Arts/README.md#archiving-superseded-artwork).
+
 | Concept | Review |
 | --- | --- |
 | UI or HUD | Check whether the player can find the main action, compare what matters, and understand the state shown. Use the relevant [UI, UX, HUD or accessibility skill](#ui-ux-hud-and-accessibility) for its design. |

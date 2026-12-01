@@ -65,6 +65,7 @@
 
 - [Расхождения боевого ГД с UE](CombatDesignUEDelta.md) — текущий срез реализации и изменения для следующих боевых проверок.
 - [Боевые комнаты](Mechanics/Encounters/CombatEncounters.md) — пространство боя и условия продвижения.
+- [Враги](Mechanics/Ememies/README.md) — поведение, отдельные умения и визуальные референсы врагов экспедиций.
 - [Типы противников](Mechanics/Encounters/EnemyTypes.md) — боевые роли, атаки и поведение.
 - [Элитные враги](Mechanics/Encounters/EliteEnemies.md) — Камнелом и Ткач разломов, их способности и условия встречи.
 - [Облик и сигналы элит](Mechanics/Encounters/EliteEnemyPresentation.md) — силуэты, анимации, предупреждения и звук Камнелома и Ткача.
