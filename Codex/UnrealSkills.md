@@ -36,7 +36,7 @@ For the Expedition Board, check focus, Esc, movement and draft selection in PIE.
 
 ## Visual novel and narrative
 
-Start with the mechanic and the relevant roadmap step. For step 21, the first playable path is Liora's Campfire introduction after rescue. Use the current project architecture to verify Unreal Engine 5.9 Preview, the available APIs and enabled plugins before applying the engine skills' examples. [Visual novel mechanic](../Docs/GameDesign/Mechanics/Camp/VisualNovel.md) · [Roadmap](../Docs/Technical/DevelopmentRoadmap.md) · [GS-021 playtest](../Docs/OpenItems/GS-021-VisualNovelPlaytest.md)
+Start with the mechanic and the relevant roadmap step. For step 21, the first playable path is Liora's Campfire introduction after rescue. Use the current project architecture to verify Unreal Engine 5.9 Preview, the available APIs and enabled plugins before applying the engine skills' examples. [Visual novel mechanic](../Docs/GameDesign/Mechanics/VisualNovel/VisualNovel.md) · [Roadmap](../Docs/Technical/DevelopmentRoadmap.md) · [GS-021 playtest](../Docs/OpenItems/GS-021-VisualNovelPlaytest.md)
 
 | Use when the task involves | Skill |
 | --- | --- |

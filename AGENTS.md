@@ -25,6 +25,12 @@ At the end of every task, create the required [work reports](Codex/WorkReports.m
 
 For Unreal work that needs a design decision or a review of what the player experiences, also open the matching section of the [game design skill guide](Codex/GameDesignSkills.md).
 
+## Unreal gameplay verification
+
+Delegate to [`unreal-qa`](.codex/agents/unreal-qa.toml) after a substantial GirlSavior change is stable and its acceptance criteria require an end-to-end gameplay run. Use it when code must work with saved maps, Blueprints or Data Assets, when a route crosses travel and campaign saves, or when behavior must be confirmed in a Win64 Development build.
+
+Assign the exact revision, player entry point, scenarios, expected results, and required execution modes. Give the agent exclusive use of any assigned editor session and separate save and output paths. The primary verifies the material evidence and records any separate player acceptance.
+
 ## Unambiguous naming and self-documenting code
 
 Give variables, parameters, functions, types, and modules names that make their purpose clear at the point of use. A function's name and signature must tell callers what it does, what it returns, and which state it changes. Name variables and parameters for what their values represent. Include the unit, coordinate space, or scope when callers need it to use the value correctly.
