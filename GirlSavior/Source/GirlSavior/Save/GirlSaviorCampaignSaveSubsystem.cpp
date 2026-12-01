@@ -41,7 +41,8 @@ enum class ECampaignWriteKind : uint8
     ExpeditionSettlement,
     ExpeditionResult,
     AcknowledgeExpeditionResult,
-    HeroineRescue
+    HeroineRosterGrant,
+    RescueObjective
 };
 
 struct FPendingCampaignWrite
@@ -109,6 +110,11 @@ bool EqualExpeditionRequests(const FGirlSaviorExpeditionSettlementRequest& Left,
 const FGirlSaviorExpeditionReceipt* FindExpeditionReceipt(const FGirlSaviorCampaignState& State, FGuid RunId)
 {
     return State.ExpeditionReceipts.FindByPredicate([RunId](const auto& Receipt) { return Receipt.RunId == RunId; });
+}
+
+const FGirlSaviorRescueObjectiveReceipt* FindRescueObjective(const FGirlSaviorCampaignState& State, FGuid RunId)
+{
+    return State.RescueObjectiveReceipts.FindByPredicate([RunId](const auto& Receipt) { return Receipt.RunId == RunId; });
 }
 
 const FGirlSaviorExpeditionReceipt* FindLatestFullReceipt(const FGirlSaviorCampaignState& State)
@@ -505,6 +511,11 @@ struct FGirlSaviorCampaignStorageState
         Candidate.Generation = BaseGeneration + 1;
         if (!GirlSavior::CampaignStorage::EncodeCampaignBank(Candidate))
         {
+            if (Kind == ECampaignWriteKind::RescueObjective)
+            {
+                OutError = LOCTEXT("RescuePayloadLimit", "Спасение героини не помещается в сохранение кампании.");
+                return FCommitResult::Rejected;
+            }
             if (Kind == ECampaignWriteKind::ExpeditionResult)
             {
                 OutError = LOCTEXT("ResultPayloadLimit", "Итоги вылазки не помещаются в сохранение кампании.");
@@ -849,10 +860,107 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitWeaponLoadout(const UDa
         ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::WeaponLoadout, OutError) : FCommitResult::Rejected;
 }
 
-FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitHeroineRescue(const UDataTable& WeaponTable,
-    FGuid CampaignId, FName HeroineId, FText& OutError)
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryResolveRescueObjective(FGuid CampaignId,
+    const FGirlSaviorRescueObjectiveReceipt& Expected, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError)
 {
-    return TryCommitHeroineRescues(WeaponTable, CampaignId, MakeArrayView(&HeroineId, 1), OutError);
+    check(IsInGameThread());
+    OutReceipt = {};
+    OutError = FText::GetEmpty();
+    const auto* Committed = GetCommittedCampaignState();
+    if (!Committed || CampaignId != GetCampaignId() || !Expected.RunId.IsValid()
+        || Expected.MissionId.IsNone() || Expected.HeroineId.IsNone() || !Expected.HasCanonicalAwards())
+    {
+        OutError = LOCTEXT("InvalidRescueObjective", "Не удалось определить сохранение спасения героини.");
+        return FCommitResult::Rejected;
+    }
+
+    const auto MatchCommitted = [&](const FGirlSaviorRescueObjectiveReceipt& Stored, FCommitResult Success)
+    {
+        if (Stored == Expected)
+        {
+            OutReceipt = Stored;
+            return Success;
+        }
+        OutError = LOCTEXT("ConflictingRescueObjective", "Для этой вылазки записано другое спасение.");
+        return FCommitResult::Rejected;
+    };
+
+    if (const auto* Stored = FindRescueObjective(*Committed, Expected.RunId))
+    {
+        return MatchCommitted(*Stored, FCommitResult::AlreadyApplied);
+    }
+    if (!StorageState->Pending.IsSet())
+    {
+        return FCommitResult::NoChange;
+    }
+
+    const auto& Pending = *StorageState->Pending;
+    bool bExactRetry = false;
+    if (Pending.Kind == ECampaignWriteKind::RescueObjective)
+    {
+        const auto& PendingReceipt = Pending.Candidate.State.RescueObjectiveReceipts.Last();
+        bExactRetry = PendingReceipt == Expected;
+        if (!bExactRetry && PendingReceipt.RunId == Expected.RunId)
+        {
+            OutError = LOCTEXT("ConflictingPendingRescueObjective", "Сохраняется другое спасение для этой вылазки.");
+            return FCommitResult::Rejected;
+        }
+    }
+
+    const FCommitResult Result = StorageState->ReconcilePendingWrite();
+    if (Result == FCommitResult::FailedUnchanged)
+    {
+        StorageState->Pending.Reset();
+        return FCommitResult::NoChange;
+    }
+    if (Result == FCommitResult::Applied)
+    {
+        if (bExactRetry)
+        {
+            if (const auto* Stored = FindRescueObjective(*GetCommittedCampaignState(), Expected.RunId))
+            {
+                return MatchCommitted(*Stored, FCommitResult::Applied);
+            }
+        }
+        OutError = LOCTEXT("PreviousCommitApplied", "Предыдущая запись завершилась. Повторите действие с обновлёнными данными кампании.");
+        return FCommitResult::Rejected;
+    }
+    OutError = DescribeCommitFailure(Result);
+    return Result;
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitRescueObjective(const UDataTable& WeaponTable,
+    FGuid CampaignId, const FGirlSaviorRescueObjectiveReceipt& Expected,
+    FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError)
+{
+    const FCommitResult Resolved = TryResolveRescueObjective(CampaignId, Expected, OutReceipt, OutError);
+    if (Resolved != FCommitResult::NoChange)
+    {
+        return Resolved;
+    }
+
+    const auto* Committed = GetCommittedCampaignState();
+    if (Committed->RescuedHeroineIds.Contains(Expected.HeroineId) || FindExpeditionReceipt(*Committed, Expected.RunId))
+    {
+        OutError = LOCTEXT("RescueObjectiveUnavailable", "Эту героиню уже спасли или вылазка завершена.");
+        return FCommitResult::Rejected;
+    }
+
+    FBank Candidate;
+    Candidate.CampaignId = CampaignId;
+    Candidate.State = *Committed;
+    Candidate.State.RescuedHeroineIds.Add(Expected.HeroineId);
+    Candidate.State.RescueObjectiveReceipts.Add(Expected);
+    if (!ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError))
+    {
+        return FCommitResult::Rejected;
+    }
+    const FCommitResult Result = StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::RescueObjective, OutError);
+    if (Result == FCommitResult::Applied)
+    {
+        OutReceipt = GetCommittedCampaignState()->RescueObjectiveReceipts.Last();
+    }
+    return Result;
 }
 
 FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitHeroineRescues(const UDataTable& WeaponTable,
@@ -874,7 +982,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitHeroineRescues(const UD
     if (StorageState->Pending)
     {
         const auto& Pending = *StorageState->Pending;
-        const bool bExactRetry = Pending.Kind == ECampaignWriteKind::HeroineRescue
+        const bool bExactRetry = Pending.Kind == ECampaignWriteKind::HeroineRosterGrant
             && Pending.Candidate.State.RescuedHeroineIds == RescuedHeroineIds;
         if (const auto Result = StorageState->ResolvePendingForCommand(WeaponTable, bExactRetry, OutError); Result.IsSet())
         {
@@ -890,7 +998,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitHeroineRescues(const UD
     Candidate.CampaignId = CampaignId;
     Candidate.State = StorageState->Committed->State;
     Candidate.State.RescuedHeroineIds = MoveTemp(RescuedHeroineIds);
-    return StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::HeroineRescue, OutError);
+    return StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::HeroineRosterGrant, OutError);
 }
 
 FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExtractedWeapon(const UDataTable& WeaponTable,
@@ -952,6 +1060,11 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionSettlement(co
         }
     }
 
+    if (FindRescueObjective(*CommittedState, Settlement.RunId))
+    {
+        OutError = LOCTEXT("RescueRequiresFullReport", "Для вылазки со спасением героини нужен полный отчёт.");
+        return FCommitResult::Rejected;
+    }
     if (CommittedState->PendingExpeditionResultRunId.IsValid())
     {
         OutError = LOCTEXT("UnreadExpeditionResult", "Сначала закройте предыдущие итоги вылазки.");
@@ -1003,31 +1116,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         return FCommitResult::Rejected;
     }
 
-    const bool bRescue = Request.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
-        && Request.Objective.Kind == EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
-    if (bRescue && StorageState->Pending.IsSet() && StorageState->Pending->Kind == ECampaignWriteKind::HeroineRescue
-        && StorageState->Pending->Candidate.State.RescuedHeroineIds.Contains(Request.Objective.ObjectiveId))
-    {
-        // Settlement can verify an evacuation already written while the hero lived.
-        // A failed evacuation write must never be repeated by settlement.
-        const FCommitResult Resolved = StorageState->ReconcilePendingWrite();
-        if (Resolved == FCommitResult::FailedUnchanged)
-        {
-            StorageState->Pending.Reset();
-        }
-        else if (Resolved != FCommitResult::Applied)
-        {
-            OutError = DescribeCommitFailure(Resolved);
-            return Resolved;
-        }
-        CommittedState = GetCommittedCampaignState();
-    }
-
     FGirlSaviorExpeditionSettlementRequest CanonicalRequest = Request;
-    if (bRescue)
-    {
-        CanonicalRequest.Objective.bCompleted = CommittedState->RescuedHeroineIds.Contains(Request.Objective.ObjectiveId);
-    }
     if (CanonicalRequest.Ending == EGirlSaviorExpeditionEnding::Defeated && CanonicalRequest.DeathCause.IsEmpty())
     {
         CanonicalRequest.DeathCause = LOCTEXT("UnknownLethalHit", "Смертельное попадание");
@@ -1051,6 +1140,16 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         {
             return *Result;
         }
+    }
+    CommittedState = GetCommittedCampaignState();
+    const bool bRescue = Request.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue;
+    const auto* Rescue = FindRescueObjective(*CommittedState, Request.RunId);
+    if ((Rescue && (!bRescue || Request.Objective.Kind != EGirlSaviorExpeditionObjectiveKind::HeroineRescue
+            || Rescue->MissionId != Request.MissionId || Rescue->HeroineId != Request.Objective.ObjectiveId))
+        || (bRescue && Request.Objective.bCompleted != (Rescue != nullptr)))
+    {
+        OutError = LOCTEXT("RescueResultMismatch", "Итоги вылазки не совпадают с сохранённым спасением героини.");
+        return FCommitResult::Rejected;
     }
     if (CommittedState->PendingExpeditionResultRunId.IsValid())
     {

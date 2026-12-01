@@ -143,6 +143,46 @@ UImage* AddImage(UWidgetTree& Tree, UHorizontalBox& Row, float Size)
     return Image;
 }
 
+void RenderRescueSummary(UWidgetTree& Tree, UVerticalBox& SummaryPanel, const FGirlSaviorRescueCardView& Rescue, float WrapWidth)
+{
+    SummaryPanel.ClearChildren();
+    SummaryPanel.SetVisibility(Rescue.HeroineName.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    if (Rescue.HeroineName.IsEmpty())
+    {
+        return;
+    }
+
+    auto* Heading = Tree.ConstructWidget<UHorizontalBox>();
+    SummaryPanel.AddChildToVerticalBox(Heading);
+    if (Rescue.HeroinePortrait)
+    {
+        auto* Portrait = AddImage(Tree, *Heading, 42.f);
+        Portrait->SetBrushFromTexture(Rescue.HeroinePortrait);
+    }
+    auto* Name = Text(Tree, Rescue.HeroineName, 17, Accent, true,
+        WrapWidth - (Rescue.HeroinePortrait ? 50.f : 0.f));
+    auto* NameSlot = Heading->AddChildToHorizontalBox(Name);
+    NameSlot->SetVerticalAlignment(VAlign_Center);
+    if (Rescue.HeroinePortrait)
+    {
+        NameSlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+    }
+
+    SummaryPanel.AddChildToVerticalBox(Text(Tree, LOCTEXT("FixedRescueAwards", "За эвакуацию"), 14, Accent, true))
+        ->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+    const auto AddAwardGroup = [&Tree, &SummaryPanel, WrapWidth](const FText& Label, const TArray<FText>& Awards)
+    {
+        if (!Awards.IsEmpty())
+        {
+            const FText List = FText::Join(LOCTEXT("RescueMaterialsSeparator", ", "), Awards);
+            SummaryPanel.AddChildToVerticalBox(Text(Tree,
+                FText::Format(LOCTEXT("RescueAwardGroup", "{0} · {1}"), Label, List), 14, Ink, false, WrapWidth));
+        }
+    };
+    AddAwardGroup(LOCTEXT("RescueUpgradeAwards", "Улучшения"), Rescue.UpgradeAwards);
+    AddAwardGroup(LOCTEXT("RescueConstructionAwards", "Строительство"), Rescue.ConstructionAwards);
+}
+
 // Lay out a button row with a spacer between the left and right actions.
 void AddActions(UWidgetTree& Tree, UVerticalBox& Column, UButton* Back, UButton* Forward)
 {
@@ -323,6 +363,8 @@ TSharedRef<SWidget> UGirlSaviorExpeditionCardWidget::RebuildWidget()
     RewardTextSlot->SetVerticalAlignment(VAlign_Center);
     RewardTextSlot->SetPadding(FMargin(6.f, 0.f, 0.f, 0.f));
     RewardTextSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+    RescueSummary = Tree.ConstructWidget<UVerticalBox>();
+    CardColumn->AddChildToVerticalBox(RescueSummary)->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
     CardStatus = Text(Tree, FText::GetEmpty(), 13, Accent, true);
     CardColumn->AddChildToVerticalBox(CardStatus)->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
 
@@ -337,6 +379,11 @@ void UGirlSaviorExpeditionCardWidget::SetCardLayoutWidth(float Width)
     {
         CardLayoutWidth = Width;
         RefreshCardWrapping();
+        if (RescueSummary)
+        {
+            GirlSavior::CampUI::RenderRescueSummary(*WidgetTree, *RescueSummary, CardView.Rescue,
+                FMath::Max(140.f, CardLayoutWidth - 48.f));
+        }
     }
 }
 
@@ -385,6 +432,8 @@ void UGirlSaviorExpeditionCardWidget::RefreshCardContent()
     RewardImage->SetBrushFromTexture(CardView.RewardIcon);
     LocationImage->GetParent()->SetVisibility(CardView.LocationIcon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     RewardImage->GetParent()->SetVisibility(CardView.RewardIcon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    GirlSavior::CampUI::RenderRescueSummary(*WidgetTree, *RescueSummary, CardView.Rescue,
+        FMath::Max(140.f, CardLayoutWidth - 48.f));
     RefreshOutline();
 }
 
@@ -480,6 +529,8 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     PreparationColumn->AddChildToVerticalBox(Text(Tree, LOCTEXT("PreparationTitle", "Подготовка вылазки"), 29, Ink, true));
     PreparationMissionName = Text(Tree, FText::GetEmpty(), 17, Accent, true);
     PreparationColumn->AddChildToVerticalBox(PreparationMissionName)->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
+    PreparationRescueSummary = Tree.ConstructWidget<UVerticalBox>();
+    PreparationColumn->AddChildToVerticalBox(PreparationRescueSummary)->SetPadding(FMargin(0.f, 7.f, 0.f, 0.f));
     auto* WeaponsRow = Tree.ConstructWidget<UHorizontalBox>();
     PreparationColumn->AddChildToVerticalBox(WeaponsRow)->SetPadding(FMargin(0.f, 11.f, 0.f, 0.f));
     PreparationWeaponsButton = ActionButton(Tree, TEXT("PreparationWeaponsButton"), FText::GetEmpty(), false,
@@ -547,7 +598,7 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
 
 // Render ordered offers and selected slots from the controller's validated draft view.
 void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& Catalog,
-    const FText& SelectedMissionName, const FText& SelectedMissionDescription,
+    const FText& SelectedMissionName, const FText& SelectedMissionDescription, const FGirlSaviorRescueCardView& Rescue,
     TConstArrayView<FName> SelectedIds, bool bShowPreparation, bool bValidSelection, const FText& Status,
     TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare)
 {
@@ -596,6 +647,7 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     MissionName->SetText(CurrentMissionName);
     MissionDescription->SetText(CurrentMissionDescription);
     PreparationMissionName->SetText(CurrentMissionName);
+    RenderRescueSummary(*WidgetTree, *PreparationRescueSummary, Rescue, 810.f);
     LegacyMissionPlate->SetVisibility(!Catalog.ExpeditionCatalog && !CurrentMissionName.IsEmpty()
         ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     const bool bMissionError = !bShowPreparation && !Status.IsEmpty();

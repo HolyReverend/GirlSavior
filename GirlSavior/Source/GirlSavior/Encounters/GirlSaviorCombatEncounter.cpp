@@ -18,6 +18,7 @@
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
@@ -130,6 +131,8 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
             LootInit.RunId = Launch.RunId;
             LootInit.MissionId = Launch.MissionId;
             LootInit.CombatLootProfile = Launch.MissionSpec.CombatLootProfile.Get();
+            LootInit.RescueObjectiveId = Launch.MissionSpec.RescuedHeroineId;
+            LootInit.RescueObjectiveAwards = Launch.MissionSpec.RescueObjectiveAwards;
             for (const AGirlSaviorCombatRoom* Room : Rooms)
             {
                 if (!IsValid(Room) || Room->RoomId.IsNone() || LootInit.RoomIds.Contains(Room->RoomId))
@@ -430,6 +433,14 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
                 LOCTEXT("ExpeditionActorsRemoved", "Маршрут вылазки больше недоступен."));
             return;
         }
+        if (bSettlementRouteBound && !ExpeditionRoute->HasValidRescueActors())
+        {
+            UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Rescue room, portal, evacuation door or exit unavailable: mission=%s"),
+                *ExpeditionRoute->MissionId.ToString());
+            EnterCampRecovery(GetWorld()->GetFirstPlayerController(),
+                LOCTEXT("RescueActorsRemoved", "Портал, проход эвакуации или точка возврата больше недоступны."));
+            return;
+        }
         APawn* Current = UGameplayStatics::GetPlayerPawn(this, 0);
         if (Current != Hero.Get() || (!Current && !Hero.IsExplicitlyNull()))
         {
@@ -489,20 +500,11 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
     case EGirlSaviorRunState::Active:
         if (bSettlementRouteBound)
         {
-            if (ExpeditionRoute->AdvanceRescue(*Hero.Get(), DeltaSeconds))
+            ExpeditionRoute->AdvanceRescue(*Hero.Get(), DeltaSeconds);
+            if (!TryResolvePendingExtraction(*Hero.Get()) && ExpeditionRoute->IsRescueCommitReady(*Hero.Get()))
             {
-                FText Error;
-                auto* Session = GetExpeditionSession();
-                if (Session && Session->TryCommitHeroineRescue(*GetWorld(), CampRunId, ExpeditionRoute->GetRescueHeroineId(), Error))
-                {
-                    ExpeditionRoute->CompleteRescue();
-                }
-                else
-                {
-                    ExpeditionRoute->ReportRescueSaveFailure(Error);
-                }
+                TryVerifyActiveRescue();
             }
-            ResolvePendingExtraction(*Hero.Get());
         }
         else if (ExitVolume->IsOverlappingActor(Hero.Get()))
         {
@@ -538,26 +540,92 @@ AGirlSaviorExpeditionRoute* AGirlSaviorCombatEncounter::GetBoundExpeditionRoute(
     return bSettlementRouteBound && IsValid(ExpeditionRoute) ? ExpeditionRoute.Get() : nullptr;
 }
 
-void AGirlSaviorCombatEncounter::ResolvePendingExtraction(AGirlSaviorCharacter& Pawn)
+bool AGirlSaviorCombatEncounter::TryResolvePendingExtraction(AGirlSaviorCharacter& Pawn)
 {
     EGirlSaviorExpeditionInteractionKind ExitKind;
     if (!ExpeditionRoute->TakeReadyExtractionRequest(Pawn, ExitKind))
     {
-        return;
+        return false;
     }
     UWorld& World = *GetWorld();
     auto* Session = GetExpeditionSession();
     if (!Session || !Session->IsExpeditionActive(World, CampRunId))
     {
         EnterCampRecovery(Pawn.GetController(), LOCTEXT("LostExpeditionSession", "Сеанс вылазки больше недоступен."));
-        return;
+        return true;
     }
     FText Error;
-    TryFinishExpedition(ExitKind, Error);
+    TryFinishExpedition(ExitKind == EGirlSaviorExpeditionInteractionKind::FinalExtraction
+        ? EGirlSaviorExpeditionEnding::FinalExit : EGirlSaviorExpeditionEnding::EarlyExit, Error);
+    return true;
+}
+
+void AGirlSaviorCombatEncounter::TryVerifyActiveRescue()
+{
+    using FResult = EGirlSaviorCampaignCommitResult;
+    FText Error;
+    FGirlSaviorRescueObjectiveReceipt Receipt;
+    auto* Session = GetExpeditionSession();
+    const FResult Result = Session ? Session->TryCommitHeroineRescue(*GetWorld(), CampRunId,
+        ExpeditionRoute->GetRescueHeroineId(), Receipt, Error) : FResult::Rejected;
+    if (Result == FResult::Applied || Result == FResult::AlreadyApplied)
+    {
+        if (ApplyVerifiedRescueReceipt(Receipt, Error))
+        {
+            PublishDeferredRescueAward();
+            return;
+        }
+    }
+    else if (Result == FResult::Uncertain || Result == FResult::FailedUnchanged)
+    {
+        ExpeditionRoute->ReportRescueSaveFailure(Error);
+        return;
+    }
+
+    UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Rescue progression rejected: mission=%s details=%s"),
+        *ExpeditionRoute->MissionId.ToString(), *Error.ToString());
+    EnterCampRecovery(Hero->GetController(), Error);
+}
+
+bool AGirlSaviorCombatEncounter::ApplyVerifiedRescueReceipt(const FGirlSaviorRescueObjectiveReceipt& Receipt, FText& OutError)
+{
+    auto* Route = GetBoundExpeditionRoute();
+    if (Route && Route->HasValidRescueActors()
+        && (Route->GetRescuePhase() == EGirlSaviorRescuePhase::AwaitingCommit || Route->IsObjectiveComplete()))
+    {
+        FGirlSaviorLootCommit Commit;
+        const auto AwardResult = ExpeditionLoot->TryApplyVerifiedRescueAwards(Receipt, Commit);
+        if (AwardResult != EGirlSaviorRescueAwardResult::Rejected)
+        {
+            Route->CompleteRescue();
+            if (AwardResult == EGirlSaviorRescueAwardResult::Applied)
+            {
+                DeferredRescueAward = MoveTemp(Commit);
+            }
+            return true;
+        }
+    }
+    OutError = LOCTEXT("InvalidRescueReward", "Не удалось применить подтверждённую награду за эвакуацию.");
+    return false;
+}
+
+void AGirlSaviorCombatEncounter::PublishDeferredRescueAward()
+{
+    if (DeferredRescueAward.IsSet())
+    {
+        auto Commit = MoveTemp(DeferredRescueAward.GetValue());
+        DeferredRescueAward.Reset();
+        if (auto* Route = GetBoundExpeditionRoute())
+        {
+            Route->PresentVerifiedEvacuation();
+        }
+        Commit.GameTimeSeconds = GetWorld()->GetTimeSeconds();
+        ExpeditionLoot->PublishVerifiedRescueAwards(Commit);
+    }
 }
 
 FGirlSaviorExpeditionSettlementRequest AGirlSaviorCombatEncounter::CaptureSettlement(
-    TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind)
+    EGirlSaviorExpeditionEnding Ending)
 {
     auto& Route = *ExpeditionRoute;
     FGirlSaviorExpeditionSettlementRequest Request;
@@ -565,10 +633,8 @@ FGirlSaviorExpeditionSettlementRequest AGirlSaviorCombatEncounter::CaptureSettle
     Request.MissionId = Route.MissionId;
     Request.MissionName = MissionName;
     Request.RunType = ResultRunType;
-    Request.Ending = !ExitKind.IsSet() ? EGirlSaviorExpeditionEnding::Defeated
-        : (*ExitKind == EGirlSaviorExpeditionInteractionKind::FinalExtraction
-            ? EGirlSaviorExpeditionEnding::FinalExit : EGirlSaviorExpeditionEnding::EarlyExit);
-    if (!ExitKind.IsSet())
+    Request.Ending = Ending;
+    if (Ending == EGirlSaviorExpeditionEnding::Defeated)
     {
         Request.DeathCause = DefeatResult.Spec.Cause.IsEmpty()
             ? LOCTEXT("UnknownLethalCause", "Смертельное попадание") : DefeatResult.Spec.Cause;
@@ -632,10 +698,16 @@ FGirlSaviorExpeditionSettlementRequest AGirlSaviorCombatEncounter::CaptureSettle
     return Request;
 }
 
-bool AGirlSaviorCombatEncounter::TryFinishExpedition(TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind, FText& OutError)
+bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding Ending, FText& OutError)
 {
     using FResult = EGirlSaviorCampaignCommitResult;
-    const bool bWasPending = PendingExtractionSave.IsSet();
+    if (bResolvingSettlement)
+    {
+        return false;
+    }
+    TGuardValue<bool> Resolving(bResolvingSettlement, true);
+    const bool bWasPending = PendingSettlementEnding.IsSet();
+    const bool bDefeated = Ending == EGirlSaviorExpeditionEnding::Defeated;
     if (!bWasPending)
     {
         if (RunState != EGirlSaviorRunState::Active || !IsValid(ExpeditionRoute))
@@ -643,11 +715,12 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(TOptional<EGirlSaviorExpedi
             return false;
         }
         ExpeditionRoute->CancelExtractionRequest();
-        PendingExtractionSave = CaptureSettlement(ExitKind);
+        PendingSettlementEnding = Ending;
         RunState = EGirlSaviorRunState::ExtractionSavePending;
+        CancelReservation(TEXT("settlement-pending"));
         if (SupportRun)
         {
-            if (PendingExtractionSave->Ending == EGirlSaviorExpeditionEnding::Defeated)
+            if (bDefeated)
             {
                 SupportRun->CloseDispatch();
                 bCleanupPending = true;
@@ -658,17 +731,32 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(TOptional<EGirlSaviorExpedi
             }
         }
     }
-    if (bResolvingSettlement)
-    {
-        return false;
-    }
-    TGuardValue<bool> Resolving(bResolvingSettlement, true);
-
-    const auto& Request = PendingExtractionSave.GetValue();
-    const bool bDefeated = Request.Ending == EGirlSaviorExpeditionEnding::Defeated;
     auto* Session = GetExpeditionSession();
-    const FResult Result = Session ? Session->TryCommitExpeditionResult(*GetWorld(), Request, OutError)
-        : FResult::Rejected;
+    FResult Result = FResult::Rejected;
+    if (Session)
+    {
+        if (!PendingExtractionSave.IsSet())
+        {
+            Result = FResult::NoChange;
+            if (ResultRunType == EGirlSaviorExpeditionResultRunType::HeroineRescue)
+            {
+                FGirlSaviorRescueObjectiveReceipt Receipt;
+                Result = Session->TryResolveRescueForSettlement(*GetWorld(), CampRunId, Receipt, OutError);
+                if (Result == FResult::Applied || Result == FResult::AlreadyApplied)
+                {
+                    Result = ApplyVerifiedRescueReceipt(Receipt, OutError) ? FResult::NoChange : FResult::Rejected;
+                }
+            }
+            if (Result == FResult::NoChange)
+            {
+                PendingExtractionSave = CaptureSettlement(Ending);
+            }
+        }
+        if (PendingExtractionSave.IsSet())
+        {
+            Result = Session->TryCommitExpeditionResult(*GetWorld(), PendingExtractionSave.GetValue(), OutError);
+        }
+    }
     const bool bCommitted = Result == FResult::Applied || Result == FResult::AlreadyApplied;
     auto* Controller = Hero.IsValid() ? Cast<AGirlSaviorPlayerController>(Hero->GetController()) : nullptr;
 
@@ -710,7 +798,8 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(TOptional<EGirlSaviorExpedi
             }
         }
     }
-    const bool bFinalExit = Request.Ending == EGirlSaviorExpeditionEnding::FinalExit;
+    const bool bFinalExit = Ending == EGirlSaviorExpeditionEnding::FinalExit;
+    PendingSettlementEnding.Reset();
     PendingExtractionSave.Reset();
     ExtractionSaveMessage = FText::GetEmpty();
     ReleaseExtractionPause();
@@ -733,9 +822,11 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(TOptional<EGirlSaviorExpedi
             }
             OnRunStateChanged.Broadcast(RunState);
         }
+        PublishDeferredRescueAward();
         return false;
     }
 
+    DeferredRescueAward.Reset();
     if (bDefeated)
     {
         ExpeditionRoute->RecordDefeat(CreditedUnits);
@@ -756,8 +847,8 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(TOptional<EGirlSaviorExpedi
 
 bool AGirlSaviorCombatEncounter::RetryExtractionSave(FText& OutError)
 {
-    return RunState == EGirlSaviorRunState::ExtractionSavePending && PendingExtractionSave.IsSet()
-        && !bSettlementRejected && TryFinishExpedition({}, OutError);
+    return RunState == EGirlSaviorRunState::ExtractionSavePending && PendingSettlementEnding.IsSet()
+        && !bSettlementRejected && TryFinishExpedition(PendingSettlementEnding.GetValue(), OutError);
 }
 
 void AGirlSaviorCombatEncounter::ReleaseExtractionPause()
@@ -942,7 +1033,7 @@ TOptional<FGirlSaviorSupportTarget> AGirlSaviorCombatEncounter::FindClosestVisib
 
 bool AGirlSaviorCombatEncounter::IsHeroProtected() const
 {
-    return !Hero.IsValid() || !IsValid(SafeArea) || IsPointInSafeArea(Hero->GetActorLocation())
+    return !Hero.IsValid() || !IsValid(SafeArea) || !IsValid(SafeArea->SafeVolume) || IsPointInSafeArea(Hero->GetActorLocation())
         || SafeArea->SafeVolume->IsOverlappingActor(Hero.Get());
 }
 
@@ -1173,7 +1264,7 @@ void AGirlSaviorCombatEncounter::OnHeroDied(const FGirlSaviorDamageResult& Resul
             if (bCampOrigin)
             {
                 FText Error;
-                TryFinishExpedition({}, Error);
+                TryFinishExpedition(EGirlSaviorExpeditionEnding::Defeated, Error);
                 return;
             }
             Route->RecordDefeat();

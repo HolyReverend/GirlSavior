@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Expeditions/GirlSaviorExpeditionSettlementTypes.h"
+#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
 #include "GameFramework/SaveGame.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "GirlSaviorCampaignSaveGame.generated.h"
@@ -73,6 +74,9 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
 
     UPROPERTY()
     TArray<FName> RescuedHeroineIds;
+
+    UPROPERTY()
+    TArray<FGirlSaviorRescueObjectiveReceipt> RescueObjectiveReceipts;
 };
 
 UCLASS()
@@ -81,7 +85,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 3;
+    static constexpr int32 CurrentSchemaVersion = 4;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

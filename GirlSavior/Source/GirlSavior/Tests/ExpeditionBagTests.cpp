@@ -36,7 +36,8 @@ bool FGirlSaviorExpeditionBagProjectionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Empty find counter"), Empty.IndividualFindCount, 0);
 
     FGirlSaviorRunBagState Filled;
-    for (const FName Id : Materials->GetRowNames())
+    const auto MaterialIds = Materials->GetRowNames();
+    for (const FName Id : MaterialIds)
     {
         Filled.MaterialCounts.Add(Id, 1);
     }
@@ -44,7 +45,7 @@ bool FGirlSaviorExpeditionBagProjectionTest::RunTest(const FString& Parameters)
     Filled.MaterialCounts.Add(TEXT("UnknownMaterial"), 9);
     Filled.IndividualFinds.Add({FGuid::NewGuid(), EGirlSaviorRunFindKind::Weapon, ShotgunId, TEXT("Test.Shotgun")});
     const auto View = BuildView(Filled);
-    if (!TestEqual(TEXT("All 15 materials and the weapon render once"), View.Rows.Num(), 16))
+    if (!TestEqual(TEXT("All authored materials and the weapon render once"), View.Rows.Num(), MaterialIds.Num() + 1))
     {
         return false;
     }
@@ -55,6 +56,7 @@ bool FGirlSaviorExpeditionBagProjectionTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("One weapon find shown"), View.IndividualFindCount, 1);
     TestEqual(TEXT("Weapon follows all material rows"), View.Rows.Last().DefinitionId, ShotgunId);
     TestEqual(TEXT("Weapon stays a single find"), View.Rows.Last().Count, 1);
+    TSet<FName> VisibleMaterialIds;
     for (const auto& Row : View.Rows)
     {
         TestTrue(*FString::Printf(TEXT("%s is positive and named"), *Row.DefinitionId.ToString()),
@@ -64,10 +66,13 @@ bool FGirlSaviorExpeditionBagProjectionTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Material keeps its full catalog name, icon and accessible description"),
                 Row.DisplayName.EqualTo(Material->DisplayName) && Row.Icon == Material->Icon
                 && Row.Description.EqualTo(Material->Description));
+            TestFalse(TEXT("A material appears only once"), VisibleMaterialIds.Contains(Row.DefinitionId));
+            VisibleMaterialIds.Add(Row.DefinitionId);
         }
     }
+    TestEqual(TEXT("Every authored material appears"), VisibleMaterialIds.Num(), MaterialIds.Num());
     Filled.MaterialCounts.Add(ShardId, -1);
-    TestEqual(TEXT("Nonpositive material has no row"), BuildView(Filled).Rows.Num(), 15);
+    TestEqual(TEXT("Nonpositive material has no row"), BuildView(Filled).Rows.Num(), MaterialIds.Num());
 
     const auto* Profile = LoadObject<UGirlSaviorCombatLootProfile>(nullptr,
         TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_CombatLoot_Weapon.DA_CombatLoot_Weapon"));

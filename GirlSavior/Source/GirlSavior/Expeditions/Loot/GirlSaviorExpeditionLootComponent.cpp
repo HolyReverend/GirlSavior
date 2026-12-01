@@ -1,7 +1,9 @@
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 
+#include "Algo/AllOf.h"
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
+#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Math/RandomStream.h"
 
@@ -15,6 +17,15 @@ struct FValidatedCacheAwards
     TArray<FName> Pool;
 };
 
+bool AreRescueAwardRowsAvailable(const UDataTable* Table, TConstArrayView<FGirlSaviorMaterialAward> Awards)
+{
+    return IsValid(Table) && Table->GetRowStruct() == FGirlSaviorMaterialRow::StaticStruct()
+        && Algo::AllOf(Awards, [Table](const FGirlSaviorMaterialAward& Award)
+        {
+            return Table->FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("RescueObjectiveAward"), false) != nullptr;
+        });
+}
+
 bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedCacheAwards>& OutCaches, FText& OutError)
 {
     if (!Init.RunId.IsValid() || Init.MissionId.IsNone() || Init.RoomIds.IsEmpty()
@@ -25,6 +36,13 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
     }
     if (!Init.CombatLootProfile->ValidateProfile(OutError))
     {
+        return false;
+    }
+    if (Init.RescueObjectiveId.IsNone() != Init.RescueObjectiveAwards.IsEmpty()
+        || (!Init.RescueObjectiveId.IsNone() && (!GirlSavior::Rescue::AreCanonicalAwards(Init.RescueObjectiveAwards)
+            || !AreRescueAwardRowsAvailable(Init.CombatLootProfile->MaterialTable, Init.RescueObjectiveAwards))))
+    {
+        OutError = LOCTEXT("InvalidRescueAwards", "Проверьте цель спасения и состав её награды.");
         return false;
     }
     if (Init.WeaponPickupSourceId.IsNone() != Init.RewardWeaponId.IsNone())
@@ -59,7 +77,16 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
     return true;
 }
 
-bool TryAddMaterialAwards(TMap<FName, int32>& Counts, TConstArrayView<FGirlSaviorMaterialAward> Awards)
+bool CanFitRescueAwards(const TMap<FName, int32>& Counts, TConstArrayView<FGirlSaviorMaterialAward> RescueAwards)
+{
+    return Algo::AllOf(RescueAwards, [&Counts](const FGirlSaviorMaterialAward& Award)
+    {
+        return Counts.FindRef(Award.MaterialId) <= MAX_int32 - Award.Count;
+    });
+}
+
+bool TryAddMaterialAwards(TMap<FName, int32>& Counts, TConstArrayView<FGirlSaviorMaterialAward> Awards,
+    TConstArrayView<FGirlSaviorMaterialAward> ReservedRescueAwards = {})
 {
     TMap<FName, int32> Candidate = Counts;
     for (const auto& Award : Awards)
@@ -74,6 +101,10 @@ bool TryAddMaterialAwards(TMap<FName, int32>& Counts, TConstArrayView<FGirlSavio
             return false;
         }
         Count += Award.Count;
+    }
+    if (!CanFitRescueAwards(Candidate, ReservedRescueAwards))
+    {
+        return false;
     }
     Counts = MoveTemp(Candidate);
     return true;
@@ -171,6 +202,19 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
         }
     }
 
+    if (Snapshot.AppliedRescueObjectiveId.IsNone())
+    {
+        if (!CanFitRescueAwards(ExpectedMaterialCounts, Init.RescueObjectiveAwards))
+        {
+            return false;
+        }
+    }
+    else if (Snapshot.AppliedRescueObjectiveId != Init.RescueObjectiveId
+        || !TryAddMaterialAwards(ExpectedMaterialCounts, Init.RescueObjectiveAwards))
+    {
+        return false;
+    }
+
     const auto& Finds = Snapshot.Bag.IndividualFinds;
     if (Finds.Num() > 1 || (!Finds.IsEmpty() && Init.WeaponPickupSourceId.IsNone()))
     {
@@ -262,8 +306,18 @@ void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& 
     WeaponPickupSourceId = Init.WeaponPickupSourceId;
     RewardWeaponId = Init.RewardWeaponId;
     WeaponGatedCacheIds = Init.WeaponGatedCacheIds;
+    RescueObjectiveId = Init.RescueObjectiveId;
+    RescueObjectiveAwards = Init.RescueObjectiveAwards;
     State = MoveTemp(Snapshot);
     OnRunLootStateReplaced.Broadcast();
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryAddRunMaterialAwards(TConstArrayView<FGirlSaviorMaterialAward> Awards)
+{
+    using FMaterialAwardView = TConstArrayView<FGirlSaviorMaterialAward>;
+    const FMaterialAwardView ReservedAwards = State.AppliedRescueObjectiveId.IsNone()
+        ? FMaterialAwardView(RescueObjectiveAwards) : FMaterialAwardView{};
+    return TryAddMaterialAwards(State.Bag.MaterialCounts, Awards, ReservedAwards);
 }
 
 bool UGirlSaviorExpeditionLootComponent::RecordCreditedOrdinaryKill(FName RoomId, EGirlSaviorEnemyRole EnemyRole)
@@ -293,7 +347,7 @@ bool UGirlSaviorExpeditionLootComponent::RecordCreditedOrdinaryKill(FName RoomId
 
     FGirlSaviorLootCommit Commit;
     Commit.MaterialAwards.Add({Rules.OrdinaryMaterialId, 1});
-    if (!TryAddMaterialAwards(State.Bag.MaterialCounts, Commit.MaterialAwards))
+    if (!TryAddRunMaterialAwards(Commit.MaterialAwards))
     {
         return false;
     }
@@ -309,7 +363,7 @@ bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutE
     auto* Cache = HasActiveRun() ? State.Caches.Find(CacheId) : nullptr;
     if (!Cache || Cache->bOpened
         || (WeaponGatedCacheIds.Contains(CacheId) && GetCollectedWeaponId(WeaponPickupSourceId).IsNone())
-        || !TryAddMaterialAwards(State.Bag.MaterialCounts, Cache->ResolvedAwards))
+        || !TryAddRunMaterialAwards(Cache->ResolvedAwards))
     {
         OutError = LOCTEXT("CacheUnavailable", "Не удалось забрать содержимое сундука.");
         return false;
@@ -341,6 +395,44 @@ bool UGirlSaviorExpeditionLootComponent::TryCollectWeapon(FName SourceId, FName 
     return true;
 }
 
+EGirlSaviorRescueAwardResult UGirlSaviorExpeditionLootComponent::TryApplyVerifiedRescueAwards(
+    const FGirlSaviorRescueObjectiveReceipt& Receipt, FGirlSaviorLootCommit& OutCommit)
+{
+    OutCommit = {};
+    if (!HasActiveRun() || RescueObjectiveId.IsNone() || Receipt.RunId != State.RunId
+        || Receipt.MissionId != State.MissionId || Receipt.HeroineId != RescueObjectiveId
+        || Receipt.Awards != RescueObjectiveAwards)
+    {
+        return EGirlSaviorRescueAwardResult::Rejected;
+    }
+    if (State.AppliedRescueObjectiveId == RescueObjectiveId)
+    {
+        return EGirlSaviorRescueAwardResult::AlreadyApplied;
+    }
+    if (!AreRescueAwardRowsAvailable(MaterialTable, Receipt.Awards)
+        || !TryAddMaterialAwards(State.Bag.MaterialCounts, Receipt.Awards))
+    {
+        return EGirlSaviorRescueAwardResult::Rejected;
+    }
+
+    // Publish only after the encounter has applied its own completion state.
+    State.AppliedRescueObjectiveId = RescueObjectiveId;
+    OutCommit.RunId = State.RunId;
+    OutCommit.SourceKind = EGirlSaviorLootSourceKind::Objective;
+    OutCommit.MaterialAwards = Receipt.Awards;
+    return EGirlSaviorRescueAwardResult::Applied;
+}
+
+void UGirlSaviorExpeditionLootComponent::PublishVerifiedRescueAwards(const FGirlSaviorLootCommit& Commit) const
+{
+    if (HasActiveRun() && !State.AppliedRescueObjectiveId.IsNone() && Commit.RunId == State.RunId
+        && Commit.SourceKind == EGirlSaviorLootSourceKind::Objective
+        && Commit.MaterialAwards == RescueObjectiveAwards && Commit.IndividualFinds.IsEmpty())
+    {
+        PublishLoot(Commit);
+    }
+}
+
 #if !UE_BUILD_SHIPPING
 bool UGirlSaviorExpeditionLootComponent::TryGrantFeedFixtureMaterials(const TArray<FGirlSaviorMaterialAward>& Awards)
 {
@@ -358,7 +450,7 @@ bool UGirlSaviorExpeditionLootComponent::TryGrantFeedFixtureMaterials(const TArr
             return false;
         }
     }
-    if (!TryAddMaterialAwards(State.Bag.MaterialCounts, Commit.MaterialAwards))
+    if (!TryAddRunMaterialAwards(Commit.MaterialAwards))
     {
         return false;
     }
@@ -400,6 +492,8 @@ void UGirlSaviorExpeditionLootComponent::ResetRun()
     WeaponPickupSourceId = NAME_None;
     RewardWeaponId = NAME_None;
     WeaponGatedCacheIds.Reset();
+    RescueObjectiveId = NAME_None;
+    RescueObjectiveAwards.Reset();
     if (bWasActive)
     {
         OnRunLootStateReplaced.Broadcast();

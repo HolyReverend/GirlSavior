@@ -61,7 +61,7 @@ void AGirlSaviorCampPlayerController::ResolveCampArrival()
     const auto* Catalog = ResolveAuthoredCampCatalog();
     auto* Save = GetCampaignSave();
     FText Error;
-    if (!Catalog || !Save || !Catalog->ValidateTablePrerequisites(Error))
+    if (!Catalog || !Save)
     {
         PresentCampEntryStatus(Error.IsEmpty()
             ? LOCTEXT("CampCatalogMissing", "Данные лагеря недоступны.") : Error);
@@ -91,6 +91,11 @@ void AGirlSaviorCampPlayerController::ResolveCampArrival()
         {
             PresentCampEntryStatus(LOCTEXT("ResultsWidgetMissing", "Не удалось открыть итоги вылазки."));
         }
+        return;
+    }
+    if (!Catalog->ValidateTablePrerequisites(Error))
+    {
+        PresentCampEntryStatus(Error);
         return;
     }
     ResumeCampWalking();

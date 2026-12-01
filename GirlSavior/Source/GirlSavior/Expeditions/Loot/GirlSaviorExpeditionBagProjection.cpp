@@ -104,8 +104,10 @@ FGirlSaviorExpeditionBagView GirlSavior::ExpeditionBag::BuildView(const FGirlSav
         LOCTEXT("OrdinaryMaterials", "Обычные материалы"));
     View.SpecialMaterial = MakeMaterialCounter(MaterialTable, SpecialMaterialId, Bag,
         LOCTEXT("SpecialMaterials", "Особые материалы"));
-    View.ConstructionResources.Label = LOCTEXT("ConstructionResources", "Стройматериалы");
-    View.MountingAssemblies.Label = LOCTEXT("MountingAssemblies", "Монтажные узлы");
+    View.ConstructionResources = MakeMaterialCounter(MaterialTable, TEXT("BuildingMaterials"), Bag,
+        LOCTEXT("ConstructionResources", "Стройматериалы"));
+    View.MountingAssemblies = MakeMaterialCounter(MaterialTable, TEXT("MountingAssembly"), Bag,
+        LOCTEXT("MountingAssemblies", "Монтажные узлы"));
 
     TArray<FSortableBagRow> SortedRows;
     SortedRows.Reserve(Bag.MaterialCounts.Num() + Bag.IndividualFinds.Num());

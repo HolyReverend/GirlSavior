@@ -5,6 +5,7 @@
 #include "GirlSaviorExpeditionLootComponent.generated.h"
 
 class UDataTable;
+struct FGirlSaviorRescueObjectiveReceipt;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorLootCommitted, const FGirlSaviorLootCommit&);
 enum class EGirlSaviorCombatLootCountingMode : uint8;
@@ -20,6 +21,9 @@ public:
     bool RecordCreditedOrdinaryKill(FName RoomId, EGirlSaviorEnemyRole EnemyRole);
     bool TryOpenCache(FName CacheId, FText& OutError);
     bool TryCollectWeapon(FName SourceId, FName WeaponId, FText& OutError);
+    EGirlSaviorRescueAwardResult TryApplyVerifiedRescueAwards(const FGirlSaviorRescueObjectiveReceipt& Receipt,
+        FGirlSaviorLootCommit& OutCommit);
+    void PublishVerifiedRescueAwards(const FGirlSaviorLootCommit& Commit) const;
     void ResetRun();
 
 #if !UE_BUILD_SHIPPING
@@ -43,6 +47,7 @@ protected:
 
 private:
     void AdoptRun(const FGirlSaviorRunLootInit& Init, FGirlSaviorRunLootSnapshot Snapshot);
+    bool TryAddRunMaterialAwards(TConstArrayView<FGirlSaviorMaterialAward> Awards);
     void PublishLoot(FGirlSaviorLootCommit Commit) const;
 
     struct FCombatLootRules
@@ -64,4 +69,6 @@ private:
     FName WeaponPickupSourceId;
     FName RewardWeaponId;
     TSet<FName> WeaponGatedCacheIds;
+    FName RescueObjectiveId;
+    TArray<FGirlSaviorMaterialAward> RescueObjectiveAwards;
 };

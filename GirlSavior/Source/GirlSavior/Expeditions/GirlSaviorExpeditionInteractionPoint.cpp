@@ -55,7 +55,7 @@ bool AGirlSaviorExpeditionInteractionPoint::IsPawnInReach(const APawn& Pawn) con
     const FVector Anchor = GetInteractionTraceAnchor();
     auto* PawnCollision = Cast<UPrimitiveComponent>(Pawn.GetRootComponent());
     if (Pawn.GetWorld() != GetWorld() || !PawnCollision || !PawnCollision->IsQueryCollisionEnabled()
-        || !InteractionVolume->IsQueryCollisionEnabled()
+        || !IsValid(InteractionVolume) || !InteractionVolume->IsQueryCollisionEnabled()
         || FVector::DistSquared(PawnCenter, Anchor) > FMath::Square(MaxInteractionDistanceCm))
     {
         return false;

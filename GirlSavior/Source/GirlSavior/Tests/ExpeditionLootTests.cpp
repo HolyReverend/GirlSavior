@@ -3,6 +3,8 @@
 #include "Engine/DataTable.h"
 #include "Engine/Texture2D.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionBagProjection.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Kismet/GameplayStatics.h"
@@ -158,7 +160,8 @@ bool FGirlSaviorCombatLootCatalogTest::RunTest(const FString& Parameters)
         TEXT("RunicBurstRegulator"), TEXT("StormVein"), TEXT("SparkAmber"), TEXT("TargetingRune"),
         TEXT("RunicFlywheel"), TEXT("WardWax"), TEXT("BarrierBronzePlate")
     };
-    TestEqual(TEXT("Catalog contains all 15 source definitions"), Table->GetRowNames().Num(), OrderedIds.Num());
+    TestEqual(TEXT("Catalog contains the source definitions and both construction materials"),
+        Table->GetRowNames().Num(), OrderedIds.Num() + 2);
     for (int32 Index = 0; Index < OrderedIds.Num(); ++Index)
     {
         const FName RowId = OrderedIds[Index];
@@ -179,6 +182,21 @@ bool FGirlSaviorCombatLootCatalogTest::RunTest(const FString& Parameters)
                 && Row->Icon->LODGroup == TEXTUREGROUP_UI && Row->Icon->MipGenSettings == TMGS_NoMipmaps);
         }
     }
+
+    const auto CheckConstructionRow = [this, Table](FName Id, EGirlSaviorMaterialTier Tier, int32 DisplayOrder)
+    {
+        const auto* Row = Table->FindRow<FGirlSaviorMaterialRow>(Id, TEXT("Loot catalog automation"), false);
+        const FString Label = Id.ToString();
+        if (TestNotNull(*Label, Row))
+        {
+            TestEqual(*Label, Row->Group, EGirlSaviorMaterialGroup::Construction);
+            TestEqual(*Label, Row->Tier, Tier);
+            TestEqual(*Label, Row->DisplayOrder, DisplayOrder);
+            TestNotNull(*Label, Row->Icon.Get());
+        }
+    };
+    CheckConstructionRow(TEXT("BuildingMaterials"), EGirlSaviorMaterialTier::Ordinary, 160);
+    CheckConstructionRow(TEXT("MountingAssembly"), EGirlSaviorMaterialTier::Special, 170);
 
     const auto CheckProfile = [this, Table](const TCHAR* AssetName, FName ExpectedMaterialId,
         ECountingMode ExpectedMode, int32 ExpectedShooterCadence, int32 ExpectedChargerCadence)
@@ -316,6 +334,115 @@ bool FGirlSaviorCombatLootSnapshotTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Valid snapshot still restores after rejected candidates"), RejectedLoot->TryRestoreRunLoot(Init, Valid, Error));
     TestEqual(TEXT("Rejected restore retains the active room ledger"), RestoredLoot->CaptureRunLoot().CombatByRoom.Num(), 2);
     TestEqual(TEXT("Only the newly earned award was published"), AwardEvents, 1);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorRescueObjectiveLootTest, "GirlSavior.Expedition.Loot.RescueObjective",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorRescueObjectiveLootTest::RunTest(const FString& Parameters)
+{
+    auto* Profile = MakeLootProfile();
+    const FName ConstructionId(TEXT("BuildingMaterials"));
+    const FName AssemblyId(TEXT("MountingAssembly"));
+    FGirlSaviorMaterialRow ConstructionRow = *Profile->MaterialTable->FindRow<FGirlSaviorMaterialRow>(
+        MaterialId, TEXT("Rescue objective test"));
+    ConstructionRow.Group = EGirlSaviorMaterialGroup::Construction;
+    ConstructionRow.DisplayOrder = 20;
+    Profile->MaterialTable->AddRow(ConstructionId, ConstructionRow);
+    ConstructionRow.Tier = EGirlSaviorMaterialTier::Special;
+    ConstructionRow.DisplayOrder = 30;
+    Profile->MaterialTable->AddRow(AssemblyId, ConstructionRow);
+
+    auto Init = MakeLootInit(*Profile);
+    Init.RescueObjectiveId = TEXT("Liora");
+    Init.RescueObjectiveAwards = {{ConstructionId, 4}, {AssemblyId, 1}, {MaterialId, 2}};
+    const FName CacheId(TEXT("Test.Cache"));
+    auto* Cache = NewObject<UGirlSaviorLootCacheDefinition>();
+    Cache->DisplayName = FText::FromString(TEXT("Test cache"));
+    Cache->FixedAwards = {{MaterialId, 1}};
+    Init.CacheDefinitions.Add(CacheId, Cache);
+    auto* Loot = NewObject<UGirlSaviorExpeditionLootComponent>();
+    FText Error;
+    auto InvalidInit = Init;
+    InvalidInit.RescueObjectiveAwards[1].MaterialId = TEXT("Missing");
+    TestFalse(TEXT("Launch rejects unknown award rows"), Loot->TryInitializeRun(InvalidInit, Error));
+    InvalidInit = Init;
+    InvalidInit.RescueObjectiveAwards.Swap(0, 1);
+    TestFalse(TEXT("Launch rejects unsorted award rows"), Loot->TryInitializeRun(InvalidInit, Error));
+    if (!TestTrue(TEXT("Initialize a run with canonical awards"), Loot->TryInitializeRun(Init, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("Combat loot can arrive while rescue awaits save verification"),
+        Loot->RecordCreditedOrdinaryKill(FirstRoomId, ERole::Shooter));
+    const auto Before = Loot->CaptureRunLoot();
+    int32 Events = 0;
+    Loot->OnLootCommitted.AddLambda([&Events](const FGirlSaviorLootCommit&) { ++Events; });
+
+    FGirlSaviorRescueObjectiveReceipt Receipt;
+    Receipt.RunId = Init.RunId;
+    Receipt.MissionId = Init.MissionId;
+    Receipt.HeroineId = Init.RescueObjectiveId;
+    Receipt.Awards = Init.RescueObjectiveAwards;
+    auto Invalid = Receipt;
+    ++Invalid.Awards.Last().Count;
+    FGirlSaviorLootCommit Commit;
+    TestEqual(TEXT("Conflicting batch is rejected"),
+        Loot->TryApplyVerifiedRescueAwards(Invalid, Commit), EGirlSaviorRescueAwardResult::Rejected);
+    TestTrue(TEXT("Rejected batch leaves the bag intact"),
+        Loot->GetBagState().MaterialCounts.OrderIndependentCompareEqual(Before.Bag.MaterialCounts));
+    TestTrue(TEXT("Rejected batch leaves the marker empty"), Loot->CaptureRunLoot().AppliedRescueObjectiveId.IsNone());
+    Profile->MaterialTable->RemoveRow(AssemblyId);
+    TestEqual(TEXT("An admitted award still requires its current material row"),
+        Loot->TryApplyVerifiedRescueAwards(Receipt, Commit), EGirlSaviorRescueAwardResult::Rejected);
+    TestTrue(TEXT("A missing row leaves the entire award unapplied"),
+        Loot->CaptureRunLoot().AppliedRescueObjectiveId.IsNone()
+        && Loot->GetBagState().MaterialCounts.OrderIndependentCompareEqual(Before.Bag.MaterialCounts));
+    Profile->MaterialTable->AddRow(AssemblyId, ConstructionRow);
+
+    TestEqual(TEXT("Each verified award is applied once"),
+        Loot->TryApplyVerifiedRescueAwards(Receipt, Commit), EGirlSaviorRescueAwardResult::Applied);
+    TestEqual(TEXT("Application defers the event"), Events, 0);
+    TestEqual(TEXT("Applying the award preserves combat materials"), Loot->GetBagState().MaterialCounts.FindRef(MaterialId), 3);
+    const auto Applied = Loot->CaptureRunLoot();
+    TestEqual(TEXT("Award stores the objective marker"), Applied.AppliedRescueObjectiveId, Init.RescueObjectiveId);
+    TestEqual(TEXT("Deferred payload identifies objective loot"), Commit.SourceKind, EGirlSaviorLootSourceKind::Objective);
+    TestTrue(TEXT("Deferred payload includes the complete batch"), Commit.MaterialAwards == Receipt.Awards);
+    Loot->PublishVerifiedRescueAwards(Commit);
+    TestEqual(TEXT("Explicit publication dispatches the award"), Events, 1);
+    TestEqual(TEXT("Exact duplicate is harmless"),
+        Loot->TryApplyVerifiedRescueAwards(Receipt, Commit), EGirlSaviorRescueAwardResult::AlreadyApplied);
+    TestTrue(TEXT("Duplicate exposes no payload"), Commit.MaterialAwards.IsEmpty());
+    TestEqual(TEXT("Duplicate dispatches nothing"), Events, 1);
+
+    const auto BagView = GirlSavior::ExpeditionBag::BuildView(Applied.Bag, *Profile->MaterialTable, nullptr, MaterialId);
+    TestEqual(TEXT("Bag counter displays the construction materials"), BagView.ConstructionResources.Count, 4);
+    TestEqual(TEXT("Bag counter displays the mounting assemblies"), BagView.MountingAssemblies.Count, 1);
+
+    auto* Restored = NewObject<UGirlSaviorExpeditionLootComponent>();
+    auto InvalidSnapshot = Applied;
+    InvalidSnapshot.AppliedRescueObjectiveId = NAME_None;
+    TestFalse(TEXT("Awarded materials require their objective marker"), Restored->TryRestoreRunLoot(Init, InvalidSnapshot, Error));
+    InvalidSnapshot = Before;
+    InvalidSnapshot.AppliedRescueObjectiveId = Init.RescueObjectiveId;
+    TestFalse(TEXT("Marker requires the full awarded batch"), Restored->TryRestoreRunLoot(Init, InvalidSnapshot, Error));
+    TestTrue(TEXT("Snapshot with matching totals and marker restores"), Restored->TryRestoreRunLoot(Init, Applied, Error));
+    TestEqual(TEXT("Restore also preserves award idempotency"),
+        Restored->TryApplyVerifiedRescueAwards(Receipt, Commit), EGirlSaviorRescueAwardResult::AlreadyApplied);
+
+    auto HeadroomInit = Init;
+    HeadroomInit.RescueObjectiveAwards.Last().Count = MAX_int32;
+    auto* HeadroomLoot = NewObject<UGirlSaviorExpeditionLootComponent>();
+    TestFalse(TEXT("Restore rejects unapplied bag with insufficient headroom"),
+        HeadroomLoot->TryRestoreRunLoot(HeadroomInit, Before, Error));
+    TestTrue(TEXT("A maximum award fits an empty bag"), HeadroomLoot->TryInitializeRun(HeadroomInit, Error));
+    TestFalse(TEXT("Combat cannot consume pending award headroom"),
+        HeadroomLoot->RecordCreditedOrdinaryKill(FirstRoomId, ERole::Shooter));
+    TestTrue(TEXT("Rejected gain leaves the combat ledger intact"), HeadroomLoot->CaptureRunLoot().CombatByRoom.IsEmpty());
+    TestFalse(TEXT("Cache cannot consume pending award headroom"), HeadroomLoot->TryOpenCache(CacheId, Error));
+    TestFalse(TEXT("Rejected cache gain leaves the cache unopened"), HeadroomLoot->IsCacheOpened(CacheId));
     return true;
 }
 

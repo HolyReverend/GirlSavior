@@ -4,6 +4,7 @@
 #include "Combat/GirlSaviorDamageTypes.h"
 #include "Encounters/GirlSaviorWavePolicy.h"
 #include "Expeditions/GirlSaviorExpeditionSettlementTypes.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "GameFramework/Actor.h"
 #include "SceneView.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -28,6 +29,7 @@ class UGirlSaviorFireComponent;
 class UGirlSaviorSupportRun;
 enum class EGirlSaviorExpeditionInteractionKind : uint8;
 struct FGirlSaviorWeaponShotCue;
+struct FGirlSaviorRescueObjectiveReceipt;
 struct FGirlSaviorWaveEntrance;
 
 UENUM(BlueprintType)
@@ -166,6 +168,7 @@ public:
     bool IsPresentationBoundsOffscreen(const FBox& Bounds) const;
     TArray<AGirlSaviorEnemyCharacter*> GetLivingEnemies() const;
     bool IsPointInSafeArea(const FVector& Point) const;
+    bool IsHeroProtected() const;
     bool CrossesSafeArea(const FVector& Start, const FVector& End, float Radius = 0.f) const;
     bool CanTraverseCombatSegment(const FVector& Start, const FVector& End, float Radius) const;
     bool IsWarningVisible(TConstArrayView<FVector> FloorPolygon) const;
@@ -188,6 +191,7 @@ private:
     friend class FGirlSaviorOffensiveSupportTest;
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FGirlSaviorWeaponExpeditionRouteTest;
+    friend class FGirlSaviorRescueExpeditionRouteTest;
     friend class FGirlSaviorExpeditionLootKillCreditTest;
 #endif
 
@@ -238,12 +242,14 @@ private:
     void CaptureView();
     bool ProjectIntoView(const FVector& Point, FVector2D& Pixel, bool bRequireClearRay) const;
     void OnHeroDied(const FGirlSaviorDamageResult& Result);
-    void ResolvePendingExtraction(AGirlSaviorCharacter& Pawn);
-    FGirlSaviorExpeditionSettlementRequest CaptureSettlement(TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind);
-    bool TryFinishExpedition(TOptional<EGirlSaviorExpeditionInteractionKind> ExitKind, FText& OutError);
+    bool TryResolvePendingExtraction(AGirlSaviorCharacter& Pawn);
+    FGirlSaviorExpeditionSettlementRequest CaptureSettlement(EGirlSaviorExpeditionEnding Ending);
+    bool TryFinishExpedition(EGirlSaviorExpeditionEnding Ending, FText& OutError);
+    void TryVerifyActiveRescue();
+    bool ApplyVerifiedRescueReceipt(const FGirlSaviorRescueObjectiveReceipt& Receipt, FText& OutError);
+    void PublishDeferredRescueAward();
     void ReleaseExtractionPause();
     void CloseRun(EGirlSaviorRunState TerminalState);
-    bool IsHeroProtected() const;
     bool RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room, FName LootRoomId,
         bool bFixture, int64 GroupId);
     void ActivateRegisteredEnemy(AGirlSaviorEnemyCharacter& Enemy);
@@ -295,7 +301,9 @@ private:
 
     EGirlSaviorRunState RunState = EGirlSaviorRunState::Waiting;
     double OutcomeVisibleAt = 0.0;
+    TOptional<EGirlSaviorExpeditionEnding> PendingSettlementEnding;
     TOptional<FGirlSaviorExpeditionSettlementRequest> PendingExtractionSave;
+    TOptional<FGirlSaviorLootCommit> DeferredRescueAward;
     FText MissionName;
     EGirlSaviorExpeditionResultRunType ResultRunType = EGirlSaviorExpeditionResultRunType::Weapon;
     bool bSettlementRejected = false;

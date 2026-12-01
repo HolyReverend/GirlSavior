@@ -13,6 +13,8 @@ class UGirlSaviorLootFeedWidget;
 class UHorizontalBox;
 class UImage;
 class UProgressBar;
+class USizeBox;
+struct FGirlSaviorExpeditionInteractionView;
 class UTextBlock;
 class UVerticalBox;
 struct FGirlSaviorSupportAbilityState;
@@ -42,7 +44,7 @@ public:
     void SetVitals(double Health, double HealthLimit, double Barrier, double InitialBarrier);
     void SetDash(const FText& Status, const FLinearColor& Color);
     void SetWeaponView(const FGirlSaviorWeaponView& InView);
-    void SetExpeditionReadout(const FText& Objective, const FText& Prompt, const FText& Status);
+    void SetExpeditionReadout(const FGirlSaviorExpeditionInteractionView& View);
     void SetSupportAbilityViews(TConstArrayView<FGirlSaviorSupportAbilityState> Slots, double Now, bool bCombatActive);
     const FGirlSaviorWeaponView& GetDisplayedWeaponView() const { return DisplayedWeaponView; }
     UGirlSaviorExpeditionBagWidget* GetExpeditionBagWidget() const { return ExpeditionBagWidget; }
@@ -144,6 +146,21 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> ExpeditionStatus;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> ExpeditionNextStep;
+
+    UPROPERTY(Transient)
+    TObjectPtr<USizeBox> RescueChargeTrack;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UProgressBar> RescueChargeBar;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> RescueChargeTime;
+
+    double DisplayedRescueElapsedSeconds = -1.0;
+    float DisplayedRescueTargetSeconds = 0.f;
 
     UPROPERTY(Transient)
     TObjectPtr<UProgressBar> HealthBar;

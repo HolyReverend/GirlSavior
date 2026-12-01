@@ -17,6 +17,7 @@
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PawnMovementComponent.h"
 #include "InputAction.h"
@@ -74,6 +75,37 @@ FText ResourceReplayObjective()
     return LOCTEXT("ResourceReplayObjective", "Соберите материалы и вернитесь в лагерь.");
 }
 
+FGirlSaviorRescueCardView BuildRescueCardView(const UGirlSaviorCampDefinition& Camp,
+    const FGirlSaviorExpeditionSpec& Spec)
+{
+    FGirlSaviorRescueCardView View;
+    if (Spec.Mode != EGirlSaviorExpeditionMode::HeroineRescue)
+    {
+        return View;
+    }
+
+    View.HeroineName = Spec.RescueHeroineDisplayName;
+    if (const auto* Heroine = Camp.FindUniqueRosterHeroine(Spec.RescuedHeroineId))
+    {
+        View.HeroinePortrait = Heroine->Portrait;
+    }
+    const auto* Materials = Spec.CombatLootProfile ? Spec.CombatLootProfile->MaterialTable.Get() : nullptr;
+    for (const auto& Award : Spec.RescueObjectiveAwards)
+    {
+        const auto* Material = Materials
+            ? Materials->FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("Camp rescue objective award"), false)
+            : nullptr;
+        if (Material)
+        {
+            auto& Group = Material->Group == EGirlSaviorMaterialGroup::Construction
+                ? View.ConstructionAwards : View.UpgradeAwards;
+            Group.Add(FText::Format(LOCTEXT("RescueMaterialAmount", "{0} × {1}"),
+                Material->DisplayName, FText::AsNumber(Award.Count)));
+        }
+    }
+    return View;
+}
+
 TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSaviorCampDefinition& Camp, bool bTablePrerequisitesMet,
     const UGirlSaviorWeaponProfileSubsystem* LoadedProfile)
 {
@@ -128,6 +160,7 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
             View.RewardName = Reward->DisplayName;
             View.RewardIcon = Reward->Icon;
         }
+        View.Rescue = BuildRescueCardView(Camp, Spec);
 
         if (Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue && RescuedIds.Contains(Spec.RescuedHeroineId))
         {
@@ -1123,7 +1156,8 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     {
         WeaponActionLabel = LOCTEXT("RetryCampaignLoad", "Повторить загрузку");
     }
-    Widget->Refresh(*Catalog, SelectedExpedition.DisplayName, SelectedExpedition.Description, Draft.GetAbilityIds(),
+    Widget->Refresh(*Catalog, SelectedExpedition.DisplayName, SelectedExpedition.Description,
+        BuildRescueCardView(*Catalog, SelectedExpedition), Draft.GetAbilityIds(),
         bOnPreparation, bCanLaunch, VisibleStatus, Labels, WeaponActionLabel,
         Catalog->WeaponTable && Profile && !bLaunchInProgress, bCanPrepare && bProfileAvailable && !bLaunchInProgress);
 }

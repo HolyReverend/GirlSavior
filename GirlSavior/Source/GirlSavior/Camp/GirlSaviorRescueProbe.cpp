@@ -3,6 +3,7 @@
 #if !UE_BUILD_SHIPPING
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Camp/GirlSaviorCampHeroine.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
@@ -10,27 +11,38 @@
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/ProgressBar.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/TextBlock.h"
 #include "Containers/Ticker.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
+#include "Encounters/GirlSaviorCombatWidgets.h"
+#include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "UnrealClient.h"
+#include "Weapons/GirlSaviorWeaponProfileSubsystem.h"
 
 namespace
 {
 DEFINE_LOG_CATEGORY_STATIC(LogRescueProbe, Log, All);
 const FName LioraId(TEXT("Liora"));
 const FName RescueMissionId(TEXT("Rescue.Liora"));
-enum class ERescueProbeMode { Success, Abort, DefeatAfter };
+enum class ERescueProbeMode { Success, Abort, DefeatAfter, RetryExit, EarlyAfter, DefeatBefore, DefeatPending, InterruptAfter };
 
 class FRescueProbe
 {
@@ -41,9 +53,32 @@ public:
         TickHandle = FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FRescueProbe::Tick);
     }
 
+    static void MoveWithCamera(AGirlSaviorCharacter& Hero, FVector Position)
+    {
+        Hero.SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+        if (const auto* Controller = Cast<APlayerController>(Hero.GetController()))
+        {
+            if (auto* Camera = Cast<AGirlSaviorPlayerCameraManager>(Controller->PlayerCameraManager))
+            {
+                Camera->RequestFollowSnap();
+            }
+        }
+    }
+
     ~FRescueProbe() { FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle); }
 
 private:
+    bool ExpectsRescue() const
+    {
+        return Mode != ERescueProbeMode::Abort && Mode != ERescueProbeMode::DefeatBefore;
+    }
+
+    bool ExpectsDefeat() const
+    {
+        return Mode == ERescueProbeMode::DefeatAfter || Mode == ERescueProbeMode::DefeatBefore
+            || Mode == ERescueProbeMode::DefeatPending;
+    }
+
     void Finish(bool bPassed, const TCHAR* Description)
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
@@ -89,10 +124,54 @@ private:
     void VisitCamp(UWorld& World, AGirlSaviorCampPlayerController& Controller)
     {
         Controller.SetAllowBackgroundViewportInputForTest(true);
-        if (Controller.GetCurrentPage() == EGirlSaviorCampPage::Results && bRescueLaunched)
+        auto* Profile = World.GetGameInstance()->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
+#if WITH_DEV_AUTOMATION_TESTS
+        if ((Mode == ERescueProbeMode::RetryExit || Mode == ERescueProbeMode::DefeatPending)
+            && !bRescueLaunched && !bFaultStorageReady)
         {
+            Profile->SetTestStorage(FGuid::NewGuid(), false, true);
+            bFaultStorageReady = true;
+        }
+#endif
+        const bool bReusePendingReport = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueReuseReport"));
+        const bool bConsumePendingReport = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueConsumeReport"));
+        auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+        const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+        if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueCheckRestart")) && State)
+        {
+            const bool bInterrupted = Mode == ERescueProbeMode::InterruptAfter;
+            const auto Owned = Controller.GetRescuedHeroineIds();
+            const bool bValid = Controller.GetCurrentPage() == EGirlSaviorCampPage::Walking
+                && !Campaign->GetPendingExpeditionResult() && Owned.Num() == 1 && Owned.Contains(LioraId)
+                && CheckCampVisuals(World, true) && State->RescueObjectiveReceipts.Num() == 1
+                && (bInterrupted ? State->ExpeditionReceipts.IsEmpty() && State->Warehouse.IsEmpty()
+                    : State->ExpeditionReceipts.Num() == 1 && CheckRescueResult(*Campaign, State->ExpeditionReceipts[0]));
+            Finish(bValid, TEXT("reopened Camp roster, warehouse and result state"));
+            return;
+        }
+        if (Controller.GetCurrentPage() == EGirlSaviorCampPage::Results && (bRescueLaunched || bReusePendingReport))
+        {
+            const auto* Result = Campaign ? Campaign->GetPendingExpeditionResult() : nullptr;
+            if (!Result || !CheckRescueResult(*Campaign, *Result))
+            {
+                Finish(false, TEXT("terminal report or warehouse differs from the verified rescue award"));
+                return;
+            }
             if (const auto* View = Cast<UGirlSaviorExpeditionResultsWidget>(Controller.GetModalWidget()))
             {
+                if (!bCapturedResults)
+                {
+                    Capture(TEXT("RescueResults.png"));
+                    bCapturedResults = true;
+                    return;
+                }
+                if ((bReusePendingReport && !bConsumePendingReport)
+                    || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueLeavePending")))
+                {
+                    Finish(true, TEXT("pending named rescue report and warehouse verified"));
+                    return;
+                }
+                CompletedRescueRunId = Result->RunId;
                 const_cast<UGirlSaviorExpeditionResultsWidget*>(View)->OnAcknowledge.ExecuteIfBound();
             }
             return;
@@ -112,7 +191,7 @@ private:
             return;
         }
         FText Error;
-        if (!bRescueLaunched)
+        if (!bRescueLaunched && !bReusePendingReport)
         {
             if (!Controller.GetRescuedHeroineIds().IsEmpty() || !CheckCampVisuals(World, false)
                 || !Controller.TrySelectExpeditionMission(RescueMissionId, Error))
@@ -136,16 +215,38 @@ private:
             Controller.RequestLaunch();
             return;
         }
-        if (!bRanRescue)
+        if (!bRanRescue && !bReusePendingReport)
         {
             return;
         }
-        const bool bShouldUnlock = Mode != ERescueProbeMode::Abort;
+        const bool bShouldUnlock = ExpectsRescue();
         const auto Owned = Controller.GetRescuedHeroineIds();
         if (Owned.Contains(LioraId) != bShouldUnlock || Owned.Num() != (bShouldUnlock ? 1 : 0)
             || !CheckCampVisuals(World, bShouldUnlock))
         {
             Finish(false, TEXT("Camp heroine visibility and persisted rescue unlock disagree"));
+            return;
+        }
+        if (!Controller.TrySelectExpeditionMission(RescueMissionId, Error))
+        {
+            Finish(false, TEXT("the rescue mission card is missing on return"));
+            return;
+        }
+        Controller.OpenPreparationPage();
+        if (!bShouldUnlock)
+        {
+            if (Controller.GetCurrentPage() != EGirlSaviorCampPage::Preparation || !CompletedRescueRunId.IsValid())
+            {
+                Finish(false, TEXT("incomplete rescue cannot be retried from Camp"));
+                return;
+            }
+            bCheckingFreshRetry = true;
+            Controller.RequestLaunch();
+            return;
+        }
+        if (Controller.GetCurrentPage() != EGirlSaviorCampPage::Missions)
+        {
+            Finish(false, TEXT("completed rescue can still be prepared"));
             return;
         }
         if (!Controller.TrySelectExpeditionMission(TEXT("WeaponSearch.Shotgun"), Error))
@@ -166,6 +267,264 @@ private:
         bCampAssignmentChecked = true;
     }
 
+    bool CheckRescueResult(const UGirlSaviorCampaignSaveSubsystem& Campaign, const FGirlSaviorExpeditionReceipt& Result) const
+    {
+        const auto* State = Campaign.GetCommittedCampaignState();
+        const bool bCompleted = ExpectsRescue();
+        const auto Ending = Mode == ERescueProbeMode::Success ? EGirlSaviorExpeditionEnding::FinalExit
+            : ExpectsDefeat() ? EGirlSaviorExpeditionEnding::Defeated : EGirlSaviorExpeditionEnding::EarlyExit;
+        const auto& Request = Result.Report.Request;
+        if (!State || !Result.bHasFullReport || Result.MissionId != RescueMissionId || Request.Ending != Ending
+            || Request.Objective.bCompleted != bCompleted || Request.Objective.ObjectiveId != LioraId
+            || State->RescueObjectiveReceipts.Num() != (bCompleted ? 1 : 0)
+            || !State->Warehouse.OrderIndependentCompareEqual(Result.ResourceCredits))
+        {
+            return false;
+        }
+        if (!bCompleted)
+        {
+            return Result.ResourceCredits.Num() == 1
+                && Result.ResourceCredits.FindRef(TEXT("BuildingMaterials")) == (ExpectsDefeat() ? 2 : 4);
+        }
+        const auto& Objective = State->RescueObjectiveReceipts[0];
+        if (Objective.RunId != Result.RunId || Objective.MissionId != RescueMissionId || Objective.HeroineId != LioraId
+            || Objective.Awards.Num() != 4)
+        {
+            return false;
+        }
+        TMap<FName, int32> ExpectedBag = {
+            {TEXT("EchoThread"), 4}, {TEXT("ResonancePrism"), 1}, {TEXT("BuildingMaterials"), 4}, {TEXT("MountingAssembly"), 1}
+        };
+        for (const auto& Award : Objective.Awards)
+        {
+            if (ExpectedBag.FindRef(Award.MaterialId) != Award.Count)
+            {
+                return false;
+            }
+        }
+        if (!ExpectsDefeat())
+        {
+            ExpectedBag.FindChecked(TEXT("BuildingMaterials")) += 4;
+        }
+        if (Mode == ERescueProbeMode::Success)
+        {
+            FName UniqueAwardId = FinalCacheAwardId;
+            FString ExpectedAwardArg;
+            if (UniqueAwardId.IsNone() && FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRescueExpectedFinalAward="), ExpectedAwardArg))
+            {
+                UniqueAwardId = FName(*ExpectedAwardArg);
+            }
+            if (UniqueAwardId.IsNone() && !bRescueLaunched)
+            {
+                const auto* Extra = Request.BagRows.FindByPredicate([&ExpectedBag](const auto& Row)
+                {
+                    return Row.OriginalCount == ExpectedBag.FindRef(Row.MaterialId) + 1;
+                });
+                UniqueAwardId = Extra ? Extra->MaterialId : NAME_None;
+            }
+            if (UniqueAwardId.IsNone())
+            {
+                return false;
+            }
+            ++ExpectedBag.FindOrAdd(UniqueAwardId);
+        }
+        if (Request.BagRows.Num() != ExpectedBag.Num())
+        {
+            return false;
+        }
+        TMap<FName, int32> ExpectedCredits;
+        for (const auto& Row : Request.BagRows)
+        {
+            const int32 Count = ExpectedBag.FindRef(Row.MaterialId);
+            if (Count <= 0 || Row.OriginalCount != Count)
+            {
+                return false;
+            }
+            const int32 Credit = ExpectsDefeat() ? Count / 2 : Count;
+            if (Credit > 0)
+            {
+                ExpectedCredits.Add(Row.MaterialId, Credit);
+            }
+        }
+        return Result.ResourceCredits.OrderIndependentCompareEqual(ExpectedCredits);
+    }
+
+    bool CheckChargeHUD(const AGirlSaviorCharacter& Hero, float ExpectedCharge)
+    {
+        TArray<UUserWidget*> Vitals;
+        UWidgetBlueprintLibrary::GetAllWidgetsOfClass(&Hero, Vitals, UGirlSaviorCombatVitalsWidget::StaticClass(), false);
+        for (const UUserWidget* Widget : Vitals)
+        {
+            const auto* Bar = Cast<UProgressBar>(Widget->GetWidgetFromName(TEXT("RescueChargeBar")));
+            const auto* Time = Cast<UTextBlock>(Widget->GetWidgetFromName(TEXT("RescueChargeTime")));
+            if (Bar && Time && !Time->GetText().IsEmpty() && Time->GetVisibility() == ESlateVisibility::HitTestInvisible
+                && FMath::IsNearlyEqual(Bar->GetPercent(), ExpectedCharge, 0.06f))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static AGirlSaviorLootCache* FindCache(const AGirlSaviorExpeditionRoute& Route, FName CacheId)
+    {
+        for (AGirlSaviorLootCache* Cache : Route.LootCaches)
+        {
+            if (IsValid(Cache) && Cache->CacheId == CacheId)
+            {
+                return Cache;
+            }
+        }
+        return nullptr;
+    }
+
+    static void MoveToCache(AGirlSaviorCharacter& Hero, const AGirlSaviorLootCache& Cache)
+    {
+        FVector Location = Cache.InteractionVolume->GetComponentLocation();
+        Location.Z = Hero.GetActorLocation().Z;
+        MoveWithCamera(Hero, Location);
+    }
+
+    void DefeatHero(AGirlSaviorCharacter& Hero)
+    {
+        FGirlSaviorDamageSpec Fatal;
+        Fatal.Physical = 100000.f;
+        Fatal.Delivery = EGirlSaviorDamageDelivery::Area;
+        Fatal.Origin = Hero.GetActorLocation();
+        Hero.GetDamageReceiver()->ResolveDamage(Fatal);
+        bExitRequested = !Hero.GetDamageReceiver()->IsAlive();
+        if (!bExitRequested)
+        {
+            Finish(false, TEXT("the lethal damage did not defeat the hero"));
+        }
+    }
+
+#if WITH_DEV_AUTOMATION_TESTS
+    bool HandleReadbackAndExit(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, AGirlSaviorCharacter& Hero)
+    {
+        if ((Mode != ERescueProbeMode::RetryExit && Mode != ERescueProbeMode::DefeatPending)
+            || Route.GetRescuePhase() != EGirlSaviorRescuePhase::AwaitingCommit)
+        {
+            return false;
+        }
+        auto* Profile = Hero.GetGameInstance()->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
+        FText Error;
+        if (!bReadbackFaultArmed)
+        {
+            Profile->SetTestReadbackUnavailable(true);
+            Encounter.GetExpeditionLoot().OnLootCommitted.AddLambda([this](const FGirlSaviorLootCommit& Commit)
+            {
+                if (Commit.SourceKind == EGirlSaviorLootSourceKind::Objective)
+                {
+                    ++PublishedObjectiveAwards;
+                }
+            });
+            bReadbackFaultArmed = true;
+        }
+        else if (Encounter.GetRunState() == EGirlSaviorRunState::ExtractionSavePending)
+        {
+            Profile->SetTestReadbackUnavailable(false);
+            if (Mode == ERescueProbeMode::DefeatPending)
+            {
+                if (!Encounter.RetryExtractionSave(Error) || Encounter.GetRunState() != EGirlSaviorRunState::Defeated
+                    || !Route.IsObjectiveComplete() || PublishedObjectiveAwards != 0)
+                {
+                    Finish(false, TEXT("defeat must adopt the rescue without publishing a live loot event"));
+                }
+                return true;
+            }
+            Profile->SetTestWriteFailure(true);
+            const bool bSettled = Encounter.RetryExtractionSave(Error);
+            Profile->SetTestWriteFailure(false);
+            if (bSettled || Encounter.GetRunState() != EGirlSaviorRunState::Active || !Route.IsObjectiveComplete()
+                || Route.RescuePortal->RescueSubjectVisual->IsVisible() || PublishedObjectiveAwards != 1)
+            {
+                Finish(false, TEXT("a failed exit did not resume with one adopted rescue and one loot event"));
+                return true;
+            }
+            bExitRequested = Route.TryInteract(Hero, Error);
+            if (!bExitRequested)
+            {
+                Finish(false, TEXT("the resumed hero could not retry the early exit"));
+            }
+        }
+        else if (Profile->GetCampaignSave()->HasUncertainWrite() && !bFaultExitStaged)
+        {
+            if (!bCapturedVerification)
+            {
+                if (!CheckChargeHUD(Hero, 1.f))
+                {
+                    Finish(false, TEXT("verification does not show the full charge bar"));
+                    return true;
+                }
+                Capture(TEXT("RescueVerification.png"));
+                bCapturedVerification = true;
+                return true;
+            }
+            if (Mode == ERescueProbeMode::DefeatPending)
+            {
+                bFaultExitStaged = true;
+                DefeatHero(Hero);
+                return true;
+            }
+            MoveWithCamera(Hero, Route.EarlyExtraction->GetActorLocation());
+            bFaultExitStaged = Route.TryInteract(Hero, Error);
+            if (!bFaultExitStaged || PublishedObjectiveAwards != 0)
+            {
+                Finish(false, TEXT("the unresolved portal either prevented an early exit or awarded loot too soon"));
+            }
+        }
+        return true;
+    }
+#endif
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+    bool RetryCampTravel(AGirlSaviorCombatEncounter& Encounter, UWorld& World)
+    {
+        if (!bTravelFaultArmed)
+        {
+            return false;
+        }
+        auto* Session = World.GetGameInstance()->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
+        const auto* Campaign = World.GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+        const auto* Result = Campaign->GetPendingExpeditionResult();
+        if (!TravelRetryRunId.IsValid())
+        {
+            if (!Session->IsReturnPendingFrom(World))
+            {
+                return false;
+            }
+            if (!Result || !Result->Report.Request.Objective.bCompleted)
+            {
+                Finish(false, TEXT("return to Camp started before the rescue result was durable"));
+                return true;
+            }
+            TravelRetryRunId = Result->RunId;
+            TravelRetryGeneration = Campaign->GetGeneration();
+            Session->InjectSurvivingOriginTravelFailureForTest(World);
+            return true;
+        }
+        if (Session->IsReturnPendingFrom(World))
+        {
+            return true;
+        }
+        bTravelFaultArmed = false;
+        FText Error;
+        if (!Result || Result->RunId != TravelRetryRunId || Campaign->GetGeneration() != TravelRetryGeneration
+            || Encounter.RetryExtractionSave(Error) || !Encounter.ReturnToCamp(Error) || !Session->IsReturnPendingFrom(World)
+            || Campaign->GetGeneration() != TravelRetryGeneration || !Campaign->GetPendingExpeditionResult()
+            || Campaign->GetPendingExpeditionResult()->RunId != TravelRetryRunId)
+        {
+            Finish(false, TEXT("Camp return failure did not reuse the committed result"));
+        }
+        else
+        {
+            UE_LOG(LogRescueProbe, Display, TEXT("Rescue Camp travel retry reused the committed run and generation"));
+        }
+        return true;
+    }
+#endif
+
     void RunRescueRoute(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         AGirlSaviorCharacter& Hero)
     {
@@ -179,34 +538,83 @@ private:
             }
             return;
         }
+        if (bCheckingFreshRetry && Encounter.GetRunState() == EGirlSaviorRunState::Active)
+        {
+            Finish(Encounter.GetCampRunId().IsValid() && Encounter.GetCampRunId() != CompletedRescueRunId
+                && Route.GetRescuePhase() == EGirlSaviorRescuePhase::AwaitingActivation
+                && Route.GetRescueChargeFraction() == 0.f && !Route.IsObjectiveComplete(),
+                TEXT("fresh attempt uses a new run ID and starts at zero"));
+            return;
+        }
         if (Encounter.GetRunState() != EGirlSaviorRunState::Active || bExitRequested)
         {
             return;
         }
         bRanRescue = true;
         FText Error;
-        if (Mode == ERescueProbeMode::Abort)
+        if (!bCheckedCaches)
         {
-            Hero.SetActorLocation(Route.EarlyExtraction->GetActorLocation(), false, nullptr, ETeleportType::TeleportPhysics);
-            bExitRequested = Route.TryInteract(Hero, Error);
-            return;
+            auto* Construction = FindCache(Route, TEXT("Rescue.Liora.ConstructionCache"));
+            auto* Final = FindCache(Route, TEXT("Rescue.Liora.FinalCache"));
+            if (!Construction || !Final)
+            {
+                Finish(false, TEXT("the saved rescue route does not bind both cache sources"));
+                return;
+            }
+            if (Mode != ERescueProbeMode::DefeatAfter && Mode != ERescueProbeMode::DefeatPending
+                && Mode != ERescueProbeMode::InterruptAfter)
+            {
+                MoveToCache(Hero, *Construction);
+                if (!Route.TryInteract(Hero, Error) || Route.TryInteract(Hero, Error)
+                    || Encounter.GetExpeditionLoot().GetBagState().MaterialCounts.FindRef(TEXT("BuildingMaterials")) != 4)
+                {
+                    Finish(false, TEXT("the construction cache must award four units once before evacuation"));
+                    return;
+                }
+            }
+            MoveToCache(Hero, *Final);
+            if (Route.TryInteract(Hero, Error) || Encounter.GetExpeditionLoot().IsCacheOpened(Final->CacheId))
+            {
+                Finish(false, TEXT("the final cache opened before verified evacuation"));
+                return;
+            }
+            MoveWithCamera(Hero, Route.FinalExtraction->GetActorLocation());
+            if (Route.TryInteract(Hero, Error))
+            {
+                Finish(false, TEXT("the final exit accepted interaction before evacuation"));
+                return;
+            }
+            bCheckedCaches = true;
         }
         if (!bPortalStarted)
         {
-            Hero.SetActorLocation(Route.RescuePortal->GetActorLocation(), false, nullptr, ETeleportType::TeleportPhysics);
-            bPortalStarted = Route.TryInteract(Hero, Error);
-            if (!bPortalStarted)
+            MoveWithCamera(Hero, Route.RescuePortal->GetActorLocation());
+            if (!bCapturedReady)
             {
+                Capture(TEXT("RescueReady.png"));
+                bCapturedReady = true;
                 return;
             }
+            if (Route.GetRescuePhase() != EGirlSaviorRescuePhase::AwaitingActivation
+                || Route.GetRescueChargeFraction() != 0.f)
+            {
+                Finish(false, TEXT("charge must be zero before portal interaction"));
+                return;
+            }
+            bPortalStarted = Route.TryInteract(Hero, Error);
+            if (!bPortalStarted || Route.TryInteract(Hero, Error))
+            {
+                Finish(false, TEXT("exactly one portal activation must be accepted"));
+                return;
+            }
+            // Keep the roster alive while making settlement independent of attacks in this scripted run.
             for (auto* Enemy : Encounter.GetLivingEnemies())
             {
-                FGirlSaviorDamageSpec Spec;
-                Spec.Physical = 100000.f;
-                Spec.SourceFaction = EGirlSaviorFaction::Hero;
-                Spec.Delivery = EGirlSaviorDamageDelivery::Area;
-                Spec.Origin = Hero.GetActorLocation();
-                Enemy->GetDamageReceiver()->ResolveDamage(Spec);
+                if (auto* Controller = Enemy->GetController())
+                {
+                    Controller->SetActorTickEnabled(false);
+                }
+                Enemy->GetAttackComponent()->SetComponentTickEnabled(false);
             }
             return;
         }
@@ -215,6 +623,11 @@ private:
             const float Now = Hero.GetWorld()->GetTimeSeconds();
             if (!bCapturedPortal)
             {
+                if (!CheckChargeHUD(Hero, Route.GetRescueChargeFraction()))
+                {
+                    Finish(false, TEXT("the visible charge bar does not match the route"));
+                    return;
+                }
                 Capture(TEXT("RescuePortal.png"));
                 bCapturedPortal = true;
                 return;
@@ -223,7 +636,12 @@ private:
             {
                 SavedFraction = Route.GetRescueChargeFraction();
                 ResumeAt = Now + 0.6f;
-                Hero.SetActorLocation(Route.EarlyExtraction->GetActorLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+                MoveWithCamera(Hero, Route.EarlyExtraction->GetActorLocation());
+            }
+            else if (!bCapturedRetreat)
+            {
+                Capture(TEXT("RescueRetreat.png"));
+                bCapturedRetreat = true;
             }
             else if (Now >= ResumeAt)
             {
@@ -233,7 +651,22 @@ private:
                     return;
                 }
                 bVerifiedPause = true;
-                Hero.SetActorLocation(Route.RescuePortal->GetActorLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+                if (Mode == ERescueProbeMode::Abort)
+                {
+                    bExitRequested = Route.TryInteract(Hero, Error);
+                    if (!bExitRequested)
+                    {
+                        Finish(false, TEXT("early exit did not accept a partial charge"));
+                    }
+                }
+                else if (Mode == ERescueProbeMode::DefeatBefore)
+                {
+                    DefeatHero(Hero);
+                }
+                else
+                {
+                    MoveWithCamera(Hero, Route.RescuePortal->GetActorLocation());
+                }
             }
             return;
         }
@@ -241,17 +674,64 @@ private:
         {
             return;
         }
-        if (Mode == ERescueProbeMode::DefeatAfter)
+        if (!bCapturedDeparture)
         {
-            FGirlSaviorDamageSpec Fatal;
-            Fatal.Physical = 100000.f;
-            Fatal.Delivery = EGirlSaviorDamageDelivery::Area;
-            Fatal.Origin = Hero.GetActorLocation();
-            Hero.GetDamageReceiver()->ResolveDamage(Fatal);
-            bExitRequested = !Hero.GetDamageReceiver()->IsAlive();
+            if (!Encounter.GetLivingEnemies().ContainsByPredicate([](const AGirlSaviorEnemyCharacter* Enemy)
+                { return Enemy->GetDamageReceiver()->IsAlive(); }))
+            {
+                Finish(false, TEXT("the saved rescue must complete with a placed enemy alive"));
+                return;
+            }
+            Capture(TEXT("RescueDeparture.png"));
+            bCapturedDeparture = true;
             return;
         }
-        Hero.SetActorLocation(Route.FinalExtraction->GetActorLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+        if (Mode == ERescueProbeMode::DefeatAfter)
+        {
+            DefeatHero(Hero);
+            return;
+        }
+        if (Mode == ERescueProbeMode::InterruptAfter)
+        {
+            const auto* Campaign = Hero.GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+            const auto* State = Campaign->GetCommittedCampaignState();
+            Finish(State && State->RescueObjectiveReceipts.Num() == 1 && State->ExpeditionReceipts.IsEmpty(),
+                TEXT("closed an active run with a verified rescue and no terminal result"));
+            return;
+        }
+        if (Mode == ERescueProbeMode::EarlyAfter)
+        {
+            MoveWithCamera(Hero, Route.EarlyExtraction->GetActorLocation());
+            bExitRequested = Route.TryInteract(Hero, Error);
+            if (!bExitRequested)
+            {
+                Finish(false, TEXT("early exit did not accept the completed rescue"));
+            }
+            return;
+        }
+        if (FinalCacheAwardId.IsNone())
+        {
+            auto* Cache = FindCache(Route, TEXT("Rescue.Liora.FinalCache"));
+            MoveToCache(Hero, *Cache);
+            const auto PresetAward = Encounter.GetExpeditionLoot().CaptureRunLoot().Caches.FindChecked(Cache->CacheId).ResolvedAwards;
+            if (PresetAward.Num() != 1 || PresetAward[0].Count != 1 || !Route.TryInteract(Hero, Error)
+                || Route.TryInteract(Hero, Error))
+            {
+                Finish(false, TEXT("the final cache must pay its preselected unique award once"));
+                return;
+            }
+            FinalCacheAwardId = PresetAward[0].MaterialId;
+            UE_LOG(LogRescueProbe, Display, TEXT("Rescue final cache award: %s"), *FinalCacheAwardId.ToString());
+        }
+        MoveWithCamera(Hero, Route.FinalExtraction->GetActorLocation());
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+        if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueRetryTravel")) && !bTravelFaultArmed)
+        {
+            auto* Session = Hero.GetGameInstance()->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
+            Session->SetNextDispatchForTest([](UWorld&, const TSoftObjectPtr<UWorld>&, const FString&) { return true; });
+            bTravelFaultArmed = true;
+        }
+#endif
         bExitRequested = Route.TryInteract(Hero, Error);
     }
 
@@ -283,6 +763,18 @@ private:
             auto* Route = It->GetBoundExpeditionRoute();
             if (Route && Route->MissionId == RescueMissionId)
             {
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+                if (RetryCampTravel(**It, *World))
+                {
+                    return;
+                }
+#endif
+#if WITH_DEV_AUTOMATION_TESTS
+                if (HandleReadbackAndExit(**It, *Route, *It->GetHero()))
+                {
+                    return;
+                }
+#endif
                 RunRescueRoute(**It, *Route, *It->GetHero());
             }
         }
@@ -300,8 +792,28 @@ private:
     bool bVerifiedPause = false;
     bool bExitRequested = false;
     bool bCapturedMission = false;
+    bool bCapturedResults = false;
+    bool bCheckedCaches = false;
+    bool bCapturedReady = false;
     bool bCapturedPortal = false;
+    bool bCapturedRetreat = false;
+    bool bCapturedDeparture = false;
+    FName FinalCacheAwardId;
     bool bCampAssignmentChecked = false;
+    FGuid CompletedRescueRunId;
+    bool bCheckingFreshRetry = false;
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+    bool bTravelFaultArmed = false;
+    FGuid TravelRetryRunId;
+    int64 TravelRetryGeneration = 0;
+#endif
+#if WITH_DEV_AUTOMATION_TESTS
+    bool bFaultStorageReady = false;
+    bool bReadbackFaultArmed = false;
+    bool bCapturedVerification = false;
+    bool bFaultExitStaged = false;
+    int32 PublishedObjectiveAwards = 0;
+#endif
 };
 
 TUniquePtr<FRescueProbe> RescueProbe;
@@ -316,9 +828,23 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
     {
         return;
     }
-    const auto RunMode = Mode == TEXT("Abort") ? ERescueProbeMode::Abort
-        : Mode == TEXT("DefeatAfter") ? ERescueProbeMode::DefeatAfter : ERescueProbeMode::Success;
-    RescueProbe = MakeUnique<FRescueProbe>(RunMode);
+    const TMap<FString, ERescueProbeMode> Modes = {
+        {TEXT("Success"), ERescueProbeMode::Success}, {TEXT("Abort"), ERescueProbeMode::Abort},
+        {TEXT("DefeatBefore"), ERescueProbeMode::DefeatBefore}, {TEXT("DefeatAfter"), ERescueProbeMode::DefeatAfter},
+        {TEXT("EarlyAfter"), ERescueProbeMode::EarlyAfter}, {TEXT("InterruptAfter"), ERescueProbeMode::InterruptAfter},
+#if WITH_DEV_AUTOMATION_TESTS
+        {TEXT("RetryExit"), ERescueProbeMode::RetryExit}, {TEXT("DefeatPending"), ERescueProbeMode::DefeatPending},
+#endif
+    };
+    if (const auto* RunMode = Modes.Find(Mode))
+    {
+        RescueProbe = MakeUnique<FRescueProbe>(*RunMode);
+    }
+    else
+    {
+        UE_LOG(LogRescueProbe, Error, TEXT("LIORA RESCUE RESULT FAIL unknown mode %s"), *Mode);
+        FPlatformMisc::RequestExitWithStatus(false, 1);
+    }
 });
 }
 

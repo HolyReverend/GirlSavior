@@ -11,6 +11,7 @@ struct FGirlSaviorCampaignState;
 struct FGirlSaviorCampaignStorageState;
 struct FGirlSaviorExpeditionReceipt;
 struct FGirlSaviorExpeditionSettlementRequest;
+struct FGirlSaviorRescueObjectiveReceipt;
 struct FGirlSaviorWeaponLoadout;
 
 struct FGirlSaviorCampaignStorageStateDeleter
@@ -74,7 +75,10 @@ public:
     // The view remains valid until the next successful commit or deinitialization.
     const FGirlSaviorCampaignState* GetCommittedCampaignState() const;
     FGuid GetCampaignId() const;
-    EGirlSaviorCampaignCommitResult TryCommitHeroineRescue(const UDataTable& WeaponTable, FGuid CampaignId, FName HeroineId, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitRescueObjective(const UDataTable& WeaponTable, FGuid CampaignId,
+        const FGirlSaviorRescueObjectiveReceipt& Expected, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryResolveRescueObjective(FGuid CampaignId,
+        const FGirlSaviorRescueObjectiveReceipt& Expected, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitHeroineRescues(const UDataTable& WeaponTable, FGuid CampaignId,
         TConstArrayView<FName> HeroineIds, FText& OutError);
     bool GetRescuedHeroineIds(FGuid ExpectedCampaignId, TSet<FName>& OutHeroineIds) const;

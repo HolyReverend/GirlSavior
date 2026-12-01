@@ -30,7 +30,8 @@ enum class ECampaignTestWriteFault : uint8
     None,
     KeepPriorBytes,
     WritePartialRecord,
-    LoseReadback
+    LoseReadback,
+    LoseReadbackWithoutWrite
 };
 
 struct FCampaignTestBanks
@@ -68,6 +69,9 @@ public:
             return false;
         case ECampaignTestWriteFault::WritePartialRecord:
             Banks->BytesBySlot.Add(SlotName, TArray<uint8>{Bytes[0]});
+            return false;
+        case ECampaignTestWriteFault::LoseReadbackWithoutWrite:
+            Banks->UnavailableSlots.Add(SlotName);
             return false;
         case ECampaignTestWriteFault::LoseReadback:
             Banks->UnavailableSlots.Add(SlotName);
@@ -1337,7 +1341,7 @@ bool FGirlSaviorDeferredDiskResetTest::RunTest(const FString& Parameters)
     return true;
 }
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignRescueRosterTest,
-    "GirlSavior.Save.Campaign.RescueRoster", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+    "GirlSavior.Save.Campaign.Rescue.Roster", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FGirlSaviorCampaignRescueRosterTest::RunTest(const FString& Parameters)
 {
@@ -1354,7 +1358,7 @@ bool FGirlSaviorCampaignRescueRosterTest::RunTest(const FString& Parameters)
     const FGuid CampaignId = Campaign->GetCampaignId();
     const FName Roster[] = { TEXT("Liora"), TEXT("Ida"), TEXT("Saira") };
     TestEqual(TEXT("Liora was previously rescued"),
-        Campaign->TryCommitHeroineRescue(*Fixture.Table, CampaignId, Roster[0], Error), ECommit::Applied);
+        Campaign->TryCommitHeroineRescues(*Fixture.Table, CampaignId, MakeArrayView(Roster, 1), Error), ECommit::Applied);
 
     Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
     TestEqual(TEXT("Unverified roster grant waits for readback"),
@@ -1380,13 +1384,14 @@ bool FGirlSaviorCampaignRescueRosterTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("All three heroines are saved"), Reopened->GetRescuedHeroineIds(CampaignId, Rescued)
         && Rescued.Num() == UE_ARRAY_COUNT(Roster)
         && Rescued.Contains(Roster[0]) && Rescued.Contains(Roster[1]) && Rescued.Contains(Roster[2]));
+    TestTrue(TEXT("Roster grants create no objective receipts"), Reopened->GetCommittedCampaignState()->RescueObjectiveReceipts.IsEmpty());
     return true;
 }
 
 #endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignRescuePersistenceTest,
-    "GirlSavior.Save.Campaign.RescuePersistence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+    "GirlSavior.Save.Campaign.Rescue.Persistence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FGirlSaviorCampaignRescuePersistenceTest::RunTest(const FString& Parameters)
 {
@@ -1400,53 +1405,267 @@ bool FGirlSaviorCampaignRescuePersistenceTest::RunTest(const FString& Parameters
         return false;
     }
     const FGuid Id = Campaign->GetCampaignId();
-    const FName Liora(TEXT("Liora"));
-    TSet<FName> Rescued;
-    TestTrue(TEXT("Clean campaign has no rescued heroine"), Campaign->GetRescuedHeroineIds(Id, Rescued) && Rescued.IsEmpty());
-    TestEqual(TEXT("Stale campaign cannot unlock"), Campaign->TryCommitHeroineRescue(*Fixture.Table, FGuid::NewGuid(), Liora, Error),
-        ECommit::Rejected);
-    TestEqual(TEXT("Portal success is written"), Campaign->TryCommitHeroineRescue(*Fixture.Table, Id, Liora, Error), ECommit::Applied);
-    TestEqual(TEXT("Repeated evacuation is idempotent"), Campaign->TryCommitHeroineRescue(*Fixture.Table, Id, Liora, Error),
-        ECommit::AlreadyApplied);
+    FGirlSaviorRescueObjectiveReceipt Expected;
+    Expected.RunId = FGuid::NewGuid();
+    Expected.MissionId = TEXT("Rescue.Liora");
+    Expected.HeroineId = TEXT("Liora");
+    Expected.Awards.Add({TEXT("EchoThread"), 4});
+    FGirlSaviorRescueObjectiveReceipt Verified;
+    TestEqual(TEXT("Stale campaign cannot unlock"),
+        Campaign->TryCommitRescueObjective(*Fixture.Table, FGuid::NewGuid(), Expected, Verified, Error), ECommit::Rejected);
+
+    auto Malformed = Expected;
+    Malformed.Awards[0].Count = 0;
+    TestEqual(TEXT("A structurally invalid award cannot write"),
+        Campaign->TryCommitRescueObjective(*Fixture.Table, Id, Malformed, Verified, Error), ECommit::Rejected);
+
+    const FString FirstSlot = Fixture.SlotName(false, TEXT('A'));
+    Fixture.Banks->UnavailableSlots.Add(FirstSlot);
+    TestEqual(TEXT("Unavailable preflight does not write"),
+        Campaign->TryCommitRescueObjective(*Fixture.Table, Id, Expected, Verified, Error), ECommit::Uncertain);
+    TestEqual(TEXT("Preflight produces no write attempts"), Fixture.Banks->WriteAttempts, 0);
+    TestEqual(TEXT("Preflight has no pending candidate to adopt"),
+        Campaign->TryResolveRescueObjective(Id, Expected, Verified, Error), ECommit::NoChange);
+    Fixture.Banks->UnavailableSlots.Reset();
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadbackWithoutWrite;
+    TestEqual(TEXT("A missing candidate is initially unreadable"),
+        Campaign->TryCommitRescueObjective(*Fixture.Table, Id, Expected, Verified, Error), ECommit::Uncertain);
+    Fixture.Banks->UnavailableSlots.Reset();
+    TestEqual(TEXT("Read-only resolution clears the missing candidate"),
+        Campaign->TryResolveRescueObjective(Id, Expected, Verified, Error), ECommit::NoChange);
+    TestEqual(TEXT("Resolution never retries a write"), Fixture.Banks->WriteAttempts, 1);
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("A written candidate waits for readback"),
+        Campaign->TryCommitRescueObjective(*Fixture.Table, Id, Expected, Verified, Error), ECommit::Uncertain);
+    TestFalse(TEXT("Unverified result returns no receipt"), Verified.RunId.IsValid());
+    TestEqual(TEXT("Terminal resolution waits for readable banks"),
+        Campaign->TryResolveRescueObjective(Id, Expected, Verified, Error), ECommit::Uncertain);
+    Fixture.Banks->UnavailableSlots.Reset();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    TestEqual(TEXT("Read-only resolution adopts a verified candidate"),
+        Campaign->TryResolveRescueObjective(Id, Expected, Verified, Error), ECommit::Applied);
+    TestTrue(TEXT("Resolution returns the exact award batch"), Verified == Expected);
+    TestEqual(TEXT("Adoption performs no new write"), Fixture.Banks->WriteAttempts, 2);
+
+    FGirlSaviorExpeditionSettlementRequest Defeat;
+    Defeat.RunId = Expected.RunId;
+    Defeat.MissionId = Expected.MissionId;
+    Defeat.MissionName = FText::FromString(TEXT("Liora rescue"));
+    Defeat.RunType = EGirlSaviorExpeditionResultRunType::HeroineRescue;
+    Defeat.Ending = EGirlSaviorExpeditionEnding::Defeated;
+    Defeat.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
+    Defeat.Objective.ObjectiveId = Expected.HeroineId;
+    TestEqual(TEXT("A terminal command cannot omit verified completion"),
+        Campaign->TryCommitExpeditionResult(*Fixture.Table, Id, Defeat, {}, Error), ECommit::Rejected);
+    Defeat.Objective.bCompleted = true;
+    auto InvalidDefeat = Defeat;
+    InvalidDefeat.MissionId = TEXT("Rescue.Other");
+    TestEqual(TEXT("The same run cannot settle with another mission"),
+        Campaign->TryCommitExpeditionResult(*Fixture.Table, Id, InvalidDefeat, {}, Error), ECommit::Rejected);
+    TestEqual(TEXT("Verified rescue can settle as a defeat"),
+        Campaign->TryCommitExpeditionResult(*Fixture.Table, Id, Defeat, {}, Error), ECommit::Applied);
+    TestEqual(TEXT("Frozen report retries exactly"),
+        Campaign->TryCommitExpeditionResult(*Fixture.Table, Id, Defeat, {}, Error), ECommit::AlreadyApplied);
+
     auto* Reopened = Fixture.NewCampaign();
     if (!TestEqual(TEXT("Campaign reload is ready"), Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
     {
         return false;
     }
-    TestTrue(TEXT("Reloaded campaign owns only Liora"), Reopened->GetRescuedHeroineIds(Id, Rescued)
-        && Rescued.Num() == 1 && Rescued.Contains(Liora));
+    TSet<FName> Rescued;
+    TestTrue(TEXT("Verified ownership survives reload"), Reopened->GetRescuedHeroineIds(Id, Rescued)
+        && Rescued.Num() == 1 && Rescued.Contains(Expected.HeroineId));
+    TestEqual(TEXT("Evacuation retries are exact even after settlement"),
+        Reopened->TryCommitRescueObjective(*Fixture.Table, Id, Expected, Verified, Error), ECommit::AlreadyApplied);
+    auto Conflicting = Expected;
+    Conflicting.Awards[0].Count += 1;
+    TestEqual(TEXT("Different awards conflict with a saved receipt"),
+        Reopened->TryCommitRescueObjective(*Fixture.Table, Id, Conflicting, Verified, Error), ECommit::Rejected);
+    Conflicting = Expected;
+    Conflicting.RunId = FGuid::NewGuid();
+    auto OtherHeroine = Conflicting;
+    OtherHeroine.HeroineId = TEXT("Ida");
+    OtherHeroine.RunId = Expected.RunId;
+    TestEqual(TEXT("A second heroine cannot reuse an existing rescue run"),
+        Reopened->TryCommitRescueObjective(*Fixture.Table, Id, OtherHeroine, Verified, Error), ECommit::Rejected);
+    TestEqual(TEXT("An owned heroine cannot receive a second receipt"),
+        Reopened->TryCommitRescueObjective(*Fixture.Table, Id, Conflicting, Verified, Error), ECommit::Rejected);
+    return true;
+}
 
-    FCampaignSaveFixture Ambiguous;
-    auto* Interrupted = Ambiguous.NewCampaign();
-    if (!TestEqual(TEXT("Ambiguous-write campaign ready"),
-        Interrupted->EnsureCampaignLoaded(*Ambiguous.Table, Error), ELoad::Ready))
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignRescueRosterSettlementTest,
+    "GirlSavior.Save.Campaign.Rescue.RosterDoesNotCompleteRun", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignRescueRosterSettlementTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("Campaign ready"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
     {
         return false;
     }
-    const FGuid InterruptedId = Interrupted->GetCampaignId();
-    Ambiguous.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
-    TestEqual(TEXT("Evacuation bank exists but readback is unavailable"),
-        Interrupted->TryCommitHeroineRescue(*Ambiguous.Table, InterruptedId, Liora, Error), ECommit::Uncertain);
-    FGirlSaviorExpeditionSettlementRequest Defeat;
-    Defeat.RunId = FGuid::NewGuid();
-    Defeat.MissionId = TEXT("Rescue.Liora");
-    Defeat.MissionName = FText::FromString(TEXT("Liora rescue"));
-    Defeat.RunType = EGirlSaviorExpeditionResultRunType::HeroineRescue;
-    Defeat.Ending = EGirlSaviorExpeditionEnding::Defeated;
-    Defeat.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
-    Defeat.Objective.ObjectiveId = Liora;
-    TestEqual(TEXT("Defeat settlement waits while existing evacuation cannot be read"),
-        Interrupted->TryCommitExpeditionResult(*Ambiguous.Table, InterruptedId, Defeat, {}, Error), ECommit::Uncertain);
-    Ambiguous.Banks->UnavailableSlots.Reset();
-    Ambiguous.Banks->WriteFault = ECampaignTestWriteFault::None;
-    TestEqual(TEXT("Defeat settles after discovering evacuation already saved"),
-        Interrupted->TryCommitExpeditionResult(*Ambiguous.Table, InterruptedId, Defeat, {}, Error), ECommit::Applied);
-    const auto* Report = Interrupted->GetPendingExpeditionResult();
-    TestTrue(TEXT("Report recognizes the evacuation despite capture before readback"),
-        Report && Report->Report.Request.Objective.bCompleted
-        && Report->Report.Request.Ending == EGirlSaviorExpeditionEnding::Defeated);
-    TestEqual(TEXT("Original frozen defeat retries the same canonical report"),
-        Interrupted->TryCommitExpeditionResult(*Ambiguous.Table, InterruptedId, Defeat, {}, Error), ECommit::AlreadyApplied);
+
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const FName Liora(TEXT("Liora"));
+    TestEqual(TEXT("Grant campaign roster ownership"),
+        Campaign->TryCommitHeroineRescues(*Fixture.Table, CampaignId, MakeArrayView(&Liora, 1), Error), ECommit::Applied);
+    FGirlSaviorExpeditionSettlementRequest Request;
+    Request.RunId = FGuid::NewGuid();
+    Request.MissionId = TEXT("Rescue.Liora");
+    Request.MissionName = FText::FromString(TEXT("Liora rescue"));
+    Request.RunType = EGirlSaviorExpeditionResultRunType::HeroineRescue;
+    Request.Ending = EGirlSaviorExpeditionEnding::Defeated;
+    Request.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
+    Request.Objective.ObjectiveId = Liora;
+    Request.Objective.bCompleted = true;
+    TestEqual(TEXT("Roster ownership cannot prove completion"),
+        Campaign->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Request, {}, Error), ECommit::Rejected);
+    Request.Objective.bCompleted = false;
+    TestEqual(TEXT("Incomplete rescue report can be saved"),
+        Campaign->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Request, {}, Error), ECommit::Applied);
+    TestEqual(TEXT("Incomplete report can be retried exactly"),
+        Campaign->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Request, {}, Error), ECommit::AlreadyApplied);
+    const auto* Report = Campaign->GetPendingExpeditionResult();
+    TestTrue(TEXT("Saved report shows this run did not evacuate the heroine"),
+        Report && !Report->Report.Request.Objective.bCompleted);
+    FGirlSaviorRescueObjectiveReceipt Expected;
+    Expected.RunId = Request.RunId;
+    Expected.MissionId = Request.MissionId;
+    Expected.HeroineId = TEXT("Ida");
+    Expected.Awards.Add({TEXT("EchoThread"), 4});
+    FGirlSaviorRescueObjectiveReceipt Verified;
+    TestEqual(TEXT("A settled run cannot commit a new objective"),
+        Campaign->TryCommitRescueObjective(*Fixture.Table, CampaignId, Expected, Verified, Error), ECommit::Rejected);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignRescueV3MigrationTest,
+    "GirlSavior.Save.Campaign.Rescue.V3Migration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignRescueV3MigrationTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    // Captured from the isolated pass 6A CampSuccess test, before its report acknowledgement.
+    const FString V3Base64 = TEXT(
+        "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"
+        "dXPKECiK+U2gV7FJDgAAAEcunbYDQKjipBh3v5nYxJICAAAA7QoxEWFNVS6jmmevLAihxREAAACpjMuLfEkrZFSYdavhXIdEAQAAACfCJlSyRTFLH+2b"
+        "myaxfzICAAAAmL3nnbJF1GdznQ6MZ+Ph/QQAAACIROcEF4esS5SGsbvP8/g5AAAAAIhE5wQXh6xLlIaxu87z+DkAAAAADZJjJzlLeA+zS26YbWaNqBsA"
+        "AAAaXIrmDcrDQrJBFLDd8sEoIQAAAIXS87cIXhxKcZ9rLRSKDsUIAAAAe0clCQFAPXZz1pGdEbR1CwEAAAAbIYhCxhZIRbJndhoAKnpQAQAAAHi73/bk"
+        "oFC7TbgYQCOvy2AOAAAALgAAAC9TY3JpcHQvR2lybFNhdmlvci5HaXJsU2F2aW9yQ2FtcGFpZ25TYXZlR2FtZQAACQAAAENhbXBhaWduAA8AAABTdHJ1"
+        "Y3RQcm9wZXJ0eQABAAAAGAAAAEdpcmxTYXZpb3JDYW1wYWlnblN0YXRlAAEAAAATAAAAL1NjcmlwdC9HaXJsU2F2aW9yAAAAAABADgAAAAoAAABXYXJl"
+        "aG91c2UADAAAAE1hcFByb3BlcnR5AAIAAAANAAAATmFtZVByb3BlcnR5AAAAAAAMAAAASW50UHJvcGVydHkAAAAAACMAAAAAAAAAAAEAAAATAAAAVHdp"
+        "bGlnaHRBbGxveVNoYXJkAAIAAAATAAAARXhwZWRpdGlvblJlY2VpcHRzAA4AAABBcnJheVByb3BlcnR5AAEAAAAPAAAAU3RydWN0UHJvcGVydHkAAQAA"
+        "ABwAAABHaXJsU2F2aW9yRXhwZWRpdGlvblJlY2VpcHQAAQAAABMAAAAvU2NyaXB0L0dpcmxTYXZpb3IAAAAAAHIMAAAAAQAAAAYAAABSdW5JZAAPAAAA"
+        "U3RydWN0UHJvcGVydHkAAQAAAAUAAABHdWlkAAEAAAAUAAAAL1NjcmlwdC9Db3JlVU9iamVjdAAAAAAAEAAAAAjGskneFapCSJ5YkH2rrbRlCgAAAE1p"
+        "c3Npb25JZAANAAAATmFtZVByb3BlcnR5AAAAAAARAAAAAA0AAABSZXNjdWUuTGlvcmEACAAAAE91dGNvbWUADQAAAEVudW1Qcm9wZXJ0eQACAAAAHQAA"
+        "AEVHaXJsU2F2aW9yRXhwZWRpdGlvbk91dGNvbWUAAQAAABMAAAAvU2NyaXB0L0dpcmxTYXZpb3IAAAAAAA0AAABCeXRlUHJvcGVydHkAAAAAACwAAAAA"
+        "KAAAAEVHaXJsU2F2aW9yRXhwZWRpdGlvbk91dGNvbWU6OkV4dHJhY3RlZAASAAAARXh0cmFjdGVkV2VhcG9uSWQADQAAAE5hbWVQcm9wZXJ0eQAAAAAA"
+        "CQAAAAAFAAAATm9uZQAQAAAAUmVzb3VyY2VDcmVkaXRzAAwAAABNYXBQcm9wZXJ0eQACAAAADQAAAE5hbWVQcm9wZXJ0eQAAAAAADAAAAEludFByb3Bl"
+        "cnR5AAAAAAAjAAAAAAAAAAABAAAAEwAAAFR3aWxpZ2h0QWxsb3lTaGFyZAACAAAADwAAAGJIYXNGdWxsUmVwb3J0AA0AAABCb29sUHJvcGVydHkAAAAA"
+        "AAAAAAAQBwAAAFJlcG9ydAAPAAAAU3RydWN0UHJvcGVydHkAAQAAACEAAABHaXJsU2F2aW9yRXhwZWRpdGlvblJlc3VsdFJlcG9ydAABAAAAEwAAAC9T"
+        "Y3JpcHQvR2lybFNhdmlvcgAAAAAA3AkAAAAIAAAAUmVxdWVzdAAPAAAAU3RydWN0UHJvcGVydHkAAQAAACYAAABHaXJsU2F2aW9yRXhwZWRpdGlvblNl"
+        "dHRsZW1lbnRSZXF1ZXN0AAEAAAATAAAAL1NjcmlwdC9HaXJsU2F2aW9yAAAAAADeBwAAAAYAAABSdW5JZAAPAAAAU3RydWN0UHJvcGVydHkAAQAAAAUA"
+        "AABHdWlkAAEAAAAUAAAAL1NjcmlwdC9Db3JlVU9iamVjdAAAAAAAEAAAAAjGskneFapCSJ5YkH2rrbRlCgAAAE1pc3Npb25JZAANAAAATmFtZVByb3Bl"
+        "cnR5AAAAAAARAAAAAA0AAABSZXNjdWUuTGlvcmEADAAAAE1pc3Npb25OYW1lAA0AAABUZXh0UHJvcGVydHkAAAAAACsAAAAAAgAAAP8BAAAA8f///yEE"
+        "PwQwBEEENQQ9BDgENQQgABsEOAQ+BEAESwQAAAgAAABSdW5UeXBlAA0AAABFbnVtUHJvcGVydHkAAgAAACMAAABFR2lybFNhdmlvckV4cGVkaXRpb25S"
+        "ZXN1bHRSdW5UeXBlAAEAAAATAAAAL1NjcmlwdC9HaXJsU2F2aW9yAAAAAAANAAAAQnl0ZVByb3BlcnR5AAAAAAA2AAAAADIAAABFR2lybFNhdmlvckV4"
+        "cGVkaXRpb25SZXN1bHRSdW5UeXBlOjpIZXJvaW5lUmVzY3VlAAcAAABFbmRpbmcADQAAAEVudW1Qcm9wZXJ0eQACAAAAHAAAAEVHaXJsU2F2aW9yRXhw"
+        "ZWRpdGlvbkVuZGluZwABAAAAEwAAAC9TY3JpcHQvR2lybFNhdmlvcgAAAAAADQAAAEJ5dGVQcm9wZXJ0eQAAAAAAKwAAAAAnAAAARUdpcmxTYXZpb3JF"
+        "eHBlZGl0aW9uRW5kaW5nOjpGaW5hbEV4aXQACgAAAE9iamVjdGl2ZQAPAAAAU3RydWN0UHJvcGVydHkAAQAAACYAAABHaXJsU2F2aW9yRXhwZWRpdGlv"
+        "bk9iamVjdGl2ZVNuYXBzaG90AAEAAAATAAAAL1NjcmlwdC9HaXJsU2F2aW9yAAAAAAB1AQAAAAwAAABPYmplY3RpdmVJZAANAAAATmFtZVByb3BlcnR5"
+        "AAAAAAAKAAAAAAYAAABMaW9yYQAFAAAAS2luZAANAAAARW51bVByb3BlcnR5AAIAAAAjAAAARUdpcmxTYXZpb3JFeHBlZGl0aW9uT2JqZWN0aXZlS2lu"
+        "ZAABAAAAEwAAAC9TY3JpcHQvR2lybFNhdmlvcgAAAAAADQAAAEJ5dGVQcm9wZXJ0eQAAAAAANgAAAAAyAAAARUdpcmxTYXZpb3JFeHBlZGl0aW9uT2Jq"
+        "ZWN0aXZlS2luZDo6SGVyb2luZVJlc2N1ZQALAAAAYkNvbXBsZXRlZAANAAAAQm9vbFByb3BlcnR5AAAAAAAAAAAAEA0AAABDdXJyZW50Q291bnQADAAA"
+        "AEludFByb3BlcnR5AAAAAAAEAAAAAP////8MAAAAVGFyZ2V0Q291bnQADAAAAEludFByb3BlcnR5AAAAAAAEAAAAAP////8FAAAATm9uZQALAAAARGVh"
+        "dGhDYXVzZQANAAAAVGV4dFByb3BlcnR5AAAAAAAJAAAAAAAAAAD/AAAAAAgAAABCYWdSb3dzAA4AAABBcnJheVByb3BlcnR5AAEAAAAPAAAAU3RydWN0"
+        "UHJvcGVydHkAAQAAACUAAABHaXJsU2F2aW9yRXhwZWRpdGlvblNldHRsZW1lbnRCYWdSb3cAAQAAABMAAAAvU2NyaXB0L0dpcmxTYXZpb3IAAAAAAO0C"
+        "AAAAAQAAAAsAAABNYXRlcmlhbElkAA0AAABOYW1lUHJvcGVydHkAAAAAABcAAAAAEwAAAFR3aWxpZ2h0QWxsb3lTaGFyZAAOAAAAT3JpZ2luYWxDb3Vu"
+        "dAAMAAAASW50UHJvcGVydHkAAAAAAAQAAAAAAgAAAAUAAABGaW5kAA8AAABTdHJ1Y3RQcm9wZXJ0eQABAAAAEgAAAEdpcmxTYXZpb3JSdW5GaW5kAAEA"
+        "AAATAAAAL1NjcmlwdC9HaXJsU2F2aW9yAAAAAABuAQAAAA8AAABGaW5kSW5zdGFuY2VJZAAPAAAAU3RydWN0UHJvcGVydHkAAQAAAAUAAABHdWlkAAEA"
+        "AAAUAAAAL1NjcmlwdC9Db3JlVU9iamVjdAAAAAAAEAAAAAgAAAAAAAAAAAAAAAAAAAAACQAAAEZpbmRLaW5kAA0AAABFbnVtUHJvcGVydHkAAgAAABcA"
+        "AABFR2lybFNhdmlvclJ1bkZpbmRLaW5kAAEAAAATAAAAL1NjcmlwdC9HaXJsU2F2aW9yAAAAAAANAAAAQnl0ZVByb3BlcnR5AAAAAAAjAAAAAB8AAABF"
+        "R2lybFNhdmlvclJ1bkZpbmRLaW5kOjpXZWFwb24ADQAAAERlZmluaXRpb25JZAANAAAATmFtZVByb3BlcnR5AAAAAAAJAAAAAAUAAABOb25lAAkAAABT"
+        "b3VyY2VJZAANAAAATmFtZVByb3BlcnR5AAAAAAAJAAAAAAUAAABOb25lAAUAAABOb25lAAwAAABEaXNwbGF5TmFtZQANAAAAVGV4dFByb3BlcnR5AAAA"
+        "AAB/AAAAAAAAAAAAHAAAAEdpcmxTYXZpb3IuVXBncmFkZU1hdGVyaWFscwAYAAAAVHdpbGlnaHRBbGxveVNoYXJkLk5hbWUA5f///x4EQQQ6BD4EOwQ+"
+        "BDoEIABBBEMEPAQ1BEAENQRHBD0EPgQzBD4EIABBBD8EOwQwBDIEMAQAAAAAAAAFAAAATm9uZQAFAAAATm9uZQALAAAAUm93UmVzdWx0cwAOAAAAQXJy"
+        "YXlQcm9wZXJ0eQABAAAADwAAAFN0cnVjdFByb3BlcnR5AAEAAAAoAAAAR2lybFNhdmlvckV4cGVkaXRpb25TZXR0bGVtZW50Um93UmVzdWx0AAEAAAAT"
+        "AAAAL1NjcmlwdC9HaXJsU2F2aW9yAAAAAAC7AAAAAAEAAAANAAAAQXdhcmRlZENvdW50AAwAAABJbnRQcm9wZXJ0eQAAAAAABAAAAAACAAAACgAAAExv"
+        "c3RDb3VudAAMAAAASW50UHJvcGVydHkAAAAAAAQAAAAAAAAAAA8AAABiRmluZERlbGl2ZXJlZAANAAAAQm9vbFByb3BlcnR5AAAAAAAAAAAAAAoAAABi"
+        "RmluZExvc3QADQAAAEJvb2xQcm9wZXJ0eQAAAAAAAAAAAAAFAAAATm9uZQAWAAAATmV3bHlVbmxvY2tlZFdlYXBvbklkAA0AAABOYW1lUHJvcGVydHkA"
+        "AAAAAAkAAAAABQAAAE5vbmUABQAAAE5vbmUABQAAAE5vbmUAHQAAAFBlbmRpbmdFeHBlZGl0aW9uUmVzdWx0UnVuSWQADwAAAFN0cnVjdFByb3BlcnR5"
+        "AAEAAAAFAAAAR3VpZAABAAAAFAAAAC9TY3JpcHQvQ29yZVVPYmplY3QAAAAAABAAAAAIxrJJ3hWqQkieWJB9q620ZRIAAABSZXNjdWVkSGVyb2luZUlk"
+        "cwAOAAAAQXJyYXlQcm9wZXJ0eQABAAAADQAAAE5hbWVQcm9wZXJ0eQAAAAAADgAAAAABAAAABgAAAExpb3JhAAUAAABOb25lAAUAAABOb25lAAAAAAA="
+    );
+    TArray<uint8> V3Bytes;
+    if (!TestTrue(TEXT("Decode the original v3 bank"), FBase64::Decode(V3Base64, V3Bytes)))
+    {
+        return false;
+    }
+    FCampaignSaveFixture Fixture;
+    const FString SourceSlot = Fixture.SlotName(false, TEXT('A'));
+    Fixture.Banks->BytesBySlot.Add(SourceSlot, V3Bytes);
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Open unmodified schema v3 bytes"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const auto* Pending = Campaign->GetPendingExpeditionResult();
+    const FName Liora(TEXT("Liora"));
+    if (!TestTrue(TEXT("V3 bank has a completed pending Liora rescue"), Pending && Pending->bHasFullReport
+        && Pending->Report.Request.Objective.bCompleted && Pending->Report.Request.Objective.ObjectiveId == Liora))
+    {
+        return false;
+    }
+    const auto Request = Pending->Report.Request;
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    TestTrue(TEXT("Loading leaves the original bytes and generation intact"),
+        Fixture.Banks->BytesBySlot.FindRef(SourceSlot) == V3Bytes && Fixture.Banks->WriteAttempts == 0);
+    TestTrue(TEXT("Migration fabricates no receipt"), Campaign->GetCommittedCampaignState()->RescueObjectiveReceipts.IsEmpty());
+    TestEqual(TEXT("Exact historic terminal retry succeeds without an objective receipt"),
+        Campaign->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Request, {}, Error), ECommit::AlreadyApplied);
+    TestEqual(TEXT("Acknowledge the old report"), Campaign->TryAcknowledgeExpeditionResult(*Fixture.Table,
+        CampaignId, Request.RunId, Error), ECommit::Applied);
+    const auto Bytes = Fixture.Banks->BytesBySlot.FindRef(Fixture.SlotName(false, TEXT('B')));
+    TestTrue(TEXT("Acknowledgement writes a v4 bank"), Bytes.Num() > 4 && Bytes[4] == 4);
+    auto* Reopened = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Reopen schema v4"), Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    TestNull(TEXT("The pending pointer is cleared"), Reopened->GetPendingExpeditionResult());
+    TSet<FName> Roster;
+    TestTrue(TEXT("Liora remains owned"), Reopened->GetRescuedHeroineIds(CampaignId, Roster) && Roster.Contains(Liora));
+    TestTrue(TEXT("Rewrite fabricates no receipt"), Reopened->GetCommittedCampaignState()->RescueObjectiveReceipts.IsEmpty());
+    TestEqual(TEXT("The historic report survives the rewrite"),
+        Reopened->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Request, {}, Error), ECommit::AlreadyApplied);
+    TestEqual(TEXT("Acknowledgement remains idempotent"), Reopened->TryAcknowledgeExpeditionResult(*Fixture.Table,
+        CampaignId, Request.RunId, Error), ECommit::AlreadyApplied);
     return true;
 }
 

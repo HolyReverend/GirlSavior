@@ -52,14 +52,21 @@ struct FGirlSaviorExpeditionResultExperienceView
     FText RankHint;
 };
 
+USTRUCT()
 struct FGirlSaviorExpeditionResultView
 {
+    GENERATED_BODY()
+
     FText OutcomeTitle;
     FText DeathCause;
     FText MissionName;
     FText MissionType;
     bool bObjectiveComplete = false;
     FText ObjectiveDescription;
+    FText RescuedHeroineName;
+
+    UPROPERTY()
+    TObjectPtr<UTexture2D> RescuedHeroinePortrait;
     TArray<FGirlSaviorExpeditionResultLootView> Resources;
     TArray<FGirlSaviorExpeditionResultLootView> Finds;
     FText WarehouseStatus;
@@ -176,6 +183,7 @@ private:
     void ArrangeBody(bool bStacked);
     void AddLootRow(UVerticalBox& Container, const FGirlSaviorExpeditionResultLootView& Row, bool bHeader = false);
 
+    UPROPERTY(Transient)
     FGirlSaviorExpeditionResultView View;
 
     UPROPERTY(Transient)

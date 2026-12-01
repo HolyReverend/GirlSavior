@@ -16,6 +16,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Encounters/GirlSaviorExpeditionBagWidget.h"
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Encounters/GirlSaviorLootFeedWidget.h"
 #include "Engine/Texture2D.h"
 #include "Styling/CoreStyle.h"
@@ -74,9 +75,9 @@ private:
 };
 
 UTextBlock* MakeText(UWidgetTree& Tree, const FText& Text, int32 Size,
-    const FLinearColor& Color = TextColor, bool bBold = false)
+    const FLinearColor& Color = TextColor, bool bBold = false, FName WidgetName = NAME_None)
 {
-    auto* Widget = Tree.ConstructWidget<UTextBlock>();
+    auto* Widget = Tree.ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), WidgetName);
     Widget->SetFont(FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size));
     Widget->SetColorAndOpacity(Color);
     Widget->SetText(Text);
@@ -139,7 +140,11 @@ void ShowTextWhenPresent(UTextBlock& Widget, const FText& Text)
     {
         Widget.SetText(Text);
     }
-    Widget.SetVisibility(Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    const ESlateVisibility Visibility = Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible;
+    if (Widget.GetVisibility() != Visibility)
+    {
+        Widget.SetVisibility(Visibility);
+    }
 }
 }
 
@@ -314,14 +319,30 @@ void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)
     auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
     Width->AddChild(Column);
     ExpeditionObjective = MakeText(*WidgetTree, FText::GetEmpty(), 15, TextColor, true);
+    ExpeditionObjective->SetAutoWrapText(true);
+    Column->AddChildToVerticalBox(ExpeditionObjective.Get())->SetPadding(FMargin(0, 2));
+    RescueChargeTrack = WidgetTree->ConstructWidget<USizeBox>();
+    RescueChargeTrack->SetHeightOverride(5.f);
+    RescueChargeBar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("RescueChargeBar"));
+    FProgressBarStyle ChargeStyle;
+    ChargeStyle.SetBackgroundImage(FSlateColorBrush(FLinearColor(0.09f, 0.11f, 0.14f)));
+    ChargeStyle.SetFillImage(FSlateColorBrush(FLinearColor::White));
+    RescueChargeBar->SetWidgetStyle(ChargeStyle);
+    RescueChargeBar->SetFillColorAndOpacity(TextColor);
+    RescueChargeTrack->AddChild(RescueChargeBar.Get());
+    Column->AddChildToVerticalBox(RescueChargeTrack.Get())->SetPadding(FMargin(0, 5, 0, 0));
+    RescueChargeTime = MakeText(*WidgetTree, FText::GetEmpty(), 13, TextColor, false, TEXT("RescueChargeTime"));
+    Column->AddChildToVerticalBox(RescueChargeTime.Get())->SetPadding(FMargin(0, 2));
+
+    ExpeditionNextStep = MakeText(*WidgetTree, FText::GetEmpty(), 14, TextColor);
     ExpeditionPrompt = MakeText(*WidgetTree, FText::GetEmpty(), 14, TextColor);
     ExpeditionStatus = MakeText(*WidgetTree, FText::GetEmpty(), 13, WarmColor);
-    for (UTextBlock* Line : {ExpeditionObjective.Get(), ExpeditionPrompt.Get(), ExpeditionStatus.Get()})
+    for (UTextBlock* Line : {ExpeditionNextStep.Get(), ExpeditionPrompt.Get(), ExpeditionStatus.Get()})
     {
         Line->SetAutoWrapText(true);
         Column->AddChildToVerticalBox(Line)->SetPadding(FMargin(0, 2));
     }
-    SetExpeditionReadout(FText::GetEmpty(), FText::GetEmpty(), FText::GetEmpty());
+    SetExpeditionReadout({});
 
     LootFeedWidget = CreateWidget<UGirlSaviorLootFeedWidget>(this,
         LootFeedWidgetClass ? LootFeedWidgetClass.Get() : UGirlSaviorLootFeedWidget::StaticClass());
@@ -332,17 +353,53 @@ void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)
     }
 }
 
-void UGirlSaviorCombatVitalsWidget::SetExpeditionReadout(const FText& Objective, const FText& Prompt, const FText& Status)
+void UGirlSaviorCombatVitalsWidget::SetExpeditionReadout(const FGirlSaviorExpeditionInteractionView& View)
 {
     if (!ExpeditionPanel)
     {
         return;
     }
-    ShowTextWhenPresent(*ExpeditionObjective, Objective);
-    ShowTextWhenPresent(*ExpeditionPrompt, Prompt);
-    ShowTextWhenPresent(*ExpeditionStatus, Status);
-    const bool bHasReadout = !Objective.IsEmpty() || !Prompt.IsEmpty() || !Status.IsEmpty();
-    ExpeditionPanel->SetVisibility(bHasReadout ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    ShowTextWhenPresent(*ExpeditionObjective, View.Objective);
+    ShowTextWhenPresent(*ExpeditionNextStep, View.NextStep);
+    ShowTextWhenPresent(*ExpeditionPrompt, View.Prompt);
+    ShowTextWhenPresent(*ExpeditionStatus, View.Status);
+
+    const bool bHasCharge = View.RescueCharge.IsSet();
+    const auto ChargeVisibility = bHasCharge ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+    if (RescueChargeTrack->GetVisibility() != ChargeVisibility)
+    {
+        RescueChargeTrack->SetVisibility(ChargeVisibility);
+    }
+    if (bHasCharge)
+    {
+        const auto& Charge = View.RescueCharge.GetValue();
+        if (RescueChargeBar->GetPercent() != Charge.ChargeFraction)
+        {
+            RescueChargeBar->SetPercent(Charge.ChargeFraction);
+        }
+        const double ElapsedWholeSeconds = FMath::FloorToDouble(Charge.ElapsedSeconds);
+        if (DisplayedRescueElapsedSeconds != ElapsedWholeSeconds || DisplayedRescueTargetSeconds != Charge.TargetSeconds)
+        {
+            DisplayedRescueElapsedSeconds = ElapsedWholeSeconds;
+            DisplayedRescueTargetSeconds = Charge.TargetSeconds;
+            ShowTextWhenPresent(*RescueChargeTime, FText::Format(LOCTEXT("RescueChargeSeconds", "{0} / {1} с"),
+                FText::AsNumber(ElapsedWholeSeconds), FText::AsNumber(Charge.TargetSeconds)));
+        }
+    }
+    else
+    {
+        DisplayedRescueElapsedSeconds = -1.0;
+        DisplayedRescueTargetSeconds = 0.f;
+        ShowTextWhenPresent(*RescueChargeTime, FText::GetEmpty());
+    }
+
+    const bool bHasReadout = !View.Objective.IsEmpty() || !View.NextStep.IsEmpty()
+        || !View.Prompt.IsEmpty() || !View.Status.IsEmpty() || bHasCharge;
+    const auto PanelVisibility = bHasReadout ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+    if (ExpeditionPanel->GetVisibility() != PanelVisibility)
+    {
+        ExpeditionPanel->SetVisibility(PanelVisibility);
+    }
 }
 
 void UGirlSaviorCombatVitalsWidget::BuildWeaponStrip(UCanvasPanel& Root)

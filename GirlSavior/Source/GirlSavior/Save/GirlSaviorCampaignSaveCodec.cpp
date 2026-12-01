@@ -12,7 +12,7 @@ namespace
 {
 constexpr uint32 CampaignMagic = 0x56415347; // GSAV
 constexpr int32 HeaderWithoutCrcBytes = CampaignHeaderBytes - sizeof(uint32);
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 3,
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 4,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -189,6 +189,20 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
         Rescued.Add(HeroineId);
     }
 
+    TMap<FGuid, const FGirlSaviorRescueObjectiveReceipt*> RescueByRun;
+    TSet<FName> RescueReceiptHeroineIds;
+    for (const auto& Receipt : State.RescueObjectiveReceipts)
+    {
+        if (!Receipt.RunId.IsValid() || Receipt.MissionId.IsNone() || Receipt.HeroineId.IsNone()
+            || !Receipt.HasCanonicalAwards() || !Rescued.Contains(Receipt.HeroineId)
+            || RescueReceiptHeroineIds.Contains(Receipt.HeroineId) || RescueByRun.Contains(Receipt.RunId))
+        {
+            return false;
+        }
+        RescueReceiptHeroineIds.Add(Receipt.HeroineId);
+        RescueByRun.Add(Receipt.RunId, &Receipt);
+    }
+
     TSet<FName> Owned;
     for (const FName WeaponId : State.UnlockedWeaponIds)
     {
@@ -233,6 +247,17 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
             || !HasPositiveCounts(Receipt.ResourceCredits))
         {
             return false;
+        }
+        if (const auto* Rescue = RescueByRun.FindRef(Receipt.RunId))
+        {
+            const auto& Request = Receipt.Report.Request;
+            if (!Receipt.bHasFullReport || Request.RunType != EGirlSaviorExpeditionResultRunType::HeroineRescue
+                || Request.MissionId != Rescue->MissionId
+                || Request.Objective.Kind != EGirlSaviorExpeditionObjectiveKind::HeroineRescue
+                || Request.Objective.ObjectiveId != Rescue->HeroineId || !Request.Objective.bCompleted)
+            {
+                return false;
+            }
         }
         SettledRuns.Add(Receipt.RunId);
         if (Receipt.bHasFullReport)
@@ -407,6 +432,10 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     {
         return Bank;
     }
+    if (SchemaVersion < 4)
+    {
+        Save->Campaign.RescueObjectiveReceipts.Reset();
+    }
     switch (SchemaVersion)
     {
     case 1:
@@ -422,6 +451,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
         Save->Campaign.RescuedHeroineIds.Reset();
         break;
     case 3:
+    case 4:
         break;
     default:
         return Bank;

@@ -14,6 +14,7 @@ enum class EGirlSaviorExpeditionOutcome : uint8;
 struct FGirlSaviorCampPreparation;
 struct FGirlSaviorExpeditionSettlementRequest;
 struct FGirlSaviorExpeditionReceipt;
+struct FGirlSaviorRescueObjectiveReceipt;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorTravelRequestFailed, UWorld&, const FText&);
 
@@ -47,7 +48,10 @@ public:
         EGirlSaviorExpeditionOutcome Outcome, FName ExtractedWeaponId,
         const TMap<FName, int32>& ResourceCredits, FText& OutError);
     bool EnterRecovery(UWorld& World, FGuid RunId, const FText& Error);
-    bool TryCommitHeroineRescue(UWorld& World, FGuid RunId, FName HeroineId, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitHeroineRescue(UWorld& World, FGuid RunId, FName HeroineId,
+        FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryResolveRescueForSettlement(UWorld& World, FGuid RunId,
+        FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitExpeditionResult(UWorld& World,
         const FGirlSaviorExpeditionSettlementRequest& Request, FText& OutError);
     const FGirlSaviorExpeditionReceipt* GetVerifiedExpeditionReceipt(const UWorld& World, FGuid RunId) const;
@@ -85,6 +89,7 @@ private:
     };
 
     bool OwnsWorld(const UWorld& World) const;
+    bool TryDescribeActiveRescue(const UWorld& World, FGuid RunId, FGirlSaviorRescueObjectiveReceipt& OutExpected) const;
     UGirlSaviorWeaponProfileSubsystem* GetWeaponProfile() const;
     bool Dispatch(UWorld& World, const TSoftObjectPtr<UWorld>& Map, const FString& Options);
     void ClearRun();

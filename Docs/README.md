@@ -11,8 +11,10 @@ Use this index when you need to find a document. Start with the file and section
 | Current code, asset wiring, and shared integration contracts | [Architecture](Technical/Architecture.md) |
 | Direct Unreal implementation work | [Implementation rules](Technical/ImplementationRules.md) |
 | Overall development order across prototype systems | [Technical development roadmap](Technical/DevelopmentRoadmap.md) |
+| Liora's rescue, evacuation verification, objective rewards and return | [Heroine rescue plan](Technical/HeroineRescue/ImplementationPlan.md) |
 | Prototype scope, stage order, or planned responsibilities | [Prototype 1 plan](Technical/Prototype%231/ImplementationPlan.md) |
 | Playable combat route with ordinary enemies and waves | [Combat prototype plan](Technical/CombatPrototype/ImplementationPlan.md) |
+| Wave pressure on Liora's rescue route and combat cue follow-up | [Expedition combat plan](Technical/ExpeditionCombat/ImplementationPlan.md) |
 | Walkable Camp, two-of-three skill preparation and the linked combat route | [Camp prototype plan](Technical/CampPrototype/ImplementationPlan.md) |
 | Three playable weapons, slot selection at the Expedition Table and in-combat switching | [Weapon system plan](Technical/Weapons/ImplementationPlan.md) |
 | Weapon searches, mission cards, authored routes, and extracting weapons into the Camp profile | [Weapon expeditions plan](Technical/WeaponExpeditions/ImplementationPlan.md) |
@@ -60,6 +62,15 @@ Use this index when you need to find a document. Start with the file and section
 | Implement the six abilities and their combat hooks | [Heroine abilities](Technical/HeroineSupport/Abilities.md) |
 | Present both abilities at the Table and in the expedition HUD | [Support cards](Technical/HeroineSupport/Interface.md) |
 | Author and verify the in-world cues | [Support visual effects](Technical/HeroineSupport/VisualEffects.md) |
+
+## Heroine rescue technical tasks
+
+| Task | Detailed document |
+| --- | --- |
+| Implement the Step 6 improvements in order and verify the normal Camp flow | [Heroine rescue implementation plan](Technical/HeroineRescue/ImplementationPlan.md) |
+| Bind the evacuation gate, advance the portal and arbitrate terminal requests | [Rescue route and objective state](Technical/HeroineRescue/RouteAndState.md) |
+| Persist one rescue and apply its award through the bag and settlement | [Rescue persistence and loot](Technical/HeroineRescue/PersistenceAndLoot.md) |
+| Wire the saved Liora map, Table, HUD and Camp results in Unreal | [Unreal authoring and interface](Technical/HeroineRescue/UnrealAuthoringAndInterface.md) |
 
 ## Weapon system technical tasks
 

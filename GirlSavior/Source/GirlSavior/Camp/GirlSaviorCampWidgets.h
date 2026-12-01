@@ -158,6 +158,24 @@ enum class EGirlSaviorExpeditionCardStatus : uint8
 };
 
 USTRUCT(BlueprintType)
+struct FGirlSaviorRescueCardView
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    FText HeroineName;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    TObjectPtr<UTexture2D> HeroinePortrait;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    TArray<FText> UpgradeAwards;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    TArray<FText> ConstructionAwards;
+};
+
+USTRUCT(BlueprintType)
 struct FGirlSaviorExpeditionCardView
 {
     GENERATED_BODY()
@@ -182,6 +200,9 @@ struct FGirlSaviorExpeditionCardView
 
     UPROPERTY(BlueprintReadOnly, Category="Expedition")
     TObjectPtr<UTexture2D> RewardIcon;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    FGirlSaviorRescueCardView Rescue;
 
     UPROPERTY(BlueprintReadOnly, Category="Expedition")
     FText StatusText;
@@ -249,6 +270,9 @@ private:
     TObjectPtr<UTextBlock> CardReward;
 
     UPROPERTY(Transient)
+    TObjectPtr<UVerticalBox> RescueSummary;
+
+    UPROPERTY(Transient)
     TObjectPtr<UTextBlock> CardStatus;
 
     bool bIsSelected = false;
@@ -263,7 +287,7 @@ class GIRLSAVIOR_API UGirlSaviorCampPreparationWidget : public UGirlSaviorCampMo
 public:
     // Render the controller's current page and draft from the read-only catalog.
     void Refresh(const UGirlSaviorCampDefinition& Catalog, const FText& SelectedMissionName,
-        const FText& SelectedMissionDescription, TConstArrayView<FName> SelectedIds,
+        const FText& SelectedMissionDescription, const FGirlSaviorRescueCardView& Rescue, TConstArrayView<FName> SelectedIds,
         bool bShowPreparation, bool bValidSelection, const FText& Status,
         TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare);
     void RefreshExpeditionCards(TConstArrayView<FGirlSaviorExpeditionCardView> Views, FName SelectedMissionId);
@@ -359,6 +383,9 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> PreparationMissionName;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UVerticalBox> PreparationRescueSummary;
 
     UPROPERTY(Transient)
     TObjectPtr<UScrollBox> MissionScroll;

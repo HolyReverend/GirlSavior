@@ -227,6 +227,16 @@ bool UGirlSaviorCampDefinition::ResolveExpedition(FName RequestedMissionId, FGir
             }
         }
         ResolvedSpec = Definition->MakeSpec();
+        if (Definition->Mode == EGirlSaviorExpeditionMode::HeroineRescue)
+        {
+            const auto* Heroine = FindUniqueRosterHeroine(Definition->RescuedHeroineId);
+            if (!Heroine || Heroine->DisplayName.IsEmptyOrWhitespace())
+            {
+                return Fail(*Definition, TEXT("RescuedHeroineId"),
+                    LOCTEXT("UnknownRescueHeroine", "The rescue target must resolve to one named heroine in the Camp roster."), OutError);
+            }
+            ResolvedSpec.RescueHeroineDisplayName = Heroine->DisplayName;
+        }
     }
 
     if (ResolvedSpec.DestinationMap.ToSoftObjectPath().GetLongPackageFName() == CampMap.ToSoftObjectPath().GetLongPackageFName())
@@ -237,6 +247,28 @@ bool UGirlSaviorCampDefinition::ResolveExpedition(FName RequestedMissionId, FGir
     OutSpec = MoveTemp(ResolvedSpec);
     OutError = FText::GetEmpty();
     return true;
+}
+
+const UGirlSaviorHeroineDefinition* UGirlSaviorCampDefinition::FindUniqueRosterHeroine(FName HeroineId) const
+{
+    if (HeroineId.IsNone())
+    {
+        return nullptr;
+    }
+
+    const UGirlSaviorHeroineDefinition* Match = nullptr;
+    for (const UGirlSaviorHeroineDefinition* Heroine : Roster)
+    {
+        if (IsValid(Heroine) && Heroine->HeroineId == HeroineId)
+        {
+            if (Match)
+            {
+                return nullptr;
+            }
+            Match = Heroine;
+        }
+    }
+    return Match;
 }
 
 TArray<FText> UGirlSaviorCampDefinition::GatherExpeditionValidationErrors() const

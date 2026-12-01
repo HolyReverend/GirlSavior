@@ -7,6 +7,7 @@
 class UBoxComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+enum class EGirlSaviorRescuePhase : uint8;
 
 UENUM(BlueprintType)
 enum class EGirlSaviorExpeditionInteractionKind : uint8
@@ -46,6 +47,8 @@ public:
     void HideCollectedPickup();
     void SetPickupCollected(bool bCollected);
     bool IsPawnInReach(const APawn& Pawn) const;
+    virtual void SetRescueVisualState(EGirlSaviorRescuePhase Phase, bool bHeroInChargeZone) {}
+    virtual void PlayVerifiedRescueVisual() { SetActorHiddenInGame(true); }
 
 protected:
     virtual FVector GetInteractionTraceAnchor() const { return GetActorLocation(); }

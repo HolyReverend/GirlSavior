@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Enemies/GirlSaviorEnemyDefinition.h"
 #include "Engine/DataAsset.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "GirlSaviorExpeditionDefinition.generated.h"
 
 class UTexture2D;
@@ -14,7 +15,8 @@ enum class EGirlSaviorExpeditionRoomRule : uint8
 {
     PassThrough,
     DefeatPlacedEnemies,
-    RewardRoom
+    RewardRoom,
+    EvacuateHeroine
 };
 
 USTRUCT(BlueprintType)
@@ -74,10 +76,21 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
     FName RescuedHeroineId;
 
     UPROPERTY()
+    FText RescueHeroineDisplayName;
+
+    UPROPERTY()
+    float RescueChargeDurationSeconds = 30.f;
+
+    UPROPERTY()
+    TArray<FGirlSaviorMaterialAward> RescueObjectiveAwards;
+
+    UPROPERTY()
     TArray<FGirlSaviorExpeditionRoomStep> Rooms;
 
     UPROPERTY()
     TObjectPtr<const UGirlSaviorCombatLootProfile> CombatLootProfile;
+
+    bool ValidateRescueObjectiveAwards(FText& OutError) const;
 
     bool CanReplayForResources() const
     {
@@ -127,7 +140,15 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
     FName RescuedHeroineId;
 
-    // Шаги в порядке прохождения. Последний шаг содержит находку.
+    // Суммарное время в зоне портала в игровых секундах. Используется в миссиях спасения.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(ClampMin="0.01", Units="s", EditCondition="Mode == EGirlSaviorExpeditionMode::HeroineRescue"))
+    float RescueChargeDurationSeconds = 30.f;
+
+    // Материалы, которые один раз добавляются в сумку после подтверждения эвакуации.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(TitleProperty="MaterialId", EditCondition="Mode == EGirlSaviorExpeditionMode::HeroineRescue"))
+    TArray<FGirlSaviorMaterialAward> RescueObjectiveAwards;
+
+    // Шаги в порядке прохождения. Каждый шаг задаёт условие открытия прохода вперёд.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(TitleProperty="RoomId"))
     TArray<FGirlSaviorExpeditionRoomStep> Rooms;
 
@@ -145,6 +166,7 @@ public:
 
 namespace GirlSavior::ExpeditionValidation
 {
+bool ValidateRoomRules(EGirlSaviorExpeditionMode Mode, TConstArrayView<FGirlSaviorExpeditionRoomStep> Rooms, FText& OutError);
 bool ValidateSavedWorldReference(const UObject& Owner, const FString& Field,
     const TSoftObjectPtr<UWorld>& Map, FText& OutError);
 }

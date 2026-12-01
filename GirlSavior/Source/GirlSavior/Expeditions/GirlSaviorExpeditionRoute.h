@@ -16,6 +16,15 @@ struct FGirlSaviorExpeditionSpec;
 struct FGirlSaviorRunLootInit;
 struct FGirlSaviorWeaponRow;
 
+enum class EGirlSaviorRescuePhase : uint8
+{
+    None,
+    AwaitingActivation,
+    Charging,
+    AwaitingCommit,
+    Evacuated
+};
+
 enum class EGirlSaviorExpeditionWeaponOutcome : uint8
 {
     None,
@@ -32,11 +41,28 @@ struct FGirlSaviorExpeditionOutcome
     int64 CreditedResourceUnits = 0;
 };
 
+enum class EGirlSaviorRescueChargeDisplayState : uint8
+{
+    ChargingInZone,
+    ChargingOutsideZone,
+    Verifying
+};
+
+struct FGirlSaviorRescueChargeView
+{
+    float ChargeFraction = 0.f;
+    float ElapsedSeconds = 0.f;
+    float TargetSeconds = 0.f;
+    EGirlSaviorRescueChargeDisplayState State = EGirlSaviorRescueChargeDisplayState::ChargingInZone;
+};
+
 struct FGirlSaviorExpeditionInteractionView
 {
     FText Objective;
     FText Prompt;
     FText Status;
+    FText NextStep;
+    TOptional<FGirlSaviorRescueChargeView> RescueCharge;
 };
 
 UCLASS(Blueprintable)
@@ -90,11 +116,16 @@ public:
     void CancelExtractionRequest() { ExtractionRequest.Reset(); }
     bool IsObjectiveComplete() const;
     bool IsHeroInRescueZone(const AGirlSaviorCharacter& Hero) const;
-    bool AdvanceRescue(const AGirlSaviorCharacter& Hero, float DeltaSeconds);
+    void AdvanceRescue(const AGirlSaviorCharacter& Hero, float DeltaSeconds);
+    bool IsRescueCommitReady(const AGirlSaviorCharacter& Hero) const;
     void CompleteRescue();
-    void ReportRescueSaveFailure(const FText& Error) { InteractionStatus = Error; }
+    void PresentVerifiedEvacuation();
+    void ReportRescueSaveFailure(const FText& Error);
+    bool HasValidRescueActors() const;
+    EGirlSaviorRescuePhase GetRescuePhase() const { return RescuePhase; }
+    const AGirlSaviorCombatRoom* GetRescueRoom() const { return RescueRoom.Get(); }
     FName GetRescueHeroineId() const { return RescueHeroineId; }
-    float GetRescueChargeFraction() const { return RescueChargeSeconds / RescueTargetSeconds; }
+    float GetRescueChargeFraction() const { return FMath::Clamp(RescueChargeSeconds / RescueTargetSeconds, 0.f, 1.f); }
     int32 GetRequiredEnemyCount() const { return RequiredEnemyCount; }
     int32 GetDefeatedRequiredEnemyCount() const;
     void CompleteExtraction(EGirlSaviorExpeditionInteractionKind Kind, int64 CreditedResourceUnits);
@@ -108,7 +139,6 @@ private:
         TWeakObjectPtr<AGirlSaviorCombatRoom> CombatRoom;
         TWeakObjectPtr<AGirlSaviorCombatDoor> Door;
         int32 RemainingEnemies = 0;
-        bool bRequiresRescue = false;
     };
 
     struct FExtractionRequest
@@ -129,6 +159,8 @@ private:
     TWeakObjectPtr<AGirlSaviorCombatEncounter> Encounter;
     TWeakObjectPtr<UGirlSaviorExpeditionLootComponent> Loot;
     TWeakObjectPtr<AGirlSaviorCombatRoom> EntryRoom;
+    TWeakObjectPtr<AGirlSaviorCombatRoom> RescueRoom;
+    TWeakObjectPtr<AGirlSaviorCombatDoor> RescueDoor;
     TArray<FProgressionGate> ProgressionGates;
     TMap<TWeakObjectPtr<const AGirlSaviorEnemyCharacter>, int32> GateIndexByRequiredEnemy;
     FName RewardWeaponId;
@@ -140,12 +172,14 @@ private:
     bool bResourceReplay = false;
     bool bCombatClear = false;
     FName RescueHeroineId;
+    FText RescueCompletionText;
     float RescueChargeSeconds = 0.f;
     float RescueTargetSeconds = 30.f;
-    float NextRescueSaveAttemptAt = 0.f;
+    double NextRescueSaveAttemptAt = 0.0;
     uint64 RescueFullFrame = 0;
-    bool bRescueStarted = false;
-    bool bRescued = false;
+    EGirlSaviorRescuePhase RescuePhase = EGirlSaviorRescuePhase::None;
+    bool bRescueVisualHeroInChargeZone = false;
+    bool bPresentedVerifiedRescue = false;
     int32 RequiredEnemyCount = 0;
     bool bOutcomeFinalized = false;
 };

@@ -7,6 +7,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Kismet/GameplayStatics.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
@@ -156,7 +157,8 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         OutError = LOCTEXT("InvalidMissionSnapshot", "Данные выбранной вылазки недоступны.");
         return false;
     }
-    return !MissionSpec.CombatLootProfile || MissionSpec.CombatLootProfile->ValidateProfile(OutError);
+    return MissionSpec.ValidateRescueObjectiveAwards(OutError)
+        && (!MissionSpec.CombatLootProfile || MissionSpec.CombatLootProfile->ValidateProfile(OutError));
 }
 
 #if WITH_EDITOR
@@ -493,21 +495,67 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
     return bWriteUncertain ? FResult::Uncertain : Result;
 }
 
-bool UGirlSaviorExpeditionSessionSubsystem::TryCommitHeroineRescue(
-    UWorld& World, FGuid RunId, FName HeroineId, FText& OutError)
+bool UGirlSaviorExpeditionSessionSubsystem::TryDescribeActiveRescue(const UWorld& World, FGuid RunId,
+    FGirlSaviorRescueObjectiveReceipt& OutExpected) const
 {
-    auto* Profile = GetWeaponProfile();
-    auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
     if (!IsExpeditionActive(World, RunId) || Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::HeroineRescue
-        || HeroineId.IsNone() || HeroineId != Launch.MissionSpec.RescuedHeroineId || !Launch.WeaponTable || !Campaign)
+        || !IsValid(Launch.WeaponTable))
     {
-        OutError = LOCTEXT("InvalidRescueSave", "Не удалось подтвердить спасение героини.");
         return false;
     }
+    OutExpected.RunId = RunId;
+    OutExpected.MissionId = Launch.MissionId;
+    OutExpected.HeroineId = Launch.MissionSpec.RescuedHeroineId;
+    OutExpected.Awards = Launch.MissionSpec.RescueObjectiveAwards;
+    return true;
+}
 
+EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommitHeroineRescue(UWorld& World, FGuid RunId,
+    FName HeroineId, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError)
+{
     using FResult = EGirlSaviorCampaignCommitResult;
-    const FResult Result = Campaign->TryCommitHeroineRescue(*Launch.WeaponTable, LaunchCampaignId, HeroineId, OutError);
-    return Result == FResult::Applied || Result == FResult::AlreadyApplied;
+    OutReceipt = {};
+    FGirlSaviorRescueObjectiveReceipt Expected;
+    if (bTerminalWriteBlocksReturn || bVerifiedExpeditionResult || !TryDescribeActiveRescue(World, RunId, Expected)
+        || HeroineId.IsNone() || HeroineId != Expected.HeroineId)
+    {
+        OutError = LOCTEXT("InvalidRescueSave", "Не удалось подтвердить спасение героини.");
+        return FResult::Rejected;
+    }
+    if (!Launch.MissionSpec.ValidateRescueObjectiveAwards(OutError))
+    {
+        return FResult::Rejected;
+    }
+    auto* Profile = GetWeaponProfile();
+    auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+    if (!Campaign)
+    {
+        OutError = LOCTEXT("RescueStoreUnavailable", "Сохранение спасения временно недоступно.");
+        return FResult::Uncertain;
+    }
+    return Campaign->TryCommitRescueObjective(*Launch.WeaponTable, LaunchCampaignId, Expected, OutReceipt, OutError);
+}
+
+EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryResolveRescueForSettlement(UWorld& World,
+    FGuid RunId, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError)
+{
+    using FResult = EGirlSaviorCampaignCommitResult;
+    OutReceipt = {};
+    FGirlSaviorRescueObjectiveReceipt Expected;
+    if (!TryDescribeActiveRescue(World, RunId, Expected))
+    {
+        OutError = LOCTEXT("InvalidRescueSettlement", "Не удалось подтвердить вылазку спасения.");
+        return FResult::Rejected;
+    }
+    bTerminalWriteBlocksReturn = true;
+    auto* Profile = GetWeaponProfile();
+    auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+    if (!Campaign)
+    {
+        OutError = LOCTEXT("RescueReadbackUnavailable", "Пока не удалось проверить сохранение эвакуации.");
+        return FResult::Uncertain;
+    }
+    return Campaign->TryResolveRescueObjective(LaunchCampaignId, Expected, OutReceipt, OutError);
 }
 
 EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommitExpeditionResult(

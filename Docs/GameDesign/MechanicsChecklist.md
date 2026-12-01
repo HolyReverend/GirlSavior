@@ -1,6 +1,6 @@
 # Чек-лист реализации механик
 
-Состояние на 29 ноября 2026 года. Статусы сверены с текущим проектом и записями приёмки Demo, боевого прототипа, Лагеря, системы оружия и двух оружейных вылазок, а также с проверками сохранения кампании.
+Состояние на 30 ноября 2026 года. Статусы сверены с ГД-описаниями, текущим проектом и записями приёмки.
 
 ## Готово
 
@@ -29,7 +29,7 @@
 - [Типы обычных противников](Mechanics/Encounters/EnemyTypes.md)
 - [Волны противников](Mechanics/Encounters/EnemyWaves.md)
 - [Гибель врагов и героя](Mechanics/Encounters/DeathFeedback.md)
-- [Шаблоны комнат и сборка маршрута экспедиции](Mechanics/Expeditions/ExpeditionLevelDesign.md)
+- [Планировки и подходы в комнатах экспедиций](Mechanics/Expeditions/ExpeditionLevelDesign.md)
 - [Рост сложности в экспедиции](Mechanics/Expeditions/ExpeditionDifficulty.md)
 - [Факел и его улучшение](Mechanics/Expeditions/Torch.md)
 - [Интерфейс вылазки](Mechanics/Interface/ExpeditionHUD.md)
@@ -77,6 +77,19 @@
 ### Вылазки
 
 - [Комнаты Бездны и их сборка](Mechanics/Expeditions/AbyssRoomDesign.md)
+- [Структура и генерация экспедиций](Mechanics/Expeditions/ExpeditionRouteVision.md)
+- [Стандарт сцепки комнат экспедиции](Mechanics/Expeditions/ExpeditionRoomConnections.md)
+- [Подбор комнат и настроек экспедиции](Mechanics/Expeditions/ExpeditionRoomSelection.md)
+
+### Головоломки
+
+- [Головоломки в экспедициях](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md)
+- [Капризная дверь](Mechanics/Expeditions/Puzzles/CapriciousDoor.md)
+- [Магические зеркала](Mechanics/Expeditions/Puzzles/MagicMirrors.md)
+- [Магический тир](Mechanics/Expeditions/Puzzles/MagicShootingGallery.md)
+- [Музыкальные плиты](Mechanics/Expeditions/Puzzles/MusicalPlates.md)
+- [Сбежавший ключ](Mechanics/Expeditions/Puzzles/RunawayKey.md)
+- [Три сундука](Mechanics/Expeditions/Puzzles/ThreeChests.md)
 
 ### Лагерь и героини
 

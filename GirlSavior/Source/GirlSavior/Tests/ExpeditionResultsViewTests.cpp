@@ -2,8 +2,10 @@
 
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
+#include "Engine/Texture2D.h"
 #include "Misc/AutomationTest.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Support/GirlSaviorHeroineDefinition.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionResultsViewTest,
     "GirlSavior.Camp.Results.CommittedPresentation",
@@ -11,7 +13,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionResultsViewTest,
 
 bool FGirlSaviorExpeditionResultsViewTest::RunTest(const FString& Parameters)
 {
-    const auto* Camp = NewObject<UGirlSaviorCampDefinition>();
+    auto* Camp = NewObject<UGirlSaviorCampDefinition>();
     FGirlSaviorExpeditionReceipt Receipt;
     Receipt.bHasFullReport = true;
     auto& Report = Receipt.Report;
@@ -71,6 +73,45 @@ bool FGirlSaviorExpeditionResultsViewTest::RunTest(const FString& Parameters)
         Early.ObjectiveDescription.ToString().Contains(TEXT("1")) && Early.ObjectiveDescription.ToString().Contains(TEXT("3")));
     TestTrue(TEXT("Empty bag and future sections have no values"), Early.Resources.IsEmpty() && Early.Finds.IsEmpty()
         && Early.Unlocks.IsEmpty() && !Early.Experience.IsSet() && Early.WarehouseStatus.IsEmpty());
+
+    auto* Heroine = NewObject<UGirlSaviorHeroineDefinition>();
+    Heroine->HeroineId = TEXT("Liora");
+    Heroine->DisplayName = FText::FromString(TEXT("Test heroine name"));
+    Heroine->Portrait = NewObject<UTexture2D>();
+    Camp->Roster.Add(Heroine);
+    Request.Ending = EGirlSaviorExpeditionEnding::Defeated;
+    Request.RunType = EGirlSaviorExpeditionResultRunType::HeroineRescue;
+    Request.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
+    Request.Objective.ObjectiveId = Heroine->HeroineId;
+    Request.Objective.bCompleted = true;
+    const auto RescueAfterDefeat = MakeExpeditionResultView(Receipt, *Camp);
+    TestTrue(TEXT("A committed rescue shows the roster name and portrait alongside defeat"),
+        RescueAfterDefeat.bObjectiveComplete && RescueAfterDefeat.DeathCause.EqualTo(Request.DeathCause)
+        && RescueAfterDefeat.RescuedHeroineName.EqualTo(Heroine->DisplayName)
+        && RescueAfterDefeat.RescuedHeroinePortrait == Heroine->Portrait
+        && !RescueAfterDefeat.ObjectiveDescription.IsEmpty());
+
+    Camp->Roster.Reset();
+    const auto MissingHistoricalHeroine = MakeExpeditionResultView(Receipt, *Camp);
+    TestTrue(TEXT("An unavailable historical heroine keeps a generic successful objective"),
+        MissingHistoricalHeroine.bObjectiveComplete && MissingHistoricalHeroine.RescuedHeroineName.IsEmpty()
+        && !MissingHistoricalHeroine.RescuedHeroinePortrait
+        && MissingHistoricalHeroine.ObjectiveDescription.EqualTo(RescueAfterDefeat.ObjectiveDescription));
+
+    Camp->Roster.Add(Heroine);
+    Camp->Roster.Add(Heroine);
+    const auto AmbiguousHeroine = MakeExpeditionResultView(Receipt, *Camp);
+    TestTrue(TEXT("A duplicate roster ID also uses the generic successful objective"),
+        AmbiguousHeroine.bObjectiveComplete && AmbiguousHeroine.RescuedHeroineName.IsEmpty()
+        && !AmbiguousHeroine.RescuedHeroinePortrait);
+    Camp->Roster.Pop();
+
+    Request.Objective.bCompleted = false;
+    const auto FailedRescue = MakeExpeditionResultView(Receipt, *Camp);
+    TestTrue(TEXT("An incomplete rescue has generic failure text without roster presentation"),
+        !FailedRescue.bObjectiveComplete && FailedRescue.RescuedHeroineName.IsEmpty()
+        && !FailedRescue.RescuedHeroinePortrait && !FailedRescue.ObjectiveDescription.IsEmpty()
+        && !FailedRescue.ObjectiveDescription.EqualTo(RescueAfterDefeat.ObjectiveDescription));
     return true;
 }
 

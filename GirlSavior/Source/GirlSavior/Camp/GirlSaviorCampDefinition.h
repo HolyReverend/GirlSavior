@@ -66,6 +66,7 @@ public:
     bool Validate(FText& OutError) const;
     TArray<FName> GetListedMissionIds() const;
     bool ResolveExpedition(FName RequestedMissionId, FGirlSaviorExpeditionSpec& OutSpec, FText& OutError) const;
+    const UGirlSaviorHeroineDefinition* FindUniqueRosterHeroine(FName HeroineId) const;
 
     // Read an offered card after validating the catalog.
     FGirlSaviorSupportOffer FindOffer(FName AbilityId) const;

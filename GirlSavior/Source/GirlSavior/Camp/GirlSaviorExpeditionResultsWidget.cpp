@@ -27,6 +27,7 @@
 #include "InputCoreTypes.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Styling/CoreStyle.h"
+#include "Support/GirlSaviorHeroineDefinition.h"
 #include "Widgets/SWidget.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionResults"
@@ -218,7 +219,16 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
     if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::HeroineRescue)
     {
         View.ObjectiveDescription = Objective.bCompleted
-            ? LOCTEXT("HeroineRescued", "Героиня эвакуирована") : LOCTEXT("HeroineNotRescued", "Героиня осталась в Бездне");
+            ? LOCTEXT("HeroineInCamp", "Героиня теперь в лагере") : LOCTEXT("HeroineNotRescued", "Героиня осталась в Бездне");
+        if (Objective.bCompleted)
+        {
+            const auto* Heroine = Camp.FindUniqueRosterHeroine(Objective.ObjectiveId);
+            if (Heroine && !Heroine->DisplayName.IsEmptyOrWhitespace())
+            {
+                View.RescuedHeroineName = Heroine->DisplayName;
+                View.RescuedHeroinePortrait = Heroine->Portrait;
+            }
+        }
     }
     else if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::CombatClear)
     {
@@ -574,9 +584,32 @@ void UGirlSaviorExpeditionResultsWidget::RenderResultView()
         ? LOCTEXT("ObjectiveComplete", "Цель выполнена") : LOCTEXT("ObjectiveIncomplete", "Цель не выполнена"),
         21, View.bObjectiveComplete ? ResultUI::Kept : ResultUI::Lost))->SetSize(ResultUI::Fill());
     ObjectivePanel->AddChildToVerticalBox(ObjectiveStatus)->SetPadding(FMargin(0.f, 9.f, 0.f, 0.f));
+    auto* ObjectiveDetails = Tree.ConstructWidget<UHorizontalBox>();
+    ObjectivePanel->AddChildToVerticalBox(ObjectiveDetails)->SetPadding(FMargin(0.f, 7.f, 0.f, 0.f));
+    if (View.RescuedHeroinePortrait)
+    {
+        auto* PortraitSize = Tree.ConstructWidget<USizeBox>();
+        PortraitSize->SetWidthOverride(56.f);
+        PortraitSize->SetHeightOverride(56.f);
+        auto* Portrait = Tree.ConstructWidget<UImage>();
+        Portrait->SetBrushFromTexture(View.RescuedHeroinePortrait);
+        Portrait->SetVisibility(ESlateVisibility::HitTestInvisible);
+        PortraitSize->SetContent(Portrait);
+        auto* PortraitSlot = ObjectiveDetails->AddChildToHorizontalBox(PortraitSize);
+        PortraitSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+        PortraitSlot->SetVerticalAlignment(VAlign_Top);
+    }
+    auto* ObjectiveText = Tree.ConstructWidget<UVerticalBox>();
+    ObjectiveDetails->AddChildToHorizontalBox(ObjectiveText)->SetSize(ResultUI::Fill());
+    if (!View.RescuedHeroineName.IsEmpty())
+    {
+        auto* HeroineName = ResultUI::MakeText(Tree, View.RescuedHeroineName, 22, ResultUI::Amber);
+        HeroineName->SetAutoWrapText(true);
+        ObjectiveText->AddChildToVerticalBox(HeroineName);
+    }
     auto* ObjectiveDescription = ResultUI::MakeText(Tree, View.ObjectiveDescription);
     ObjectiveDescription->SetAutoWrapText(true);
-    ObjectivePanel->AddChildToVerticalBox(ObjectiveDescription);
+    ObjectiveText->AddChildToVerticalBox(ObjectiveDescription);
     if (!View.AdditionalObjectiveResult.IsEmpty())
     {
         ObjectivePanel->AddChildToVerticalBox(ResultUI::MakeText(Tree, View.AdditionalObjectiveResult));

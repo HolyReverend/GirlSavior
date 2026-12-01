@@ -105,6 +105,9 @@ struct GIRLSAVIOR_API FGirlSaviorRunLootSnapshot
 
     UPROPERTY()
     TMap<FName, FGirlSaviorRunCacheState> Caches;
+
+    UPROPERTY()
+    FName AppliedRescueObjectiveId;
 };
 
 struct FGirlSaviorRunLootInit
@@ -117,6 +120,15 @@ struct FGirlSaviorRunLootInit
     FName WeaponPickupSourceId;
     FName RewardWeaponId;
     TSet<FName> WeaponGatedCacheIds;
+    FName RescueObjectiveId;
+    TArray<FGirlSaviorMaterialAward> RescueObjectiveAwards;
+};
+
+enum class EGirlSaviorRescueAwardResult : uint8
+{
+    Applied,
+    AlreadyApplied,
+    Rejected
 };
 
 enum class EGirlSaviorLootSourceKind : uint8

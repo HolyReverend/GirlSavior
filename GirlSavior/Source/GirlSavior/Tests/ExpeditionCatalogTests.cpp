@@ -2,10 +2,18 @@
 
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorCampPreparation.h"
+#include "Components/BoxComponent.h"
+#include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Encounters/GirlSaviorCombatRoom.h"
 #include "Engine/DataTable.h"
+#include "Engine/Level.h"
 #include "Engine/Texture2D.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/GirlSaviorRescuePortal.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/DataValidation.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -163,6 +171,90 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         && Rescue.Mode == EGirlSaviorExpeditionMode::HeroineRescue
         && Rescue.RescuedHeroineId == FName(TEXT("Liora")) && Rescue.RewardWeaponId.IsNone()
         && Rescue.DestinationMap.ToSoftObjectPath().GetLongPackageFName() == FName(TEXT("/Game/Maps/TestMaps/RescueLiora")));
+    TestTrue(TEXT("Liora launches with the authored support loot profile and fixed award batch"),
+        Rescue.CombatLootProfile && Rescue.CombatLootProfile->OrdinaryMaterialId == FName(TEXT("EchoThread"))
+        && Rescue.RescueObjectiveAwards == TArray<FGirlSaviorMaterialAward>({{TEXT("BuildingMaterials"), 4},
+            {TEXT("EchoThread"), 4}, {TEXT("MountingAssembly"), 1}, {TEXT("ResonancePrism"), 1}}));
+    auto* RescueWorld = Rescue.DestinationMap.LoadSynchronous();
+    if (!TestNotNull(TEXT("Load the saved Liora world"), RescueWorld)
+        || !TestNotNull(TEXT("Liora world has a persistent level"), RescueWorld->PersistentLevel.Get()))
+    {
+        return false;
+    }
+    const AGirlSaviorCombatEncounter* Encounter = nullptr;
+    const AGirlSaviorExpeditionRoute* Route = nullptr;
+    for (const AActor* Actor : RescueWorld->PersistentLevel->Actors)
+    {
+        if (const auto* Candidate = Cast<AGirlSaviorCombatEncounter>(Actor))
+        {
+            Encounter = Candidate;
+        }
+        if (const auto* Candidate = Cast<AGirlSaviorExpeditionRoute>(Actor))
+        {
+            Route = Candidate;
+        }
+    }
+    if (!TestNotNull(TEXT("Saved rescue encounter"), Encounter) || !TestNotNull(TEXT("Saved rescue route"), Route)
+        || !TestNotNull(TEXT("Saved early extraction point"), Route->EarlyExtraction.Get())
+        || !TestNotNull(TEXT("Saved final extraction point"), Route->FinalExtraction.Get())
+        || !TestNotNull(TEXT("Saved portal presentation actor"), Cast<AGirlSaviorRescuePortal>(Route->RescuePortal)))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Saved portal uses 30 seconds"), Rescue.RescueChargeDurationSeconds, 30.f);
+    const auto FindRoom = [Encounter](FName Id) -> const AGirlSaviorCombatRoom*
+    {
+        for (const AGirlSaviorCombatRoom* Room : Encounter->Rooms)
+        {
+            if (Room && Room->RoomId == Id)
+            {
+                return Room;
+            }
+        }
+        return nullptr;
+    };
+    if (!TestEqual(TEXT("Saved rescue has the three expected route steps"), Rescue.Rooms.Num(), 3))
+    {
+        return false;
+    }
+    const auto* Approach = FindRoom(Rescue.Rooms[0].RoomId);
+    const auto* Arena = FindRoom(Rescue.Rooms[1].RoomId);
+    const auto* ExitRoom = FindRoom(Rescue.Rooms[2].RoomId);
+    if (!TestNotNull(TEXT("Saved approach"), Approach) || !TestNotNull(TEXT("Saved portal arena"), Arena)
+        || !TestNotNull(TEXT("Saved final room"), ExitRoom))
+    {
+        return false;
+    }
+    const auto* Forward = Arena->Neighbors.FindByPredicate([ExitRoom](const auto& Link) { return Link.Room == ExitRoom; });
+    const auto* Back = ExitRoom->Neighbors.FindByPredicate([Arena](const auto& Link) { return Link.Room == Arena; });
+    TestTrue(TEXT("The saved forward evacuation door is reciprocal and initially shut"),
+        Rescue.Rooms[1].Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine
+        && Forward && Back && Forward->Door && Forward->Door == Back->Door && !Forward->Door->bStartsOpen);
+    TestTrue(TEXT("The saved interaction points belong to their route rooms"),
+        Approach->ContainsPoint(Route->EarlyExtraction->GetActorLocation())
+        && Arena->ContainsPoint(Route->RescuePortal->GetActorLocation())
+        && ExitRoom->ContainsPoint(Route->FinalExtraction->GetActorLocation()));
+    TestEqual(TEXT("Two saved cache sources"), Route->LootCaches.Num(), 2);
+    int32 MatchingCaches = 0;
+    for (const AGirlSaviorLootCache* Cache : Route->LootCaches)
+    {
+        if (!Cache || !Cache->CacheDefinition || Cache->CacheId != Cache->SourceId)
+        {
+            continue;
+        }
+        if (Cache->CacheId == FName(TEXT("Rescue.Liora.ConstructionCache")))
+        {
+            MatchingCaches += !Cache->bRequiresObjective && Cache->RequiredRoomId == Approach->RoomId
+                && Approach->ContainsPoint(Cache->GetActorLocation()) && Cache->CacheDefinition->RandomMaterialPool.IsEmpty()
+                && Cache->CacheDefinition->FixedAwards == TArray<FGirlSaviorMaterialAward>({{TEXT("BuildingMaterials"), 4}});
+        }
+        if (Cache->CacheId == FName(TEXT("Rescue.Liora.FinalCache")))
+        {
+            MatchingCaches += Cache->bRequiresObjective && Cache->RequiredRoomId == ExitRoom->RoomId
+                && ExitRoom->ContainsPoint(Cache->GetActorLocation()) && Cache->CacheDefinition->RandomMaterialPool.Num() == 9;
+        }
+    }
+    TestEqual(TEXT("Saved caches use the authored rewards and only the final cache is gated"), MatchingCaches, 2);
     return true;
 }
 
@@ -263,6 +355,37 @@ bool FGirlSaviorExpeditionDefinitionTest::RunTest(const FString& Parameters)
     Expedition->Rooms.Last().Rule = EGirlSaviorExpeditionRoomRule::PassThrough;
     TestFalse(TEXT("Reject a route whose final step is not a reward room"), CanResolve());
     Expedition->Rooms = SavedRooms;
+    Expedition->Mode = EGirlSaviorExpeditionMode::HeroineRescue;
+    Expedition->RewardWeaponId = NAME_None;
+    Expedition->RescuedHeroineId = TEXT("Liora");
+    Expedition->Rooms.Last().Rule = EGirlSaviorExpeditionRoomRule::PassThrough;
+    TestFalse(TEXT("A rescue cannot use a kill gate in place of an explicit evacuation step"), CanResolve());
+    Expedition->Rooms[1].Rule = EGirlSaviorExpeditionRoomRule::EvacuateHeroine;
+    TestFalse(TEXT("A rescue requires a material profile and award batch"), CanResolve());
+    Expedition->CombatLootProfile = LoadObject<UGirlSaviorCombatLootProfile>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_CombatLoot_Support.DA_CombatLoot_Support"));
+    Expedition->RescueObjectiveAwards = {{TEXT("EchoThread"), 4}};
+    TestTrue(TEXT("A rescue with an approach and one evacuation gate resolves"), CanResolve());
+    Expedition->RescueObjectiveAwards.Add({TEXT("EchoThread"), 1});
+    TestFalse(TEXT("A rescue rejects duplicate award IDs"), CanResolve());
+    Expedition->RescueObjectiveAwards = {{TEXT("UnknownMaterial"), 1}};
+    TestFalse(TEXT("A rescue rejects awards outside its material table"), CanResolve());
+    Expedition->RescueObjectiveAwards = {{TEXT("EchoThread"), 4}};
+    Expedition->Rooms.RemoveAt(0);
+    TestFalse(TEXT("A rescue requires a room before the evacuation gate"), CanResolve());
+    Expedition->Rooms.Insert(SavedRooms[0], 0);
+    Expedition->RescueChargeDurationSeconds = 0.f;
+    TestFalse(TEXT("A rescue requires a positive charge duration"), CanResolve());
+    Expedition->RescueChargeDurationSeconds = 30.f;
+    Expedition->RescuedHeroineId = TEXT("MissingHeroine");
+    TestFalse(TEXT("A rescue target must exist in the Camp roster"), CanResolve());
+    Expedition->Mode = EGirlSaviorExpeditionMode::WeaponSearch;
+    Expedition->RewardWeaponId = TEXT("Shotgun");
+    Expedition->RescuedHeroineId = NAME_None;
+    Expedition->Rooms = SavedRooms;
+    TestFalse(TEXT("Weapon searches cannot grant a rescue award"), CanResolve());
+    Expedition->RescueObjectiveAwards.Reset();
+    Expedition->CombatLootProfile = nullptr;
     Expedition->Description = FText::FromString(TEXT("  "));
     TestFalse(TEXT("Reject a blank card summary"), CanResolve());
     Expedition->Description = FText::FromString(TEXT("Recover the shotgun."));

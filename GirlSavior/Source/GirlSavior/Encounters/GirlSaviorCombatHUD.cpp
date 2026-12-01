@@ -155,6 +155,7 @@ void AGirlSaviorCombatHUD::RemovePresentation()
     UnbindExpeditionLoot();
     if (VitalsWidget)
     {
+        VitalsWidget->SetExpeditionReadout({});
         VitalsWidget->RemoveFromParent();
         VitalsWidget = nullptr;
     }
@@ -614,7 +615,7 @@ void AGirlSaviorCombatHUD::RefreshExpeditionReadout()
             View = Route->GetInteractionView(*BoundHero.Get());
         }
     }
-    VitalsWidget->SetExpeditionReadout(View.Objective, View.Prompt, View.Status);
+    VitalsWidget->SetExpeditionReadout(View);
 }
 
 void AGirlSaviorCombatHUD::HandleTravelRequestFailed(UWorld& OriginWorld, const FText& Error)

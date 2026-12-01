@@ -4,6 +4,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/GirlSaviorRescueObjectiveReceipt.h"
 #include "Misc/PackageName.h"
 #include "Support/GirlSaviorSupportValidation.h"
 
@@ -14,6 +15,41 @@
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionDefinition"
 
 using GirlSavior::SupportValidation::Fail;
+
+bool GirlSavior::ExpeditionValidation::ValidateRoomRules(EGirlSaviorExpeditionMode Mode,
+    TConstArrayView<FGirlSaviorExpeditionRoomStep> Rooms, FText& OutError)
+{
+    const auto FinalRule = Mode == EGirlSaviorExpeditionMode::WeaponSearch ? EGirlSaviorExpeditionRoomRule::RewardRoom
+        : EGirlSaviorExpeditionRoomRule::PassThrough;
+    if (Rooms.Num() < 2 || Rooms.Last().Rule != FinalRule)
+    {
+        OutError = LOCTEXT("MissingFinalRoom", "End with the room rule required by the mission mode.");
+        return false;
+    }
+
+    int32 EvacuationSteps = 0;
+    bool bHasMandatoryCombat = false;
+    for (int32 Index = 0; Index < Rooms.Num(); ++Index)
+    {
+        const auto Rule = Rooms[Index].Rule;
+        if (Rule > EGirlSaviorExpeditionRoomRule::EvacuateHeroine
+            || (Rule == EGirlSaviorExpeditionRoomRule::RewardRoom && Index != Rooms.Num() - 1)
+            || (Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine && Index == 0))
+        {
+            OutError = FText::Format(LOCTEXT("InvalidRoomRule", "Invalid room rule for {0}."),
+                FText::FromName(Rooms[Index].RoomId));
+            return false;
+        }
+        EvacuationSteps += Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine;
+        bHasMandatoryCombat |= Rule == EGirlSaviorExpeditionRoomRule::DefeatPlacedEnemies;
+    }
+    if (Mode == EGirlSaviorExpeditionMode::HeroineRescue ? EvacuationSteps != 1 : EvacuationSteps != 0 || !bHasMandatoryCombat)
+    {
+        OutError = LOCTEXT("MissingGateRule", "A rescue requires one evacuation gate. Other expedition modes require a combat gate.");
+        return false;
+    }
+    return true;
+}
 
 bool GirlSavior::ExpeditionValidation::ValidateSavedWorldReference(const UObject& Owner, const FString& Field,
     const TSoftObjectPtr<UWorld>& Map, FText& OutError)
@@ -92,14 +128,18 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
         return Reject(TEXT("RescuedHeroineId"), LOCTEXT("InvalidRescueHeroine", "Assign a heroine ID to a rescue mission only."));
     }
 
-    const auto FinalRule = bWeaponSearch ? EGirlSaviorExpeditionRoomRule::RewardRoom
-        : EGirlSaviorExpeditionRoomRule::PassThrough;
-    if (Rooms.IsEmpty() || Rooms.Last().Rule != FinalRule)
+    if (Mode == EGirlSaviorExpeditionMode::HeroineRescue
+        && (!FMath::IsFinite(RescueChargeDurationSeconds) || RescueChargeDurationSeconds <= 0.f))
     {
-        return Reject(TEXT("Rooms"), LOCTEXT("MissingFinalRoom", "End with the room rule required by the mission mode."));
+        return Reject(TEXT("RescueChargeDurationSeconds"), LOCTEXT("InvalidChargeDuration", "Use a finite positive charge duration."));
+    }
+
+    FText RoomRuleError;
+    if (!GirlSavior::ExpeditionValidation::ValidateRoomRules(Mode, Rooms, RoomRuleError))
+    {
+        return Reject(TEXT("Rooms"), RoomRuleError);
     }
     TSet<FName> RoomIds;
-    bool bHasMandatoryCombat = false;
     for (int32 Index = 0; Index < Rooms.Num(); ++Index)
     {
         const FGirlSaviorExpeditionRoomStep& Room = Rooms[Index];
@@ -109,21 +149,15 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
                 LOCTEXT("InvalidRoomId", "Assign a different room ID to each step."));
         }
         RoomIds.Add(Room.RoomId);
-        if (Room.Rule > EGirlSaviorExpeditionRoomRule::RewardRoom
-            || (Room.Rule == EGirlSaviorExpeditionRoomRule::RewardRoom && Index != Rooms.Num() - 1))
-        {
-            return Reject(FString::Printf(TEXT("Rooms[%d].Rule"), Index),
-                LOCTEXT("InvalidRoomRule", "Choose a supported rule. Only the final step can be the reward room."));
-        }
-        bHasMandatoryCombat |= Room.Rule == EGirlSaviorExpeditionRoomRule::DefeatPlacedEnemies;
-    }
-    if (!bHasMandatoryCombat)
-    {
-        return Reject(TEXT("Rooms"), LOCTEXT("MissingCombat", "Place a mandatory combat step before the reward room."));
     }
     if (CombatLootProfile && !CombatLootProfile->ValidateProfile(OutError))
     {
         return false;
+    }
+    FText AwardsError;
+    if (!MakeSpec().ValidateRescueObjectiveAwards(AwardsError))
+    {
+        return Reject(TEXT("RescueObjectiveAwards"), AwardsError);
     }
     OutError = FText::GetEmpty();
     return true;
@@ -142,8 +176,45 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
     Spec.RewardWeaponId = RewardWeaponId;
     Spec.Rooms = Rooms;
     Spec.RescuedHeroineId = RescuedHeroineId;
+    Spec.RescueChargeDurationSeconds = RescueChargeDurationSeconds;
+    Spec.RescueObjectiveAwards = RescueObjectiveAwards;
+    Spec.RescueObjectiveAwards.Sort([](const auto& A, const auto& B)
+    {
+        return A.MaterialId.LexicalLess(B.MaterialId);
+    });
     Spec.CombatLootProfile = CombatLootProfile;
     return Spec;
+}
+
+bool FGirlSaviorExpeditionSpec::ValidateRescueObjectiveAwards(FText& OutError) const
+{
+    if (Mode != EGirlSaviorExpeditionMode::HeroineRescue)
+    {
+        if (RescueObjectiveAwards.IsEmpty())
+        {
+            return true;
+        }
+        OutError = LOCTEXT("UnexpectedRescueAwards", "Награды за эвакуацию доступны только в спасательной вылазке.");
+        return false;
+    }
+
+    const UDataTable* Materials = IsValid(CombatLootProfile) ? CombatLootProfile->MaterialTable.Get() : nullptr;
+    if (!IsValid(Materials) || Materials->GetRowStruct() != FGirlSaviorMaterialRow::StaticStruct()
+        || !GirlSavior::Rescue::AreCanonicalAwards(RescueObjectiveAwards))
+    {
+        OutError = LOCTEXT("InvalidRescueAwards", "Задайте профиль добычи и уникальные материалы награды с положительным количеством.");
+        return false;
+    }
+    for (const auto& Award : RescueObjectiveAwards)
+    {
+        if (!Materials->FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("Rescue objective"), false))
+        {
+            OutError = FText::Format(LOCTEXT("UnknownRescueAward", "Материал награды «{0}» отсутствует в каталоге."),
+                FText::FromName(Award.MaterialId));
+            return false;
+        }
+    }
+    return true;
 }
 
 #if WITH_EDITOR
