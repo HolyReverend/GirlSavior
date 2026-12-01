@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Visual Novel"
+  short_description: "Implement scene playback, reading controls and Camp handoff"
+  default_prompt: "Use $visual-novel to implement or review this GirlSavior visual novel scene flow."

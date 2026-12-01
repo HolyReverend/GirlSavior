@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Dialogue Systems"
+  short_description: "Implement dialogue graphs, choices and line identities"
+  default_prompt: "Use $dialogue-systems to implement or validate this GirlSavior dialogue graph."

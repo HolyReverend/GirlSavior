@@ -34,6 +34,23 @@ Use [girlsavior-visual-review](../.agents/skills/girlsavior-visual-review/SKILL.
 
 For the Expedition Board, check focus, Esc, movement and draft selection in PIE. [Camp interaction playtest](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
 
+## Visual novel and narrative
+
+Start with the mechanic and the relevant roadmap step. For step 21, the first playable path is Liora's Campfire introduction after rescue. Use the current project architecture to verify Unreal Engine 5.9 Preview, the available APIs and enabled plugins before applying the engine skills' examples. [Visual novel mechanic](../Docs/GameDesign/Mechanics/Camp/VisualNovel.md) · [Roadmap](../Docs/Technical/DevelopmentRoadmap.md) · [GS-021 playtest](../Docs/OpenItems/GS-021-VisualNovelPlaytest.md)
+
+| Use when the task involves | Skill |
+| --- | --- |
+| Running a scene, staging portraits, reading controls, restoring the visible frame, or returning input and focus to Camp | [`visual-novel`](../.agents/skills/visual-novel/SKILL.md) |
+| Building the C++ dialogue runner or changing lines, choices, conditions, local branches, commands, localization keys, or saved line IDs | [`dialogue-systems`](../.agents/skills/dialogue-systems/SKILL.md) |
+| Unlocking scenes from campaign facts, changing heroine relationships or requests, or checking progression across Camp and expeditions for blocked paths and repeat awards | [`game-quest-narrative-architect`](../.agents/skills/game-quest-narrative-architect/SKILL.md) |
+| Implementing the line panel, reply buttons, history widget, or widget focus in C++ | `ue-ui-umg-slate` |
+| Modelling authored scenario definitions or loading portrait and voice assets | `ue-data-assets-tables` |
+| Defining Gameplay Tags for named conditions or connecting a gameplay event to its consumer when the existing architecture calls for it | `ue-gameplay-tags-messaging` |
+| Storing or migrating scene position, read marks, draft choices, or committed outcomes through the [campaign save contract](../Docs/Technical/SaveSystem/GameplayIntegration.md#story-resume-and-menus) | `ue-serialization-savegames` |
+| Authoring C++ automation or adding diagnostics for dialogue paths, resume, or repeated completion | `ue-testing-debugging` |
+
+Use the [UI and input routes](#ui-and-input) for Enhanced Input changes and [editor and testing routes](#editor-testing-and-packaging) to run tests or check the scene in PIE.
+
 <a id="audio-design-and-authoring"></a>
 
 ## Audio authoring
@@ -152,6 +169,7 @@ For live editor work, discover the exact operation in the current tool catalog. 
 
 ## Skill sources
 
+- The three GirlSavior narrative skills use ideas from [visual-novel](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/main/skills/genres/visual-novel), [dialogue-systems](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/tree/main/skills/disciplines/dialogue-systems) and [game-quest-narrative-architect](https://github.com/ncdlek/game-dev-agent-skills/tree/main/skills/game-quest-narrative-architect). [Shiden](https://github.com/HANON-games/Shiden) is an optional Unreal reference for line-level read tracking, [history](https://github.com/HANON-games/Shiden/wiki/Backlog-Specifications), and [extensible scenario commands](https://github.com/HANON-games/Shiden/wiki/Custom-Commands).
 - `girlsavior-expedition-content-validation` uses GirlSavior's catalog and route contracts and UE 5.9 Preview validation APIs. Kevin Buckley's references informed the treatment of asset validation, editor scripting and package references. [Data validation](https://github.com/kevinpbuckley/unreal-engine-skills/blob/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core/ue-data-driven-design/references/data-assets-and-validation.md) · [Editor scripting](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core/ue-editor-scripting-and-python) · [Asset management](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core/ue-asset-management)
 - `girlsavior-expedition-world-assembly` is authored for GirlSavior using Epic's documentation, the installed UE 5.9 Preview headers and the project roadmap. [Kevin Buckley's reference skill and reviewed revision](https://github.com/kevinpbuckley/unreal-engine-skills/tree/4cc51e6fa4a277f846ae2c5771a5ac7743e491a8/skills/core/ue-levels-and-world-partition)
 - The three project-local Unreal audio authoring skills carry MIT notices. [Audio source](https://github.com/koshimazaki/UE-AUDIO-MCP/tree/898aca64be83f7aa2183c5ca863c5be52c43baed/.claude/skills)

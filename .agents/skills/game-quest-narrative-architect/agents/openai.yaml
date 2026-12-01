@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Quest and Narrative Architecture"
+  short_description: "Connect story prerequisites, requests and campaign progress"
+  default_prompt: "Use $game-quest-narrative-architect to review this GirlSavior story progression flow."

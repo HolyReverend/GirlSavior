@@ -26,6 +26,10 @@ Use [level-design](../.agents/skills/level-design/SKILL.md) for room geometry, s
 
 Use [girlsavior-puzzle-design](../.agents/skills/girlsavior-puzzle-design/SKILL.md) for the puzzle rule, player inference, clues, difficulty, recovery and feedback. Add [level design](#level-design) when the puzzle changes the room or route. [Expedition puzzle rules](../Docs/GameDesign/Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) · [Puzzle playtest](../Docs/OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md)
 
+## Visual novel and heroine progression
+
+Use the [visual novel mechanic](../Docs/GameDesign/Mechanics/Camp/VisualNovel.md) for what the player can read, choose and resume. Use the [UI, UX, HUD and accessibility route](#ui-ux-hud-and-accessibility) for text legibility, focus and how the player moves through choices or menus. For prerequisites and consequences across heroine scenes, requests or expeditions, use [`game-quest-narrative-architect`](../.agents/skills/game-quest-narrative-architect/SKILL.md) with the owning mechanic. For building scene playback, dialogue branches or their connection to Unreal, use the [visual novel and narrative implementation route](UnrealSkills.md#visual-novel-and-narrative).
+
 ## UI, UX, HUD and accessibility
 
 | Task | Skill |
