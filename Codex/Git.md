@@ -42,6 +42,8 @@ docs: уточнить правила работы фонаря
 
 ## Work reports for commits
 
-Before each commit, check the matching local folders under `Reports/` using the [work report routes](WorkReports.md). Include ignored files in this targeted search. Read relevant reports and verify their details against the staged diff. Exclude reports whose filename ends in `_commited.md` from searches and reads.
+Before committing, check the three active folders in the [work report routes](WorkReports.md). Include ignored files in this targeted search. Find reports whose described changes overlap the staged diff and use the relevant details when drafting the message.
 
-After the commit succeeds, rename every report that supplied information for its message by adding `_commited` before `.md`. For example, `Report_Codex_2026_11_06_9_30_UpdateGitWorkflow.md` becomes `Report_Codex_2026_11_06_9_30_UpdateGitWorkflow_commited.md`. Leave unused reports under their original names.
+After a successful commit, compare the actual committed changes against each matching report, including reports omitted from the message. If the commit and any earlier commits together cover all the changes described, record the covering hashes in the report and move it to `Reports/Commited/`, adding `_commited` before `.md`. For partial coverage, record the hash and the changes still pending, and keep the report active until those changes are committed. If coverage is uncertain, keep the report active until it can be verified from history. A failed commit leaves reports in place.
+
+After the final commit in a batch, check the active folders for any other reports covered by the batch. Use the same coverage check for each. Write the publication report directly in the archive as specified in the work report routes.
