@@ -2,7 +2,7 @@
 
 **Stage CP1.** Extend the existing `UGirlSaviorDamageReceiverComponent`. Give the hero and enemies one receiver each. Attackers decide when and where contact occurs. The receiver decides what that contact changes. Start with the pistol, three ordinary attacks, and a configurable barrier fixture for verification.
 
-**Design inputs.** [Pistol](../../GameDesign/Mechanics/Weapons/Pistol.md) · [Defensive dash](../../GameDesign/Mechanics/Player/CharacterCharge.md) · [Resistances](../../GameDesign/Mechanics/Progression/HeroProgression.md#пассивки-героя-и-оружие) · [Barrier and seal](../../GameDesign/Mechanics/Heroines/Saira.md#способности) · [Death and lethal cause](../../GameDesign/Mechanics/Encounters/DeathFeedback.md).
+**Design inputs.** [Pistol](../../GameDesign/Mechanics/Weapons/Pistol.md) · [Defensive dash](../../GameDesign/Mechanics/Player/CharacterCharge.md) · [Resistances](../../GameDesign/Mechanics/Progression/HeroProgression.md#пассивки-героя-и-оружие) · [Traveler's Barrier](../../GameDesign/Mechanics/Heroines/Saira/TravelersBarrier.md) · [Guardian Seal](../../GameDesign/Mechanics/Heroines/Saira/GuardianSeal.md) · [Death and lethal cause](../../GameDesign/Mechanics/Encounters/DeathFeedback.md).
 
 ## 1. Add the native contract
 

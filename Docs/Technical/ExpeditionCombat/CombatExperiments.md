@@ -4,7 +4,7 @@ Use isolated Development fixtures to compare the two proposals from the [combat 
 
 ## Ida turret timing
 
-**Owners** — `Support/GirlSaviorSupportActiveEffects.cpp`, `Tests/HeroineSupportCombatTests.cpp` and the existing support fixture. [Current implementation rules](../HeroineSupport/Abilities.md#ida) · [Proposed behavior](../../GameDesign/Mechanics/Heroines/Ida.md#способности)
+**Owners** — `Support/GirlSaviorSupportActiveEffects.cpp`, `Tests/HeroineSupportCombatTests.cpp` and the existing support fixture. [Current implementation rules](../HeroineSupport/Abilities.md#ida) · [Proposed behavior](../../GameDesign/Mechanics/Heroines/Ida/RuneTurret.md#задержка-кадра)
 
 - [ ] Record the current `GirlSavior.Support.OffensiveActives` result. With a turret placed at game time 0 and an eligible 100-HP target, advancing once at 2.2 s processes two 6-damage checks. Capture shot indices and timestamps as the baseline.
 - [ ] In an isolated candidate build, modify the turret branch of `UGirlSaviorActiveSupportRuntime::Advance`. Compute the most recent due index from elapsed game time and the authored interval. If it is at least `Count + 1`, end the turret without a strike. Otherwise consume the latest due index when it is at least `NextShot`, and advance `NextShot` past it before dispatching the strike. Earlier checks are skipped. Reuse `Strike` for fresh target selection. A miss consumes its check. End after the final check. Preserve room, dispatch and run-close checks and the cooldown set at placement.

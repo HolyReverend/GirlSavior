@@ -1,6 +1,6 @@
 # Heroine abilities and combat integration
 
-Implement rank 0 from [Liora](../../GameDesign/Mechanics/Heroines/Liora.md), [Ida](../../GameDesign/Mechanics/Heroines/Ida.md), [Saira](../../GameDesign/Mechanics/Heroines/Saira.md) and the [shared support rules](../../GameDesign/Mechanics/Heroines/HeroineSupport.md). The three existing passive assets are the starting point. The three active assets are new.
+Implement rank 0 from [Liora](../../GameDesign/Mechanics/Heroines/Liora/Liora.md#способности), [Ida](../../GameDesign/Mechanics/Heroines/Ida/Ida.md#способности), [Saira](../../GameDesign/Mechanics/Heroines/Saira/Saira.md#способности) and the [shared support rules](../../GameDesign/Mechanics/Heroines/HeroineSupport.md). The three existing passive assets are the starting point. The three active assets are new.
 
 ## Required skills
 
@@ -38,7 +38,7 @@ The existing encounter tick owns offensive update order. Keep one run clock from
 ## Ida
 
 - Reuse the run-owned fire-rate modifier. Keep the applied interval as `BaseInterval / 1.06` for future deadlines on all three equipped weapons. Slot switching and already paid deadlines follow the existing fire component rules. The passive has no incoming-damage or shot-payload changes.
-- When ready, query from the hero at 800 cm. If there is a candidate and a valid floor under the hero in the current room, capture the floor hit position and room. Use a downward query from the capsule base against world floor geometry, ignore the hero and pawns, and reject invalid or protected placement. Use a firing origin 45 cm above that point as a technical starting value. Save the position and start time in `UGirlSaviorRuneTurretRuntime`. Render it as a stationary, noncolliding Niagara presentation with no gameplay actor or nav obstacle.
+- When ready, query from the hero at 800 cm. If there is a candidate and a valid floor under the hero in the current room, capture the floor hit position and room. Use a downward query from the capsule base against world floor geometry, ignore the hero and pawns, and reject invalid or protected placement. Use a firing origin 45 cm above that point as a technical starting value. Save the position and start time in `UGirlSaviorRuneTurretRuntime`. The current Niagara presentation is stationary and noncolliding. The target model uses the same deployment point and firing height. [Turret visual design](../../GameDesign/Mechanics/Heroines/Ida/RuneTurret.md#визуал)
 - At offsets +1, +2, +3 and +4 seconds, consume each of the four shot checks once. Reacquire from the turret's origin at 800 cm for each. When a long frame spans several deadlines, process the due checks once each in order with fresh targeting and run checks. A miss still consumes its check. After the fourth, emit end and remove the deployed state. On room departure, unbind or run close, cancel remaining checks and clear the turret immediately. Cooldown runs from successful placement and remains in force after cancellation.
 
 ## Saira

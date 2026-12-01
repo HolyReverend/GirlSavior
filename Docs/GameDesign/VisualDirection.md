@@ -27,9 +27,9 @@
 
 | Комната | След мира героини | Странность |
 | --- | --- | --- |
-| [Грозовой причал](../../Arts/Visions/Abyss/Rooms/AbyssRoom-Liora-StormMooring-v1.png) | Канаты, швартовочные кольца и рельеф парящих островов из мира [Лиоры](Mechanics/Heroines/Liora.md). | Вода тянется из лужи к грозовому кольцу посреди закрытого зала. |
-| [Зал рунного двигателя](../../Arts/Visions/Abyss/Rooms/AbyssRoom-Ida-RuneEngine-v1.png) | Смотровые люки, литой механизм и кристалл в клети из мира [Иды](Mechanics/Heroines/Ida.md). | Две стороны одной шестерни видны по краям цельного каменного простенка. |
-| [Караванная стоянка](../../Arts/Visions/Abyss/Rooms/AbyssRoom-Saira-CaravanAntechamber-v1.png) | Каменные скамьи, кувшины и храмовые печати из мира [Сайры](Mechanics/Heroines/Saira.md). | Струя песка останавливается над полом и зависает горизонтальной полосой. |
+| [Грозовой причал](../../Arts/Visions/Abyss/Rooms/AbyssRoom-Liora-StormMooring-v1.png) | Канаты, швартовочные кольца и рельеф парящих островов из мира [Лиоры](Mechanics/Heroines/Liora/Liora.md). | Вода тянется из лужи к грозовому кольцу посреди закрытого зала. |
+| [Зал рунного двигателя](../../Arts/Visions/Abyss/Rooms/AbyssRoom-Ida-RuneEngine-v1.png) | Смотровые люки, литой механизм и кристалл в клети из мира [Иды](Mechanics/Heroines/Ida/Ida.md). | Две стороны одной шестерни видны по краям цельного каменного простенка. |
+| [Караванная стоянка](../../Arts/Visions/Abyss/Rooms/AbyssRoom-Saira-CaravanAntechamber-v1.png) | Каменные скамьи, кувшины и храмовые печати из мира [Сайры](Mechanics/Heroines/Saira/Saira.md). | Струя песка останавливается над полом и зависает горизонтальной полосой. |
 
 ### Второй набор эскизов
 
