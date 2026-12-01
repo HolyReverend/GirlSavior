@@ -8,8 +8,10 @@
 
 class AGirlSaviorCharacter;
 class AGirlSaviorCombatEncounter;
+class AGirlSaviorCombatRoom;
 class AGirlSaviorCombatHUD;
 class AGirlSaviorCombatWarning;
+class AGirlSaviorEnemyCharacter;
 class AGirlSaviorTestProjectile;
 class APlayerController;
 class UAudioComponent;
@@ -111,6 +113,22 @@ public:
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Support")
     TObjectPtr<USoundBase> RuneTurretShotSound;
 
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Support|Ida")
+    TObjectPtr<UStaticMesh> IdaPropBoxMesh;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Support|Ida")
+    TObjectPtr<UStaticMesh> IdaPropCylinderMesh;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Support|Ida")
+    TObjectPtr<UStaticMesh> IdaTurretRoundMesh;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Support|Ida")
+    TObjectPtr<UMaterialInterface> IdaPropAccentMaterial;
+
+    // Weapon-local axes, in centimeters before held-mesh scaling.
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Support|Ida")
+    TMap<FName, FVector> IdaOverdriveWeaponOffsetsCm;
+
     UFUNCTION(BlueprintPure, Category = "Combat|Feedback")
     int32 GetCueCount(EGirlSaviorFeedbackCue Cue) const { return CueCounts.FindRef(Cue); }
 
@@ -130,6 +148,10 @@ private:
     friend class FGirlSaviorWeaponFeedbackTest;
     friend class FGirlSaviorHeroHurtPoseTest;
     friend class FGirlSaviorChargerPresenterDetachTest;
+#if WITH_DEV_AUTOMATION_TESTS
+    friend struct FGirlSaviorSairaRecoveryPIEProbe;
+    friend struct FGirlSaviorCuePIEProbe;
+#endif
 
     struct FContactCue
     {
@@ -191,7 +213,22 @@ private:
     void UpdateSupportVisuals(double Now);
     void AppendSupportReadability(double Now, TArray<FBatchedLine, TInlineAllocator<80>>& Lines) const;
     void ClearSupportVisuals();
+    void ClearBarrierVisual();
     void SetSupportVisualsVisible(bool bVisible);
+    bool UpdateIdaSupportProps(const TOptional<FVector>& TurretFloor, double Now);
+    void ClearIdaSupportProps();
+    void SetIdaSupportPropsVisible(bool bVisible);
+    bool PlayRuneTurretPropShot(const FGirlSaviorSupportCue& Cue, double Now);
+    void PlayIdaOverdriveShot(const FGirlSaviorWeaponShotCue& Cue, const FVector& WeaponMuzzle, double Now);
+    bool CanPresentOverdrive() const;
+    void UpdateIdaAccelerator(double Now);
+    void UpdateTurretRounds(double Now);
+    void AppendTurretRoundTrails(double Now, TArray<FBatchedLine, TInlineAllocator<80>>& Batch) const;
+    void ClearIdaAccelerator();
+    void ClearRuneTurretAssembly();
+    void ClearTurretRounds();
+    UStaticMeshComponent* SpawnIdaProp(UStaticMesh* Mesh, USceneComponent& Parent, const FVector& Scale,
+        bool bUseAccentMaterial = false);
     UNiagaraComponent* SpawnSupportVisual(EGirlSaviorSupportVisual Visual, const FTransform& Transform);
     void QueueSupportBurst(EGirlSaviorSupportVisual Visual, const FTransform& Transform, double StartsAt, double Duration);
     void UpdateSupportAttachment(TWeakObjectPtr<UNiagaraComponent>& Component, EGirlSaviorSupportVisual Visual,
@@ -215,6 +252,8 @@ private:
     UFUNCTION()
     void BindEnemy(AGirlSaviorEnemyCharacter* Enemy);
     UFUNCTION()
+    void RemoveSlowSupportVisual(AGirlSaviorEnemyCharacter* Enemy);
+    UFUNCTION()
     void HandleBodyEndPlay(AActor* Actor, EEndPlayReason::Type Reason);
     UFUNCTION()
     void HandleAttackEnd(int64 AttackId, EGirlSaviorAttackEndReason Reason);
@@ -225,6 +264,33 @@ private:
     TObjectPtr<ULineBatchComponent> Lines;
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Weapon;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMeshComponent> IdaAcceleratorBody;
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMeshComponent> IdaAcceleratorPiston;
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMeshComponent> RuneTurretBase;
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMeshComponent> RuneTurretHead;
+    UPROPERTY(Transient)
+    TObjectPtr<UStaticMeshComponent> RuneTurretBarrel;
+
+    struct FTurretRound
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Mesh;
+        FVector Muzzle;
+        FVector Contact;
+        double LaunchedAt;
+        double ArrivesAt;
+    };
+    TArray<FTurretRound, TInlineAllocator<8>> TurretRounds;
+    TWeakObjectPtr<AGirlSaviorCombatRoom> RuneTurretPropRoom;
+    FVector RuneTurretAimDirection = FVector::ForwardVector;
+    double LastTurretPropShotAt = -1.0;
+    int64 LastOverdriveShotGroup = 0;
+    double LastOverdrivePistonAt = -1.0;
+    bool bIdaSupportPropsVisible = true;
 
     TWeakObjectPtr<AGirlSaviorCharacter> Hero;
     TWeakObjectPtr<APlayerController> ListeningController;
@@ -242,11 +308,17 @@ private:
         double EndsAt;
         TWeakObjectPtr<UNiagaraComponent> Component;
     };
+    struct FSlowSupportVisual
+    {
+        TWeakObjectPtr<UNiagaraComponent> Component;
+        double FadeEndsAt = 0.;
+    };
 
     TMap<EGirlSaviorSupportVisual, int32> SupportVisualCounts;
     TSet<EGirlSaviorSupportVisual> MissingSupportSystems;
     TArray<FSupportBurst> SupportBursts;
-    TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<UNiagaraComponent>> SlowedSupportTargets;
+    TMap<TWeakObjectPtr<AActor>, FSlowSupportVisual> SlowedSupportTargets;
+    bool bSeededSlowSupportVisuals = false;
     TWeakObjectPtr<UNiagaraComponent> TurretVisual;
     TWeakObjectPtr<UNiagaraComponent> BarrierVisual;
     TWeakObjectPtr<UNiagaraComponent> SealVisual;

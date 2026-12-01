@@ -8,6 +8,8 @@ Use `girlsavior-combat-design` for the shared firing deadline and tuning compari
 
 ## Ida turret timing
 
+9A ran the comparison with an isolated candidate in Development Editor. The ordinary game keeps the current catch-up schedule for the mixed run. Candidate adoption is pending. [9A evidence](../MixedCombatSupport/OffensiveAbilities.md#9a-execution-record--2026-12-01) · [Decision](../../OpenItems/GS-018-HeroineSupportPlaytest.md#тайминг-турели-в-9а--2026-12-01)
+
 **Owners** — `Support/GirlSaviorSupportActiveEffects.cpp`, `Tests/HeroineSupportCombatTests.cpp` and the existing support fixture. [Current implementation rules](../HeroineSupport/Abilities.md#ida) · [Proposed behavior](../../GameDesign/Mechanics/Heroines/Ida/RuneTurret.md#задержка-кадра)
 
 - [ ] Record the current `GirlSavior.Support.OffensiveActives` result. With a turret placed at game time 0 and an eligible 100-HP target, advancing once at 2.2 s processes two 6-damage checks. Capture shot indices and timestamps as the baseline.

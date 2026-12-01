@@ -153,7 +153,7 @@ void AGirlSaviorCombatHUD::ConfigurePresentation(AGirlSaviorCombatEncounter& InE
     OutcomeClass = ResolvedOutcomeClass;
     InEncounter.OnHeroChanged.AddUObject(this, &ThisClass::BindHero);
     InEncounter.OnRunStateChanged.AddUObject(this, &ThisClass::HandleRunStateChanged);
-    InEncounter.OnSupportChanged.AddUObject(this, &ThisClass::RefreshSupportCards);
+    InEncounter.OnSupportChanged.AddUObject(this, &ThisClass::RefreshSupportReadouts);
     if (auto* Session = UGameInstance::GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>(GetGameInstance()))
     {
         Session->OnTravelRequestFailed.AddUObject(this, &ThisClass::HandleTravelRequestFailed);
@@ -280,6 +280,7 @@ void AGirlSaviorCombatHUD::BindHero(AGirlSaviorCharacter* Hero)
     RefreshDash();
     RefreshWeaponView();
     RefreshExpeditionLootBinding();
+    RefreshSupportReadouts();
 }
 
 UGirlSaviorExpeditionBagWidget* AGirlSaviorCombatHUD::GetExpeditionBagWidget() const
@@ -562,7 +563,7 @@ void AGirlSaviorCombatHUD::RefreshDash()
 void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
 {
     ReleaseOutcomeFocus();
-    RefreshSupportCards();
+    RefreshSupportReadouts();
     const bool bPausedForSave = State == EGirlSaviorRunState::ExtractionSavePending && GetWorld()->IsPaused();
     if (State != EGirlSaviorRunState::Active && State != EGirlSaviorRunState::Waiting && !bPausedForSave)
     {
@@ -585,18 +586,34 @@ void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
     RefreshExpeditionLootBinding();
 }
 
-void AGirlSaviorCombatHUD::RefreshSupportCards()
+void AGirlSaviorCombatHUD::RefreshSupportReadouts()
 {
-    const auto* Current = Encounter.Get();
-    if (!VitalsWidget || !Current || !GetWorld())
+    if (!VitalsWidget)
     {
         return;
     }
-    const auto State = Current->GetRunState();
+    const auto* Current = Encounter.Get();
+    const auto* World = GetWorld();
+    if (!Current || !World || !BoundHero.IsValid())
+    {
+        VitalsWidget->SetSupportAbilityViews({}, 0.0, false);
+        VitalsWidget->SetBarrierRechargeSeconds({});
+        return;
+    }
+
+    const EGirlSaviorRunState State = Current->GetRunState();
     const bool bActive = State == EGirlSaviorRunState::Active;
     const auto* Run = (bActive || State == EGirlSaviorRunState::Waiting) ? Current->GetSupportRun() : nullptr;
-    const double Now = GetWorld()->GetTimeSeconds();
+    const double Now = World->GetTimeSeconds();
     VitalsWidget->SetSupportAbilityViews(Run ? Run->GetAbilities() : TConstArrayView<FGirlSaviorSupportAbilityState>(), Now, bActive);
+
+    const TOptional<double> RechargeEndsAt = bActive && Run ? Run->GetBarrierRechargeEndsAt() : TOptional<double>();
+    TOptional<int64> RechargeSeconds;
+    if (RechargeEndsAt.IsSet() && RechargeEndsAt.GetValue() > Now)
+    {
+        RechargeSeconds = FMath::CeilToInt64(RechargeEndsAt.GetValue() - Now);
+    }
+    VitalsWidget->SetBarrierRechargeSeconds(RechargeSeconds);
     NextSupportRefreshAt = Now + 0.10;
 }
 
@@ -763,7 +780,7 @@ void AGirlSaviorCombatHUD::Tick(float DeltaSeconds)
     }
     if (Encounter.IsValid() && Encounter->GetSupportRun() && GetWorld()->GetTimeSeconds() >= NextSupportRefreshAt)
     {
-        RefreshSupportCards();
+        RefreshSupportReadouts();
     }
     RefreshDash();
     RefreshExpeditionReadout();

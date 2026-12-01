@@ -67,6 +67,9 @@ private:
     };
 
     friend struct FGirlSaviorDashTestAccess;
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FGirlSaviorCampSupportMechanicsTest;
+#endif
 
     bool HasDashControl() const;
     void BeginDash(const FVector& InitialVelocity);

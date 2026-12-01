@@ -94,6 +94,47 @@ void UGirlSaviorSupportRun::SetSuspended(bool bValue)
     }
 }
 
+TOptional<double> UGirlSaviorSupportRun::GetBarrierRechargeEndsAt() const
+{
+    if (IsAttached())
+    {
+        for (const UGirlSaviorSupportEffectRuntime* Effect : Effects)
+        {
+            if (const auto* Barrier = Cast<UGirlSaviorRechargeBarrierRuntime>(Effect))
+            {
+                if (const auto Deadline = Barrier->GetOutstandingRechargeDeadline(); Deadline.IsSet())
+                {
+                    return Deadline;
+                }
+            }
+        }
+    }
+    return {};
+}
+
+void UGirlSaviorSupportRun::GetSlowedEnemies(TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>>& OutEnemies) const
+{
+    OutEnemies.Reset();
+    if (!IsAttached())
+    {
+        return;
+    }
+
+    for (const UGirlSaviorSupportEffectRuntime* Effect : Effects)
+    {
+        if (const auto* Slow = Cast<UGirlSaviorWeaponHitSlowRuntime>(Effect))
+        {
+            for (const auto& Entry : Slow->Slows)
+            {
+                if (const auto* Enemy = Entry.Key.Get(); Enemy && Enemy->GetDamageReceiver()->IsAlive())
+                {
+                    OutEnemies.AddUnique(Entry.Key);
+                }
+            }
+        }
+    }
+}
+
 void UGirlSaviorSupportRun::Advance(AGirlSaviorCombatEncounter& Encounter, double Now)
 {
     for (UGirlSaviorSupportEffectRuntime* Effect : Effects)
@@ -176,15 +217,20 @@ void UGirlSaviorWeaponHitSlowRuntime::OnHeroWeaponDamage(AGirlSaviorEnemyCharact
     EffectWorld = World;
     const TWeakObjectPtr<AGirlSaviorEnemyCharacter> WeakEnemy(&Enemy);
     Enemy.SetSupportWalkSpeedMultiplier(1.f - SlowFraction);
+    // Install the timer before listeners can retire the enemy or close the run.
+    World->GetTimerManager().SetTimer(Slows.FindOrAdd(WeakEnemy),
+        FTimerDelegate::CreateWeakLambda(this, [this, WeakEnemy]
+        {
+            ClearEnemySlow(WeakEnemy, EGirlSaviorSlowEndReason::Expired);
+        }),
+        DurationSeconds, false);
     GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
         {EGirlSaviorSupportCue::SlowStarted, Enemy.GetActorLocation(), FVector::ZeroVector, &Enemy, DurationSeconds});
-    World->GetTimerManager().SetTimer(Slows.FindOrAdd(WeakEnemy),
-        FTimerDelegate::CreateWeakLambda(this, [this, WeakEnemy] { ClearEnemySlow(WeakEnemy); }),
-        DurationSeconds, false);
 }
 
 // Forget an affected enemy even if it was destroyed just before the timer expired.
-void UGirlSaviorWeaponHitSlowRuntime::ClearEnemySlow(TWeakObjectPtr<AGirlSaviorEnemyCharacter> Enemy)
+void UGirlSaviorWeaponHitSlowRuntime::ClearEnemySlow(TWeakObjectPtr<AGirlSaviorEnemyCharacter> Enemy,
+    EGirlSaviorSlowEndReason Reason)
 {
     FTimerHandle Timer;
     if (Slows.RemoveAndCopyValue(Enemy, Timer))
@@ -197,7 +243,7 @@ void UGirlSaviorWeaponHitSlowRuntime::ClearEnemySlow(TWeakObjectPtr<AGirlSaviorE
         {
             Target->ClearSupportWalkSpeedMultiplier();
             GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
-                {EGirlSaviorSupportCue::SlowEnded, Target->GetActorLocation(), FVector::ZeroVector, Target});
+                {EGirlSaviorSupportCue::SlowEnded, Target->GetActorLocation(), FVector::ZeroVector, Target, 0.f, 0, Reason});
         }
     }
 }
@@ -205,7 +251,7 @@ void UGirlSaviorWeaponHitSlowRuntime::ClearEnemySlow(TWeakObjectPtr<AGirlSaviorE
 // Remove the modifier as soon as an enemy leaves the encounter.
 void UGirlSaviorWeaponHitSlowRuntime::ForgetEnemy(AGirlSaviorEnemyCharacter& Enemy)
 {
-    ClearEnemySlow(&Enemy);
+    ClearEnemySlow(&Enemy, EGirlSaviorSlowEndReason::Removed);
 }
 
 // Stop every pending timer and restore the authored speeds of surviving targets.
@@ -213,7 +259,7 @@ void UGirlSaviorWeaponHitSlowRuntime::Detach()
 {
     while (!Slows.IsEmpty())
     {
-        ClearEnemySlow(Slows.CreateConstIterator().Key());
+        ClearEnemySlow(Slows.CreateConstIterator().Key(), EGirlSaviorSlowEndReason::Removed);
     }
     EffectWorld.Reset();
 }
@@ -265,42 +311,57 @@ bool UGirlSaviorRechargeBarrierRuntime::Attach(AGirlSaviorCharacter& Hero, FText
     {
         RechargeEndsAt = 0.0;
     }
-    GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
-        {EGirlSaviorSupportCue::BarrierChanged, Hero.GetActorLocation(), FVector::ZeroVector, &Hero,
-            static_cast<float>(Component->GetSupportBarrier() / Cap)});
     return true;
+}
+
+TOptional<double> UGirlSaviorRechargeBarrierRuntime::GetOutstandingRechargeDeadline() const
+{
+    const auto* Component = Receiver.Get();
+    const auto* World = EffectWorld.Get();
+    return Component && World && Component->IsAlive()
+        && Component->GetSupportBarrier() < Component->GetSupportBarrierCapacity()
+        && RechargeEndsAt > World->GetTimeSeconds() ? TOptional<double>(RechargeEndsAt) : TOptional<double>();
 }
 
 // Every committed loss restarts the game-time wait, even when the barrier absorbed the entire hit.
 void UGirlSaviorRechargeBarrierRuntime::OnDamageResolved(const FGirlSaviorDamageResult& Result)
 {
     auto* World = EffectWorld.Get();
-    if (World && GetTypedOuter<UGirlSaviorSupportRun>()->IsDispatchOpen()
+    auto* Run = GetTypedOuter<UGirlSaviorSupportRun>();
+    auto* Component = Receiver.Get();
+    if (World && Component && Run->IsDispatchOpen()
         && Result.Outcome == EGirlSaviorDamageOutcome::Applied && !Result.bKilled
         && Result.HealthLost + Result.BarrierLost > 0.0)
     {
         RechargeEndsAt = World->GetTimeSeconds() + RechargeDelaySeconds;
         World->GetTimerManager().SetTimer(RechargeTimer, this, &ThisClass::Recharge, RechargeDelaySeconds, false);
-        if (const auto* Component = Receiver.Get())
+        if (Result.SupportBarrierLost > 0.0)
         {
             AActor* Hero = Component->GetOwner();
-            GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
+            Run->OnCue.Broadcast(
                 {EGirlSaviorSupportCue::BarrierChanged, Hero->GetActorLocation(), FVector::ZeroVector, Hero,
                     static_cast<float>(Component->GetSupportBarrier() / Component->GetSupportBarrierCapacity())});
         }
+        Run->OnChanged.Broadcast();
     }
 }
 
-// Do not refill between terminal death admission and deferred effect teardown.
+// The world clock handles pause. A temporary settlement suspension must not consume the timer.
 void UGirlSaviorRechargeBarrierRuntime::Recharge()
 {
-    if (auto* Component = Receiver.Get(); Component && GetTypedOuter<UGirlSaviorSupportRun>()->IsDispatchOpen())
+    auto* Run = GetTypedOuter<UGirlSaviorSupportRun>();
+    if (auto* Component = Receiver.Get(); Component && Run->IsAttached())
     {
         RechargeEndsAt = 0.0;
+        const double PreviousAmount = Component->GetSupportBarrier();
         Component->RefillSupportBarrier();
-        AActor* Hero = Component->GetOwner();
-        GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
-            {EGirlSaviorSupportCue::BarrierRefilled, Hero->GetActorLocation(), FVector::ZeroVector, Hero, 1.0f});
+        if (Receiver.Get() == Component && Component->GetSupportBarrier() > PreviousAmount)
+        {
+            AActor* Hero = Component->GetOwner();
+            Run->OnCue.Broadcast(
+                {EGirlSaviorSupportCue::BarrierRefilled, Hero->GetActorLocation(), FVector::ZeroVector, Hero, 1.0f});
+            Run->OnChanged.Broadcast();
+        }
     }
 }
 

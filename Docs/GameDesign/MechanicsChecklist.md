@@ -1,6 +1,6 @@
 # Чек-лист реализации механик
 
-Состояние на 30 ноября 2026 года. Статусы сверены с ГД-описаниями, текущим проектом и записями приёмки.
+Состояние на 1 декабря 2026 года. Статусы сверены с ГД-описаниями, текущим проектом и записями приёмки.
 
 ## Готово
 
@@ -57,12 +57,22 @@
 
 Стол позволяет выбрать от нуля до двух спасённых героинь. Для Лиоры, Иды и Сайры работают все шесть базовых умений. Покупка рангов и оценка сочетаний в обычном бою остаются открытыми. [Проверка поддержки](../OpenItems/GS-018-HeroineSupportPlaytest.md)
 
+### Факел и малые костры
+
+На маршруте Лиоры приняты волны при спасении, сигналы пробития барьера и реакция героя на ранение. Факел освещает путь с двумя тестовыми радиусами. Малый костёр можно зажечь один раз за вылазку. Он защищает в обе стороны, а после угасания враги возвращаются и волны продолжаются. Покупка улучшений Факела, награда за розжиг и восстановление очага из чекпоинта ещё предстоят. [Приёмка боя](../Technical/ExpeditionCombat/Acceptance.md#user-acceptance--2026-12-01) · [Приёмка Факела и костров](../Technical/TorchAndCampfires/Acceptance.md)
+
 ### Добыча
 
 - [Ресурсы для прокачки и их получение](Mechanics/Progression/UpgradeResources.md)
 - [Сумка вылазки и лента добычи](Mechanics/Interface/ExpeditionInventory.md)
 
 На обоих оружейных маршрутах работают добыча с врагов, сундуки, сумка, лента добычи и повторные заходы за ресурсами. Перенос добычи на склад, потери при гибели и отчёт в Лагере проверены на оружейных вылазках и тестовом боевом маршруте. Над отчётом работает пауза Лагеря. Восстановление сумки в активной вылазке, главное меню и настройки ещё предстоят. [Добыча в экспедиции](../Technical/ExpeditionLoot/ImplementationPlan.md) · [Проверки возврата и итогов](../Technical/ExpeditionSettlement/ImplementationPlan.md#execution-record--2026-11-29)
+
+### Атаки противников
+
+- [Ближний удар Преследователя](Mechanics/Ememies/Pursuer/MeleeSwipe.md)
+- [Прицельный выстрел Стрелка](Mechanics/Ememies/Shooter/StraightShot.md)
+- [Таран Таранщика](Mechanics/Ememies/Charger/Charge.md)
 
 ## Не реализовано
 
@@ -73,6 +83,20 @@
 - [Элитные враги](Mechanics/Encounters/EliteEnemies.md)
 - [Облик и сигналы элитных врагов](Mechanics/Encounters/EliteEnemyPresentation.md)
 - [Эффекты усилений в бою](Mechanics/Encounters/UpgradeCombatFeedback.md)
+
+### Способности и поведение противников
+
+- [Ритуал призыва](Mechanics/Ememies/Summoner/SummonRitual.md)
+- [Ближний удар Щитоносца](Mechanics/Ememies/Shieldbearer/MeleeSwipe.md)
+- [Защита щитом](Mechanics/Ememies/Shieldbearer/FrontGuard.md)
+- [Ближний удар Подкопника](Mechanics/Ememies/Burrower/MeleeSwipe.md)
+- [Выход из-под земли](Mechanics/Ememies/Burrower/Emergence.md)
+- [Поведение Камнелома](Mechanics/Ememies/Stonebreaker/Behavior.md)
+- [Удар плитой](Mechanics/Ememies/Stonebreaker/SlabStrike.md)
+- [Каменная волна](Mechanics/Ememies/Stonebreaker/StoneWave.md)
+- [Поведение Ткача разломов](Mechanics/Ememies/RiftWeaver/Behavior.md)
+- [Шов Бездны](Mechanics/Ememies/RiftWeaver/AbyssSeam.md)
+- [Шаг через разлом](Mechanics/Ememies/RiftWeaver/RiftStep.md)
 
 ### Вылазки
 
@@ -97,8 +121,12 @@
 - [Личные просьбы героинь](Mechanics/Heroines/SupportRequests.md)
 - [Отношения с героинями](Mechanics/Heroines/HeroineRelationships.md)
 - [Интерфейс отношений в лагере](Mechanics/Camp/RelationshipInterface.md)
-- [Режим визуальной новеллы](Mechanics/Camp/VisualNovel.md)
-- [Спрайты персонажей в визуальной новелле](Mechanics/Camp/VisualNovelSprites.md)
+
+### Визуальная новелла
+
+- [Режим визуальной новеллы](Mechanics/VisualNovel/VisualNovel.md) — чтение, диалоги с выбором, сюжетные итоги, сохранение сцены и постановка спрайтов.
+
+Первый рабочий разговор запланирован на шаг 21, после спасения Лиоры. [Проверка ВН](../OpenItems/GS-021-VisualNovelPlaytest.md)
 
 ### Прокачка, интерфейс и сохранения
 

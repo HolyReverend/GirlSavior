@@ -116,6 +116,8 @@ struct GIRLSAVIOR_API FGirlSaviorDamageResult
 	UPROPERTY(BlueprintReadOnly, Category = "Damage")
 	double BarrierLost = 0.0;
 
+	double SupportBarrierLost = 0.0;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Damage")
 	bool bBarrierBroken = false;
 

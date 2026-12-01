@@ -42,6 +42,13 @@
 #include "UnrealClient.h"
 #include "Weapons/GirlSaviorFirearm.h"
 
+#if WITH_DEV_AUTOMATION_TESTS
+namespace GirlSavior::FiniteSupportPlaythrough
+{
+void Start(const TArray<FString>& Args, UWorld* World, bool bIsolatedProfile);
+}
+#endif
+
 namespace
 {
 DEFINE_LOG_CATEGORY_STATIC(LogHeroineSupportPlaythrough, Log, All);
@@ -512,6 +519,13 @@ FAutoConsoleCommandWithWorldAndArgs HeroineSupportProbe(TEXT("GirlSavior.TestHer
     TEXT("Run an isolated, rendered heroine-support scenario. Pass the desired occupied-slot count."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
+#if WITH_DEV_AUTOMATION_TESTS
+        if (!Args.IsEmpty() && Args[0].Equals(TEXT("Finite"), ESearchCase::IgnoreCase))
+        {
+            GirlSavior::FiniteSupportPlaythrough::Start(Args, World, HasIsolatedSupportProfile());
+            return;
+        }
+#endif
         if (Args.Num() != 1 || !HasIsolatedSupportProfile())
         {
             return;

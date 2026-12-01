@@ -6,6 +6,7 @@ Use this index when you need to find a document. Start with the file and section
 | --- | --- |
 | Overall game concept | [Concept](GameDesign/ConceptDesign.md) |
 | A specific gameplay mechanic | Choose it in the [game design index](GameDesign/GameDesign.md). |
+| Visual novel reading, dialogue choices, scene progress, saves, and portrait staging | [Visual novel design](GameDesign/Mechanics/VisualNovel/VisualNovel.md) |
 | Current implementation status of gameplay mechanics | [Mechanics checklist](GameDesign/MechanicsChecklist.md) |
 | Open decisions, risks, and checks by topic | [Open-item index](OpenItems/Index.md) |
 | Current code, asset wiring, and shared integration contracts | [Architecture](Technical/Architecture.md) |
@@ -59,6 +60,7 @@ Use this index when you need to find a document. Start with the file and section
 | Task | Detailed document |
 | --- | --- |
 | Implement and verify roadmap Step 5 | [Heroine support implementation plan](Technical/HeroineSupport/ImplementationPlan.md) |
+| Verify rank-0 support in mixed combat for roadmap Step 9 | [Step 9 implementation plan](Technical/MixedCombatSupport/ImplementationPlan.md) · [Loadout comparison](Technical/MixedCombatSupport/Acceptance.md#comparison-sheet) |
 | Define system ownership, data and runtime lifecycle | [Heroine support architecture](Technical/HeroineSupport/Architecture.md) |
 | Gate access, edit two optional slots and carry them into an expedition | [Selection and travel](Technical/HeroineSupport/SelectionAndTravel.md) |
 | Implement the six abilities and their combat hooks | [Heroine abilities](Technical/HeroineSupport/Abilities.md) |

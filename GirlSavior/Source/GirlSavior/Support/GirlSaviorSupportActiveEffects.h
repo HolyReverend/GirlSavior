@@ -21,6 +21,12 @@ public:
     virtual void Advance(AGirlSaviorCombatEncounter& Encounter, double Now) override;
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FGirlSaviorOffensiveSupportTest;
+    friend struct FGirlSaviorOffensiveSupportPIEProbe;
+    bool bTestLatestTurretCheckOnly = false;
+#endif
+
     UFUNCTION()
     void OnHeroDamage(const FGirlSaviorDamageResult& Result);
     void Activate(double Now, double Duration = 0.0);

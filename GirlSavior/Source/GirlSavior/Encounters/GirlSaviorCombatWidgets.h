@@ -42,6 +42,7 @@ class GIRLSAVIOR_API UGirlSaviorCombatVitalsWidget : public UUserWidget
 
 public:
     void SetVitals(double Health, double HealthLimit, double Barrier, double InitialBarrier);
+    void SetBarrierRechargeSeconds(TOptional<int64> InSeconds);
     void SetDash(const FText& Status, const FLinearColor& Color);
     void SetWeaponView(const FGirlSaviorWeaponView& InView);
     void SetExpeditionReadout(const FGirlSaviorExpeditionInteractionView& View);
@@ -69,6 +70,15 @@ public:
     bool IsBarrierVisible() const { return DisplayedMaxBarrier > 0.0; }
 
     UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    bool IsBarrierRechargeVisible() const;
+
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    FText GetDisplayedBarrierRechargeText() const;
+
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    FText GetDisplayedSupportReadiness(int32 SlotIndex) const;
+
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
     FText GetDisplayedDashText() const;
 
 protected:
@@ -88,6 +98,7 @@ protected:
 
 private:
     void RefreshVitals();
+    void RefreshBarrierRecharge();
     void BuildWeaponStrip(UCanvasPanel& Root);
     void BuildExpeditionReadout(UCanvasPanel& Root);
     void BuildSupportCards(UCanvasPanel& Root);
@@ -139,6 +150,9 @@ private:
     TObjectPtr<UTextBlock> BarrierText;
 
     UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> BarrierRechargeText;
+
+    UPROPERTY(Transient)
     TObjectPtr<UTextBlock> DashText;
 
     UPROPERTY(Transient)
@@ -186,6 +200,7 @@ private:
     double DisplayedMaxHealth = 0.0;
     double DisplayedBarrier = 0.0;
     double DisplayedMaxBarrier = 0.0;
+    TOptional<int64> DisplayedBarrierRechargeSeconds;
     FText DashStatus;
     FLinearColor DashColor = FLinearColor::White;
 };

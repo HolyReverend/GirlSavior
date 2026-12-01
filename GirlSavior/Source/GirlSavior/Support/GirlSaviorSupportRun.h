@@ -24,6 +24,8 @@ enum class EGirlSaviorSupportCue : uint8
     BarrierChanged, BarrierRefilled, SealStarted, SealEnded
 };
 
+enum class EGirlSaviorSlowEndReason : uint8 { Expired, Removed };
+
 struct FGirlSaviorSupportCue
 {
     EGirlSaviorSupportCue Kind;
@@ -32,6 +34,7 @@ struct FGirlSaviorSupportCue
     TWeakObjectPtr<AActor> Target;
     float Value = 0.0f;
     int32 SegmentIndex = 0;
+    EGirlSaviorSlowEndReason SlowEndReason = EGirlSaviorSlowEndReason::Removed;
 };
 
 struct FGirlSaviorSupportAbilityState
@@ -97,7 +100,9 @@ public:
     virtual void ForgetEnemy(AGirlSaviorEnemyCharacter& Enemy) override;
 
 private:
-    void ClearEnemySlow(TWeakObjectPtr<AGirlSaviorEnemyCharacter> Enemy);
+    friend class UGirlSaviorSupportRun;
+
+    void ClearEnemySlow(TWeakObjectPtr<AGirlSaviorEnemyCharacter> Enemy, EGirlSaviorSlowEndReason Reason);
 
     TMap<TWeakObjectPtr<AGirlSaviorEnemyCharacter>, FTimerHandle> Slows;
     TWeakObjectPtr<UWorld> EffectWorld;
@@ -129,6 +134,10 @@ public:
     virtual void Detach() override;
 
 private:
+    friend class UGirlSaviorSupportRun;
+
+    TOptional<double> GetOutstandingRechargeDeadline() const;
+
     UFUNCTION()
     void OnDamageResolved(const FGirlSaviorDamageResult& Result);
     void Recharge();
@@ -154,6 +163,8 @@ public:
     void SetSuspended(bool bSuspended);
     bool IsAttached() const { return bDispatchOpen; }
     TConstArrayView<FGirlSaviorSupportAbilityState> GetAbilities() const { return AbilityStates; }
+    TOptional<double> GetBarrierRechargeEndsAt() const;
+    void GetSlowedEnemies(TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>>& OutEnemies) const;
     FGirlSaviorSupportAbilityState& GetMutableAbility(int32 Index) { return AbilityStates[Index]; }
     FGirlSaviorSupportChanged OnChanged;
     FGirlSaviorSupportCueEvent OnCue;
@@ -164,6 +175,10 @@ public:
 
 private:
     friend class UGirlSaviorSupportEffectDefinition;
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FGirlSaviorOffensiveSupportTest;
+    friend struct FGirlSaviorOffensiveSupportPIEProbe;
+#endif
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UGirlSaviorSupportEffectRuntime>> Effects;

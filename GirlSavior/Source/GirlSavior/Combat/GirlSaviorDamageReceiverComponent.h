@@ -20,6 +20,9 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorDamageDeath, const FGirlSaviorDam
 DECLARE_MULTICAST_DELEGATE(FGirlSaviorBarrierChanged);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorDamagePresentation, AActor&, const FGirlSaviorDamageResult&);
 DECLARE_DELEGATE_RetVal_OneParam(EGirlSaviorDamageOutcome, FGirlSaviorDamageAdmission, const FGirlSaviorDamageSpec&);
+#if WITH_DEV_AUTOMATION_TESTS
+DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorTestDamageResolved, const FGirlSaviorDamageResult&);
+#endif
 
 UCLASS(ClassGroup = (Prototype), meta = (BlueprintSpawnableComponent))
 class GIRLSAVIOR_API UGirlSaviorDamageReceiverComponent : public UActorComponent
@@ -80,6 +83,9 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Prototype|Damage")
 	FGirlSaviorDamageResolved OnDamageResolved;
+#if WITH_DEV_AUTOMATION_TESTS
+	FGirlSaviorTestDamageResolved OnTestDamageResolved;
+#endif
 
 	UPROPERTY(BlueprintAssignable, Category = "Prototype|Damage")
 	FGirlSaviorAcceptedDamage OnDamageAccepted;

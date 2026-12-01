@@ -154,6 +154,17 @@ const FGirlSaviorWeaponRow* UGirlSaviorFireComponent::GetConfiguredWeaponDefinit
 	return Firearm ? &Firearm->GetDefinition() : nullptr;
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+void UGirlSaviorFireComponent::SeedEquippedTestWeapon(int32 Seed)
+{
+	if (auto* Firearm = GetActiveFirearm())
+	{
+		const FGirlSaviorWeaponRow Definition = Firearm->GetDefinition();
+		Firearm->Initialize(Firearm->GetWeaponId(), Definition, Seed);
+	}
+}
+#endif
+
 const AGirlSaviorCombatEncounter* UGirlSaviorFireComponent::GetBoundCombatEncounter() const
 {
 	return CombatEncounter.Get();

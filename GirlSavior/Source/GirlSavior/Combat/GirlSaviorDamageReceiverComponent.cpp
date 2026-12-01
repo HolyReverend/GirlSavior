@@ -182,6 +182,9 @@ FGirlSaviorDamageResult UGirlSaviorDamageReceiverComponent::ResolveDamage(const 
 			{
 				Result.Outcome = Admission;
 				OnDamageResolved.Broadcast(Result);
+#if WITH_DEV_AUTOMATION_TESTS
+				OnTestDamageResolved.Broadcast(Result);
+#endif
 			}
 			return Result;
 		}
@@ -195,6 +198,9 @@ FGirlSaviorDamageResult UGirlSaviorDamageReceiverComponent::ResolveDamage(const 
 		{
 			Result.Outcome = EGirlSaviorDamageOutcome::BlockedByDash;
 			OnDamageResolved.Broadcast(Result);
+#if WITH_DEV_AUTOMATION_TESTS
+			OnTestDamageResolved.Broadcast(Result);
+#endif
 			return Result;
 		}
 	}
@@ -216,6 +222,7 @@ FGirlSaviorDamageResult UGirlSaviorDamageReceiverComponent::ResolveDamage(const 
 		Result.BarrierAfter = GetBarrier();
 		Result.HealthLost = Result.HealthBefore - Health;
 		Result.BarrierLost = Result.BarrierBefore - Result.BarrierAfter;
+		Result.SupportBarrierLost = SupportAbsorbed;
 		Result.bBarrierBroken = Result.BarrierBefore > 0.0 && Result.BarrierAfter == 0.0;
 		Result.bKilled = Result.HealthBefore > 0.0 && Health == 0.0;
 		if (Result.bKilled)
@@ -236,6 +243,9 @@ FGirlSaviorDamageResult UGirlSaviorDamageReceiverComponent::ResolveDamage(const 
 		OnDamageAccepted.Broadcast(EGirlSaviorDamageKind::DirectProjectile, LegacyAmount);
 	}
 	OnDamageResolved.Broadcast(Result);
+#if WITH_DEV_AUTOMATION_TESTS
+	OnTestDamageResolved.Broadcast(Result);
+#endif
 	if (IsValid(Owner))
 	{
 		OnDamagePresentation.Broadcast(*GetOwner(), Result);

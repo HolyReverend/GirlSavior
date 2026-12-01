@@ -85,6 +85,9 @@ public:
 	FGirlSaviorWeaponView GetWeaponView() const;
 	bool SetSupportRateMultiplier(float Multiplier);
 	float GetEffectiveShotsPerSecond() const;
+#if WITH_DEV_AUTOMATION_TESTS
+	void SeedEquippedTestWeapon(int32 Seed);
+#endif
 
 	UPROPERTY(BlueprintAssignable, Category="Prototype|Fire")
 	FGirlSaviorShotCue OnShotCue;

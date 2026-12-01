@@ -199,9 +199,15 @@ protected:
 
 private:
     friend class FGirlSaviorOffensiveSupportTest;
+    friend class FGirlSaviorCampSupportMechanicsTest;
+    friend struct FGirlSaviorOffensiveSupportPIEProbe;
 #if WITH_DEV_AUTOMATION_TESTS
+    friend class FGirlSaviorOffensiveSupportAttackTest;
     friend class FGirlSaviorWeaponExpeditionRouteTest;
     friend struct FGirlSaviorHUDRecoveryPIEProbe;
+    friend struct FGirlSaviorCuePIEProbe;
+    friend struct FGirlSaviorMixedSupportRescuePIEProbe;
+    friend struct FGirlSaviorSairaRecoveryPIEProbe;
     friend class FGirlSaviorRescueExpeditionRouteTest;
     friend class FGirlSaviorRescueWaveRouteTest;
     friend class FGirlSaviorExpeditionLootKillCreditTest;

@@ -1,16 +1,19 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Characters/GirlSaviorCharacter.h"
+#include "Combat/GirlSaviorCombatChannels.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Combat/GirlSaviorFireComponent.h"
 #include "Combat/GirlSaviorSafeArea.h"
 #include "Combat/GirlSaviorVitalsSettings.h"
 #include "Components/BoxComponent.h"
+#include "CoreGlobals.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Enemies/GirlSaviorEnemyDefinition.h"
 #include "Engine/DataTable.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Math/ScaleMatrix.h"
 #include "Misc/AutomationTest.h"
@@ -29,7 +32,12 @@ bool FGirlSaviorSupportSealTest::RunTest(const FString& Parameters)
     {
         return false;
     }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+        GEngine->DestroyWorldContext(World);
+    };
     auto* Hero = World->SpawnActor<AGirlSaviorCharacter>();
     if (!TestNotNull(TEXT("Support fixture hero"), Hero))
     {
@@ -81,6 +89,89 @@ bool FGirlSaviorSupportSealTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("A subsequent hit in the same frame loses 15 health"), Receiver->ResolveDamage(Hit).HealthLost, 15.0);
     Run->Detach();
     TestEqual(TEXT("Detach removes the mitigation grant"), Receiver->ResolveDamage(Hit).HealthLost, 20.0);
+
+    auto* Encounter = World->SpawnActor<AGirlSaviorCombatEncounter>();
+    TGuardValue<uint64> FixtureFrame(GFrameCounter, GFrameCounter + 1);
+    const auto AdvanceTo = [&](UGirlSaviorSupportRun& Sample, double TargetTime)
+    {
+        for (int32 Frame = 0; Frame < 224 && World->GetTimeSeconds() < TargetTime; ++Frame)
+        {
+            ++GFrameCounter;
+            World->Tick(LEVELTICK_All, 0.0625f);
+            Sample.Advance(*Encounter, World->GetTimeSeconds());
+        }
+    };
+    FActorSpawnParameters Spawn;
+    Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    auto* TimedHero = World->SpawnActor<AGirlSaviorCharacter>(FVector(400, 0, 100), FRotator::ZeroRotator, Spawn);
+    auto* TimedRun = NewObject<UGirlSaviorSupportRun>();
+    ON_SCOPE_EXIT { TimedRun->Detach(); };
+    if (!TestTrue(TEXT("Attach a fresh timed seal and barrier"),
+        TimedHero && TimedHero->GetDamageReceiver()->InitializeVitals(Vitals, EGirlSaviorFaction::Hero)
+        && TimedRun->ConfigureSlots(Slots, Error) && TimedRun->Attach(*TimedHero, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    auto& TimedReceiver = *TimedHero->GetDamageReceiver();
+    Hit.Physical = 48.f;
+    const double TriggerTime = World->GetTimeSeconds();
+    const auto OpeningHit = TimedReceiver.ResolveDamage(Hit);
+    TestEqual(TEXT("One threshold hit consumes Saira's reserve"), OpeningHit.BarrierLost, 8.0, 1.e-5);
+    TestEqual(TEXT("That same hit leaves exactly sixty health"), OpeningHit.HealthAfter, 60.0, 1.e-5);
+    TestEqual(TEXT("That same hit activates the seal"), TimedRun->GetAbilities()[0].ActivationSequence, 1u);
+    TestEqual(TEXT("The seal ends two game seconds after the activating hit"),
+        TimedRun->GetAbilities()[0].ActiveEndsAt, TriggerTime + 2.0);
+    TestEqual(TEXT("The seal is ready fourteen game seconds after the activating hit"),
+        TimedRun->GetAbilities()[0].CooldownEndsAt, TriggerTime + 14.0);
+    Hit.Physical = 20.f;
+    TestEqual(TEXT("The second hit in the same frame uses the newly applied seal"), TimedReceiver.ResolveDamage(Hit).HealthLost, 15.0);
+    AdvanceTo(*TimedRun, TriggerTime + 2.0);
+    TestEqual(TEXT("Fixture reaches the exact seal expiry"), World->GetTimeSeconds(), TriggerTime + 2.0);
+    TestEqual(TEXT("The exact expiry removes the multiplier"), TimedReceiver.ResolveDamage(Hit).HealthLost, 20.0);
+    TestEqual(TEXT("The expired seal clears its active state"), TimedRun->GetAbilities()[0].ActiveEndsAt, 0.0);
+    AdvanceTo(*TimedRun, TriggerTime + 14.0);
+    TestEqual(TEXT("Fixture reaches the exact seal readiness"), World->GetTimeSeconds(), TriggerTime + 14.0);
+    TestEqual(TEXT("Readiness at low HP is idle"), TimedRun->GetAbilities()[0].ActivationSequence, 1u);
+    TestEqual(TEXT("The actual support timer has refilled by seal readiness"), TimedReceiver.GetSupportBarrier(), 8.0, 1.e-5);
+    Hit.Physical = 9.f;
+    TestTrue(TEXT("A new injury while already below the threshold reactivates the seal"),
+        TimedReceiver.ResolveDamage(Hit).HealthLost > 0.0 && TimedRun->GetAbilities()[0].ActivationSequence == 2u);
+
+    const auto CheckOpeningHit = [&](const TCHAR* Label, const FGirlSaviorVitals& StartingVitals,
+        float Physical, float Magical, bool bKilled, uint32 ExpectedActivation, double ExpectedHealth)
+    {
+        auto* SampleHero = World->SpawnActor<AGirlSaviorCharacter>(FVector(800, 0, 100), FRotator::ZeroRotator, Spawn);
+        auto* SampleRun = NewObject<UGirlSaviorSupportRun>();
+        ON_SCOPE_EXIT { SampleRun->Detach(); };
+        if (!TestTrue(Label, SampleHero
+            && SampleHero->GetDamageReceiver()->InitializeVitals(StartingVitals, EGirlSaviorFaction::Hero)
+            && SampleRun->ConfigureSlots(Slots, Error) && SampleRun->Attach(*SampleHero, Error)))
+        {
+            AddError(Error.ToString());
+            return;
+        }
+        auto& SampleReceiver = *SampleHero->GetDamageReceiver();
+        Hit.Physical = Physical;
+        Hit.Magical = Magical;
+        const auto Result = SampleReceiver.ResolveDamage(Hit);
+        TestEqual(Label, Result.HealthAfter, ExpectedHealth, 1.e-5);
+        TestEqual(Label, Result.bKilled, bKilled);
+        TestEqual(Label, SampleRun->GetAbilities()[0].ActivationSequence, ExpectedActivation);
+        if (StartingVitals.PhysicalResistance > 0.0)
+        {
+            TestEqual(TEXT("Mixed damage first consumes the full combined barrier"), Result.BarrierLost, 13.0, 1.e-5);
+            Hit.Physical = 20.f;
+            Hit.Magical = 40.f;
+            TestEqual(TEXT("Mixed resisted damage loses fifteen HP with the seal"),
+                SampleReceiver.ResolveDamage(Hit).HealthLost, 15.0, 1.e-5);
+        }
+    };
+    CheckOpeningHit(TEXT("An injury leaving 61 HP keeps seal ready"), Vitals, 47.f, 0.f, false, 0u, 61.0);
+    CheckOpeningHit(TEXT("An injury leaving 59 HP activates seal"), Vitals, 49.f, 0.f, false, 1u, 59.0);
+    CheckOpeningHit(TEXT("A lethal hit cannot activate seal"), Vitals, 108.f, 0.f, true, 0u, 0.0);
+    CheckOpeningHit(TEXT("Mixed resisted threshold hit activating seal"), {100.f, 5.f, 0.5f, 0.75f},
+        66.f, 80.f, false, 1u, 60.0);
     return true;
 }
 
@@ -104,30 +195,28 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     Room->RoomId = TEXT("SupportRoom");
     Room->Volume->SetBoxExtent(FVector(1000, 1000, 200));
     Encounter->Rooms = {Room};
-    const auto SpawnEnemy = [World, Encounter, Room](double X, float Health, float MagicalResistance)
+    auto* AdjacentRoom = World->SpawnActor<AGirlSaviorCombatRoom>(FVector(1200, 0, 0), FRotator::ZeroRotator);
+    AdjacentRoom->RoomId = TEXT("AdjacentSupportRoom");
+    AdjacentRoom->Volume->SetBoxExtent(FVector(190, 1000, 200));
+    Encounter->Rooms.Add(AdjacentRoom);
+    const auto SpawnEnemy = [World, Encounter, Room](FVector Position, float Health = 100.f,
+        float MagicalResistance = 0.f, float Barrier = 0.f)
     {
         FActorSpawnParameters Params;
         Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-        auto* Enemy = World->SpawnActor<AGirlSaviorEnemyCharacter>(FVector(X, 0, 90), FRotator::ZeroRotator, Params);
+        auto* Enemy = World->SpawnActor<AGirlSaviorEnemyCharacter>(Position, FRotator::ZeroRotator, Params);
         Enemy->Definition = NewObject<UGirlSaviorEnemyDefinition>(Enemy);
         Enemy->Definition->Vitals.MaxHealth = Health;
         Enemy->Definition->Vitals.MagicalResistance = MagicalResistance;
-        if (!Encounter->RegisterEnemy(*Enemy, Room, Room->RoomId, true, 0))
+        const bool bPlacedFixture = Encounter->GetRunState() == EGirlSaviorRunState::Waiting;
+        if (!Encounter->RegisterEnemy(*Enemy, Room, Room->RoomId, bPlacedFixture, 0)
+            || (Barrier > 0.f && !Enemy->GetDamageReceiver()->InstallSupportBarrier(Barrier)))
         {
             return static_cast<AGirlSaviorEnemyCharacter*>(nullptr);
         }
         Encounter->ActivateRegisteredEnemy(*Enemy);
         return Enemy;
     };
-    auto* Immune = SpawnEnemy(90, 100.f, 1.f);
-    auto* First = SpawnEnemy(180, 10.f, 0.f);
-    auto* Second = SpawnEnemy(400, 100.f, 0.f);
-    auto* Third = SpawnEnemy(610, 100.f, 0.f);
-    if (!TestNotNull(TEXT("Immune target"), Immune) || !TestNotNull(TEXT("First target"), First)
-        || !TestNotNull(TEXT("Second target"), Second) || !TestNotNull(TEXT("Third target"), Third))
-    {
-        return false;
-    }
     auto* FloorActor = World->SpawnActor<AActor>();
     auto* Floor = NewObject<UBoxComponent>(FloorActor);
     FloorActor->SetRootComponent(Floor);
@@ -146,28 +235,19 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     Encounter->View.ProjectionMatrix = FScaleMatrix(FVector(0.001, 0.001, 0.001));
     Encounter->ViewOrigin = FVector(0, 0, 400);
 
-    auto* Run = NewObject<UGirlSaviorSupportRun>(Encounter);
-    const auto AddAbility = [Run](FName Id, UClass* EffectClass)
+    const auto LoadAbility = [](const TCHAR* Name)
     {
-        auto* Ability = NewObject<UGirlSaviorSupportAbilityDefinition>(Run);
-        Ability->AbilityId = Id;
-        Ability->Effects.Add(NewObject<UGirlSaviorSupportEffectDefinition>(Ability, EffectClass));
-        return Ability;
+        return LoadObject<UGirlSaviorSupportAbilityDefinition>(nullptr,
+            *FString::Printf(TEXT("/Game/Data/DataAssets/Camp/DA_Support_%s.DA_Support_%s"), Name, Name));
     };
-    auto* Slow = AddAbility(TEXT("StaticTrace"), UGirlSaviorWeaponHitSlowEffectDefinition::StaticClass());
-    auto* SlowEffect = CastChecked<UGirlSaviorWeaponHitSlowEffectDefinition>(Slow->Effects[0].Get());
-    SlowEffect->SlowFraction = 0.1f;
-    SlowEffect->DurationSeconds = 1.5f;
-    auto* Rate = AddAbility(TEXT("MechanismOverdrive"), UGirlSaviorWeaponRateEffectDefinition::StaticClass());
-    CastChecked<UGirlSaviorWeaponRateEffectDefinition>(Rate->Effects[0].Get())->RateMultiplier = 1.06f;
     FGirlSaviorResolvedSupportSlot Lightning;
     Lightning.SlotIndex = 0;
-    Lightning.ActiveAbility = AddAbility(TEXT("ChainLightning"), UGirlSaviorChainLightningEffectDefinition::StaticClass());
-    Lightning.PassiveAbility = Slow;
+    Lightning.ActiveAbility = LoadAbility(TEXT("ChainLightning"));
+    Lightning.PassiveAbility = LoadAbility(TEXT("StaticTrace"));
     FGirlSaviorResolvedSupportSlot Turret;
     Turret.SlotIndex = 1;
-    Turret.ActiveAbility = AddAbility(TEXT("RuneTurret"), UGirlSaviorRuneTurretEffectDefinition::StaticClass());
-    Turret.PassiveAbility = Rate;
+    Turret.ActiveAbility = LoadAbility(TEXT("RuneTurret"));
+    Turret.PassiveAbility = LoadAbility(TEXT("MechanismOverdrive"));
     FText Error;
     const auto* Weapons = LoadObject<UDataTable>(nullptr,
         TEXT("/Game/Data/DataTables/Weapons/DT_Weapons.DT_Weapons"));
@@ -175,30 +255,321 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     {
         return false;
     }
-    const TArray<FGirlSaviorResolvedSupportSlot> Slots{Lightning, Turret};
-    if (!TestTrue(TEXT("Configure and attach both offensive heroines"),
-        Run->ConfigureSlots(Slots, Error) && Run->Attach(*Hero, Error)))
+    TArray<FGirlSaviorSupportCue> Cues;
+    ON_SCOPE_EXIT
     {
-        AddError(Error.ToString());
+        if (Encounter->SupportRun)
+        {
+            Encounter->SupportRun->OnCue.Clear();
+            Encounter->SupportRun->Detach();
+        }
+    };
+    const auto BeginSupport = [&](const FGirlSaviorResolvedSupportSlot& Slot)
+    {
+        if (Encounter->SupportRun)
+        {
+            Encounter->SupportRun->OnCue.Clear();
+            Encounter->SupportRun->Detach();
+        }
+        Cues.Reset();
+        auto* Run = NewObject<UGirlSaviorSupportRun>(Encounter);
+        Encounter->SupportRun = Run;
+        const TArray<FGirlSaviorResolvedSupportSlot> Slots{Slot};
+        if (!TestTrue(TEXT("Attach an authored support loadout"), Run->ConfigureSlots(Slots, Error) && Run->Attach(*Hero, Error)))
+        {
+            AddError(Error.ToString());
+            return static_cast<UGirlSaviorSupportRun*>(nullptr);
+        }
+        Run->OnCue.AddLambda([&Cues](const FGirlSaviorSupportCue& Cue) { Cues.Add(Cue); });
+        return Run;
+    };
+    const auto Move = [](AActor& Actor, FVector Location)
+    {
+        Actor.SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
+    };
+    const auto Health = [](const AGirlSaviorEnemyCharacter& Enemy) { return Enemy.GetDamageReceiver()->GetHealth(); };
+    const auto CueIndices = [&Cues](EGirlSaviorSupportCue Kind)
+    {
+        TArray<int32> Indices;
+        for (const auto& Cue : Cues)
+        {
+            if (Cue.Kind == Kind)
+            {
+                Indices.Add(Cue.SegmentIndex);
+            }
+        }
+        return Indices;
+    };
+    const auto SetViewScale = [Encounter](double XScale)
+    {
+        Encounter->View.ProjectionMatrix = FScaleMatrix(FVector(XScale, 0.001, 0.001));
+    };
+    auto* Run = BeginSupport(Lightning);
+    auto* First = SpawnEnemy(FVector(800, 0, 90));
+    auto* Second = SpawnEnemy(FVector(1500, 0, 90));
+    auto* Third = SpawnEnemy(FVector(1500, 100, 90));
+    auto* Immune = SpawnEnemy(FVector(90, 0, 90), 100.f, 1.f);
+    if (!Run || !First || !Second || !Third || !Immune)
+    {
+        AddError(TEXT("Could not initialize lightning targets."));
         return false;
     }
-    ON_SCOPE_EXIT { Run->Detach(); };
+    const auto Ready = [&Run] { return Run->GetAbilities()[0].ActivationSequence == 0
+        && Run->GetAbilities()[0].CooldownEndsAt == 0.; };
     Run->Advance(*Encounter, 0.0);
-    TestEqual(TEXT("Absent camera prevents activation"), Run->GetAbilities()[0].ActivationSequence, 0u);
+    TestTrue(TEXT("Absent camera preserves lightning readiness"), Ready());
+    TestEqual(TEXT("An otherwise eligible opening takes no damage without a view"), Health(*First), 100.0);
+    Move(*First, FVector(801, 0, 90));
     Encounter->bViewValid = true;
     Run->Advance(*Encounter, 0.0);
-    TestEqual(TEXT("Lightning skips the immune candidate"), Immune->GetDamageReceiver()->GetHealth(), 100.0);
-    TestEqual(TEXT("Lightning kills the first eligible target"), First->GetDamageReceiver()->GetHealth(), 0.0);
-    TestEqual(TEXT("Lightning jumps after a lethal result"), Second->GetDamageReceiver()->GetHealth(), 94.0);
-    TestEqual(TEXT("Lightning reaches a third target"), Third->GetDamageReceiver()->GetHealth(), 94.0);
-    TestEqual(TEXT("Turret deploys on a floor with a visible target"), Run->GetAbilities()[1].ActivationSequence, 1u);
-    Run->Advance(*Encounter, 2.2);
-    TestEqual(TEXT("Two elapsed turret deadlines each strike once"), Immune->GetDamageReceiver()->GetHealth(), 88.0);
-    Hero->SetActorLocation(FVector(1050, 0, 90), false, nullptr, ETeleportType::TeleportPhysics);
+    TestTrue(TEXT("801 cm and immunity leave no eligible opening and keep lightning ready"), Ready());
+    Move(*First, FVector(800, 0, 90));
+    SetViewScale(0.002);
+    Run->Advance(*Encounter, 0.0);
+    TestTrue(TEXT("A target outside the constrained view does not spend the cooldown"), Ready());
+    SetViewScale(0.001);
+    auto* BlockerActor = World->SpawnActor<AActor>();
+    auto* Blocker = NewObject<UBoxComponent>(BlockerActor);
+    BlockerActor->SetRootComponent(Blocker);
+    Blocker->InitBoxExtent(FVector(10, 70, 150));
+    Blocker->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Blocker->SetCollisionResponseToChannel(GirlSaviorCombatChannels::Occluder, ECR_Block);
+    Blocker->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Blocker->RegisterComponent();
+    Move(*BlockerActor, FVector(400, 0, 90));
+    Run->Advance(*Encounter, 0.0);
+    TestTrue(TEXT("A blocked opening preserves readiness"), Ready());
+    Blocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Move(*Hero, FVector(400, 0, 90));
+    Move(*First, FVector(1050, 0, 90));
+    SetViewScale(0.0007);
+    Run->Advance(*Encounter, 0.0);
+    TestTrue(TEXT("A visible in-range target in the next physical room preserves readiness"), Ready());
+    Move(*Hero, FVector(0, 0, 90));
+    Move(*First, FVector(800, 0, 90));
+    Move(*Second, FVector(800, 301, 90));
+    Run->Advance(*Encounter, 0.0);
+    TestEqual(TEXT("Opening at exactly 800 cm applies 12 magic damage"), Health(*First), 88.0);
+    TestEqual(TEXT("Jump at 301 cm does not strike"), Health(*Second), 100.0);
+    TestEqual(TEXT("Immune enemy remains untouched"), Health(*Immune), 100.0);
+    TestEqual(TEXT("First confirmed strike sets eight game seconds of cooldown"), Run->GetAbilities()[0].CooldownEndsAt, 8.0);
+    TestTrue(TEXT("Only the confirmed opening emitted a segment"), CueIndices(EGirlSaviorSupportCue::LightningSegment) == TArray<int32>{0});
+    Move(*Hero, FVector(1030, 0, 90));
+    Move(*Second, FVector(1180, 0, 90));
+    Run->Advance(*Encounter, 7.999);
+    TestEqual(TEXT("Changing rooms preserves the original lightning cooldown"), Health(*Second), 100.0);
+    Run->Advance(*Encounter, 8.0);
+    TestEqual(TEXT("Lightning is ready in the new room at the deadline"), Health(*Second), 88.0);
+    Move(*Hero, FVector(0, 0, 90));
+
+    Run = BeginSupport(Lightning);
+    auto* LethalOpening = SpawnEnemy(FVector(300, 0, 90), 10.f);
+    auto* EqualDistance = SpawnEnemy(FVector(-300, 0, 90));
+    if (!Run || !LethalOpening || !EqualDistance)
+    {
+        return false;
+    }
+    Move(*First, FVector(600, 0, 90));
+    Move(*Second, FVector(600, 300, 90));
+    Move(*Third, FVector(1500, 0, 90));
+    int32 KillCredits = 0;
+    const auto KillHandle = Encounter->OnEnemyKillCredited.AddLambda(
+        [&KillCredits](FName, EGirlSaviorEnemyRole, const FGirlSaviorDamageResult&) { ++KillCredits; });
+    ON_SCOPE_EXIT { Encounter->OnEnemyKillCredited.Remove(KillHandle); };
+    Run->Advance(*Encounter, 0.0);
+    TestEqual(TEXT("Earlier registration wins equal distance and receives lethal opening"), Health(*LethalOpening), 0.0);
+    TestEqual(TEXT("Equal-distance rival outside jump range stays untouched"), Health(*EqualDistance), 100.0);
+    TestEqual(TEXT("Lethal opening chains exactly 300 cm for six damage"), Health(*First), 82.0);
+    TestEqual(TEXT("Second confirmed contact chains another 300 cm for six damage"), Health(*Second), 82.0);
+    TestEqual(TEXT("One lethal strand yields exactly one hero kill credit"), KillCredits, 1);
+    TestTrue(TEXT("Confirmed strikes emit three distinct segment indices"),
+        CueIndices(EGirlSaviorSupportCue::LightningSegment) == TArray<int32>({0, 1, 2}));
+    TestTrue(TEXT("Support lightning never emits the weapon-hit passive"), CueIndices(EGirlSaviorSupportCue::SlowStarted).IsEmpty());
+
+    Run = BeginSupport(Lightning);
+    auto* BarrierOpening = SpawnEnemy(FVector(400, 0, 90), 100.f, 0.f, 12.f);
+    if (!Run || !BarrierOpening)
+    {
+        return false;
+    }
+    Move(*EqualDistance, FVector(1500, 200, 90));
+    Move(*First, FVector(500, 0, 90));
+    Move(*Second, FVector(400, 300, 90));
+    Run->Advance(*Encounter, 0.0);
+    TestEqual(TEXT("Opening commits only 12 barrier damage"), BarrierOpening->GetDamageReceiver()->GetBarrier(), 0.0);
+    TestEqual(TEXT("Barrier-only opening leaves health intact"), Health(*BarrierOpening), 100.0);
+    TestEqual(TEXT("Barrier-only opening still allows a six-damage jump"), Health(*First), 76.0);
+    TestEqual(TEXT("Third target near the opening but over 300 cm from the latest contact stays untouched"), Health(*Second), 82.0);
+    TestTrue(TEXT("Barrier-only opening still commits the cooldown and its segment"),
+        Run->GetAbilities()[0].CooldownEndsAt == 8.0
+        && CueIndices(EGirlSaviorSupportCue::LightningSegment) == TArray<int32>({0, 1}));
+
+    for (auto* Other : {First, Second, Immune, BarrierOpening})
+    {
+        Encounter->UnregisterEnemy(Other);
+    }
+    Move(*Third, FVector(800, 0, 90));
+    Run = BeginSupport(Turret);
+    if (!Run)
+    {
+        return false;
+    }
+    Move(*Third, FVector(801, 0, 90));
+    Run->Advance(*Encounter, 0.0);
+    TestTrue(TEXT("A trigger at 801 cm cannot deploy turret"), Ready());
+    Move(*Third, FVector(800, 0, 90));
+    Floor->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Run->Advance(*Encounter, 0.0);
+    TestTrue(TEXT("Turret waits for valid floor without spending cooldown"), Ready());
+    Floor->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Run->Advance(*Encounter, 0.0);
+    TestEqual(TEXT("A visible trigger at exactly 800 cm deploys on valid floor"), Run->GetAbilities()[0].ActivationSequence, 1u);
+    Move(*Hero, FVector(-700, 0, 90));
+    Move(*Third, FVector(800, 0, 45));
+    Run->Advance(*Encounter, 1.0);
+    TestEqual(TEXT("Turret acquires at 800 cm from its origin independently of hero range"), Health(*Third), 94.0);
+    Move(*Third, FVector(801, 0, 45));
+    Run->Advance(*Encounter, 2.0);
+    TestEqual(TEXT("Acquisition at 801 cm consumes a miss"), Health(*Third), 94.0);
+    Move(*Third, FVector(800, 0, 45));
+    auto* Closer = SpawnEnemy(FVector(600, 0, 45));
+    if (!Closer)
+    {
+        return false;
+    }
     Run->Advance(*Encounter, 3.0);
-    TestEqual(TEXT("Leaving the room cancels the turret"), Run->GetAbilities()[1].ActiveEndsAt, 0.0);
-    TestEqual(TEXT("Cancellation keeps the original cooldown"), Run->GetAbilities()[1].CooldownEndsAt, 12.0);
-    TestEqual(TEXT("Canceled third shot does not deal damage"), Immune->GetDamageReceiver()->GetHealth(), 88.0);
+    TestEqual(TEXT("Check three independently selects the closer target"), Health(*Closer), 94.0);
+    Move(*Closer, FVector(1100, 0, 45));
+    Run->Advance(*Encounter, 4.0);
+    TestEqual(TEXT("Check four independently reacquires the remaining target"), Health(*Third), 88.0);
+    TestTrue(TEXT("Missing check two is never made up"), CueIndices(EGirlSaviorSupportCue::TurretShot) == TArray<int32>({1, 3, 4}));
+    TestTrue(TEXT("Fourth opportunity ends the deployment and clears its presentation origin"),
+        !Run->GetAbilities()[0].TurretOrigin && Run->GetAbilities()[0].ActiveEndsAt == 0.);
+    Move(*Hero, FVector(0, 0, 90));
+
+    auto* Ward = World->SpawnActor<AGirlSaviorSafeArea>(FVector(400, 0, 0), FRotator::ZeroRotator);
+    Ward->SafeVolume->SetBoxExtent(FVector(75, 75, 120));
+    Ward->SetProtectionActive(false);
+    Run = BeginSupport(Turret);
+    if (!Run)
+    {
+        return false;
+    }
+    Move(*Third, FVector(200, 0, 90));
+    Run->Advance(*Encounter, 0.0);
+    Encounter->ActiveCampfireBoundary = Ward;
+    Ward->SetProtectionActive(true);
+    Move(*Third, FVector(400, 0, 90));
+    Run->Advance(*Encounter, 1.0);
+    Move(*Third, FVector(600, 0, 90));
+    Run->Advance(*Encounter, 2.0);
+    TestTrue(TEXT("Protected target and outside-to-outside segment across the hearth both miss"),
+        CueIndices(EGirlSaviorSupportCue::TurretShot).IsEmpty());
+    Move(*Hero, FVector(400, 0, 90));
+    Run->Advance(*Encounter, 2.1);
+    TestFalse(TEXT("Entering the active pocket cancels the deployment"), Run->GetAbilities()[0].TurretOrigin.IsSet());
+    Ward->SetProtectionActive(false);
+    Move(*Hero, FVector(0, 0, 90));
+    Run->Advance(*Encounter, 11.999);
+    TestEqual(TEXT("Re-entry and hearth expiry cannot revive deployment"), Run->GetAbilities()[0].ActivationSequence, 1u);
+    Run->Advance(*Encounter, 12.0);
+    TestEqual(TEXT("Fresh placement is ready 12 seconds after the original placement"), Run->GetAbilities()[0].ActivationSequence, 2u);
+    Move(*Hero, FVector(1030, 0, 90));
+    Run->Advance(*Encounter, 13.0);
+    TestFalse(TEXT("Changing physical rooms cancels the fresh deployment"), Run->GetAbilities()[0].TurretOrigin.IsSet());
+    Move(*Hero, FVector(0, 0, 90));
+    Run->Advance(*Encounter, 24.0);
+    Encounter->UnbindHero();
+    TestFalse(TEXT("The actual pawn unbind clears the deployment"), Run->GetAbilities()[0].TurretOrigin.IsSet());
+    TestEqual(TEXT("Pawn unbind preserves the committed deadline"), Run->GetAbilities()[0].CooldownEndsAt, 36.);
+    Encounter->Hero = Hero;
+    if (!TestTrue(TEXT("Reconfigure the fixture weapon after pawn unbind"),
+        Hero->GetFireComponent()->ConfigurePistol(*Weapons, Error)))
+    {
+        return false;
+    }
+
+    struct FHitchCase
+    {
+        double FirstUpdate;
+        TArray<int32> CatchUpHits;
+        TArray<int32> LatestOnlyHits;
+    };
+    const FHitchCase HitchCases[] = {{2.2, {1, 2}, {2}}, {4.8, {1, 2, 3, 4}, {4}}, {5.0, {1, 2, 3, 4}, {}}};
+    Move(*Third, FVector(1500, 0, 90));
+    for (const auto& Case : HitchCases)
+    {
+        for (bool bLatestOnly : {false, true})
+        {
+            Run = BeginSupport(Turret);
+            auto* HitchTarget = SpawnEnemy(FVector(200, 0, 90));
+            if (!Run || !HitchTarget)
+            {
+                return false;
+            }
+            auto* Runtime = CastChecked<UGirlSaviorActiveSupportRuntime>(Run->Effects.Last());
+            Runtime->bTestLatestTurretCheckOnly = bLatestOnly;
+            Run->Advance(*Encounter, 0.0);
+            const double StartingHealth = Health(*HitchTarget);
+            TestEqual(TEXT("Hitch uses a fresh 100-HP target"), StartingHealth, 100.);
+            Run->Advance(*Encounter, Case.FirstUpdate);
+            const auto& State = Run->GetAbilities()[0];
+            const auto& Expected = bLatestOnly ? Case.LatestOnlyHits : Case.CatchUpHits;
+            const bool bActive = Case.FirstUpdate < 4.;
+            const FString Policy = bLatestOnly ? TEXT("latest-only candidate") : TEXT("catch-up default");
+            const auto Hits = CueIndices(EGirlSaviorSupportCue::TurretShot);
+            const FString Trace = FString::JoinBy(Hits, TEXT(","), [](int32 Index) { return FString::FromInt(Index); });
+            AddInfo(FString::Printf(TEXT("%s +%.1fs hits=[%s] HP=%.0f nextCheck=%d prop=%d activeUntil=%.1f readyAt=%.1f"),
+                *Policy, Case.FirstUpdate, *Trace, Health(*HitchTarget), Runtime->NextShot,
+                State.TurretOrigin.IsSet(), State.ActiveEndsAt, State.CooldownEndsAt));
+            TestTrue(Policy + TEXT(" emits exactly the expected strike indices"), Hits == Expected);
+            TestEqual(Policy + TEXT(" commits six physical damage per hit"), Health(*HitchTarget), StartingHealth - 6. * Expected.Num());
+            TestEqual(Policy + TEXT(" advances the check cursor or clears it when ended"), Runtime->NextShot, bActive ? 3 : 0);
+            TestEqual(Policy + TEXT(" retains origin only while deployed"), State.TurretOrigin.IsSet(), bActive);
+            TestEqual(Policy + TEXT(" active state for HUD"), State.ActiveEndsAt, bActive ? 4. : 0.);
+            TestEqual(Policy + TEXT(" keeps the original ready time"), State.CooldownEndsAt, 12.);
+            Run->Advance(*Encounter, Case.FirstUpdate);
+            TestTrue(Policy + TEXT(" repeated timestamp cannot hit again"), CueIndices(EGirlSaviorSupportCue::TurretShot) == Hits);
+            Encounter->UnregisterEnemy(HitchTarget);
+        }
+    }
+    Run = BeginSupport(Turret);
+    if (!Run)
+    {
+        return false;
+    }
+    auto* Candidate = CastChecked<UGirlSaviorActiveSupportRuntime>(Run->Effects.Last());
+    Candidate->bTestLatestTurretCheckOnly = true;
+    Move(*Third, FVector(200, 0, 90));
+    Run->Advance(*Encounter, 0.0);
+    Run->Advance(*Encounter, 1.0);
+    Move(*Third, FVector(1100, 0, 90));
+    Run->Advance(*Encounter, 2.0);
+    Move(*Third, FVector(200, 0, 90));
+    Run->Advance(*Encounter, 3.0);
+    Run->Advance(*Encounter, 4.0);
+    TestTrue(TEXT("Candidate agrees at normal cadence and consumes the missed check"),
+        CueIndices(EGirlSaviorSupportCue::TurretShot) == TArray<int32>({1, 3, 4}));
+
+    Run = BeginSupport(Turret);
+    auto* ClosingTarget = SpawnEnemy(FVector(150, 0, 90), 1.f);
+    if (!Run || !ClosingTarget)
+    {
+        return false;
+    }
+    Candidate = CastChecked<UGirlSaviorActiveSupportRuntime>(Run->Effects.Last());
+    Candidate->bTestLatestTurretCheckOnly = true;
+    const auto CloseHandle = Encounter->OnEnemyKillCredited.AddLambda(
+        [Run](FName, EGirlSaviorEnemyRole, const FGirlSaviorDamageResult&) { Run->Detach(); });
+    ON_SCOPE_EXIT { Encounter->OnEnemyKillCredited.Remove(CloseHandle); };
+    const double FallbackHealth = Health(*Third);
+    Run->Advance(*Encounter, 0.0);
+    Run->Advance(*Encounter, 2.2);
+    TestEqual(TEXT("The scheduled check commits damage before its lethal callback"), Health(*ClosingTarget), 0.);
+    TestTrue(TEXT("Detach during damage dispatch clears deployment and closes dispatch"),
+        !Run->IsDispatchOpen() && !Run->GetAbilities()[0].TurretOrigin && Candidate->NextShot == 0);
+    Run->Advance(*Encounter, 3.0);
+    TestEqual(TEXT("A closed dispatch cannot damage the next candidate"), Health(*Third), FallbackHealth);
     return true;
 }
 

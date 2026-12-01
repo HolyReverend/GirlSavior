@@ -239,6 +239,19 @@ void UGirlSaviorActiveSupportRuntime::Advance(AGirlSaviorCombatEncounter& Encoun
             StopTurret();
             return;
         }
+#if WITH_DEV_AUTOMATION_TESTS
+        if (bTestLatestTurretCheckOnly)
+        {
+            const double ElapsedGameSeconds = Now - State.LastActivatedAt;
+            if (ElapsedGameSeconds >= (Count + 1) * Interval)
+            {
+                StopTurret();
+                return;
+            }
+            const int32 LatestDueCheck = FMath::FloorToInt32(ElapsedGameSeconds / Interval);
+            NextShot = FMath::Max(NextShot, LatestDueCheck);
+        }
+#endif
         while (NextShot <= Count && Now >= State.LastActivatedAt + NextShot * Interval && Run->IsDispatchOpen())
         {
             FGirlSaviorSupportTargetQuery Query{TurretFloor + FVector(0, 0, 45), RangeCm, Amount};

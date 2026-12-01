@@ -183,6 +183,9 @@ TSharedRef<SWidget> UGirlSaviorCombatVitalsWidget::RebuildWidget()
         BarrierGroup = WidgetTree->ConstructWidget<UVerticalBox>();
         Column->AddChildToVerticalBox(BarrierGroup.Get())->SetPadding(FMargin(0, 9, 0, 0));
         AddMeter(*WidgetTree, *BarrierGroup, LOCTEXT("Barrier", "Барьер"), BarrierColor, BarrierText, BarrierBar);
+        BarrierRechargeText = MakeText(*WidgetTree, FText::GetEmpty(), 12, TextColor, false, TEXT("BarrierRechargeText"));
+        BarrierGroup->AddChildToVerticalBox(BarrierRechargeText.Get())->SetPadding(FMargin(0, 5, 0, 0));
+        RefreshBarrierRecharge();
         DashText = MakeText(*WidgetTree, DashStatus, 12, DashColor);
         Column->AddChildToVerticalBox(DashText.Get())->SetPadding(FMargin(0, 10, 0, 0));
         RefreshVitals();
@@ -536,6 +539,42 @@ void UGirlSaviorCombatVitalsWidget::RefreshVitals()
         UpdateMeter(*BarrierText, *BarrierBar, DisplayedBarrier, DisplayedMaxBarrier);
         BarrierGroup->SetVisibility(IsBarrierVisible() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     }
+}
+
+void UGirlSaviorCombatVitalsWidget::SetBarrierRechargeSeconds(TOptional<int64> InSeconds)
+{
+    if (DisplayedBarrierRechargeSeconds != InSeconds)
+    {
+        DisplayedBarrierRechargeSeconds = InSeconds;
+        RefreshBarrierRecharge();
+    }
+}
+
+void UGirlSaviorCombatVitalsWidget::RefreshBarrierRecharge()
+{
+    if (BarrierRechargeText)
+    {
+        ShowTextWhenPresent(*BarrierRechargeText, DisplayedBarrierRechargeSeconds.IsSet()
+            ? FText::Format(LOCTEXT("BarrierRecharge", "Восстановление через {0} с"),
+                FText::AsNumber(DisplayedBarrierRechargeSeconds.GetValue()))
+            : FText::GetEmpty());
+    }
+}
+
+bool UGirlSaviorCombatVitalsWidget::IsBarrierRechargeVisible() const
+{
+    return IsVisible() && BarrierGroup && BarrierGroup->IsVisible() && BarrierRechargeText && BarrierRechargeText->IsVisible();
+}
+
+FText UGirlSaviorCombatVitalsWidget::GetDisplayedBarrierRechargeText() const
+{
+    return IsBarrierRechargeVisible() ? BarrierRechargeText->GetText() : FText::GetEmpty();
+}
+
+FText UGirlSaviorCombatVitalsWidget::GetDisplayedSupportReadiness(int32 SlotIndex) const
+{
+    return IsVisible() && SupportCards.IsValidIndex(SlotIndex) && SupportCards[SlotIndex]->IsVisible()
+        && SupportReadiness.IsValidIndex(SlotIndex) ? SupportReadiness[SlotIndex]->GetText() : FText::GetEmpty();
 }
 
 void UGirlSaviorCombatVitalsWidget::SetDash(const FText& Status, const FLinearColor& Color)

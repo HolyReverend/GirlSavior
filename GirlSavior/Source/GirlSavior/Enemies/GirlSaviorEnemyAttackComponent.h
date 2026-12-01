@@ -114,6 +114,7 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FGirlSaviorExpeditionCampfireProtectionTest;
+    friend class FGirlSaviorOffensiveSupportAttackTest;
 #endif
 
     bool TryStartAttack(AGirlSaviorCharacter& Hero, double Now);

@@ -5,6 +5,8 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/LineBatchComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "GameFramework/PlayerController.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -15,6 +17,7 @@ namespace
 {
 using EVisual = EGirlSaviorSupportVisual;
 constexpr int32 MaxTransientSupportCues = 16;
+constexpr double SlowFadeSeconds = 0.12;
 
 void DestroyVisual(TWeakObjectPtr<UNiagaraComponent>& Component)
 {
@@ -86,16 +89,24 @@ void AGirlSaviorCombatFeedbackPresenter::HandleSupportCue(const FGirlSaviorSuppo
     switch (Cue.Kind)
     {
     case EGirlSaviorSupportCue::SlowStarted:
-        if (AActor* Target = Cue.Target.Get())
+        if (auto* Target = Cast<AGirlSaviorEnemyCharacter>(Cue.Target.Get()); Target && IsValid(Encounter)
+            && Target->GetDamageReceiver()->IsAlive() && Encounter->GetLivingEnemies().Contains(Target))
         {
-            SlowedSupportTargets.FindOrAdd(Target);
+            SlowedSupportTargets.FindOrAdd(Target).FadeEndsAt = 0.0;
         }
         break;
     case EGirlSaviorSupportCue::SlowEnded:
         if (auto* Visual = SlowedSupportTargets.Find(Cue.Target))
         {
-            DestroyVisual(*Visual);
-            SlowedSupportTargets.Remove(Cue.Target);
+            if (Cue.SlowEndReason == EGirlSaviorSlowEndReason::Expired && Visual->Component.IsValid())
+            {
+                Visual->FadeEndsAt = Now + SlowFadeSeconds;
+            }
+            else
+            {
+                DestroyVisual(Visual->Component);
+                SlowedSupportTargets.Remove(Cue.Target);
+            }
         }
         break;
     case EGirlSaviorSupportCue::LightningSegment:
@@ -103,7 +114,10 @@ void AGirlSaviorCombatFeedbackPresenter::HandleSupportCue(const FGirlSaviorSuppo
             Now + 0.03 * Cue.SegmentIndex, 0.21);
         break;
     case EGirlSaviorSupportCue::TurretShot:
-        QueueSupportBurst(EVisual::RuneTurretShot, BeamTransform(Cue.Origin, Cue.Contact), Now, 0.13);
+        if (!PlayRuneTurretPropShot(Cue, Now))
+        {
+            QueueSupportBurst(EVisual::RuneTurretShot, BeamTransform(Cue.Origin, Cue.Contact), Now, 0.13);
+        }
         PlayCue(EGirlSaviorFeedbackCue::TurretShot, RuneTurretShotSound, Cue.Origin);
         break;
     case EGirlSaviorSupportCue::BarrierChanged:
@@ -120,6 +134,15 @@ void AGirlSaviorCombatFeedbackPresenter::HandleSupportCue(const FGirlSaviorSuppo
     }
 }
 
+void AGirlSaviorCombatFeedbackPresenter::RemoveSlowSupportVisual(AGirlSaviorEnemyCharacter* Enemy)
+{
+    FSlowSupportVisual Visual;
+    if (Enemy && SlowedSupportTargets.RemoveAndCopyValue(Enemy, Visual))
+    {
+        DestroyVisual(Visual.Component);
+    }
+}
+
 void AGirlSaviorCombatFeedbackPresenter::ClearSupportVisuals()
 {
     for (auto& Burst : SupportBursts)
@@ -129,12 +152,22 @@ void AGirlSaviorCombatFeedbackPresenter::ClearSupportVisuals()
     SupportBursts.Reset();
     for (auto& Entry : SlowedSupportTargets)
     {
-        DestroyVisual(Entry.Value);
+        DestroyVisual(Entry.Value.Component);
     }
     SlowedSupportTargets.Reset();
+    bSeededSlowSupportVisuals = false;
+    ClearIdaSupportProps();
     DestroyVisual(TurretVisual);
-    DestroyVisual(BarrierVisual);
+    ClearBarrierVisual();
     DestroyVisual(SealVisual);
+}
+
+void AGirlSaviorCombatFeedbackPresenter::ClearBarrierVisual()
+{
+    DestroyVisual(BarrierVisual);
+    bDepletedBarrierVisual = false;
+    LastBarrierChangeAt = -1.0;
+    BarrierRefilledAt = -1.0;
 }
 
 void AGirlSaviorCombatFeedbackPresenter::SetSupportVisualsVisible(bool bVisible)
@@ -152,8 +185,9 @@ void AGirlSaviorCombatFeedbackPresenter::SetSupportVisualsVisible(bool bVisible)
     }
     for (const auto& Entry : SlowedSupportTargets)
     {
-        SetVisible(Entry.Value);
+        SetVisible(Entry.Value.Component);
     }
+    SetIdaSupportPropsVisible(bVisible);
     SetVisible(TurretVisual);
     SetVisible(BarrierVisual);
     SetVisible(SealVisual);
@@ -171,10 +205,23 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateSupportVisuals(double Now)
         return;
     }
     const auto* Support = Encounter->GetSupportRun();
-    if (!Hero.IsValid() || !Support)
+    if (!Hero.IsValid() || !Support || !Support->IsAttached())
     {
         ClearSupportVisuals();
         return;
+    }
+    if (!bSeededSlowSupportVisuals)
+    {
+        TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>> SlowedEnemies;
+        Support->GetSlowedEnemies(SlowedEnemies);
+        for (const auto& Enemy : SlowedEnemies)
+        {
+            if (auto* Target = Enemy.Get())
+            {
+                SlowedSupportTargets.FindOrAdd(Target);
+            }
+        }
+        bSeededSlowSupportVisuals = true;
     }
     SupportBursts.RemoveAllSwap([Now](FSupportBurst& Burst)
     {
@@ -195,24 +242,29 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateSupportVisuals(double Now)
     for (auto It = SlowedSupportTargets.CreateIterator(); It; ++It)
     {
         const auto* Enemy = Cast<ACharacter>(It.Key().Get());
-        if (!Enemy)
+        auto& Visual = It.Value();
+        if (!Enemy || (Visual.FadeEndsAt > 0.0 && Now >= Visual.FadeEndsAt))
         {
-            DestroyVisual(It.Value());
+            DestroyVisual(Visual.Component);
             It.RemoveCurrent();
             continue;
         }
         const auto* Capsule = Enemy->GetCapsuleComponent();
         const FVector Feet = Capsule->GetComponentLocation() - FVector(0, 0, Capsule->GetScaledCapsuleHalfHeight() - 6);
-        UpdateSupportAttachment(It.Value(), EVisual::StaticTrace,
-            FTransform(FRotator(0, FMath::Fmod(Now * 75., 360.), 0), Feet));
+        const double Scale = Visual.FadeEndsAt > 0.0
+            ? FMath::Clamp((Visual.FadeEndsAt - Now) / SlowFadeSeconds, 0.05, 1.0) : 1.0;
+        UpdateSupportAttachment(Visual.Component, EVisual::StaticTrace,
+            FTransform(FRotator(0, FMath::Fmod(Now * 75., 360.), 0), Feet, FVector(Scale)));
     }
     const auto* DeployedTurret = Support->GetAbilities().FindByPredicate([](const auto& Ability)
     {
         return Ability.TurretOrigin.IsSet();
     });
-    if (DeployedTurret)
+    const TOptional<FVector> TurretFloor = DeployedTurret ? DeployedTurret->TurretOrigin : TOptional<FVector>();
+    const bool bHasTurretProp = UpdateIdaSupportProps(TurretFloor, Now);
+    if (TurretFloor.IsSet() && !bHasTurretProp)
     {
-        const FVector Floor = DeployedTurret->TurretOrigin.GetValue();
+        const FVector Floor = TurretFloor.GetValue();
         UpdateSupportAttachment(TurretVisual, EVisual::RuneTurret, FTransform(Floor + FVector(0, 0, 5)));
     }
     else
@@ -287,7 +339,7 @@ void AGirlSaviorCombatFeedbackPresenter::AppendSupportReadability(double Now,
     };
     for (const auto& Burst : SupportBursts)
     {
-        if (!Burst.Component.IsValid() || Now < Burst.StartsAt || Now >= Burst.EndsAt)
+        if (Now < Burst.StartsAt || Now >= Burst.EndsAt)
         {
             continue;
         }
@@ -298,6 +350,14 @@ void AGirlSaviorCombatFeedbackPresenter::AppendSupportReadability(double Now,
             for (int32 Index = 1; Index < UE_ARRAY_COUNT(Kinks); ++Index)
             {
                 Stroke(Point(Kinks[Index - 1]), Point(Kinks[Index]), Violet, 2.4f);
+            }
+            const FVector Contact = Point(FVector(100, 0, 0));
+            const double SparkSize = 11.0 * FMath::Clamp(1.0 - (Now - Burst.StartsAt) / 0.12, 0.0, 1.0);
+            if (SparkSize > 0.0)
+            {
+                const FVector Right = Burst.Transform.GetRotation().GetRightVector();
+                Stroke(Contact - Right * SparkSize, Contact + Right * SparkSize, Violet, 2.0f);
+                Stroke(Contact - FVector::UpVector * SparkSize, Contact + FVector::UpVector * SparkSize, Violet, 2.0f);
             }
         }
         else if (Burst.Visual == EVisual::RuneTurretShot)
@@ -314,7 +374,7 @@ void AGirlSaviorCombatFeedbackPresenter::AppendSupportReadability(double Now,
     }
     for (const auto& Entry : SlowedSupportTargets)
     {
-        if (const auto* Visual = Entry.Value.Get())
+        if (const auto* Visual = Entry.Value.Component.Get())
         {
             const auto Transform = Visual->GetComponentTransform();
             for (int32 Index = 0; Index < 3; ++Index)
@@ -345,7 +405,19 @@ void AGirlSaviorCombatFeedbackPresenter::AppendSupportReadability(double Now,
     }
     if (const auto* Visual = SealVisual.Get())
     {
-        Polygon(Visual->GetComponentLocation(), 22., 4, Bronze);
-        Polygon(Visual->GetComponentLocation() + FVector(0, 0, 2), 9., 6, Bronze);
+        FRotator ViewRotation = FRotator::ZeroRotator;
+        if (const auto* Controller = Cast<APlayerController>(Hero.IsValid() ? Hero->GetController() : nullptr))
+        {
+            FVector ViewOrigin;
+            Controller->GetPlayerViewPoint(ViewOrigin, ViewRotation);
+        }
+        const FVector Center = Visual->GetComponentLocation();
+        const FVector Right = ViewRotation.Quaternion().GetRightVector() * 15.0;
+        const FVector Up = FVector::UpVector * 22.0;
+        const FVector Corners[] = {Center + Up, Center + Right, Center - Up, Center - Right};
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Corners); ++Index)
+        {
+            Stroke(Corners[Index], Corners[(Index + 1) % UE_ARRAY_COUNT(Corners)], Bronze);
+        }
     }
 }
