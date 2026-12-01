@@ -7,7 +7,9 @@
 class UGirlSaviorAimComponent;
 class UGirlSaviorDamageReceiverComponent;
 class UGirlSaviorFireComponent;
+class UGirlSaviorTorchSettings;
 class UGirlSaviorVitalsSettings;
+class UMeshComponent;
 
 UCLASS()
 class GIRLSAVIOR_API AGirlSaviorCharacter : public ACharacter
@@ -29,6 +31,11 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Prototype|Combat")
 	TObjectPtr<UGirlSaviorVitalsSettings> CombatVitals;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Expedition")
+	TObjectPtr<UGirlSaviorTorchSettings> TorchSettings;
+
+	UMeshComponent* FindBodyMesh() const;
 
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Prototype|Damage", meta = (AllowPrivateAccess = "true"))

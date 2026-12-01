@@ -112,6 +112,10 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FGirlSaviorExpeditionCampfireProtectionTest;
+#endif
+
     bool TryStartAttack(AGirlSaviorCharacter& Hero, double Now);
     void UpdatePreparation(AGirlSaviorCharacter& Hero, double Now);
     void CommitAttack(AGirlSaviorCharacter& Hero, double Now);

@@ -2,6 +2,8 @@
 
 #include "Characters/GirlSaviorCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Combat/GirlSaviorSafeArea.h"
+#include "Components/BoxComponent.h"
 #include "Components/MeshComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
@@ -158,7 +160,7 @@ bool IsSlotClear(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorE
     const FCollisionQueryParams Query(SCENE_QUERY_STAT(WaveSlot), false);
     const FCollisionResponseParams Responses(Capsule.GetCollisionResponseToChannels());
     const ECollisionChannel ObjectType = Capsule.GetCollisionObjectType();
-    if (Encounter.CrossesSafeArea(Center, Center, Radius)
+    if (Encounter.CrossesSafeAreaWithCapsule(Center, Center, Radius, HalfHeight)
         || World->OverlapBlockingTestByChannel(Center, Transform.GetRotation(), ObjectType,
             FCollisionShape::MakeCapsule(Radius, HalfHeight), Query, Responses))
     {
@@ -174,9 +176,22 @@ bool IsSlotClear(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorE
 }
 
 bool IsSegmentOpen(const AGirlSaviorCombatEncounter& Encounter, TConstArrayView<TWeakObjectPtr<const AGirlSaviorCombatDoor>> Doors,
-    const FVector& StartCenter, const FVector& EndCenter, float Radius)
+    const FVector& StartCenter, const FVector& EndCenter, float Radius, float CapsuleHalfHeight,
+    const AGirlSaviorSafeArea* IgnoredCampfireBoundary)
 {
-    if (Encounter.CrossesSafeArea(StartCenter, EndCenter, Radius))
+    const bool bUseCapsule = CapsuleHalfHeight > 0.f;
+    if (IgnoredCampfireBoundary && IgnoredCampfireBoundary == Encounter.GetActiveCampfireBoundary())
+    {
+        const auto* StartPocket = Encounter.SafeArea.Get();
+        if (IsValid(StartPocket) && IsValid(StartPocket->SafeVolume) && StartPocket->IsProtectionActive()
+            && (bUseCapsule ? StartPocket->IntersectsCapsuleSweep(StartCenter, EndCenter, Radius, CapsuleHalfHeight)
+                : StartPocket->IntersectsSegment(StartCenter, EndCenter, Radius)))
+        {
+            return false;
+        }
+    }
+    else if (bUseCapsule ? Encounter.CrossesSafeAreaWithCapsule(StartCenter, EndCenter, Radius, CapsuleHalfHeight)
+        : Encounter.CrossesSafeArea(StartCenter, EndCenter, Radius))
     {
         return false;
     }
@@ -189,7 +204,8 @@ bool IsSegmentOpen(const AGirlSaviorCombatEncounter& Encounter, TConstArrayView<
 
 bool FindApproachPath(const AGirlSaviorCombatEncounter& Encounter, TConstArrayView<TWeakObjectPtr<const AGirlSaviorCombatDoor>> Doors,
     const AGirlSaviorEnemyCharacter& Enemy, const FVector& FromCenter, const FVector& TargetCenter,
-    float ProjectionTolerance, TArray<FVector>& OutCenterPath, double& OutLength)
+    float ProjectionTolerance, TArray<FVector>& OutCenterPath, double& OutLength,
+    const AGirlSaviorSafeArea* IgnoredCampfireBoundary)
 {
     OutCenterPath.Reset();
     OutLength = 0.0;
@@ -239,7 +255,7 @@ bool FindApproachPath(const AGirlSaviorCombatEncounter& Encounter, TConstArrayVi
     {
         const FVector Next = Point.Location + CenterOffset;
         const FVector Previous = OutCenterPath.Last();
-        if (!IsSegmentOpen(Encounter, Doors, Previous, Next, Radius))
+        if (!IsSegmentOpen(Encounter, Doors, Previous, Next, Radius, HalfHeight, IgnoredCampfireBoundary))
         {
             OutCenterPath.Reset();
             OutLength = 0.0;

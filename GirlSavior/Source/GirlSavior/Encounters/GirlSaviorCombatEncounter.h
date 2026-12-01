@@ -26,6 +26,8 @@ class UGirlSaviorExpeditionLootComponent;
 class UGirlSaviorExpeditionSessionSubsystem;
 class UGirlSaviorFireComponent;
 class UGirlSaviorSupportRun;
+class UMeshComponent;
+class UPointLightComponent;
 enum class EGirlSaviorExpeditionInteractionKind : uint8;
 struct FGirlSaviorWeaponShotCue;
 struct FGirlSaviorRescueObjectiveReceipt;
@@ -172,7 +174,13 @@ public:
     bool IsPointInSafeArea(const FVector& Point) const;
     bool IsHeroProtected() const;
     bool CrossesSafeArea(const FVector& Start, const FVector& End, float Radius = 0.f) const;
+    bool CrossesSafeAreaWithCapsule(const FVector& Start, const FVector& End, float Radius, float HalfHeight) const;
     bool CanTraverseCombatSegment(const FVector& Start, const FVector& End, float Radius) const;
+    void HandleCampfireProtectionChanged(AGirlSaviorSafeArea& Boundary, bool bActive);
+    const AGirlSaviorSafeArea* GetActiveCampfireBoundary() const;
+    TConstArrayView<TObjectPtr<AActor>> GetCampfireEgressAnchors() const;
+    bool CanTraverseCampfireEgressSegment(const FVector& Start, const FVector& End, float Radius, float HalfHeight,
+        const AGirlSaviorSafeArea& ExitBoundary) const;
     bool IsWarningVisible(TConstArrayView<FVector> FloorPolygon) const;
     bool IsBodyInView(const FVector& Center, float Radius, float HalfHeight) const;
     bool IsStraightWarningVisible(const FVector& Start, const FVector& End, float StripeHalfWidth) const;
@@ -197,6 +205,9 @@ private:
     friend class FGirlSaviorRescueExpeditionRouteTest;
     friend class FGirlSaviorRescueWaveRouteTest;
     friend class FGirlSaviorExpeditionLootKillCreditTest;
+    friend class FGirlSaviorExpeditionCampfireLifecycleTest;
+    friend class FGirlSaviorExpeditionCampfireProtectionTest;
+    friend class FGirlSaviorExpeditionCampfireWavesTest;
 #endif
 
     struct FEnemyRecord
@@ -237,6 +248,10 @@ private:
     bool InitializeCombat(AGirlSaviorCharacter& Pawn);
     bool BindHero(AGirlSaviorCharacter& Pawn);
     void UnbindHero(bool bPreserveWeapons = false);
+    void AttachExpeditionTorch(AGirlSaviorCharacter& Pawn);
+    void DetachExpeditionTorch();
+    void StopCampfire();
+    bool IsActorProtected(const AActor& Actor) const;
     void RememberWeaponSelection(int32 SlotIndex);
     void RememberWeaponDeadline(const FGirlSaviorWeaponShotCue& Cue);
     void EnterCampRecovery(AController* LocalController, const FText& Message);
@@ -266,6 +281,7 @@ private:
     void TryReserveGroup(double Now, AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile);
     void RevalidateAndCommit(double Now);
     void CancelReservation(const TCHAR* Reason);
+    void RevalidateReservationForCampfire();
     void LogGroup(const FWaveReservation& Group, const TCHAR* Action, const TCHAR* Reason, int32 Actual = 0) const;
     bool CanAccelerateWave() const;
     bool WaveTimingAllows(const UGirlSaviorWaveProfile& Profile, double Now) const;
@@ -276,6 +292,14 @@ private:
     bool IsRoomReachable(const AGirlSaviorCombatRoom* From, const AGirlSaviorCombatRoom* To) const;
 
     TWeakObjectPtr<AGirlSaviorCharacter> Hero;
+    TWeakObjectPtr<AGirlSaviorSafeArea> ActiveCampfireBoundary;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UPointLightComponent> ExpeditionTorch;
+
+    TWeakObjectPtr<UMeshComponent> TorchBodyMesh;
+    bool bTorchBodyOriginallyCastShadow = false;
+
     FCanPresentWarning PresenterWarningQuery;
     TMap<TWeakObjectPtr<AGirlSaviorEnemyCharacter>, FEnemyRecord> LiveEnemies;
     uint64 NextEnemyRegistrationOrder = 0;

@@ -2,11 +2,13 @@
 
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
+#include "Combat/GirlSaviorSafeArea.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Encounters/GirlSaviorWaveSpatial.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "Enemies/GirlSaviorEnemyAIController.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
@@ -258,6 +260,14 @@ bool AGirlSaviorCombatEncounter::CanTraverseCombatSegment(const FVector& Start, 
     return GirlSaviorWaveSpatial::IsSegmentOpen(*this, RouteDoors, Start, End, Radius);
 }
 
+bool AGirlSaviorCombatEncounter::CanTraverseCampfireEgressSegment(const FVector& Start, const FVector& End, float Radius,
+    float HalfHeight, const AGirlSaviorSafeArea& ExitBoundary) const
+{
+    return GetActiveCampfireBoundary() == &ExitBoundary
+        && ExitBoundary.IntersectsCapsuleAt(Start, Radius, HalfHeight)
+        && GirlSaviorWaveSpatial::IsSegmentOpen(*this, RouteDoors, Start, End, Radius, HalfHeight, &ExitBoundary);
+}
+
 void AGirlSaviorCombatEncounter::RefreshHeroRoom()
 {
     if (bSettlementRouteBound && !bWavesEnabled)
@@ -335,6 +345,8 @@ void AGirlSaviorCombatEncounter::UpdateWaves(double Now)
 // A visible body always stays live. A nearby offscreen body gets another path check before retirement.
 void AGirlSaviorCombatEncounter::UpdateEnemyRoomsAndRetire()
 {
+    const auto* Ward = GetActiveCampfireBoundary();
+    const bool bHeroUsingCampfire = Ward && Hero.IsValid() && Ward->IntersectsCapsule(*Hero.Get());
     TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>> Retirements;
     for (auto It = LiveEnemies.CreateIterator(); It; ++It)
     {
@@ -350,7 +362,9 @@ void AGirlSaviorCombatEncounter::UpdateEnemyRoomsAndRetire()
         {
             Record.Room = Room;
         }
+        const auto* AI = Cast<AGirlSaviorEnemyAIController>(Enemy->GetController());
         if (!bViewValid || Record.bRetain || !LastOutsideApproach.IsSet()
+            || (Ward && (bHeroUsingCampfire || Ward->IntersectsCapsule(*Enemy) || (AI && AI->IsFollowingCampfireEgress())))
             || GirlSaviorWaveSpatial::EnemyVisibility(View, *Enemy) != EWaveVisibility::Outside)
         {
             Record.ConsecutivePathFailures = 0;
@@ -366,8 +380,11 @@ void AGirlSaviorCombatEncounter::UpdateEnemyRoomsAndRetire()
         }
         TArray<FVector> Path;
         double Length = 0.0;
-        const bool bReachable = IsRoomReachable(Room, HeroRoom) && GirlSaviorWaveSpatial::FindApproachPath(
-            *this, RouteDoors, *Enemy, Center, *LastOutsideApproach, WaveSettings->NavProjectionTolerance, Path, Length);
+        const bool bReachable = IsRoomReachable(Room, HeroRoom)
+            && (GirlSaviorWaveSpatial::FindApproachPath(*this, RouteDoors, *Enemy, Center, *LastOutsideApproach,
+                    WaveSettings->NavProjectionTolerance, Path, Length)
+                || (Ward && GirlSaviorWaveSpatial::FindApproachPath(*this, RouteDoors, *Enemy, Center, *LastOutsideApproach,
+                    WaveSettings->NavProjectionTolerance, Path, Length, Ward)));
         Record.ConsecutivePathFailures = bReachable ? 0 : Record.ConsecutivePathFailures + 1;
         if (Record.ConsecutivePathFailures >= PathFailuresBeforeRetirement)
         {
@@ -611,6 +628,11 @@ void AGirlSaviorCombatEncounter::TryReserveGroup(double Now, AGirlSaviorCombatRo
 
 void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
 {
+    if (IsHeroProtected())
+    {
+        CancelReservation(TEXT("protected-hero"));
+        return;
+    }
     const FWaveReservation& Pending = Reservation.GetValue();
     auto* Room = CurrentRoom.Get();
     const auto* Profile = Room ? ResolveWaveProfileForRoom(*Room) : nullptr;
@@ -674,7 +696,7 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
             Enemy->FinishSpawning(Member.Transform);
         }
         bool bRegistered = false;
-        if (IsValid(Enemy) && RunState == EGirlSaviorRunState::Active
+        if (IsValid(Enemy) && RunState == EGirlSaviorRunState::Active && Reservation.IsSet() && !IsHeroProtected()
             && Enemy->GetActorLocation().Equals(Member.Transform.GetLocation(), 1.0))
         {
             auto* SpawnRoom = FindRoomAt(Enemy->GetActorLocation());
@@ -695,7 +717,16 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
     }
     if (RunState != EGirlSaviorRunState::Active || !Reservation.IsSet())
     {
-        return; // A spawn callback may have closed the run and cleared its reservation.
+        // A spawn callback may close the run or invalidate the group's admission.
+        for (const auto& Entry : Spawned)
+        {
+            if (auto* Enemy = Entry.Get(); Enemy && LiveEnemies.Contains(Enemy))
+            {
+                UnregisterEnemy(Enemy);
+                Enemy->Destroy();
+            }
+        }
+        return;
     }
     Reservation.Reset();
     if (Spawned.IsEmpty())
@@ -714,6 +745,38 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
         if (Entry.IsValid())
         {
             ActivateRegisteredEnemy(*Entry.Get());
+        }
+    }
+}
+
+void AGirlSaviorCombatEncounter::RevalidateReservationForCampfire()
+{
+    if (!Reservation)
+    {
+        return;
+    }
+    if (IsHeroProtected())
+    {
+        CancelReservation(TEXT("campfire-protected-hero"));
+        return;
+    }
+    RefreshHeroRoom();
+    const auto* Room = Reservation->Room.Get();
+    const auto* Entrance = Room ? Room->Entrances.FindByPredicate(
+        [&](const auto& Candidate) { return Candidate.EntranceId == Reservation->EntranceId; }) : nullptr;
+    if (!Entrance || Room != CurrentRoom.Get() || !LastOutsideApproach)
+    {
+        CancelReservation(TEXT("campfire-approach-changed"));
+        return;
+    }
+    for (const auto& Member : Reservation->Members)
+    {
+        double ApproachLength = 0.0;
+        const TCHAR* Failure = TEXT("campfire-approach-blocked");
+        if (!CheckSpawnSlot(*Room, *Entrance, Member, ApproachLength, &Failure))
+        {
+            CancelReservation(Failure);
+            return;
         }
     }
 }

@@ -1,6 +1,8 @@
 #include "Enemies/GirlSaviorEnemyAIController.h"
 
 #include "Characters/GirlSaviorCharacter.h"
+#include "Combat/GirlSaviorDamageReceiverComponent.h"
+#include "Combat/GirlSaviorSafeArea.h"
 #include "Components/CapsuleComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
@@ -15,6 +17,7 @@ namespace
 constexpr double PathRefreshSeconds = 0.20;
 constexpr double GoalMoveThreshold = 65.0;
 constexpr float ThreatPositionAcceptance = 20.f;
+constexpr float EgressAcceptanceCm = 3.f;
 
 // A projected position uses a tighter stopping radius than a normal chase.
 FAIMoveRequest MakeApproachRequest(const FVector& Goal, float Acceptance, bool bPositioning)
@@ -53,13 +56,14 @@ void AGirlSaviorEnemyAIController::PauseApproach()
 void AGirlSaviorEnemyAIController::StopForEncounter()
 {
     PauseApproach();
+    FollowingEgressBoundary.Reset();
     OwningEncounter.Reset();
     SetActorTickEnabled(false);
 }
 
 // Validate the remaining segments from the live body position, including paths that navigation recalculates.
 bool AGirlSaviorEnemyAIController::IsPathAdmissible(const AGirlSaviorEnemyCharacter& Body,
-    const FNavPathSharedPtr& Path, int32 FirstPoint) const
+    const FNavPathSharedPtr& Path, int32 FirstPoint, const AGirlSaviorSafeArea* EgressBoundary) const
 {
     const AGirlSaviorCombatEncounter* Encounter = OwningEncounter.Get();
     if (!Encounter || !Path.IsValid() || !Path->IsValid() || Path->IsPartial())
@@ -71,18 +75,193 @@ bool AGirlSaviorEnemyAIController::IsPathAdmissible(const AGirlSaviorEnemyCharac
     {
         return false;
     }
-    FVector Start = Body.GetActorLocation();
+    const UCapsuleComponent& Capsule = *Body.GetCapsuleComponent();
+    const float Radius = Capsule.GetScaledCapsuleRadius();
+    const float HalfHeight = Capsule.GetScaledCapsuleHalfHeight();
+    const auto* ActiveWard = Encounter->GetActiveCampfireBoundary();
+    FVector Start = Capsule.GetComponentLocation();
+    FVector PreviousPathCenter = Start;
+    bool bInsideEgressBoundary = EgressBoundary && EgressBoundary->IntersectsCapsule(Body);
     for (int32 Index = FMath::Clamp(FirstPoint, 0, Points.Num() - 1); Index < Points.Num(); ++Index)
     {
-        FVector End = Points[Index].Location;
-        End.Z = Start.Z;
-        if (!Body.IsInFixtureRoom(End)
-            || !Encounter->CanTraverseCombatSegment(Start, End, Body.GetCapsuleComponent()->GetScaledCapsuleRadius()))
+        const FVector FloorPoint = Points[Index].Location;
+        const FVector PathCenter = FloorPoint + FVector(0, 0, HalfHeight);
+        const FVector End = EgressBoundary ? PathCenter : FVector(FloorPoint.X, FloorPoint.Y, Start.Z);
+        if (!Body.IsInFixtureRoom(End))
+        {
+            return false;
+        }
+        if (bInsideEgressBoundary)
+        {
+            if (!Encounter->CanTraverseCampfireEgressSegment(Start, End, Radius, HalfHeight, *EgressBoundary))
+            {
+                return false;
+            }
+            // A straight segment starting inside the convex ward may exit once.
+            bInsideEgressBoundary = EgressBoundary->IntersectsCapsuleAt(End, Radius, HalfHeight);
+        }
+        else if (!Encounter->CanTraverseCombatSegment(Start, End, Radius)
+            || (ActiveWard && ActiveWard->IntersectsCapsuleSweep(PreviousPathCenter, PathCenter, Radius, HalfHeight)))
         {
             return false;
         }
         Start = End;
+        PreviousPathCenter = PathCenter;
     }
+    return !bInsideEgressBoundary && (!EgressBoundary || !EgressBoundary->IntersectsCapsuleAt(
+        Start, Radius + EgressAcceptanceCm, HalfHeight + EgressAcceptanceCm));
+}
+
+void AGirlSaviorEnemyAIController::OnCampfireBoundaryChanged()
+{
+    if (!FollowingEgressBoundary.IsExplicitlyNull())
+    {
+        PauseApproach();
+        FollowingEgressBoundary.Reset();
+        NextQueryTime = 0.0;
+    }
+
+    const AGirlSaviorCombatEncounter* Encounter = OwningEncounter.Get();
+    const auto* Boundary = Encounter ? Encounter->GetActiveCampfireBoundary() : nullptr;
+    const auto* Body = Cast<AGirlSaviorEnemyCharacter>(GetPawn());
+    if (!Boundary || !Body)
+    {
+        return;
+    }
+    if (Boundary->IntersectsCapsule(*Body))
+    {
+        PauseApproach();
+        NextQueryTime = 0.0;
+        return;
+    }
+
+    const UPathFollowingComponent* Following = GetPathFollowingComponent();
+    const FNavPathSharedPtr Path = Following ? Following->GetPath() : nullptr;
+    if (!Path.IsValid() || GetMoveStatus() == EPathFollowingStatus::Idle)
+    {
+        return;
+    }
+    const UCapsuleComponent& Capsule = *Body->GetCapsuleComponent();
+    const float Radius = Capsule.GetScaledCapsuleRadius();
+    const float HalfHeight = Capsule.GetScaledCapsuleHalfHeight();
+    FVector Start = Capsule.GetComponentLocation();
+    const auto& Points = Path->GetPathPoints();
+    for (int32 Index = static_cast<int32>(Following->GetNextPathIndex()); Points.IsValidIndex(Index); ++Index)
+    {
+        const FVector End = Points[Index].Location + FVector(0, 0, HalfHeight);
+        if (Boundary->IntersectsCapsuleSweep(Start, End, Radius, HalfHeight))
+        {
+            PauseApproach();
+            NextQueryTime = 0.0;
+            return;
+        }
+        Start = End;
+    }
+}
+
+bool AGirlSaviorEnemyAIController::TryStartCampfireEgress(const AGirlSaviorEnemyCharacter& Body,
+    const AGirlSaviorSafeArea& Boundary)
+{
+    const auto* Encounter = OwningEncounter.Get();
+    UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+    if (!Encounter || !Navigation)
+    {
+        return false;
+    }
+
+    const UCapsuleComponent& Capsule = *Body.GetCapsuleComponent();
+    const float Radius = Capsule.GetScaledCapsuleRadius();
+    const float HalfHeight = Capsule.GetScaledCapsuleHalfHeight();
+    const FVector CenterOffset(0, 0, HalfHeight);
+    FCollisionResponseParams Responses(Capsule.GetCollisionResponseToChannels());
+    // Let ordinary movement resolve temporary crowding by other pawns.
+    Responses.CollisionResponse.SetResponse(ECC_Pawn, ECR_Ignore);
+    const FCollisionQueryParams GoalQuery(SCENE_QUERY_STAT(CampfireEgressGoal), false, &Body);
+    const FCollisionShape GoalShape = FCollisionShape::MakeCapsule(Radius, HalfHeight);
+    double ShortestLength = TNumericLimits<double>::Max();
+    FNavPathSharedPtr ShortestPath;
+    FAIMoveRequest ShortestRequest;
+    for (const AActor* Anchor : Encounter->GetCampfireEgressAnchors())
+    {
+        FNavLocation Projected;
+        if (!IsValid(Anchor) || !Navigation->ProjectPointToNavigation(Anchor->GetActorLocation(), Projected,
+            FVector(60, 60, HalfHeight + 35), &GetNavAgentPropertiesRef()))
+        {
+            continue;
+        }
+
+        const FVector CandidateCenter = Projected.Location + CenterOffset;
+        // Goal acceptance must leave the entire capsule past the ward.
+        if (Boundary.IntersectsCapsuleAt(CandidateCenter, Radius + EgressAcceptanceCm, HalfHeight + EgressAcceptanceCm)
+            || GetWorld()->OverlapBlockingTestByChannel(CandidateCenter + FVector::UpVector, FQuat::Identity,
+                Capsule.GetCollisionObjectType(), GoalShape, GoalQuery, Responses))
+        {
+            continue;
+        }
+        const FAIMoveRequest Request = MakeApproachRequest(Projected.Location, EgressAcceptanceCm, true);
+        FPathFindingQuery Query;
+        if (!BuildPathfindingQuery(Request, Query))
+        {
+            continue;
+        }
+        FNavPathSharedPtr Path;
+        FindPathForMoveRequest(Request, Query, Path);
+        if (IsPathAdmissible(Body, Path, 0, &Boundary) && Path->GetLength() < ShortestLength)
+        {
+            ShortestLength = Path->GetLength();
+            ShortestPath = MoveTemp(Path);
+            ShortestRequest = Request;
+        }
+    }
+    if (!ShortestPath.IsValid())
+    {
+        return false;
+    }
+    // Let the next approach query check a fresh route after navmesh invalidation.
+    ShortestPath->EnableRecalculationOnInvalidation(false);
+    if (!RequestMove(ShortestRequest, ShortestPath).IsValid())
+    {
+        return false;
+    }
+    FollowingEgressBoundary = &Boundary;
+    return true;
+}
+
+bool AGirlSaviorEnemyAIController::UpdateCampfireEgress(const AGirlSaviorEnemyCharacter& Body,
+    const AGirlSaviorSafeArea& Boundary, double Now)
+{
+    const bool bTouchesWard = Boundary.IntersectsCapsule(Body);
+    const bool bFollowingEgress = FollowingEgressBoundary.Get() == &Boundary;
+    if (!bTouchesWard && !bFollowingEgress)
+    {
+        return false;
+    }
+    if (!bTouchesWard && Body.GetAttackComponent()->GetAttackPhase() != EGirlSaviorEnemyAttackPhase::Approach)
+    {
+        PauseApproach();
+        FollowingEgressBoundary.Reset();
+        NextQueryTime = 0.0;
+        return false;
+    }
+    if (Now < NextQueryTime)
+    {
+        return true;
+    }
+    NextQueryTime = Now + PathRefreshSeconds;
+    const UPathFollowingComponent* Following = GetPathFollowingComponent();
+    if (bFollowingEgress && Following && Following->GetStatus() == EPathFollowingStatus::Moving
+        && IsPathAdmissible(Body, Following->GetPath(), static_cast<int32>(Following->GetNextPathIndex()), &Boundary))
+    {
+        return true;
+    }
+    PauseApproach();
+    FollowingEgressBoundary.Reset();
+    if (!bTouchesWard)
+    {
+        NextQueryTime = 0.0;
+        return false;
+    }
+    TryStartCampfireEgress(Body, Boundary);
     return true;
 }
 
@@ -177,15 +356,25 @@ void AGirlSaviorEnemyAIController::Tick(float DeltaTime)
     Super::Tick(DeltaTime);
     AGirlSaviorCombatEncounter* Encounter = OwningEncounter.Get();
     const AGirlSaviorEnemyCharacter* Body = Cast<AGirlSaviorEnemyCharacter>(GetPawn());
-    AGirlSaviorCharacter* Hero = Encounter ? Encounter->GetHero() : nullptr;
-    if (!Hero || !Body || !Body->Definition || !Encounter->CanEnemyEngage(*Body)
+    if (!Encounter || !Body || !Body->Definition || !Body->GetDamageReceiver()->IsAlive())
+    {
+        PauseApproach();
+        return;
+    }
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (const auto* Boundary = Encounter->GetActiveCampfireBoundary();
+        Boundary && Encounter->GetRunState() == EGirlSaviorRunState::Active && UpdateCampfireEgress(*Body, *Boundary, Now))
+    {
+        return;
+    }
+    const AGirlSaviorCharacter* Hero = Encounter->GetHero();
+    if (!Hero || !Encounter->CanEnemyEngage(*Body)
         || Body->GetAttackComponent()->GetAttackPhase() != EGirlSaviorEnemyAttackPhase::Approach)
     {
         PauseApproach();
         return;
     }
 
-    const double Now = GetWorld()->GetTimeSeconds();
     if (Now < NextQueryTime)
     {
         return;

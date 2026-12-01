@@ -10,6 +10,7 @@
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
+#include "Combat/GirlSaviorSafeArea.h"
 #include "CollisionShape.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -17,6 +18,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Containers/Ticker.h"
+#include "Core/GirlSaviorPlayerController.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Encounters/GirlSaviorCombatWidgets.h"
@@ -30,6 +32,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
+#include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
@@ -37,6 +40,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/PlatformMisc.h"
 #include "InputAction.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
@@ -50,7 +54,7 @@ namespace
 DEFINE_LOG_CATEGORY_STATIC(LogRescueProbe, Log, All);
 const FName LioraId(TEXT("Liora"));
 const FName RescueMissionId(TEXT("Rescue.Liora"));
-enum class ERescueProbeMode { Success, Abort, DefeatAfter, RetryExit, EarlyAfter, DefeatBefore, DefeatPending, InterruptAfter };
+enum class ERescueProbeMode { Success, Abort, DefeatAfter, RetryExit, EarlyAfter, DefeatBefore, DefeatPending, InterruptAfter, Campfire };
 
 class FRescueProbe
 {
@@ -77,6 +81,7 @@ public:
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
 #if WITH_DEV_AUTOMATION_TESTS
+        FTSTicker::RemoveTicker(CampfireSavePauseTicker);
         UnbindObjectiveAwards();
 #endif
     }
@@ -84,7 +89,8 @@ public:
 private:
     bool ExpectsRescue() const
     {
-        return Mode != ERescueProbeMode::Abort && Mode != ERescueProbeMode::DefeatBefore;
+        return Mode != ERescueProbeMode::Abort && Mode != ERescueProbeMode::Campfire
+            && Mode != ERescueProbeMode::DefeatBefore;
     }
 
     bool ExpectsDefeat() const
@@ -98,6 +104,7 @@ private:
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
         TickHandle.Reset();
 #if WITH_DEV_AUTOMATION_TESTS
+        FTSTicker::RemoveTicker(CampfireSavePauseTicker);
         UnbindObjectiveAwards();
 #endif
         UE_LOG(LogRescueProbe, Display, TEXT("LIORA RESCUE RESULT %s mode=%d %s"),
@@ -417,6 +424,39 @@ private:
     }
 
 #if WITH_DEV_AUTOMATION_TESTS
+    bool StageCampfireForSaveCheck(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        AGirlSaviorCharacter& Hero)
+    {
+        if (Route.Campfire)
+        {
+            const FVector OriginalLocation = Hero.GetActorLocation();
+            MoveWithCamera(Hero, Route.Campfire->GetActorLocation());
+            const bool bIgnited = Route.Campfire->TryIgnite(Encounter);
+            MoveWithCamera(Hero, OriginalLocation);
+            return bIgnited;
+        }
+        UWorld& World = *Hero.GetWorld();
+        const FVector OriginalLocation = Hero.GetActorLocation();
+        // Isolate the timer from the live approach and cache checks in this save-fault probe.
+        const FTransform Transform(OriginalLocation + FVector(100000, 100000, 0));
+        auto* Boundary = World.SpawnActorDeferred<AGirlSaviorSafeArea>(AGirlSaviorSafeArea::StaticClass(), Transform);
+        auto* Campfire = World.SpawnActor<AGirlSaviorExpeditionCampfire>(Transform.GetLocation(), FRotator::ZeroRotator);
+        if (!Boundary || !Campfire)
+        {
+            return false;
+        }
+        Boundary->bStartsActive = false;
+        Boundary->FinishSpawning(Transform);
+        Campfire->SourceId = TEXT("Campfire.SaveFixture");
+        Campfire->Boundary = Boundary;
+        Route.Campfire = Campfire;
+        Campfire->BindToEncounter(Encounter);
+        MoveWithCamera(Hero, Transform.GetLocation());
+        const bool bIgnited = Campfire->TryIgnite(Encounter);
+        MoveWithCamera(Hero, OriginalLocation);
+        return bIgnited;
+    }
+
     void UnbindObjectiveAwards()
     {
         if (auto* Encounter = ObjectiveAwardEncounter.Get())
@@ -459,6 +499,11 @@ private:
         auto* Profile = Hero.GetGameInstance()->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
         if (!bReadbackFaultArmed)
         {
+            if (bCheckCampfireSave && !StageCampfireForSaveCheck(Encounter, Route, Hero))
+            {
+                Finish(false, TEXT("the temporary campfire could not ignite for the save check"));
+                return true;
+            }
             Profile->SetTestReadbackUnavailable(true);
             ObjectiveAwardEncounter = &Encounter;
             ObjectiveAwardHandle = Encounter.GetExpeditionLoot().OnLootCommitted.AddLambda([this](const FGirlSaviorLootCommit& Commit)
@@ -472,6 +517,58 @@ private:
         }
         else if (Encounter.GetRunState() == EGirlSaviorRunState::ExtractionSavePending)
         {
+            const auto* Campfire = bCheckCampfireSave ? Route.Campfire.Get() : nullptr;
+            if (bCheckCampfireSave)
+            {
+                if (!IsValid(Campfire) || !IsValid(Campfire->Boundary))
+                {
+                    Finish(false, TEXT("the save check lost its campfire fixture"));
+                    return true;
+                }
+                if (Mode == ERescueProbeMode::DefeatPending)
+                {
+                    if (Campfire->GetCampfirePhase() != EGirlSaviorCampfirePhase::Spent
+                        || Campfire->Boundary->IsProtectionActive() || Campfire->GetRemainingBurnSeconds() != 0.0)
+                    {
+                        Finish(false, TEXT("the pending defeat save retained the campfire"));
+                        return true;
+                    }
+                    UE_LOG(LogRescueProbe, Display, TEXT("8B campfire pending defeat cleared protection before save retry"));
+                }
+                else
+                {
+                    const double Remaining = Campfire->GetRemainingBurnSeconds();
+                    if (!Hero.GetWorld()->IsPaused() || !Campfire->Boundary->IsProtectionActive()
+                        || Campfire->GetCampfirePhase() != EGirlSaviorCampfirePhase::Burning || Remaining <= 0.0)
+                    {
+                        Finish(false, TEXT("the pending nonlethal exit lost its paused campfire"));
+                        return true;
+                    }
+                    if (!bCampfirePauseSampleReady)
+                    {
+                        if (!CampfireSavePauseTicker.IsValid())
+                        {
+                            CampfireRemainingAtPause = Remaining;
+                            const TWeakObjectPtr<UWorld> PausedWorld(Hero.GetWorld());
+                            // World post-actor callbacks stop while paused.
+                            CampfireSavePauseTicker = FTSTicker::GetCoreTicker().AddTicker(
+                                FTickerDelegate::CreateLambda([this, PausedWorld](float)
+                                {
+                                    CampfireSavePauseTicker.Reset();
+                                    bCampfirePauseSampleReady = true;
+                                    Tick(PausedWorld.Get(), LEVELTICK_PauseTick, 0.f);
+                                    return false;
+                                }), 0.25f);
+                        }
+                        return true;
+                    }
+                    if (!FMath::IsNearlyEqual(Remaining, CampfireRemainingAtPause, 0.001))
+                    {
+                        Finish(false, TEXT("the pending nonlethal exit advanced the paused burn"));
+                        return true;
+                    }
+                }
+            }
             const auto WaveStatePreserved = [&Encounter, this]()
             {
                 return Encounter.GetReservedEnemyCount() == 0
@@ -500,6 +597,17 @@ private:
             {
                 Finish(false, TEXT("a failed exit did not resume with one adopted rescue and one loot event"));
                 return true;
+            }
+            if (Campfire)
+            {
+                if (Hero.GetWorld()->IsPaused() || !Campfire->Boundary->IsProtectionActive()
+                    || Campfire->GetCampfirePhase() != EGirlSaviorCampfirePhase::Burning
+                    || !FMath::IsNearlyEqual(Campfire->GetRemainingBurnSeconds(), CampfireRemainingAtPause, 0.001))
+                {
+                    Finish(false, TEXT("the recoverable write resumed without the original burn clock"));
+                    return true;
+                }
+                UE_LOG(LogRescueProbe, Display, TEXT("8B campfire pending exit resumed with %.3fs remaining"), CampfireRemainingAtPause);
             }
             if (Encounter.bWavesEnabled)
             {
@@ -901,6 +1009,107 @@ private:
             Now, Route.GetRescueChargeFraction());
     }
 
+    bool VerifySavedCampfire(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        AGirlSaviorCharacter& Hero)
+    {
+        auto* Hearth = Route.Campfire.Get();
+        if (!IsValid(Hearth) || !IsValid(Hearth->Boundary) || !Hearth->IsBoundToCurrentRun(Encounter)
+            || Hearth->SourceId != FName(TEXT("Rescue.Liora.Campfire")))
+        {
+            Finish(false, TEXT("8D campfire smoke did not bind the saved Liora hearth"));
+            return false;
+        }
+        auto* Controller = Cast<AGirlSaviorPlayerController>(Hero.GetController());
+        const auto* Player = Controller ? Controller->GetLocalPlayer() : nullptr;
+        FViewport* Viewport = Player && Player->ViewportClient ? Player->ViewportClient->Viewport : nullptr;
+        if (!Viewport)
+        {
+            Finish(false, TEXT("8D campfire smoke requires a rendered gameplay viewport"));
+            return false;
+        }
+        const double Now = Hero.GetWorld()->GetTimeSeconds();
+        const auto Phase = Hearth->GetCampfirePhase();
+        if (!CampfirePressTime.IsSet())
+        {
+            if (Phase != EGirlSaviorCampfirePhase::Unlit || Hearth->Boundary->IsProtectionActive())
+            {
+                Finish(false, TEXT("8D saved campfire did not start unlit"));
+                return false;
+            }
+            if (!Hearth->IsPawnInReach(Hero))
+            {
+                MoveWithCamera(Hero, Hearth->GetActorLocation());
+            }
+            Controller->SetAllowBackgroundViewportInputForTest(true);
+            UWidgetBlueprintLibrary::SetFocusToGameViewport();
+            if (!Controller->CanUseGameplayInput())
+            {
+                return false;
+            }
+            CampfirePressTime = Now;
+            Controller->InputKey(FInputKeyEventArgs(Viewport, INPUTDEVICEID_NONE, EKeys::E,
+                IE_Pressed, FPlatformTime::Cycles64()));
+            return false;
+        }
+        if (bCampfireInteractHeld && Now > CampfirePressTime.GetValue() + 0.05)
+        {
+            Controller->InputKey(FInputKeyEventArgs(Viewport, INPUTDEVICEID_NONE, EKeys::E,
+                IE_Released, FPlatformTime::Cycles64()));
+            bCampfireInteractHeld = false;
+        }
+        if (Phase == EGirlSaviorCampfirePhase::Unlit)
+        {
+            if (Now > CampfirePressTime.GetValue() + 0.5)
+            {
+                Finish(false, TEXT("8D mapped E did not ignite the saved Liora hearth"));
+            }
+            return false;
+        }
+        if (!CampfireIgnitionObserved.IsSet())
+        {
+            if (Phase != EGirlSaviorCampfirePhase::Burning || !Hearth->Boundary->IsProtectionActive())
+            {
+                Finish(false, TEXT("8D saved campfire ignition did not enable the ward"));
+                return false;
+            }
+            CampfireIgnitionObserved = Now;
+            CampfireRunId = Encounter.GetCampRunId();
+            UE_LOG(LogRescueProbe, Display, TEXT("8D campfire package ignition: run=%s id=%s t=%.3f live=%d reserved=%d"),
+                *CampfireRunId.ToString(), *Hearth->SourceId.ToString(), Now,
+                Encounter.GetLivingEnemies().Num(), Encounter.GetReservedEnemyCount());
+            Capture(TEXT("CampfireBurning.png"));
+        }
+        if (Phase == EGirlSaviorCampfirePhase::Burning)
+        {
+            const auto View = Route.GetInteractionView(Hero);
+            if (!bCampfireFadeObserved && View.CampfireFadeSeconds.IsSet())
+            {
+                bCampfireFadeObserved = true;
+                UE_LOG(LogRescueProbe, Display, TEXT("8D campfire package fade: run=%s t=%.3f remaining=%.3f seconds=%lld"),
+                    *CampfireRunId.ToString(), Now, Hearth->GetRemainingBurnSeconds(), View.CampfireFadeSeconds.GetValue());
+                Capture(TEXT("CampfireFading.png"));
+            }
+            return false;
+        }
+        if (!bCampfireFadeObserved || Hearth->Boundary->IsProtectionActive() || Hearth->GetRemainingBurnSeconds() != 0.0
+            || !Route.GetInteractionView(Hero).bCampfireSpentNearby || !Hearth->IsPawnInReach(Hero)
+            || !FMath::IsNearlyEqual(Now - CampfireIgnitionObserved.GetValue(), double(Hearth->BurnDurationSeconds), 0.25))
+        {
+            Finish(false, TEXT("8D saved campfire did not expire after its full burn"));
+            return false;
+        }
+        FText Error;
+        if (Route.TryInteract(Hero, Error))
+        {
+            Finish(false, TEXT("8D spent campfire accepted a second interaction"));
+            return false;
+        }
+        UE_LOG(LogRescueProbe, Display, TEXT("8D campfire package spent: run=%s t=%.3f live=%d reserved=%d"),
+            *CampfireRunId.ToString(), Now, Encounter.GetLivingEnemies().Num(), Encounter.GetReservedEnemyCount());
+        Capture(TEXT("CampfireSpent.png"));
+        return true;
+    }
+
     void RunRescueRoute(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         AGirlSaviorCharacter& Hero)
     {
@@ -916,10 +1125,23 @@ private:
         }
         if (bCheckingFreshRetry && Encounter.GetRunState() == EGirlSaviorRunState::Active)
         {
-            Finish(Encounter.GetCampRunId().IsValid() && Encounter.GetCampRunId() != CompletedRescueRunId
+            const bool bNewRun = Encounter.GetCampRunId().IsValid() && Encounter.GetCampRunId() != CompletedRescueRunId
                 && Route.GetRescuePhase() == EGirlSaviorRescuePhase::AwaitingActivation
-                && Route.GetRescueChargeFraction() == 0.f && !Route.IsObjectiveComplete(),
-                TEXT("fresh attempt uses a new run ID and starts at zero"));
+                && Route.GetRescueChargeFraction() == 0.f && !Route.IsObjectiveComplete();
+            if (Mode == ERescueProbeMode::Campfire)
+            {
+                const auto* Hearth = Route.Campfire.Get();
+                const bool bFreshHearth = bNewRun && CampfireRunId == CompletedRescueRunId && IsValid(Hearth)
+                    && Hearth->IsBoundToCurrentRun(Encounter) && Hearth->SourceId == FName(TEXT("Rescue.Liora.Campfire"))
+                    && IsValid(Hearth->Boundary) && !Hearth->Boundary->IsProtectionActive()
+                    && Hearth->GetCampfirePhase() == EGirlSaviorCampfirePhase::Unlit;
+                UE_LOG(LogRescueProbe, Display, TEXT("8D CAMPFIRE PACKAGE %s previous=%s new=%s freshUnlit=%d"),
+                    bFreshHearth ? TEXT("PASS") : TEXT("FAIL"), *CampfireRunId.ToString(),
+                    *Encounter.GetCampRunId().ToString(), bFreshHearth);
+                Finish(bFreshHearth, TEXT("saved campfire burn, early extraction and fresh unlit hearth"));
+                return;
+            }
+            Finish(bNewRun, TEXT("fresh attempt uses a new run ID and starts at zero"));
             return;
         }
         if (Encounter.GetRunState() != EGirlSaviorRunState::Active || bExitRequested)
@@ -927,6 +1149,13 @@ private:
             return;
         }
         bRanRescue = true;
+        const bool bVerifyCampfire = Mode == ERescueProbeMode::Campfire
+            || (Mode == ERescueProbeMode::Success && bVerifyCampfireBeforeFinalRescue);
+        if (bVerifyCampfire && !bCampfireSmokePassed)
+        {
+            bCampfireSmokePassed = VerifySavedCampfire(Encounter, Route, Hero);
+            return;
+        }
         if (Encounter.bWavesEnabled && Mode == ERescueProbeMode::Success && !bCheckedCaches)
         {
             const double Now = Hero.GetWorld()->GetTimeSeconds();
@@ -1051,7 +1280,7 @@ private:
                     return;
                 }
                 bVerifiedPause = true;
-                if (Mode == ERescueProbeMode::Abort)
+                if (Mode == ERescueProbeMode::Abort || Mode == ERescueProbeMode::Campfire)
                 {
                     bExitRequested = Route.TryInteract(Hero, Error);
                     if (!bExitRequested)
@@ -1180,6 +1409,12 @@ private:
             auto* Route = It->GetBoundExpeditionRoute();
             if (Route && Route->MissionId == RescueMissionId)
             {
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+                if (bObserveCampfirePresentation)
+                {
+                    return;
+                }
+#endif
                 TraceWalking(**It, *Route, *It->GetHero());
                 if (It->bWavesEnabled && It->GetRunState() == EGirlSaviorRunState::Active)
                 {
@@ -1248,13 +1483,25 @@ private:
     bool bCampAssignmentChecked = false;
     FGuid CompletedRescueRunId;
     bool bCheckingFreshRetry = false;
+    const bool bVerifyCampfireBeforeFinalRescue = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorCampfireThenRescue"));
+    FGuid CampfireRunId;
+    TOptional<double> CampfirePressTime;
+    TOptional<double> CampfireIgnitionObserved;
+    bool bCampfireInteractHeld = true;
+    bool bCampfireFadeObserved = false;
+    bool bCampfireSmokePassed = false;
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+    const bool bObserveCampfirePresentation = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorCampfirePresentationProbe"));
     bool bTravelFaultArmed = false;
     FGuid TravelRetryRunId;
     int64 TravelRetryGeneration = 0;
 #endif
 #if WITH_DEV_AUTOMATION_TESTS
     TWeakObjectPtr<AGirlSaviorCombatEncounter> ObjectiveAwardEncounter;
+    const bool bCheckCampfireSave = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorCampfireSaveFixture"));
+    FTSTicker::FDelegateHandle CampfireSavePauseTicker;
+    bool bCampfirePauseSampleReady = false;
+    double CampfireRemainingAtPause = 0.0;
     FDelegateHandle ObjectiveAwardHandle;
     bool bFaultStorageReady = false;
     bool bReadbackFaultArmed = false;
@@ -1282,6 +1529,7 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
     }
     const TMap<FString, ERescueProbeMode> Modes = {
         {TEXT("Success"), ERescueProbeMode::Success}, {TEXT("Abort"), ERescueProbeMode::Abort},
+        {TEXT("Campfire"), ERescueProbeMode::Campfire},
         {TEXT("DefeatBefore"), ERescueProbeMode::DefeatBefore}, {TEXT("DefeatAfter"), ERescueProbeMode::DefeatAfter},
         {TEXT("EarlyAfter"), ERescueProbeMode::EarlyAfter}, {TEXT("InterruptAfter"), ERescueProbeMode::InterruptAfter},
 #if WITH_DEV_AUTOMATION_TESTS

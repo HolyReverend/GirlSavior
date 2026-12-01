@@ -10,10 +10,9 @@
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/LineBatchComponent.h"
+#include "Components/MeshComponent.h"
 #include "Support/GirlSaviorSupportRun.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
-#include "Components/PointLightComponent.h"
-#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatHUD.h"
@@ -50,22 +49,6 @@ const FLinearColor ShotColor(1.f, 0.88f, 0.57f);
 const FLinearColor EnemyShotColor(1.f, 0.19f, 0.06f);
 const FLinearColor BarrierColor(0.19f, 0.75f, 1.f);
 const FLinearColor DashColor(0.43f, 1.f, 0.89f);
-
-UMeshComponent* FindHeroBody(const AGirlSaviorCharacter& Hero)
-{
-    if (Hero.GetMesh()->GetSkeletalMeshAsset())
-    {
-        return Hero.GetMesh();
-    }
-    for (UStaticMeshComponent* Mesh : TInlineComponentArray<UStaticMeshComponent*>(&Hero))
-    {
-        if (Mesh->GetStaticMesh() && Mesh->GetVisibleFlag() && !Mesh->bHiddenInGame)
-        {
-            return Mesh;
-        }
-    }
-    return nullptr;
-}
 }
 
 AGirlSaviorCombatFeedbackPresenter::AGirlSaviorCombatFeedbackPresenter()
@@ -149,29 +132,12 @@ void AGirlSaviorCombatFeedbackPresenter::HandleHeroChanged(AGirlSaviorCharacter*
         Controller->SetAudioListenerAttenuationOverride(Pawn->GetRootComponent(), FVector::ZeroVector);
         ListeningController = Controller;
     }
-    UMeshComponent* Mesh = FindHeroBody(*Pawn);
+    UMeshComponent* Mesh = Pawn->FindBodyMesh();
     BindBody(*Pawn, Mesh, true, ERole::Pursuer);
-    if (Mesh)
+    if (Mesh && DarkBodyMaterial)
     {
-        // The lamp's own holder should not project a black disk around the player's feet.
-        Mesh->SetCastShadow(false);
-        if (DarkBodyMaterial)
-        {
-            Mesh->SetMaterial(0, DarkBodyMaterial);
-        }
+        Mesh->SetMaterial(0, DarkBodyMaterial);
     }
-
-    Torch = NewObject<UPointLightComponent>(this);
-    Torch->SetMobility(EComponentMobility::Movable);
-    Torch->SetIntensityUnits(ELightUnits::Lumens);
-    Torch->SetIntensity(TorchIntensity);
-    Torch->SetAttenuationRadius(TorchRadius);
-    Torch->SetLightColor(TorchColor);
-    Torch->SetSourceRadius(22.f);
-    Torch->SetCastShadows(true);
-    Torch->SetupAttachment(Pawn->GetRootComponent());
-    Torch->SetRelativeLocation(TorchOffset);
-    Torch->RegisterComponent();
 
     Weapon = NewObject<UStaticMeshComponent>(this);
     Weapon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -211,15 +177,10 @@ void AGirlSaviorCombatFeedbackPresenter::UnbindHero()
         Pawn->GetFireComponent()->OnWeaponShot.RemoveAll(this);
         UnbindBody(*Pawn);
     }
-    if (IsValid(Torch))
-    {
-        Torch->DestroyComponent();
-    }
     if (IsValid(Weapon))
     {
         Weapon->DestroyComponent();
     }
-    Torch = nullptr;
     Weapon = nullptr;
     Hero.Reset();
     LastRecoil = -1.0;
@@ -237,7 +198,6 @@ void AGirlSaviorCombatFeedbackPresenter::BindBody(AActor& Actor, UMeshComponent*
     Pose.Rest = Mesh ? Mesh->GetRelativeTransform() : FTransform::Identity;
     Pose.EnemyRole = EnemyRole;
     Pose.bHero = bIsHero;
-    Pose.bRestCastsShadow = Mesh && Mesh->CastShadow;
     Receiver->OnDamagePresentation.AddUObject(this, &ThisClass::HandleDamage);
     Actor.OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandleBodyEndPlay);
 }
@@ -268,10 +228,6 @@ void AGirlSaviorCombatFeedbackPresenter::UnbindBody(AActor& Actor)
         if (Pose->DeathTime < 0.0 && (Pose->bHero ? Pose->HurtTime >= 0.0 : Receiver && Receiver->IsAlive()))
         {
             Pose->Mesh->SetRelativeTransform(Pose->Rest);
-        }
-        if (Pose->bHero)
-        {
-            Pose->Mesh->SetCastShadow(Pose->bRestCastsShadow);
         }
     }
     if (Receiver)

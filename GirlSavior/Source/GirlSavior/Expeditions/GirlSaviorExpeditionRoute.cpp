@@ -11,6 +11,7 @@
 #include "Encounters/GirlSaviorWaveSettings.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/TriggerBox.h"
+#include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
@@ -35,7 +36,7 @@ bool IsAuthoredPoint(const AGirlSaviorExpeditionInteractionPoint* Point, const U
         && Point->InteractionVolume->GetScaledBoxExtent().GetMin() > 0.0;
 }
 
-bool ContainsPortalZone(const AGirlSaviorCombatRoom& Room, const UBoxComponent& Zone)
+bool ContainsZone(const AGirlSaviorCombatRoom& Room, const UBoxComponent& Zone)
 {
     const FVector Extent = Zone.GetUnscaledBoxExtent();
     const FTransform& Transform = Zone.GetComponentTransform();
@@ -276,7 +277,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             bEarlyExitOnApproach |= OrderedRooms[RoomIndex]->ContainsPoint(EarlyExtraction->GetActorLocation());
         }
         if (!bEarlyExitOnApproach || !PortalRoom.ContainsPoint(RescuePortal->GetActorLocation())
-            || !ContainsPortalZone(PortalRoom, *RescuePortal->InteractionVolume))
+            || !ContainsZone(PortalRoom, *RescuePortal->InteractionVolume))
         {
             OutError = LOCTEXT("RescueRoomPoints", "Проверьте границы зоны портала и разместите досрочный выход на подходе к ней.");
             return false;
@@ -288,6 +289,28 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             return false;
         }
         InteractionBoxes.Add(PortalBox);
+    }
+    if (Campfire)
+    {
+        if (!IsAuthoredPoint(Campfire, World, EGirlSaviorExpeditionInteractionKind::Campfire)
+            || !Campfire->HasValidAuthoredSetup(InEncounter))
+        {
+            OutError = LOCTEXT("InvalidCampfire", "Проверьте границы, точки отхода и время горения костра.");
+            return false;
+        }
+        const UBoxComponent& Ward = *Campfire->Boundary->SafeVolume;
+        const FBox WardBox = GetWorldBox(Ward);
+        if (!OrderedRooms.ContainsByPredicate([&Ward](const AGirlSaviorCombatRoom* Room)
+            {
+                return ContainsZone(*Room, Ward);
+            })
+            || WardBox.Intersect(SafeBox)
+            || InteractionBoxes.ContainsByPredicate([&WardBox](const FBox& Other) { return WardBox.Intersect(Other); }))
+        {
+            OutError = LOCTEXT("CampfireVolumeOverlap", "Разместите зону костра внутри комнаты и отдельно от других точек.");
+            return false;
+        }
+        InteractionBoxes.Add(WardBox);
     }
     if (!ValidateLootPoints(Spec, OrderedRooms, SafeBox, MoveTemp(InteractionBoxes), OutError))
     {
@@ -400,6 +423,10 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     {
         WeaponPickup->SetPickupMesh(RewardRow->Presentation.HeldMesh.Get());
     }
+    if (Campfire)
+    {
+        Campfire->BindToEncounter(InEncounter);
+    }
     OutError = FText::GetEmpty();
     return true;
 }
@@ -463,8 +490,9 @@ bool AGirlSaviorExpeditionRoute::ValidateLootPoints(const FGirlSaviorExpeditionS
     FText& OutError) const
 {
     TSet<FName> SourceIds;
-    for (const AGirlSaviorExpeditionInteractionPoint* Point :
-        {WeaponPickup.Get(), RescuePortal.Get(), EarlyExtraction.Get(), FinalExtraction.Get()})
+    const AGirlSaviorExpeditionInteractionPoint* const RoutePoints[] = {
+        WeaponPickup.Get(), RescuePortal.Get(), EarlyExtraction.Get(), FinalExtraction.Get(), Campfire.Get()};
+    for (const AGirlSaviorExpeditionInteractionPoint* Point : RoutePoints)
     {
         if (IsValid(Point) && !Point->SourceId.IsNone())
         {
@@ -660,6 +688,10 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
     {
         return IsObjectiveComplete();
     }
+    if (&Point == Campfire)
+    {
+        return Encounter.IsValid() && Campfire->CanIgnite(*Encounter.Get());
+    }
     if (const auto* Cache = Cast<AGirlSaviorLootCache>(&Point))
     {
         const auto* BoundLoot = Loot.Get();
@@ -678,7 +710,8 @@ AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAv
     const auto Consider = [&](AGirlSaviorExpeditionInteractionPoint* Point)
     {
         if (IsValid(Point) && IsPointAvailable(*Point) && Point->IsPawnInReach(Hero)
-            && (Point != RescuePortal || (IsHeroInRescueZone(Hero) && !Encounter->IsHeroProtected())))
+            && (Point != RescuePortal || (IsHeroInRescueZone(Hero) && !Encounter->IsHeroProtected()))
+            && (Point != Campfire || Campfire->IsHeroInsideBoundary(Hero)))
         {
             const double DistanceSquaredCm = FVector::DistSquared(Hero.GetActorLocation(), Point->GetActorLocation());
             if (DistanceSquaredCm < BestDistanceSquaredCm)
@@ -692,6 +725,7 @@ AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAv
     {
         Consider(Point);
     }
+    Consider(Campfire.Get());
     for (AGirlSaviorLootCache* Cache : LootCaches)
     {
         Consider(Cache);
@@ -702,7 +736,8 @@ AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAv
 FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionView(const AGirlSaviorCharacter& Hero) const
 {
     FGirlSaviorExpeditionInteractionView View;
-    if (!Encounter.IsValid() || Encounter->GetHero() != &Hero || bOutcomeFinalized)
+    const auto* BoundEncounter = Encounter.Get();
+    if (!BoundEncounter || BoundEncounter->GetHero() != &Hero || bOutcomeFinalized)
     {
         return View;
     }
@@ -773,6 +808,10 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         {
             View.Prompt = LOCTEXT("ActivateRescuePortal", "Активировать портал эвакуации");
         }
+        else if (Point == Campfire)
+        {
+            View.Prompt = LOCTEXT("IgniteCampfire", "Зажечь костёр");
+        }
         else if (Point == WeaponPickup)
         {
             View.Prompt = FText::Format(LOCTEXT("PickupPrompt", "Подобрать {0}"), RewardWeaponName);
@@ -814,6 +853,18 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
                 : LOCTEXT("PickupFirst", "Сначала подберите оружие");
         }
     }
+    if (IsValid(Campfire) && Campfire->IsBoundToCurrentRun(*BoundEncounter))
+    {
+        const auto Phase = Campfire->GetCampfirePhase();
+        const bool bCanSeeCampfireReadout = Campfire->IsHeroInsideBoundary(Hero) || Campfire->IsPawnInReach(Hero);
+        const double RemainingSeconds = Campfire->GetRemainingBurnSeconds();
+        if (Phase == EGirlSaviorCampfirePhase::Burning && RemainingSeconds > 0.0
+            && RemainingSeconds <= Campfire->FadeWarningSeconds && bCanSeeCampfireReadout)
+        {
+            View.CampfireFadeSeconds = FMath::CeilToInt64(RemainingSeconds);
+        }
+        View.bCampfireSpentNearby = Phase == EGirlSaviorCampfirePhase::Spent && bCanSeeCampfireReadout;
+    }
     if (!View.Prompt.IsEmpty())
     {
         const auto* Controller = Cast<AGirlSaviorPlayerController>(Hero.GetController());
@@ -843,7 +894,17 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         return false;
     }
 
-    if (Point == RescuePortal)
+    if (Point == Campfire)
+    {
+        const FGuid RunId = Encounter->GetCampRunId();
+        const FName CampfireId = Campfire->SourceId;
+        if (!Campfire->TryIgnite(*Encounter.Get()))
+        {
+            return false;
+        }
+        OnCampfireIgnited.Broadcast(RunId, CampfireId);
+    }
+    else if (Point == RescuePortal)
     {
         RescuePhase = EGirlSaviorRescuePhase::Charging;
         bRescueVisualHeroInChargeZone = true;
@@ -880,6 +941,21 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         ExtractionRequest = FExtractionRequest{&Hero, Point, Encounter->GetCampRunId(), GFrameCounter};
     }
     return true;
+}
+
+void AGirlSaviorExpeditionRoute::StopCampfire()
+{
+    if (IsValid(Campfire))
+    {
+        Campfire->StopCampfire();
+    }
+    OnCampfireIgnited.Clear();
+}
+
+void AGirlSaviorExpeditionRoute::EndPlay(EEndPlayReason::Type EndPlayReason)
+{
+    StopCampfire();
+    Super::EndPlay(EndPlayReason);
 }
 
 bool AGirlSaviorExpeditionRoute::IsHeroInRescueZone(const AGirlSaviorCharacter& Hero) const

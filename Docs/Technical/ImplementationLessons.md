@@ -32,6 +32,7 @@ The audit found cycles between feature groups. The resolved file-level `#include
 
 - Trace each group edge to a concrete include and the value or action it actually needs. Keep immutable shared values in a narrow header. Keep live guards, callbacks and transitions with the subsystem that already owns them.
 - In a C++ move, check every caller, including Development probes. Preserve reflected class, struct and property identities used by Blueprints and saves. Exercise existing authored assets and the normal launch path, including the order of its guards.
+- When a runtime component moves to a gameplay binding, pair its creation with the existing unbind path. Trace failures that can occur after the binding is published. Inject one of those failures in Automation and assert that the component is gone when setup returns.
 - When a compile error appears after moving or adding a source file, inspect the actual compile unit. A new unity grouping exposed an existing `MaterialId` shadowing collision. Fix the specific naming or include problem. The build log shows which units compiled. A run with `-DisableUnity` still logged grouped units in this project during the follow-up.
 
 ## Choosing fixtures and reading test results
@@ -40,6 +41,8 @@ An Editor-generated synthetic v4 save failed `FText` field deserialization in th
 
 - Record the build and execution mode that produced a legacy save. Use genuine older packaged data for packaged migration, and use large synthetic data in the environment where it was produced for boundary and fault tests. Compare the original bank bytes, generation change and the result of a repeat in a fresh process.
 - Before changing a UI or gameplay rule in response to a failed test, check what the scenario assumes about the save, unlocks, map and input mode. Reproduce through the normal entry point with an isolated profile. Set prerequisites using existing fixture mechanisms so production gates retain their behavior.
+- When directly ticking a viewport-free Automation world to verify gameplay timers, use a controller that does not poll the gameplay viewport. For possession checks that require the authored controller, install its local input subsystem and exercise the binding directly. Use rendered PIE for gameplay that also needs viewport ticks.
+- When a probe must observe elapsed wall time while the world is paused, schedule the observation on the engine ticker. The world skips post-actor tick callbacks during pause. Assert that the production timer stays fixed across the pause and resumes with the same remaining time.
 - Match the result to the claim. Use the build log to verify compile units, Automation results to verify completed tests, and packaged run markers and exit codes to verify packaged scenarios. Compare warning-bearing cases with the baseline and report any relevant check that remains open.
 
 ## Follow-up evidence

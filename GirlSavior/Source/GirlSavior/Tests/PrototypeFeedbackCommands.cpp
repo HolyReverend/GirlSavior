@@ -1,5 +1,6 @@
 #if WITH_EDITOR
 
+#include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
@@ -18,9 +19,11 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "EnhancedPlayerInput.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
+#include "InputAction.h"
 #include "InputKeyEventArgs.h"
 #include "SceneView.h"
 #include "Slate/SceneViewport.h"
@@ -214,11 +217,28 @@ void RunFeedbackFixture(const TArray<FString>& Args, UWorld* World)
         }
         return;
     }
-    if ((Action == TEXT("Fire") || Action == TEXT("Move")) && Args.Num() == 2 && Viewport)
+    if (Action == TEXT("WalkWorld") && Args.Num() == 3)
+    {
+        const auto* Camera = Cast<AGirlSaviorPlayerCameraManager>(Controller->PlayerCameraManager);
+        auto* Input = Cast<UEnhancedPlayerInput>(Controller->PlayerInput);
+        const auto* MoveAction = FindObject<UInputAction>(nullptr, TEXT("/Game/Input/Actions/IA_Move.IA_Move"));
+        if (Camera && Input && MoveAction)
+        {
+            const FVector Direction = FVector(FCString::Atod(*Args[1]), FCString::Atod(*Args[2]), 0).GetSafeNormal2D();
+            const FVector2D Intent(FVector::DotProduct(Direction, Camera->ToWorldMoveIntent(FVector2D(1, 0))),
+                FVector::DotProduct(Direction, Camera->ToWorldMoveIntent(FVector2D(0, 1))));
+            Input->InjectInputForAction(MoveAction, FInputActionValue(Intent));
+        }
+        return;
+    }
+    static const TMap<FString, FKey> MappedTestKeys = {
+        {TEXT("Fire"), EKeys::LeftMouseButton}, {TEXT("Move"), EKeys::D},
+        {TEXT("Interact"), EKeys::E}, {TEXT("DashKey"), EKeys::LeftShift}
+    };
+    if (const FKey* Key = MappedTestKeys.Find(Action); Key && Args.Num() == 2 && Viewport)
     {
         const EInputEvent Event = Args[1] == TEXT("Down") ? IE_Pressed : IE_Released;
-        const FKey& Key = Action == TEXT("Fire") ? EKeys::LeftMouseButton : EKeys::D;
-        Controller->InputKey(FInputKeyEventArgs(Viewport, INPUTDEVICEID_NONE, Key,
+        Controller->InputKey(FInputKeyEventArgs(Viewport, INPUTDEVICEID_NONE, *Key,
             Event, FPlatformTime::Cycles64()));
         return;
     }
@@ -344,7 +364,7 @@ void RunFeedbackFixture(const TArray<FString>& Args, UWorld* World)
 }
 
 FAutoConsoleCommandWithWorldAndArgs FeedbackFixtureCommand(TEXT("GirlSavior.TestFeedback"),
-    TEXT("Combat PIE stimuli: Viewport W H, MeasureView, Focus [Background/Foreground], Aim X Y, Fire or Move Down/Up, Slot N Down/Up, Hit N, Dash, Shot Dx Dy, VolleyWall, BarrierVolley, Retry."),
+    TEXT("Combat PIE stimuli: Viewport W H, MeasureView, Focus [Background/Foreground], Aim X Y, Fire or Move or Interact or DashKey Down/Up, WalkWorld X Y, Slot N Down/Up, Hit N, Dash, Shot Dx Dy, VolleyWall, BarrierVolley, Retry."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunFeedbackFixture));
 }
 

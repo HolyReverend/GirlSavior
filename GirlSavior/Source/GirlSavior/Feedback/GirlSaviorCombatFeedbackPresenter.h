@@ -20,7 +20,6 @@ class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UMeshComponent;
-class UPointLightComponent;
 class USoundAttenuation;
 class USoundBase;
 class USoundConcurrency;
@@ -65,15 +64,6 @@ public:
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
     TSubclassOf<UGirlSaviorCombatOutcomeWidget> OutcomeWidgetClass;
-
-    UPROPERTY(EditDefaultsOnly, Category = "Combat|Light", meta = (ClampMin = "0.0"))
-    float TorchIntensity = 3600.f;
-    UPROPERTY(EditDefaultsOnly, Category = "Combat|Light", meta = (ClampMin = "1.0"))
-    float TorchRadius = 950.f;
-    UPROPERTY(EditDefaultsOnly, Category = "Combat|Light")
-    FLinearColor TorchColor = FLinearColor(1.f, 0.72f, 0.43f);
-    UPROPERTY(EditDefaultsOnly, Category = "Combat|Light")
-    FVector TorchOffset = FVector(0, 0, 110);
 
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Visual")
     TObjectPtr<UMaterialInterface> DarkBodyMaterial;
@@ -183,7 +173,6 @@ private:
         EGirlSaviorEnemyRole EnemyRole = EGirlSaviorEnemyRole::Pursuer;
         EGirlSaviorEnemyAttackPhase Phase = EGirlSaviorEnemyAttackPhase::Approach;
         bool bHero = false;
-        bool bRestCastsShadow = false;
     };
 
     void HandleHeroChanged(AGirlSaviorCharacter* Pawn);
@@ -234,8 +223,6 @@ private:
 
     UPROPERTY()
     TObjectPtr<ULineBatchComponent> Lines;
-    UPROPERTY()
-    TObjectPtr<UPointLightComponent> Torch;
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Weapon;
 

@@ -16,7 +16,8 @@ enum class EGirlSaviorExpeditionInteractionKind : uint8
     EarlyExtraction,
     FinalExtraction,
     LootCache,
-    RescuePortal
+    RescuePortal,
+    Campfire
 };
 
 UCLASS(Blueprintable)

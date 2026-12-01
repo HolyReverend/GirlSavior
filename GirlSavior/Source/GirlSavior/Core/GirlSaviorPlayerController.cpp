@@ -549,6 +549,7 @@ void AGirlSaviorPlayerController::SetSafeAreaActive(AActor* Area, bool bActive)
 	if (!Area) return;
 	if (bActive)
 	{
+		if (SafeAreas.Contains(Area)) return;
 		SafeAreas.Add(Area);
 		CancelCombatInput();
 	}

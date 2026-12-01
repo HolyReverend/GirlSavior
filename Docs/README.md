@@ -16,6 +16,7 @@ Use this index when you need to find a document. Start with the file and section
 | Prototype scope, stage order, or planned responsibilities | [Prototype 1 plan](Technical/Prototype%231/ImplementationPlan.md) |
 | Playable combat route with ordinary enemies and waves | [Combat prototype plan](Technical/CombatPrototype/ImplementationPlan.md) |
 | Wave pressure on Liora's rescue route and combat cue follow-up | [Expedition combat plan](Technical/ExpeditionCombat/ImplementationPlan.md) |
+| Expedition Torch, an optional timed refuge and protection against live threats | [Torch and campfires plan](Technical/TorchAndCampfires/ImplementationPlan.md) |
 | Walkable Camp, two-of-three skill preparation and the linked combat route | [Camp prototype plan](Technical/CampPrototype/ImplementationPlan.md) |
 | Three playable weapons, slot selection at the Expedition Table and in-combat switching | [Weapon system plan](Technical/Weapons/ImplementationPlan.md) |
 | Weapon searches, mission cards, authored routes, and extracting weapons into the Camp profile | [Weapon expeditions plan](Technical/WeaponExpeditions/ImplementationPlan.md) |

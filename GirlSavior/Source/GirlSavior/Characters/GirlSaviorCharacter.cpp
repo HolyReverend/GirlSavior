@@ -2,6 +2,8 @@
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Characters/GirlSaviorAimComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Combat/GirlSaviorFireComponent.h"
 
@@ -25,4 +27,20 @@ void AGirlSaviorCharacter::LaunchCharacter(FVector LaunchVelocity, bool bXYOverr
 	// Cancel before Character computes an additive launch from the current velocity.
 	CastChecked<UGirlSaviorCharacterMovementComponent>(GetCharacterMovement())->CancelDash();
 	Super::LaunchCharacter(LaunchVelocity, bXYOverride, bZOverride);
+}
+
+UMeshComponent* AGirlSaviorCharacter::FindBodyMesh() const
+{
+	if (GetMesh()->GetSkeletalMeshAsset())
+	{
+		return GetMesh();
+	}
+	for (UStaticMeshComponent* StaticBody : TInlineComponentArray<UStaticMeshComponent*>(this))
+	{
+		if (StaticBody->GetStaticMesh() && StaticBody->GetVisibleFlag() && !StaticBody->bHiddenInGame)
+		{
+			return StaticBody;
+		}
+	}
+	return nullptr;
 }

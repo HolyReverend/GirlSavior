@@ -2,6 +2,8 @@
 
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorCampPreparation.h"
+#include "Characters/GirlSaviorCharacter.h"
+#include "Characters/GirlSaviorTorchSettings.h"
 #include "Combat/GirlSaviorSafeArea.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -13,11 +15,14 @@
 #include "Engine/Level.h"
 #include "Engine/Texture2D.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
+#include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorRescuePortal.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/WorldSettings.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/DataValidation.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -171,6 +176,16 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         FName(TEXT("/Game/Maps/TestMaps/SupplyVault")));
     TestEqual(TEXT("Rifle map"), Rifle.DestinationMap.ToSoftObjectPath().GetLongPackageFName(),
         FName(TEXT("/Game/Maps/TestMaps/AbandonedGuardroom")));
+    const auto* LegacyWorld = Shotgun.DestinationMap.LoadSynchronous();
+    if (TestNotNull(TEXT("Load the saved Supply Vault route"), LegacyWorld) && LegacyWorld->PersistentLevel)
+    {
+        const auto* LegacyRoute = LegacyWorld->PersistentLevel->Actors.FindByPredicate([](const AActor* Actor)
+        {
+            return IsValid(Actor) && Actor->IsA<AGirlSaviorExpeditionRoute>();
+        });
+        TestTrue(TEXT("The saved Supply Vault route accepts an empty optional hearth reference"),
+            LegacyRoute && !CastChecked<AGirlSaviorExpeditionRoute>(LegacyRoute->Get())->Campfire);
+    }
     TestEqual(TEXT("Shotgun search awards the shotgun row"), Shotgun.RewardWeaponId, FName(TEXT("Shotgun")));
     TestEqual(TEXT("Rifle search awards the rifle row"), Rifle.RewardWeaponId, FName(TEXT("AssaultRifle")));
     TestTrue(TEXT("Both saved routes use the shared combat-loot profile"),
@@ -193,9 +208,31 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     {
         return false;
     }
+    const auto* TorchSettings = LoadObject<UGirlSaviorTorchSettings>(nullptr,
+        TEXT("/Game/Data/DataAssets/Combat/DA_ExpeditionTorchSettings.DA_ExpeditionTorchSettings"));
+    const AWorldSettings* RescueWorldSettings = RescueWorld->GetWorldSettings();
+    const UClass* RescueModeClass = RescueWorldSettings ? RescueWorldSettings->DefaultGameMode.Get() : nullptr;
+    const auto* RescueMode = RescueModeClass ? GetDefault<AGameModeBase>(RescueModeClass) : nullptr;
+    const UClass* CombatPawnClass = RescueMode ? RescueMode->DefaultPawnClass.Get() : nullptr;
+    const auto* CombatPawn = CombatPawnClass ? Cast<AGirlSaviorCharacter>(CombatPawnClass->GetDefaultObject()) : nullptr;
+    if (TestNotNull(TEXT("Saved expedition Torch profile"), TorchSettings)
+        && TestNotNull(TEXT("Saved Liora combat pawn defaults"), CombatPawn))
+    {
+        TestEqual(TEXT("Liora uses the shared combat pawn Blueprint"), CombatPawnClass->GetPathName(),
+            FString(TEXT("/Game/Blueprints/Combat/BP_CombatCharacter.BP_CombatCharacter_C")));
+        TestTrue(TEXT("Shared combat pawn assigns the saved Torch profile"), CombatPawn->TorchSettings == TorchSettings);
+        TestTrue(TEXT("Saved Torch settings are valid"), TorchSettings->IsValidForUse());
+        TestEqual(TEXT("Saved Base Torch radius"), TorchSettings->BaseRadiusCm, 950.f);
+        TestEqual(TEXT("Saved Extended Torch radius"), TorchSettings->ExtendedRadiusCm, 1250.f);
+        TestEqual(TEXT("Saved Torch intensity in lumens"), TorchSettings->IntensityLumens, 3600.f);
+        TestEqual(TEXT("Saved Torch source radius"), TorchSettings->SourceRadiusCm, 22.f);
+        TestTrue(TEXT("Saved Torch color"), TorchSettings->LightColor.Equals(FLinearColor(1.f, 0.72f, 0.43f)));
+        TestEqual(TEXT("Saved Torch local offset"), TorchSettings->LocalOffsetCm, FVector(0, 0, 110));
+    }
     const AGirlSaviorCombatEncounter* Encounter = nullptr;
     const AGirlSaviorExpeditionRoute* Route = nullptr;
     int32 PlacedCombatantCount = 0;
+    int32 CampfireCount = 0;
     for (const AActor* Actor : RescueWorld->PersistentLevel->Actors)
     {
         if (const auto* Candidate = Cast<AGirlSaviorCombatEncounter>(Actor))
@@ -207,6 +244,7 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
             Route = Candidate;
         }
         PlacedCombatantCount += Actor && Actor->IsA<AGirlSaviorEnemyCharacter>();
+        CampfireCount += Actor && Actor->IsA<AGirlSaviorExpeditionCampfire>();
     }
     if (!TestNotNull(TEXT("Saved rescue encounter"), Encounter) || !TestNotNull(TEXT("Saved rescue route"), Route)
         || !TestNotNull(TEXT("Saved early extraction point"), Route->EarlyExtraction.Get())
@@ -214,6 +252,20 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         || !TestNotNull(TEXT("Saved portal presentation actor"), Cast<AGirlSaviorRescuePortal>(Route->RescuePortal)))
     {
         return false;
+    }
+    TestEqual(TEXT("Exactly one hearth is saved on the Liora route"), CampfireCount, 1);
+    if (TestNotNull(TEXT("Saved route references the authored hearth"), Route->Campfire.Get()))
+    {
+        const auto& Campfire = *Route->Campfire;
+        TestEqual(TEXT("Saved hearth identity"), Campfire.SourceId, FName(TEXT("Rescue.Liora.Campfire")));
+        TestEqual(TEXT("Saved hearth class"), Campfire.GetClass()->GetPathName(),
+            FString(TEXT("/Game/Blueprints/Expeditions/BP_ExpeditionCampfire.BP_ExpeditionCampfire_C")));
+        TestEqual(TEXT("Saved hearth starts unlit"), Campfire.GetCampfirePhase(), EGirlSaviorCampfirePhase::Unlit);
+        TestEqual(TEXT("Saved burn duration"), Campfire.BurnDurationSeconds, 30.f);
+        TestEqual(TEXT("Saved fade warning"), Campfire.FadeWarningSeconds, 8.f);
+        TestTrue(TEXT("Saved hearth validates its geometry and egress anchors"), Campfire.HasValidAuthoredSetup(*Encounter));
+        TestTrue(TEXT("Saved ward starts inactive and remains separate from the protected pocket"),
+            Campfire.Boundary && !Campfire.Boundary->bStartsActive && Campfire.Boundary != Encounter->SafeArea);
     }
     TestTrue(TEXT("Saved encounter binds the Liora route and its protected pocket"),
         Encounter->ExpeditionRoute == Route && Route->MissionId == RescueMission

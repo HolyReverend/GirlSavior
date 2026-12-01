@@ -337,7 +337,11 @@ void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)
     ExpeditionNextStep = MakeText(*WidgetTree, FText::GetEmpty(), 14, TextColor);
     ExpeditionPrompt = MakeText(*WidgetTree, FText::GetEmpty(), 14, TextColor);
     ExpeditionStatus = MakeText(*WidgetTree, FText::GetEmpty(), 13, WarmColor);
-    for (UTextBlock* Line : {ExpeditionNextStep.Get(), ExpeditionPrompt.Get(), ExpeditionStatus.Get()})
+    CampfireReadout = MakeText(*WidgetTree, FText::GetEmpty(), 13, WarmColor, false, TEXT("CampfireReadout"));
+    CampfireReadout->SetVisibility(ESlateVisibility::Collapsed);
+    DisplayedCampfireFadeSeconds.Reset();
+    bDisplayedCampfireSpent = false;
+    for (UTextBlock* Line : {ExpeditionNextStep.Get(), ExpeditionPrompt.Get(), ExpeditionStatus.Get(), CampfireReadout.Get()})
     {
         Line->SetAutoWrapText(true);
         Column->AddChildToVerticalBox(Line)->SetPadding(FMargin(0, 2));
@@ -353,6 +357,16 @@ void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)
     }
 }
 
+FText UGirlSaviorCombatVitalsWidget::GetDisplayedCampfireReadout() const
+{
+    return CampfireReadout ? CampfireReadout->GetText() : FText::GetEmpty();
+}
+
+FText UGirlSaviorCombatVitalsWidget::GetDisplayedExpeditionPrompt() const
+{
+    return ExpeditionPrompt ? ExpeditionPrompt->GetText() : FText::GetEmpty();
+}
+
 void UGirlSaviorCombatVitalsWidget::SetExpeditionReadout(const FGirlSaviorExpeditionInteractionView& View)
 {
     if (!ExpeditionPanel)
@@ -363,6 +377,23 @@ void UGirlSaviorCombatVitalsWidget::SetExpeditionReadout(const FGirlSaviorExpedi
     ShowTextWhenPresent(*ExpeditionNextStep, View.NextStep);
     ShowTextWhenPresent(*ExpeditionPrompt, View.Prompt);
     ShowTextWhenPresent(*ExpeditionStatus, View.Status);
+
+    if (DisplayedCampfireFadeSeconds != View.CampfireFadeSeconds || bDisplayedCampfireSpent != View.bCampfireSpentNearby)
+    {
+        DisplayedCampfireFadeSeconds = View.CampfireFadeSeconds;
+        bDisplayedCampfireSpent = View.bCampfireSpentNearby;
+        FText CampfireText;
+        if (DisplayedCampfireFadeSeconds.IsSet())
+        {
+            CampfireText = FText::Format(LOCTEXT("CampfireFadeSeconds", "Костёр гаснет · {0} с"),
+                FText::AsNumber(DisplayedCampfireFadeSeconds.GetValue()));
+        }
+        else if (bDisplayedCampfireSpent)
+        {
+            CampfireText = LOCTEXT("CampfireSpent", "Костёр погас");
+        }
+        ShowTextWhenPresent(*CampfireReadout, CampfireText);
+    }
 
     const bool bHasCharge = View.RescueCharge.IsSet();
     const auto ChargeVisibility = bHasCharge ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
@@ -394,7 +425,8 @@ void UGirlSaviorCombatVitalsWidget::SetExpeditionReadout(const FGirlSaviorExpedi
     }
 
     const bool bHasReadout = !View.Objective.IsEmpty() || !View.NextStep.IsEmpty()
-        || !View.Prompt.IsEmpty() || !View.Status.IsEmpty() || bHasCharge;
+        || !View.Prompt.IsEmpty() || !View.Status.IsEmpty() || bHasCharge
+        || View.CampfireFadeSeconds.IsSet() || View.bCampfireSpentNearby;
     const auto PanelVisibility = bHasReadout ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
     if (ExpeditionPanel->GetVisibility() != PanelVisibility)
     {

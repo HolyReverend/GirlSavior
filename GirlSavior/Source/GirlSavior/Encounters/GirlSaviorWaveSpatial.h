@@ -5,6 +5,7 @@
 class AGirlSaviorCombatDoor;
 class AGirlSaviorCombatEncounter;
 class AGirlSaviorEnemyCharacter;
+class AGirlSaviorSafeArea;
 struct FSceneViewProjectionData;
 
 namespace GirlSaviorWaveSpatial
@@ -20,10 +21,12 @@ EVisibility EnemyVisibility(const FSceneViewProjectionData& View, const AGirlSav
 bool IsSlotClear(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorEnemyCharacter& Defaults,
     const FTransform& Transform, float FloorTolerance);
 bool IsSegmentOpen(const AGirlSaviorCombatEncounter& Encounter, TConstArrayView<TWeakObjectPtr<const AGirlSaviorCombatDoor>> Doors,
-    const FVector& StartCenter, const FVector& EndCenter, float Radius);
+    const FVector& StartCenter, const FVector& EndCenter, float Radius, float CapsuleHalfHeight = 0.f,
+    const AGirlSaviorSafeArea* IgnoredCampfireBoundary = nullptr);
 bool FindApproachPath(const AGirlSaviorCombatEncounter& Encounter, TConstArrayView<TWeakObjectPtr<const AGirlSaviorCombatDoor>> Doors,
     const AGirlSaviorEnemyCharacter& Enemy, const FVector& FromCenter, const FVector& TargetCenter,
-    float ProjectionTolerance, TArray<FVector>& OutCenterPath, double& OutLength);
+    float ProjectionTolerance, TArray<FVector>& OutCenterPath, double& OutLength,
+    const AGirlSaviorSafeArea* IgnoredCampfireBoundary = nullptr);
 
 TOptional<double> FirstVisibleETA(const FSceneViewProjectionData& View, const FBox& CurrentBounds,
     TConstArrayView<FVector> CenterPath, float WalkSpeed, float SampleSpacing);

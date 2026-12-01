@@ -11,6 +11,7 @@ class AGirlSaviorCombatDoor;
 class AGirlSaviorCombatEncounter;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
+class AGirlSaviorExpeditionCampfire;
 class AGirlSaviorLootCache;
 class UGirlSaviorExpeditionLootComponent;
 class UGirlSaviorWaveProfile;
@@ -18,6 +19,8 @@ enum class EGirlSaviorEnemyRole : uint8;
 struct FGirlSaviorExpeditionSpec;
 struct FGirlSaviorRunLootInit;
 struct FGirlSaviorWeaponRow;
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorCampfireIgnited, FGuid, FName);
 
 enum class EGirlSaviorRescuePhase : uint8
 {
@@ -66,6 +69,8 @@ struct FGirlSaviorExpeditionInteractionView
     FText Status;
     FText NextStep;
     TOptional<FGirlSaviorRescueChargeView> RescueCharge;
+    TOptional<int64> CampfireFadeSeconds;
+    bool bCampfireSpentNearby = false;
 };
 
 UCLASS(Blueprintable)
@@ -97,6 +102,11 @@ public:
     TObjectPtr<AGirlSaviorExpeditionInteractionPoint> FinalExtraction;
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
+    TObjectPtr<AGirlSaviorExpeditionCampfire> Campfire;
+
+    FGirlSaviorCampfireIgnited OnCampfireIgnited;
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TArray<TObjectPtr<AGirlSaviorLootCache>> LootCaches;
 
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
@@ -116,6 +126,7 @@ public:
     FGirlSaviorExpeditionInteractionView GetInteractionView(const AGirlSaviorCharacter& Hero) const;
     bool CanOpenLootBag(const AGirlSaviorCharacter& Hero) const;
     bool TryInteract(AGirlSaviorCharacter& Hero, FText& OutError);
+    void StopCampfire();
 
     bool TakeReadyExtractionRequest(const AGirlSaviorCharacter& Hero, EGirlSaviorExpeditionInteractionKind& OutKind);
     FName GetPendingWeaponId() const;
@@ -143,6 +154,9 @@ public:
     void RecordExtractionFailure();
     void RecordDefeat(int64 CreditedResourceUnits = 0);
     const FGirlSaviorExpeditionOutcome& GetOutcome() const { return Outcome; }
+
+protected:
+    virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 
 private:
     struct FProgressionGate

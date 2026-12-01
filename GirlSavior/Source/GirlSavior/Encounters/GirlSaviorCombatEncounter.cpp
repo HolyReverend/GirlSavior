@@ -2,6 +2,7 @@
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Characters/GirlSaviorCharacter.h"
+#include "Characters/GirlSaviorTorchSettings.h"
 #include "Combat/GirlSaviorCombatChannels.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Combat/GirlSaviorFireComponent.h"
@@ -9,14 +10,19 @@
 #include "Combat/GirlSaviorTestProjectile.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/MeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SphereComponent.h"
 #include "Core/GirlSaviorPlayerController.h"
 #include "Encounters/GirlSaviorCombatTarget.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionBagProjection.h"
 #include "Encounters/GirlSaviorWaveSpatial.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
+#include "Enemies/GirlSaviorEnemyAIController.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
@@ -178,6 +184,10 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
             EnterCampRecovery(Pawn.GetController(), Error.IsEmpty()
                 ? LOCTEXT("InitFailed", "Не удалось подготовить боевой маршрут.") : Error);
         }
+        else
+        {
+            UnbindHero();
+        }
         return false;
     }
     if (bCampOrigin)
@@ -194,7 +204,11 @@ bool AGirlSaviorCombatEncounter::InitializeCombat(AGirlSaviorCharacter& Pawn)
     const bool bHasValidOpposition = bWavesEnabled
         ? bSettlementRouteBound || ValidateWaveRoute()
         : !PlacedEnemies.IsEmpty();
-    if (!IsValid(SafeArea) || !bHasValidOpposition || !BindHero(Pawn))
+    if (IsValid(SafeArea))
+    {
+        SafeArea->ConfigureForCombat();
+    }
+    if (!IsValid(SafeArea) || !SafeArea->IsProtectionActive() || !bHasValidOpposition || !BindHero(Pawn))
     {
         UE_LOG(LogGirlSaviorEncounter, Error, TEXT("%s is missing a safe area, enemy, hero vitals or a valid weapon table."), *GetName());
         return false;
@@ -213,10 +227,6 @@ bool AGirlSaviorCombatEncounter::InitializeCombat(AGirlSaviorCharacter& Pawn)
             }
         }
     }
-    SafeArea->SafeVolume->SetCollisionResponseToChannel(GirlSaviorCombatChannels::HeroProjectile, ECR_Block);
-    SafeArea->SafeVolume->SetCollisionResponseToChannel(GirlSaviorCombatChannels::EnemyProjectile, ECR_Block);
-    SafeArea->SafeVolume->SetCollisionResponseToChannel(GirlSaviorCombatChannels::Occluder, ECR_Block);
-
     for (AGirlSaviorCombatTarget* Target : PlacedTargets)
     {
         if (!IsValid(Target) || !Target->InitializeForEncounter())
@@ -319,10 +329,15 @@ bool AGirlSaviorCombatEncounter::BindHero(AGirlSaviorCharacter& Pawn)
     Fire->OnWeaponChanged.AddUObject(this, &ThisClass::RememberWeaponSelection);
     Fire->OnWeaponShot.AddUObject(this, &ThisClass::RememberWeaponDeadline);
     Pawn.GetCapsuleComponent()->SetCollisionResponseToChannel(GirlSaviorCombatChannels::EnemyProjectile, ECR_Block);
-    SafeArea->RegisterPawn(SafeArea->SafeVolume->IsOverlappingActor(&Pawn) ? &Pawn : nullptr);
     BindAdmission(*Receiver);
     Receiver->OnDied.AddUObject(this, &ThisClass::OnHeroDied);
-    Controller->SetFireAllowed(RunState == EGirlSaviorRunState::Active && !SafeArea->SafeVolume->IsOverlappingActor(&Pawn));
+    Controller->SetFireAllowed(RunState == EGirlSaviorRunState::Active);
+    SafeArea->RegisterPawn(&Pawn);
+    if (auto* Boundary = ActiveCampfireBoundary.Get())
+    {
+        Boundary->RegisterPawn(&Pawn);
+    }
+    AttachExpeditionTorch(Pawn);
     OnHeroChanged.Broadcast(&Pawn);
     return true;
 }
@@ -342,6 +357,7 @@ void AGirlSaviorCombatEncounter::RememberWeaponDeadline(const FGirlSaviorWeaponS
 
 void AGirlSaviorCombatEncounter::UnbindHero(bool bPreserveWeapons)
 {
+    DetachExpeditionTorch();
     if (SupportRun)
     {
         SupportRun->Detach();
@@ -382,6 +398,72 @@ void AGirlSaviorCombatEncounter::UnbindHero(bool bPreserveWeapons)
         Hero.Reset();
         OnHeroChanged.Broadcast(nullptr);
     }
+}
+
+void AGirlSaviorCombatEncounter::AttachExpeditionTorch(AGirlSaviorCharacter& Pawn)
+{
+    if (IsValid(ExpeditionTorch) && ExpeditionTorch->GetOwner() == &Pawn)
+    {
+        return;
+    }
+    DetachExpeditionTorch();
+
+    const UGirlSaviorTorchSettings* AuthoredSettings = Pawn.TorchSettings;
+    const bool bUseAuthoredSettings = IsValid(AuthoredSettings) && AuthoredSettings->IsValidForUse();
+    const auto& Settings = bUseAuthoredSettings ? *AuthoredSettings : *GetDefault<UGirlSaviorTorchSettings>();
+    bool bExtended = false;
+#if UE_BUILD_DEVELOPMENT
+    bExtended = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExtendedTorch"));
+#endif
+    const TCHAR* Preset = bExtended ? TEXT("Extended") : TEXT("Base");
+    const float RadiusCm = bExtended ? Settings.ExtendedRadiusCm : Settings.BaseRadiusCm;
+    // The fallback preserves the tint saved in the CP4 presenter.
+    const FLinearColor Color = bUseAuthoredSettings ? Settings.LightColor : FLinearColor(1.f, 0.78f, 0.50f);
+
+    ExpeditionTorch = NewObject<UPointLightComponent>(&Pawn, NAME_None, RF_Transient);
+    ExpeditionTorch->SetMobility(EComponentMobility::Movable);
+    ExpeditionTorch->SetIntensityUnits(ELightUnits::Lumens);
+    ExpeditionTorch->SetIntensity(Settings.IntensityLumens);
+    ExpeditionTorch->SetAttenuationRadius(RadiusCm);
+    ExpeditionTorch->SetLightColor(Color);
+    ExpeditionTorch->SetSourceRadius(Settings.SourceRadiusCm);
+    ExpeditionTorch->SetCastShadows(true);
+    ExpeditionTorch->SetupAttachment(Pawn.GetRootComponent());
+    ExpeditionTorch->SetRelativeLocation(Settings.LocalOffsetCm);
+    if (UMeshComponent* BodyMesh = Pawn.FindBodyMesh())
+    {
+        // The hero's body would cast a dark disk directly under the holder.
+        TorchBodyMesh = BodyMesh;
+        bTorchBodyOriginallyCastShadow = BodyMesh->CastShadow;
+        BodyMesh->SetCastShadow(false);
+    }
+    ExpeditionTorch->RegisterComponent();
+
+    if (AuthoredSettings && !bUseAuthoredSettings)
+    {
+        UE_LOG(LogGirlSaviorEncounter, Warning,
+            TEXT("Invalid expedition Torch settings '%s' on %s. preset=%s radiusCm=%.1f source=CP4Fallback"),
+            *GetNameSafe(AuthoredSettings), *Pawn.GetName(), Preset, RadiusCm);
+    }
+    else
+    {
+        UE_LOG(LogGirlSaviorEncounter, Display, TEXT("Expedition Torch: pawn=%s preset=%s radiusCm=%.1f source=%s"),
+            *Pawn.GetName(), Preset, RadiusCm, bUseAuthoredSettings ? *AuthoredSettings->GetName() : TEXT("CP4Fallback-MissingSettings"));
+    }
+}
+
+void AGirlSaviorCombatEncounter::DetachExpeditionTorch()
+{
+    if (IsValid(ExpeditionTorch))
+    {
+        ExpeditionTorch->DestroyComponent();
+    }
+    ExpeditionTorch = nullptr;
+    if (UMeshComponent* BodyMesh = TorchBodyMesh.Get())
+    {
+        BodyMesh->SetCastShadow(bTorchBodyOriginallyCastShadow);
+    }
+    TorchBodyMesh.Reset();
 }
 
 void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
@@ -470,6 +552,14 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
     {
         bViewValid = false;
         return;
+    }
+    if (IsValid(SafeArea))
+    {
+        SafeArea->RegisterPawn(Hero.Get());
+    }
+    if (auto* Boundary = ActiveCampfireBoundary.Get())
+    {
+        Boundary->RegisterPawn(Hero.Get());
     }
     CaptureView();
     RefreshHeroRoom();
@@ -696,6 +786,10 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
         PendingSettlementEnding = Ending;
         RunState = EGirlSaviorRunState::ExtractionSavePending;
         CancelReservation(TEXT("settlement-pending"));
+        if (bDefeated)
+        {
+            StopCampfire();
+        }
         if (SupportRun)
         {
             if (bDefeated)
@@ -856,8 +950,10 @@ EGirlSaviorDamageOutcome AGirlSaviorCombatEncounter::CheckDamageBoundary(
     {
         return EGirlSaviorDamageOutcome::Rejected;
     }
-    if (IsPointInSafeArea(Target.GetActorLocation())
-        || (SafeArea && SafeArea->SafeVolume->IsOverlappingActor(&Target))
+    const AActor* Source = Spec.Instigator.Get();
+    if (IsActorProtected(Target)
+        || (Source && (!Spec.bHasContact || Spec.Delivery != EGirlSaviorDamageDelivery::DirectProjectile)
+            && IsActorProtected(*Source))
         || (Spec.bHasContact && CrossesSafeArea(Spec.Origin, Spec.Contact)))
     {
         return EGirlSaviorDamageOutcome::BlockedBySafeArea;
@@ -869,7 +965,7 @@ bool AGirlSaviorCombatEncounter::CanEnemyEngage(const AActor& Source) const
 {
     const auto* Enemy = Cast<AGirlSaviorEnemyCharacter>(&Source);
     if (!(RunState == EGirlSaviorRunState::Active && Hero.IsValid() && IsValid(SafeArea)
-        && Hero->IsLocallyControlled() && Hero->GetDamageReceiver()->IsAlive() && !IsPointInSafeArea(Source.GetActorLocation())
+        && Hero->IsLocallyControlled() && Hero->GetDamageReceiver()->IsAlive() && !IsActorProtected(Source)
         && !IsHeroProtected()
         && (!Enemy || (Enemy->IsInFixtureRoom(Source.GetActorLocation())
             && Enemy->IsInFixtureRoom(Hero->GetActorLocation())))))
@@ -1012,8 +1108,15 @@ TOptional<FGirlSaviorSupportTarget> AGirlSaviorCombatEncounter::FindClosestVisib
 
 bool AGirlSaviorCombatEncounter::IsHeroProtected() const
 {
-    return !Hero.IsValid() || !IsValid(SafeArea) || !IsValid(SafeArea->SafeVolume) || IsPointInSafeArea(Hero->GetActorLocation())
-        || SafeArea->SafeVolume->IsOverlappingActor(Hero.Get());
+    return !Hero.IsValid() || !IsValid(SafeArea) || !IsValid(SafeArea->SafeVolume)
+        || !SafeArea->IsProtectionActive() || IsActorProtected(*Hero.Get());
+}
+
+bool AGirlSaviorCombatEncounter::IsActorProtected(const AActor& Actor) const
+{
+    const auto* Ward = GetActiveCampfireBoundary();
+    return (IsValid(SafeArea) && IsValid(SafeArea->SafeVolume) && SafeArea->IsProtectionActive()
+        && SafeArea->IntersectsCapsule(Actor)) || (Ward && Ward->IntersectsCapsule(Actor));
 }
 
 bool AGirlSaviorCombatEncounter::IsPointInSafeArea(const FVector& Point) const
@@ -1021,21 +1124,142 @@ bool AGirlSaviorCombatEncounter::IsPointInSafeArea(const FVector& Point) const
     return CrossesSafeArea(Point, Point);
 }
 
-// Work in the actual box's rotated frame. Zero-length segments cover containment.
 bool AGirlSaviorCombatEncounter::CrossesSafeArea(const FVector& Start, const FVector& End, float Radius) const
 {
-    if (!IsValid(SafeArea))
+    const auto* Ward = GetActiveCampfireBoundary();
+    return (IsValid(SafeArea) && IsValid(SafeArea->SafeVolume) && SafeArea->IsProtectionActive()
+        && SafeArea->IntersectsSegment(Start, End, Radius)) || (Ward && Ward->IntersectsSegment(Start, End, Radius));
+}
+
+bool AGirlSaviorCombatEncounter::CrossesSafeAreaWithCapsule(const FVector& Start, const FVector& End,
+    float Radius, float HalfHeight) const
+{
+    const auto Intersects = [&](const AGirlSaviorSafeArea& Area)
     {
-        return false;
+        return Start == End ? Area.IntersectsCapsuleAt(Start, Radius, HalfHeight)
+            : Area.IntersectsCapsuleSweep(Start, End, Radius, HalfHeight);
+    };
+    const auto* Ward = GetActiveCampfireBoundary();
+    return (IsValid(SafeArea) && IsValid(SafeArea->SafeVolume) && SafeArea->IsProtectionActive()
+        && Intersects(*SafeArea)) || (Ward && Intersects(*Ward));
+}
+
+const AGirlSaviorSafeArea* AGirlSaviorCombatEncounter::GetActiveCampfireBoundary() const
+{
+    const auto* Boundary = ActiveCampfireBoundary.Get();
+    return Boundary && IsValid(Boundary->SafeVolume) && Boundary->IsProtectionActive() ? Boundary : nullptr;
+}
+
+TConstArrayView<TObjectPtr<AActor>> AGirlSaviorCombatEncounter::GetCampfireEgressAnchors() const
+{
+    const auto* Campfire = IsValid(ExpeditionRoute) ? ExpeditionRoute->Campfire.Get() : nullptr;
+    const auto* Boundary = GetActiveCampfireBoundary();
+    return Boundary && IsValid(Campfire) && Campfire->Boundary == Boundary
+        ? MakeArrayView(Campfire->EgressAnchors) : TConstArrayView<TObjectPtr<AActor>>();
+}
+
+void AGirlSaviorCombatEncounter::HandleCampfireProtectionChanged(AGirlSaviorSafeArea& Boundary, bool bActive)
+{
+    if (bActive)
+    {
+        if (&Boundary == SafeArea || !IsValid(Boundary.SafeVolume) || Boundary.GetWorld() != GetWorld()
+            || !ActiveCampfireBoundary.IsExplicitlyNull())
+        {
+            return;
+        }
+        ActiveCampfireBoundary = &Boundary;
+        Boundary.ConfigureForCombat();
+        Boundary.SetProtectionActive(true);
+        Boundary.RegisterPawn(Hero.Get());
+        RevalidateReservationForCampfire();
     }
-    const UBoxComponent& Volume = *SafeArea->SafeVolume;
-    const FVector Extent = Volume.GetScaledBoxExtent() + FVector(FMath::Max(0.f, Radius));
-    const FBox Bounds(-Extent, Extent);
-    const FTransform& Transform = Volume.GetComponentTransform();
-    const FVector LocalStart = Transform.InverseTransformPositionNoScale(Start);
-    const FVector LocalEnd = Transform.InverseTransformPositionNoScale(End);
-    return Bounds.IsInsideOrOn(LocalStart) || Bounds.IsInsideOrOn(LocalEnd)
-        || FMath::LineBoxIntersection(Bounds, LocalStart, LocalEnd, LocalEnd - LocalStart);
+    else
+    {
+        if (ActiveCampfireBoundary.Get(true) != &Boundary)
+        {
+            return;
+        }
+        ActiveCampfireBoundary.Reset();
+        Boundary.SetProtectionActive(false);
+        if (RunState == EGirlSaviorRunState::Active)
+        {
+            RefreshHeroRoom();
+        }
+    }
+
+    // Cancel callbacks can unregister their own attacks or projectiles.
+    TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>> EnemySnapshot;
+    EnemySnapshot.Reserve(LiveEnemies.Num());
+    for (const auto& Entry : LiveEnemies)
+    {
+        EnemySnapshot.Add(Entry.Key);
+    }
+    for (const auto& Entry : EnemySnapshot)
+    {
+        if (bActive && GetActiveCampfireBoundary() != &Boundary)
+        {
+            return;
+        }
+        auto* Enemy = Entry.Get();
+        if (!Enemy)
+        {
+            continue;
+        }
+        auto* Attack = Enemy->GetAttackComponent();
+        if (bActive)
+        {
+            const auto Cue = Attack->GetAttackCue();
+            const bool bIntersectsCue = Cue.AttackId != 0 && (Cue.Role == EGirlSaviorEnemyRole::Pursuer
+                ? Cue.FloorPolygon.ContainsByPredicate([&](const FVector& End)
+                    { return Boundary.IntersectsSegment(Cue.Origin, End); })
+                : Boundary.IntersectsSegment(Cue.Origin,
+                    FVector(Cue.FloorEnd.X, Cue.FloorEnd.Y, Cue.Origin.Z), Cue.HalfWidth));
+            if (IsHeroProtected() || Boundary.IntersectsCapsule(*Enemy) || bIntersectsCue)
+            {
+                Attack->CancelForTargetChange();
+            }
+        }
+        if (Entry.IsValid())
+        {
+            if (auto* AI = Cast<AGirlSaviorEnemyAIController>(Enemy->GetController()))
+            {
+                AI->OnCampfireBoundaryChanged();
+            }
+        }
+    }
+    if (bActive && GetActiveCampfireBoundary() == &Boundary)
+    {
+        const auto Projectiles = LiveProjectiles;
+        for (const auto& Entry : Projectiles)
+        {
+            if (GetActiveCampfireBoundary() != &Boundary)
+            {
+                return;
+            }
+            auto* Shot = Entry.Get();
+            if (Shot && IsValid(Shot->CollisionSphere))
+            {
+                const FVector Center = Shot->CollisionSphere->GetComponentLocation();
+                if (Boundary.IntersectsSegment(Center, Center, Shot->CollisionSphere->GetScaledSphereRadius()))
+                {
+                    Shot->Destroy();
+                }
+            }
+        }
+    }
+}
+
+void AGirlSaviorCombatEncounter::StopCampfire()
+{
+    if (IsValid(ExpeditionRoute))
+    {
+        ExpeditionRoute->StopCampfire();
+    }
+    if (auto* Boundary = ActiveCampfireBoundary.Get())
+    {
+        HandleCampfireProtectionChanged(*Boundary, false);
+    }
+    ActiveCampfireBoundary.Reset();
 }
 
 void AGirlSaviorCombatEncounter::CaptureView()
@@ -1261,6 +1485,7 @@ void AGirlSaviorCombatEncounter::CloseRun(EGirlSaviorRunState TerminalState)
         return;
     }
     RunState = TerminalState;
+    StopCampfire();
     ExpeditionLoot->ResetRun();
     ExpeditionLootWeaponTable = nullptr;
     if (SupportRun)
@@ -1323,6 +1548,7 @@ void AGirlSaviorCombatEncounter::EnterCampRecovery(AController* LocalController,
     {
         SupportRun->CloseDispatch();
     }
+    StopCampfire();
     UnbindHero();
     CloseRun(EGirlSaviorRunState::Recovery);
 }
@@ -1384,6 +1610,7 @@ bool AGirlSaviorCombatEncounter::ReturnToCamp(FText& OutError)
 
 void AGirlSaviorCombatEncounter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    StopCampfire();
     ReleaseExtractionPause();
     CancelReservation(TEXT("end-play"));
     UnbindHero();

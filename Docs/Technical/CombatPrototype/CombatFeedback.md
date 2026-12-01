@@ -52,7 +52,7 @@ Use outlines and shape for recognition with audio muted. Keep sparks, dust, muzz
 ## CP4 authored setup
 
 - The presenter uses world-depth line components for warnings, impacts, trail fades, and the dash protection outline. The attack snapshots own the floor geometry. The native UMG parents own the health, configured barrier, dash status, immediate death notice, and modal result.
-- The route uses fixed exposure at EV 0, directional fill of 0.09 lux, and skylight intensity 0.035. The warm Torch starts at 3600 lm with a 950 cm radius, 110 cm above the capsule center. It stays with the hero through defeat. Only the hero mesh's own shadow is suppressed to keep the floor under the hero readable.
+- The route uses fixed exposure at EV 0, directional fill of 0.09 lux, and skylight intensity 0.035. CP4 saved the warm Torch at 3600 lm with a 950 cm radius, 110 cm above the capsule center. Step 8A moved the light and its body-shadow handling to the combat bind. It stays with the hero through defeat. [Current Torch settings](../TorchAndCampfires/Torch.md)
 - `Content/Audio/Combat` contains 13 original short cues and `ATT_CombatCue`. Positional attenuation uses the local hero as the listener. The defeat sting plays in the foreground while active combat audio fades out.
 - `DA_HeroCombatBarrierFixture` supplies 4 barrier for isolated acceptance sessions. The regular route keeps its authored hero vitals.
 

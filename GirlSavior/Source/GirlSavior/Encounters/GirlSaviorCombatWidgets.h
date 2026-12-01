@@ -45,6 +45,12 @@ public:
     void SetDash(const FText& Status, const FLinearColor& Color);
     void SetWeaponView(const FGirlSaviorWeaponView& InView);
     void SetExpeditionReadout(const FGirlSaviorExpeditionInteractionView& View);
+
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    FText GetDisplayedCampfireReadout() const;
+
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    FText GetDisplayedExpeditionPrompt() const;
     void SetSupportAbilityViews(TConstArrayView<FGirlSaviorSupportAbilityState> Slots, double Now, bool bCombatActive);
     const FGirlSaviorWeaponView& GetDisplayedWeaponView() const { return DisplayedWeaponView; }
     UGirlSaviorExpeditionBagWidget* GetExpeditionBagWidget() const { return ExpeditionBagWidget; }
@@ -148,6 +154,9 @@ private:
     TObjectPtr<UTextBlock> ExpeditionStatus;
 
     UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> CampfireReadout;
+
+    UPROPERTY(Transient)
     TObjectPtr<UTextBlock> ExpeditionNextStep;
 
     UPROPERTY(Transient)
@@ -161,6 +170,8 @@ private:
 
     double DisplayedRescueElapsedSeconds = -1.0;
     float DisplayedRescueTargetSeconds = 0.f;
+    TOptional<int64> DisplayedCampfireFadeSeconds;
+    bool bDisplayedCampfireSpent = false;
 
     UPROPERTY(Transient)
     TObjectPtr<UProgressBar> HealthBar;
