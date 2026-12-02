@@ -6,6 +6,7 @@ Develop GirlSavior through vibe coding with Codex.
 - [Docs/](Docs/) contains game design and technical documentation.
 - [Codex/](Codex/) contains detailed instructions and project context for Codex.
 - [Arts/](Arts/README.md) contains game artwork, character art, and the project's visual direction.
+- [Assets/](Assets/README.md) contains editable game asset sources and project asset libraries.
 
 Before starting a task, use the matching route below. If you know the target document, open it directly and read the relevant section. Reuse the context already loaded. Follow links when you need the referenced rule or evidence. Limit searches to the relevant area and exclude [work reports](Codex/WorkReports.md) during routine searches.
 
@@ -18,6 +19,7 @@ At the end of every task, create the required [work reports](Codex/WorkReports.m
 | Task | Read |
 | --- | --- |
 | Design or review mechanics, progression, combat, game feel, levels, puzzles, concept art, UI, UX, HUD, accessibility, sound or visual cues | [Game design skill routing](Codex/GameDesignSkills.md) |
+| Create, rig, animate, validate, or export GirlSavior 3D assets in Blender | [Blender skill routing](Codex/BlenderSkills.md) · [Blender pipeline](Codex/Blender.md) |
 | Inspect, change, build, test, or run the Unreal project | [Technical implementation rules](Docs/Technical/ImplementationRules.md) · [Unreal skill routing](Codex/UnrealSkills.md) |
 | Locate game design or technical documentation when the target is unknown | [Project documentation index](Docs/README.md) |
 | Write or update documentation or Codex instructions | [Documentation rules](Codex/Documentation.md) |

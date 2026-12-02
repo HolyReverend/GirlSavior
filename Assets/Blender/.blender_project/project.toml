@@ -1,0 +1,16 @@
+schema_version = 1
+name = "GirlSavior"
+
+[[variables]]
+name = "exports"
+type = "STRING"
+value = "Exports"
+subtype = "FILEPATH"
+description = "Local exchange files for Unreal Engine"
+
+[[asset_libraries]]
+name = "GirlSavior Shared"
+import_method = "PACK"
+path = "{project_root}/Library"
+use_relative_path = true
+uuid = "4620f43f-38e3-4d9d-9a98-03deb2c64ef4"

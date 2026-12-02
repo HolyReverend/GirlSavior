@@ -8,6 +8,11 @@
 # Local work reports
 /Reports/
 
+# Local Blender exports and backups
+/Assets/Blender/Exports/
+/Assets/Blender/**/*.blend[0-9]*
+/Assets/Blender/**/blender_assets.cats.txt~
+
 # Compiled Object files
 *.slo
 *.lo

@@ -1,0 +1,7 @@
+# Blender Asset Catalog Definition
+VERSION 1
+
+c057a2b2-6912-45b7-a739-dcc679a1fc80:Characters:Characters
+f23a92fa-c0ba-4d0d-a878-d0e1774d0140:Enemies:Enemies
+ee095daf-08c8-4690-be95-a59db0b8532e:Props:Props
+25c83952-c405-48aa-bc23-b55072e610ca:Environment:Environment

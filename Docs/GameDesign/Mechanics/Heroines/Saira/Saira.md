@@ -4,6 +4,15 @@
 
 Длинная мантия с тканым геометрическим узором, лёгкое платье со свободными складками, сандалии и бронзовый амулет с тремя подвесками. В экспедиции Сайра остаётся в Лагере и помогает через магическую связь. В целевом визуале кольцо у ног героя показывает состояние барьера, а ромб с тремя короткими подвесками над ним — действие печати. [Концепт Сайры](../../../../../Arts/Characters/Heroines/Saira/Saira-Chibi-v2.png) · [Образ для визуальной новеллы](../../../../../Arts/Characters/Heroines/Saira/Saira-VisualNovel-v1.png) · [Роль в Лагере](../../Camp/CampHub.md#роли-героинь)
 
+## Референсы для моделирования
+
+Чиби-Сайра в полный рост, в Т-позе, при нейтральном свете. На ней мантия с капюшоном, платье, сандалии и бронзовый амулет без свечения. На виде спереди видны три подвески амулета и два конца пояса. Кисти пустые.
+
+- [Вид спереди](../../../../../Arts/Characters/Heroines/Saira/Turnaround/Saira-Chibi-Turnaround-Front-v1.png)
+- [Вид сзади](../../../../../Arts/Characters/Heroines/Saira/Turnaround/Saira-Chibi-Turnaround-Back-v1.png)
+- [Вид слева](../../../../../Arts/Characters/Heroines/Saira/Turnaround/Saira-Chibi-Turnaround-Left-v1.png)
+- [Вид справа](../../../../../Arts/Characters/Heroines/Saira/Turnaround/Saira-Chibi-Turnaround-Right-v1.png)
+
 ## Способности
 
 | Способность | Что даёт в бою |

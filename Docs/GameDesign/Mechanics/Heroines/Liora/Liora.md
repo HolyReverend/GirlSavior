@@ -4,6 +4,15 @@
 
 Плащ с высоким воротником, складчатая юбка, чёрные колготки и ботильоны. Медные кольца собирают разряд с холодным сине-фиолетовым светом. В экспедиции Лиора остаётся в Лагере и помогает через магическую связь. [Концепт персонажа](../../../../../Arts/Characters/Heroines/Liora/Liora-Chibi-v2.png) · [Образ для визуальной новеллы](../../../../../Arts/Characters/Heroines/Liora/Liora-VisualNovel-v1.png) · [Роль в Лагере](../../Camp/CampHub.md#роли-героинь)
 
+## Референсы для моделирования
+
+Чиби-Лиора в полный рост, в Т-позе, при нейтральном свете. Кисти пустые, медные браслеты без свечения и разрядов. Застёжка плаща находится у правой ключицы, сумка — на правом бедре Лиоры.
+
+- [Вид спереди](../../../../../Arts/Characters/Heroines/Liora/Turnaround/Liora-Chibi-Turnaround-Front-v1.png)
+- [Вид сзади](../../../../../Arts/Characters/Heroines/Liora/Turnaround/Liora-Chibi-Turnaround-Back-v1.png)
+- [Вид слева](../../../../../Arts/Characters/Heroines/Liora/Turnaround/Liora-Chibi-Turnaround-Left-v1.png)
+- [Вид справа](../../../../../Arts/Characters/Heroines/Liora/Turnaround/Liora-Chibi-Turnaround-Right-v1.png)
+
 ## Способности
 
 | Способность | Что даёт в бою |
