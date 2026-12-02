@@ -17,6 +17,20 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorEnemy, Log, All);
 
+namespace
+{
+bool DoesArenaFitUprightCapsule(const FTransform& ArenaTransform, const FVector& ArenaExtent,
+    const FVector& Center, double Radius, double HalfHeight)
+{
+    const FVector LocalCenter = ArenaTransform.InverseTransformPositionNoScale(Center);
+    const FVector LocalVertical = ArenaTransform.InverseTransformVectorNoScale(FVector::UpVector).GetAbs();
+    const FVector CapsuleExtent = FVector(Radius) + LocalVertical * (HalfHeight - Radius);
+    const FVector RequiredExtent = LocalCenter.GetAbs() + CapsuleExtent;
+    return RequiredExtent.X <= ArenaExtent.X && RequiredExtent.Y <= ArenaExtent.Y
+        && RequiredExtent.Z <= ArenaExtent.Z;
+}
+}
+
 AGirlSaviorEnemyCharacter::AGirlSaviorEnemyCharacter()
 {
     AIControllerClass = AGirlSaviorEnemyAIController::StaticClass();
@@ -74,6 +88,12 @@ bool AGirlSaviorEnemyCharacter::InitializeForEncounter(AGirlSaviorCombatEncounte
         UE_LOG(LogGirlSaviorEnemy, Warning, TEXT("%s cannot activate without valid enemy tuning and a warning visual."), *GetName());
         return false;
     }
+    if (Definition->Role == EGirlSaviorEnemyRole::Stonebreaker && !TryCaptureStonebreakerArena())
+    {
+        UE_LOG(LogGirlSaviorEnemy, Warning, TEXT("%s requires fixture room bounds containing its authored home capsule."),
+            *GetName());
+        return false;
+    }
     if (!GetController())
     {
         SpawnDefaultController();
@@ -106,6 +126,11 @@ void AGirlSaviorEnemyCharacter::ActivateForEncounter()
 
 bool AGirlSaviorEnemyCharacter::IsInFixtureRoom(const FVector& Location) const
 {
+    if (Definition && Definition->Role == EGirlSaviorEnemyRole::Stonebreaker && bEncounterInitialized)
+    {
+        const FVector Local = StonebreakerArenaTransform.InverseTransformPositionNoScale(Location);
+        return FBox(-StonebreakerArenaExtent, StonebreakerArenaExtent).IsInsideOrOn(Local);
+    }
     if (!FixtureRoomBounds)
     {
         return true;
@@ -114,6 +139,45 @@ bool AGirlSaviorEnemyCharacter::IsInFixtureRoom(const FVector& Location) const
     const FVector Extent = Box->GetScaledBoxExtent();
     const FVector Local = Box->GetComponentTransform().InverseTransformPositionNoScale(Location);
     return FBox(-Extent, Extent).IsInsideOrOn(Local);
+}
+
+const UBoxComponent* AGirlSaviorEnemyCharacter::GetStonebreakerArenaAtAuthoredHome() const
+{
+    if (!IsValid(Definition) || Definition->Role != EGirlSaviorEnemyRole::Stonebreaker
+        || !IsValid(FixtureRoomBounds) || FixtureRoomBounds->GetWorld() != GetWorld())
+    {
+        return nullptr;
+    }
+    const auto* Box = Cast<UBoxComponent>(FixtureRoomBounds->GetCollisionComponent());
+    if (!IsValid(Box))
+    {
+        return nullptr;
+    }
+    const FTransform& ArenaTransform = Box->GetComponentTransform();
+    const FVector ArenaExtent = Box->GetScaledBoxExtent();
+    const double CapsuleScale = GetCapsuleComponent()->GetShapeScale();
+    return CapsuleScale > 0.0 && DoesArenaFitUprightCapsule(ArenaTransform, ArenaExtent, GetActorLocation(),
+        Definition->CapsuleRadius * CapsuleScale, Definition->CapsuleHalfHeight * CapsuleScale) ? Box : nullptr;
+}
+
+bool AGirlSaviorEnemyCharacter::TryCaptureStonebreakerArena()
+{
+    const UBoxComponent* Box = GetStonebreakerArenaAtAuthoredHome();
+    if (!Box)
+    {
+        return false;
+    }
+    StonebreakerArenaTransform = Box->GetComponentTransform();
+    StonebreakerArenaExtent = Box->GetScaledBoxExtent();
+    StonebreakerHomeTransform = GetActorTransform();
+    return true;
+}
+
+bool AGirlSaviorEnemyCharacter::IsStonebreakerCapsuleInArena(const FVector& CapsuleCenter) const
+{
+    const UCapsuleComponent& Capsule = *GetCapsuleComponent();
+    return bEncounterInitialized && DoesArenaFitUprightCapsule(StonebreakerArenaTransform, StonebreakerArenaExtent,
+        CapsuleCenter, Capsule.GetScaledCapsuleRadius(), Capsule.GetScaledCapsuleHalfHeight());
 }
 
 // Reapply the named support modifier from base speed. The charge path uses its own speed.
@@ -171,6 +235,10 @@ void AGirlSaviorEnemyCharacter::HandleDeath(const FGirlSaviorDamageResult& Resul
 void AGirlSaviorEnemyCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     DamageReceiver->OnDied.RemoveAll(this);
+    if (bEncounterInitialized && !bRetired && Definition && Definition->Role == EGirlSaviorEnemyRole::Stonebreaker)
+    {
+        StopForEncounter();
+    }
     if (bEncounterInitialized && IsValid(Encounter))
     {
         Encounter->UnregisterEnemy(this);

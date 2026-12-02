@@ -144,7 +144,8 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
     const bool bValidMode = MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
         || MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
         || MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear
-        || MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt;
     if (!bValidMode || MissionId.IsNone() || MissionSpec.MissionId != MissionId
         || ExpeditionMap.IsNull() || ExpeditionMap != MissionSpec.DestinationMap || CampMap.IsNull()
         || CampMap.ToSoftObjectPath().GetLongPackageFName() == ExpeditionMap.ToSoftObjectPath().GetLongPackageFName()
@@ -157,6 +158,7 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         return false;
     }
     return MissionSpec.ValidateRescueObjectiveAwards(OutError)
+        && MissionSpec.ValidateHunt(OutError)
         && (!MissionSpec.CombatLootProfile || MissionSpec.CombatLootProfile->ValidateProfile(OutError));
 }
 
@@ -264,6 +266,14 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
         return false;
     }
     auto& SelectedExpedition = Selection.Mission;
+    const FGuid CampaignId = Profile->GetCampaignId();
+    const auto* Campaign = Profile->GetCampaignSave();
+    if (SelectedExpedition.Mode == EGirlSaviorExpeditionMode::Hunt
+        && (!Campaign || !Campaign->HasCommittedHeroineRescue(CampaignId, SelectedExpedition.Hunt.RequiredRescuedHeroineId)))
+    {
+        OutError = LOCTEXT("HuntRequiresRescue", "Для Охоты нужно подтверждённое спасение героини.");
+        return false;
+    }
     const bool bRewardOwned = SelectedExpedition.Mode == EGirlSaviorExpeditionMode::WeaponSearch
         && Profile->GetUnlockedWeaponIds().Contains(SelectedExpedition.RewardWeaponId);
     if (bRewardOwned && !SelectedExpedition.CanReplayForResources())
@@ -278,11 +288,17 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
     }
 
     Launch.RunId = FGuid::NewGuid();
-    LaunchCampaignId = Profile->GetCampaignId();
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    if (SelectedExpedition.Mode == EGirlSaviorExpeditionMode::Hunt && NextHuntRunIdForTest.IsValid())
+    {
+        Launch.RunId = NextHuntRunIdForTest;
+        NextHuntRunIdForTest.Invalidate();
+    }
+#endif
+    LaunchCampaignId = CampaignId;
     Launch.MissionId = SelectedExpedition.MissionId;
     Launch.bReplayForResources = bRewardOwned;
     TSet<FName> RescuedHeroineIds;
-    const auto* Campaign = Profile->GetCampaignSave();
     if (!Campaign || !Campaign->GetRescuedHeroineIds(LaunchCampaignId, RescuedHeroineIds))
     {
         OutError = LOCTEXT("SupportUnavailable", "Состав поддержки недоступен.");
@@ -334,6 +350,11 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
     Launch.CampMap = CampMap;
     Launch.ExpeditionMap = SelectedExpedition.DestinationMap;
     Launch.MissionSpec = MoveTemp(SelectedExpedition);
+    if (Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt && !Launch.ValidateMission(OutError))
+    {
+        ClearRun();
+        return false;
+    }
     Phase = EPhase::LaunchPending;
     OriginWorld = &World;
     UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Launch requested RunId=%s MissionId=%s AbilityIds=%s Map=%s"),
@@ -381,7 +402,8 @@ EGirlSaviorExpeditionClaim UGirlSaviorExpeditionSessionSubsystem::ClaimLaunch(UW
         && FGuid::ParseExact(UGameplayStatics::ParseOption(Options, RunOption), EGuidFormats::DigitsWithHyphens, IncomingId)
         && IncomingId.IsValid() && IncomingId == Launch.RunId;
     FText ValidationError;
-    if (!bTrustedDestination || !bMatchingToken || !Launch.ValidateMission(ValidationError) || !Launch.ValidateAbilities(ValidationError)
+    if (!bTrustedDestination || !bMatchingToken || !Launch.ValidateMission(ValidationError)
+        || !ValidateLaunchCampaignHuntAccess(ValidationError) || !Launch.ValidateAbilities(ValidationError)
         || !Launch.ValidateWeapons(ValidationError))
     {
         OutError = LOCTEXT("RejectedClaim", "Не удалось подтвердить данные вылазки.");
@@ -408,7 +430,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
 {
     if (Phase != EPhase::LaunchPending || ExpeditionWorld.Get() != &World || !OwnsWorld(World)
         || bTravelFailed || !RunId.IsValid() || Launch.RunId != RunId
-        || !Launch.ValidateMission(OutError) || !Launch.ValidateAbilities(OutError)
+        || !Launch.ValidateMission(OutError) || !ValidateLaunchCampaignHuntAccess(OutError) || !Launch.ValidateAbilities(OutError)
         || !Launch.ValidateWeapons(OutError))
     {
         if (OutError.IsEmpty())
@@ -426,6 +448,22 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
     UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Launch committed RunId=%s Map=%s"),
         *RunId.ToString(), *GirlSavior::ExpeditionTravel::MapPackage(World));
     return true;
+}
+
+bool UGirlSaviorExpeditionSessionSubsystem::ValidateLaunchCampaignHuntAccess(FText& OutError) const
+{
+    if (Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::Hunt)
+    {
+        return true;
+    }
+    const auto* Profile = GetWeaponProfile();
+    const auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+    if (Campaign && Campaign->HasCommittedHeroineRescue(LaunchCampaignId, Launch.MissionSpec.Hunt.RequiredRescuedHeroineId))
+    {
+        return true;
+    }
+    OutError = LOCTEXT("HuntCampaignUnavailable", "Подтверждённое спасение героини в этой кампании недоступно.");
+    return false;
 }
 
 bool UGirlSaviorExpeditionSessionSubsystem::IsExpeditionActive(const UWorld& World, FGuid RunId) const
@@ -503,12 +541,15 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
     using FResult = EGirlSaviorCampaignCommitResult;
     const bool bWeaponFind = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
         && !Launch.bReplayForResources;
+    const bool bHunt = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt;
     const auto ExpectedRunType = bWeaponFind ? EGirlSaviorExpeditionResultRunType::Weapon
         : (Launch.bReplayForResources ? EGirlSaviorExpeditionResultRunType::ResourceReplay
             : Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
-                ? EGirlSaviorExpeditionResultRunType::HeroineRescue : EGirlSaviorExpeditionResultRunType::CombatClear);
+                ? EGirlSaviorExpeditionResultRunType::HeroineRescue
+                : bHunt ? EGirlSaviorExpeditionResultRunType::Hunt : EGirlSaviorExpeditionResultRunType::CombatClear);
     if (!IsExpeditionActive(World, Request.RunId) || Request.MissionId != Launch.MissionId
         || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
+        || (bHunt && Request.Objective.ObjectiveId != Launch.MissionSpec.Hunt.TargetInstanceId)
         || (ExpectedRunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
             && Request.Objective.ObjectiveId != Launch.MissionSpec.RescuedHeroineId)
         || Request.RunType != ExpectedRunType || !IsValid(Launch.WeaponTable)

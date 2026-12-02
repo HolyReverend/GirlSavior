@@ -25,6 +25,8 @@ public:
     EGirlSaviorRescueAwardResult TryApplyVerifiedRescueAwards(const FGirlSaviorRescueObjectiveReceipt& Receipt,
         FGirlSaviorLootCommit& OutCommit);
     void PublishVerifiedRescueAwards(const FGirlSaviorLootCommit& Commit) const;
+    EGirlSaviorHuntAwardResult TryCommitHuntAwards(FGuid RunId, FName TargetInstanceId, FGirlSaviorHuntLootCommits& OutCommits);
+    void PublishHuntAwards(const FGirlSaviorHuntLootCommits& Commits) const;
     void ResetRun();
 
 #if !UE_BUILD_SHIPPING
@@ -47,7 +49,8 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-    void AdoptRun(const FGirlSaviorRunLootInit& Init, FGirlSaviorRunLootSnapshot Snapshot);
+    void AdoptRun(const FGirlSaviorRunLootInit& Init, FGirlSaviorRunLootSnapshot Snapshot,
+        TArray<FGirlSaviorMaterialAward> HuntAwardTotal);
     bool TryAddRunMaterialAwards(TConstArrayView<FGirlSaviorMaterialAward> Awards);
     void PublishLoot(FGirlSaviorLootCommit Commit) const;
 
@@ -73,4 +76,9 @@ private:
     TSet<FName> RescueGatedCacheIds;
     FName RescueObjectiveId;
     TArray<FGirlSaviorMaterialAward> RescueObjectiveAwards;
+    TSet<FName> HuntGatedCacheIds;
+    FName HuntTargetInstanceId;
+    TArray<FGirlSaviorMaterialAward> HuntEliteAwards;
+    TArray<FGirlSaviorMaterialAward> HuntObjectiveAwards;
+    TArray<FGirlSaviorMaterialAward> HuntAwardTotal;
 };

@@ -16,7 +16,8 @@ FCampaignHistoryWork HistoryWork;
 #endif
 constexpr uint32 CampaignMagic = 0x56415347; // GSAV
 constexpr int32 HeaderWithoutCrcBytes = CampaignHeaderBytes - sizeof(uint32);
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == 6,
+constexpr uint32 HuntSchemaVersion = 7;
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == HuntSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -176,7 +177,7 @@ bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<
             || (Report.NewlyUnlockedWeaponId == DeliveredWeaponId && Owned.Contains(DeliveredWeaponId)));
 }
 
-bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
+bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, uint32 SchemaVersion)
 {
     if (State.ResumeDestination != EGirlSaviorResumeDestination::Camp || !HasPositiveCounts(State.Warehouse))
     {
@@ -284,8 +285,9 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State)
         SettledRuns.Add(Receipt.RunId);
         if (Receipt.bHasFullReport)
         {
-            if (!HasValidFullReport(Receipt, Owned) || (!Receipt.Report.NewlyUnlockedWeaponId.IsNone()
-                && PreviouslyDeliveredWeapons.Contains(Receipt.Report.NewlyUnlockedWeaponId)))
+            if ((SchemaVersion < HuntSchemaVersion && Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::Hunt)
+                || !HasValidFullReport(Receipt, Owned) || (!Receipt.Report.NewlyUnlockedWeaponId.IsNone()
+                    && PreviouslyDeliveredWeapons.Contains(Receipt.Report.NewlyUnlockedWeaponId)))
             {
                 return false;
             }
@@ -464,6 +466,12 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
             return false;
         }
         break;
+    case EGirlSaviorExpeditionResultRunType::Hunt:
+        if (Objective.Kind != EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat || Objective.TargetCount != 1)
+        {
+            return false;
+        }
+        break;
     default:
         return false;
     }
@@ -503,7 +511,8 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
 
 bool EncodeCampaignBank(FBank& Bank)
 {
-    if (!Bank.CampaignId.IsValid() || Bank.Generation <= 0 || !HasValidCampaignValues(Bank.State)
+    if (!Bank.CampaignId.IsValid() || Bank.Generation <= 0
+        || !HasValidCampaignValues(Bank.State, UGirlSaviorCampaignSaveGame::CurrentSchemaVersion)
         || int64(Bank.State.ArchivedCreditIntentsV1.Num()) + Bank.State.ArchivedExpeditionIntentsV1.Num() >= IntentsPerPage)
     {
         return false;
@@ -582,7 +591,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
         return Bank;
     }
     if ((SchemaVersion < 6 && (!Save->Campaign.HistoryPageRoot.IsEmpty() || !Save->Campaign.ArchivedCreditIntentsV1.IsEmpty()))
-        || (SchemaVersion == 6 && int64(Save->Campaign.ArchivedCreditIntentsV1.Num()) + Save->Campaign.ArchivedExpeditionIntentsV1.Num() >= IntentsPerPage)
+        || (SchemaVersion >= 6 && int64(Save->Campaign.ArchivedCreditIntentsV1.Num()) + Save->Campaign.ArchivedExpeditionIntentsV1.Num() >= IntentsPerPage)
         || (SchemaVersion < 5 && !Save->Campaign.ArchivedExpeditionIntentsV1.IsEmpty()))
     {
         return Bank;
@@ -609,11 +618,12 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case 4:
     case 5:
     case 6:
+    case HuntSchemaVersion:
         break;
     default:
         return Bank;
     }
-    if (HasValidCampaignValues(Save->Campaign))
+    if (HasValidCampaignValues(Save->Campaign, SchemaVersion))
     {
         Bank.State = MoveTemp(Save->Campaign);
         Bank.Status = EBankStatus::Valid;

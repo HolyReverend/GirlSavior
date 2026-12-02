@@ -697,17 +697,21 @@ private:
     bool VerifyCards(const UGirlSaviorCampPreparationWidget& Modal, const UGirlSaviorWeaponProfileSubsystem& Profile)
     {
         const auto& Cards = Modal.GetExpeditionCardViews();
-        if (bTrial)
-        {
-            return Check(Cards.Num() == 4 && Cards[0].MissionId == SettlementTrialMission
-                && Cards[0].Status == EGirlSaviorExpeditionCardStatus::Available && Cards[0].RewardName.IsEmpty(),
-                TEXT("The trial is available through the real table with no weapon reward"));
-        }
-        if (!Check(Cards.Num() == 3 && Cards[0].MissionId == ShotgunMission && Cards[1].MissionId == RifleMission
-            && Cards[2].MissionId == FName(TEXT("Rescue.Liora")),
-            TEXT("Both weapon cards and the rescue appear in catalog order")))
+        const int32 FirstRegularCard = bTrial ? 1 : 0;
+        if (!Check(Cards.Num() == FirstRegularCard + 4
+            && Cards[FirstRegularCard].MissionId == ShotgunMission
+            && Cards[FirstRegularCard + 1].MissionId == RifleMission
+            && Cards[FirstRegularCard + 2].MissionId == FName(TEXT("Rescue.Liora"))
+            && Cards[FirstRegularCard + 3].MissionId == FName(TEXT("Hunt.Stonebreaker")),
+            TEXT("The regular Table cards retain their order, followed by the Hunt")))
         {
             return false;
+        }
+        if (bTrial)
+        {
+            return Check(Cards[0].MissionId == SettlementTrialMission
+                && Cards[0].Status == EGirlSaviorExpeditionCardStatus::Available && Cards[0].RewardName.IsEmpty(),
+                TEXT("The trial is available through the real table with no weapon reward"));
         }
         return Check(Cards[0].LocationIcon && Cards[1].LocationIcon && Cards[0].LocationIcon != Cards[1].LocationIcon
             && !Cards[0].DisplayName.IsEmpty() && !Cards[1].DisplayName.IsEmpty()

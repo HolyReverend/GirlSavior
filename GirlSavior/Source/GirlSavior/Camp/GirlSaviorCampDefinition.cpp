@@ -241,6 +241,16 @@ bool UGirlSaviorCampDefinition::ResolveExpedition(FName RequestedMissionId, FGir
             }
             ResolvedSpec.RescueHeroineDisplayName = Heroine->DisplayName;
         }
+        else if (Definition->Mode == EGirlSaviorExpeditionMode::Hunt)
+        {
+            const auto* Heroine = FindUniqueRosterHeroine(Definition->Hunt.RequiredRescuedHeroineId);
+            if (!Heroine || Heroine->DisplayName.IsEmptyOrWhitespace())
+            {
+                return Fail(*Definition, TEXT("Hunt.RequiredRescuedHeroineId"),
+                    LOCTEXT("UnknownHuntPrerequisite", "The Hunt prerequisite must resolve to one named heroine in the Camp roster."),
+                    OutError);
+            }
+        }
     }
 
     if (ResolvedSpec.DestinationMap.ToSoftObjectPath().GetLongPackageFName() == CampMap.ToSoftObjectPath().GetLongPackageFName())

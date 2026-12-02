@@ -96,6 +96,10 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition|Rescue")
     TObjectPtr<UGirlSaviorWaveProfile> ActiveRescueWaveProfile;
 
+    // Размещённая цель охоты. Её тег совпадает с постоянным ID цели в заказе вылазки.
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition|Hunt")
+    TObjectPtr<AGirlSaviorEnemyCharacter> MarkedHuntTarget;
+
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionInteractionPoint> EarlyExtraction;
 
@@ -105,8 +109,8 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionCampfire> Campfire;
 
-    // Каталог включает выдачу временного усиления за первый розжиг на этом маршруте.
-    UPROPERTY(EditInstanceOnly, Category="Route|Campfire")
+    // Каталог карточек для источников усиления на этом маршруте.
+    UPROPERTY(EditInstanceOnly, Category="Expedition|Upgrades")
     TObjectPtr<UGirlSaviorExpeditionUpgradeCatalog> UpgradeCatalog;
 
     FGirlSaviorCampfireIgnited OnCampfireIgnited;
@@ -129,6 +133,12 @@ public:
     AGirlSaviorCombatRoom* GetEntryRoom() const { return EntryRoom.Get(); }
     bool IsRequiredEnemy(const AGirlSaviorEnemyCharacter& Enemy) const;
     void NotifyRequiredEnemyKilled(const AGirlSaviorEnemyCharacter& Enemy);
+    bool IsMarkedHuntTarget(const AGirlSaviorEnemyCharacter& Enemy) const;
+    bool CanCompleteHuntTargetKill(const AGirlSaviorEnemyCharacter& Enemy) const;
+    void ApplyCommittedHuntTargetKill();
+    bool HasValidHuntActors() const;
+    FName GetHuntTargetInstanceId() const { return HuntTargetInstanceId; }
+    const FText& GetHuntTargetDisplayName() const { return HuntTargetDisplayName; }
 
     FGirlSaviorExpeditionInteractionView GetInteractionView(const AGirlSaviorCharacter& Hero) const;
     bool CanOpenLootBag(const AGirlSaviorCharacter& Hero) const;
@@ -193,6 +203,12 @@ private:
     TWeakObjectPtr<AGirlSaviorCombatRoom> EntryRoom;
     TWeakObjectPtr<AGirlSaviorCombatRoom> RescueRoom;
     TWeakObjectPtr<AGirlSaviorCombatDoor> RescueDoor;
+    TWeakObjectPtr<const AGirlSaviorEnemyCharacter> BoundHuntTarget;
+    TWeakObjectPtr<AGirlSaviorCombatRoom> HuntArena;
+    TWeakObjectPtr<AGirlSaviorCombatDoor> HuntGate;
+    FName HuntTargetInstanceId;
+    FText HuntTargetDisplayName;
+    bool bHuntObjectiveComplete = false;
     TArray<FProgressionGate> ProgressionGates;
     TMap<TWeakObjectPtr<const AGirlSaviorEnemyCharacter>, int32> GateIndexByRequiredEnemy;
     FName RewardWeaponId;

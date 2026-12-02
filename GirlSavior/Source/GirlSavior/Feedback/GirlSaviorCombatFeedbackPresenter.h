@@ -202,6 +202,7 @@ private:
         int64 AttackId = 0;
         EGirlSaviorEnemyRole EnemyRole = EGirlSaviorEnemyRole::Pursuer;
         EGirlSaviorEnemyAttackPhase Phase = EGirlSaviorEnemyAttackPhase::Approach;
+        EGirlSaviorEliteAttackKind EliteAttack = EGirlSaviorEliteAttackKind::None;
         bool bHero = false;
     };
 
@@ -249,7 +250,8 @@ private:
     void DrawCosmetics(double Now);
     void UpdateBodies(double Now, float DeltaSeconds);
     void UpdateWeapon(double Now);
-    void PlayCue(EGirlSaviorFeedbackCue Cue, USoundBase* Sound, const FVector& Position, bool bForeground = false);
+    UAudioComponent* PlayCue(EGirlSaviorFeedbackCue Cue, USoundBase* Sound, const FVector& Position, bool bForeground = false);
+    void StopEliteWindup(int64 AttackId);
     void AddStroke(const FVector& From, const FVector& To, const FLinearColor& Color,
         float Width, float Lifetime, const FVector& Drift = FVector::ZeroVector, AActor* Anchor = nullptr);
     void AddBurst(const FVector& Center, const FVector& Normal, const FLinearColor& Color,
@@ -305,6 +307,7 @@ private:
     TWeakObjectPtr<AGirlSaviorCombatHUD> ConfiguredHUD;
     TMap<TWeakObjectPtr<AActor>, FBodyPose> BodyPoses;
     TMap<int64, TWeakObjectPtr<AGirlSaviorCombatWarning>> Warnings;
+    TMap<int64, TWeakObjectPtr<UAudioComponent>> EliteWindups;
     TSet<TWeakObjectPtr<AGirlSaviorTestProjectile>> Projectiles;
     TArray<TWeakObjectPtr<UAudioComponent>> Sounds;
     TArray<FStroke> Strokes;

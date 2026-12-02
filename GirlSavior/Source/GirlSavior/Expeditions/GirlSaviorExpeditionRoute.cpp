@@ -53,6 +53,19 @@ bool ContainsZone(const AGirlSaviorCombatRoom& Room, const UBoxComponent& Zone)
     return true;
 }
 
+bool MatchesHuntArenaBounds(const AGirlSaviorEnemyCharacter& Target, const AGirlSaviorCombatRoom& Arena)
+{
+    const auto* Bounds = Target.GetStonebreakerArenaAtAuthoredHome();
+    if (!IsValid(Bounds) || !IsValid(Arena.Volume))
+    {
+        return false;
+    }
+    constexpr double BoundsToleranceCm = 1.0;
+    return Bounds->GetComponentLocation().Equals(Arena.Volume->GetComponentLocation(), BoundsToleranceCm)
+        && Bounds->GetComponentQuat().Equals(Arena.Volume->GetComponentQuat())
+        && Bounds->GetScaledBoxExtent().Equals(Arena.Volume->GetScaledBoxExtent(), BoundsToleranceCm);
+}
+
 // An inter-room connector lies beyond one side face of each room, inside both faces' width and height.
 FVector GetFacingRoomNormal(const UBoxComponent& Room, const FVector& Point)
 {
@@ -115,10 +128,14 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     const bool bInRescue = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
     const bool bInCombatClear = Spec.Mode == EGirlSaviorExpeditionMode::CombatClear;
     const bool bInWeaponSearch = Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
+    const bool bInHunt = Spec.Mode == EGirlSaviorExpeditionMode::Hunt;
     if (Encounter.IsValid() || InEncounter.GetWorld() != World || (InEncounter.bWavesEnabled && !bInRescue)
-        || (!bInCombatClear && !bInWeaponSearch && !bInRescue) || MissionId.IsNone() || Spec.MissionId != MissionId
+        || (!bInCombatClear && !bInWeaponSearch && !bInRescue && !bInHunt) || MissionId.IsNone() || Spec.MissionId != MissionId
         || (bInWeaponSearch && (Spec.RewardWeaponId.IsNone() || !RewardRow || RewardRow->DisplayName.IsEmptyOrWhitespace()))
-        || ((bInCombatClear || bInRescue) && (!Spec.RewardWeaponId.IsNone() || WeaponPickup || bInResourceReplay))
+        || (!bInWeaponSearch && (!Spec.RewardWeaponId.IsNone() || WeaponPickup || bInResourceReplay))
+        || (bInHunt && (!IsValid(MarkedHuntTarget) || MarkedHuntTarget->GetWorld() != World
+            || RescuePortal || ActiveRescueWaveProfile || Campfire || !IsValid(UpgradeCatalog)))
+        || (!bInHunt && MarkedHuntTarget)
         || (bInRescue && (Spec.RescuedHeroineId.IsNone() || !FMath::IsFinite(Spec.RescueChargeDurationSeconds)
             || Spec.RescueChargeDurationSeconds <= 0.f
             || !IsAuthoredPoint(RescuePortal, World, EGirlSaviorExpeditionInteractionKind::RescuePortal)
@@ -127,7 +144,8 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         OutError = LOCTEXT("RouteIdentity", "Маршрут не соответствует выбранной вылазке.");
         return false;
     }
-    if (!GirlSavior::ExpeditionValidation::ValidateRoomRules(Spec.Mode, Spec.Rooms, OutError))
+    if (!GirlSavior::ExpeditionValidation::ValidateRoomRules(Spec.Mode, Spec.Rooms, OutError)
+        || !Spec.ValidateHunt(OutError))
     {
         return false;
     }
@@ -167,8 +185,10 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     TMap<AGirlSaviorCombatRoom*, int32> GateIndexByRoom;
     TSet<AGirlSaviorCombatDoor*> LinkedDoors;
     int32 RescueRoomIndex = INDEX_NONE;
+    int32 HuntRoomIndex = INDEX_NONE;
     int32 FirstClearanceRoomIndex = INDEX_NONE;
     AGirlSaviorCombatDoor* BoundRescueDoor = nullptr;
+    AGirlSaviorCombatDoor* BoundHuntDoor = nullptr;
     for (int32 RoomIndex = 0; RoomIndex < OrderedRooms.Num(); ++RoomIndex)
     {
         AGirlSaviorCombatRoom* Room = OrderedRooms[RoomIndex];
@@ -206,7 +226,8 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
 
         const bool bRequiresClearance = Rule == EGirlSaviorExpeditionRoomRule::DefeatPlacedEnemies;
         const bool bRescueGate = Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine;
-        const bool bRequiresClosedDoor = bRequiresClearance || bRescueGate;
+        const bool bHuntGate = Rule == EGirlSaviorExpeditionRoomRule::DefeatMarkedElite;
+        const bool bRequiresClosedDoor = bRequiresClearance || bRescueGate || bHuntGate;
         if (bRequiresClosedDoor ? (!Door || Door->bStartsOpen || Door->IsOpen())
             : (Door && (!Door->bStartsOpen || !Door->IsOpen())))
         {
@@ -226,6 +247,19 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         {
             RescueRoomIndex = RoomIndex;
             BoundRescueDoor = Door;
+        }
+        if (bHuntGate)
+        {
+            if (!IsValid(Door->Bounds) || Door->Bounds->GetScaledBoxExtent().GetMin() <= 0.0
+                || !Door->Bounds->IsQueryCollisionEnabled()
+                || Door->Bounds->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block
+                || !Door->Crosses(Room->Volume->GetComponentLocation(), NextRoom->Volume->GetComponentLocation()))
+            {
+                OutError = LOCTEXT("HuntGateOffRoute", "Ворота охоты должны перекрывать проход из арены к финальному выходу.");
+                return false;
+            }
+            HuntRoomIndex = RoomIndex;
+            BoundHuntDoor = Door;
         }
     }
 
@@ -291,7 +325,36 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         }
         InteractionBoxes.Add(PortalBox);
     }
-    if (UpgradeCatalog && !Campfire)
+    if (bInHunt)
+    {
+        bool bEarlyExitBeforeArena = false;
+        bool bGateBlocksRetreat = GetWorldBox(*BoundHuntDoor->Bounds).Intersect(EarlyBox);
+        for (int32 Index = 0; Index < HuntRoomIndex; ++Index)
+        {
+            bEarlyExitBeforeArena |= ContainsZone(*OrderedRooms[Index], *EarlyExtraction->InteractionVolume);
+            bGateBlocksRetreat |= BoundHuntDoor->Crosses(OrderedRooms[Index]->Volume->GetComponentLocation(),
+                OrderedRooms[Index + 1]->Volume->GetComponentLocation());
+        }
+        if (bGateBlocksRetreat || !bEarlyExitBeforeArena || !ContainsZone(*RewardRoom, *FinalExtraction->InteractionVolume))
+        {
+            OutError = LOCTEXT("HuntExitPlacement", "Разместите досрочный выход до арены, а финальный — за воротами.");
+            return false;
+        }
+        for (const AGirlSaviorLootCache* Cache : LootCaches)
+        {
+            if (IsValid(Cache) && Cache->bRequiresObjective != (Cache->RequiredRoomId == RewardRoom->RoomId))
+            {
+                OutError = LOCTEXT("HuntCachePlacement", "Сундук в последней комнате должен открываться после завершения охоты.");
+                return false;
+            }
+        }
+    }
+    if (bInHunt && (!IsValid(UpgradeCatalog) || Campfire))
+    {
+        OutError = LOCTEXT("InvalidHuntUpgradeSource", "Для охоты назначьте каталог усилений и оставьте только элитную цель источником выбора.");
+        return false;
+    }
+    if (!bInHunt && UpgradeCatalog && !Campfire)
     {
         OutError = LOCTEXT("MissingUpgradeCampfire", "Для каталога усилений нужен костёр на маршруте.");
         return false;
@@ -363,6 +426,19 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             return false;
         }
         const auto EnemyRole = Enemy->Definition->Role;
+        if (bInHunt)
+        {
+            const bool bAssignedTarget = Enemy == MarkedHuntTarget;
+            if ((bAssignedTarget != Enemy->ActorHasTag(Spec.Hunt.TargetInstanceId))
+                || (bAssignedTarget && (EnemyRole != Spec.Hunt.TargetRole
+                    || EnemyRoom != OrderedRooms[HuntRoomIndex] || !Enemy->Definition->IsValidForSpawn()
+                    || !MatchesHuntArenaBounds(*Enemy, *EnemyRoom)))
+                || (!bAssignedTarget && EnemyRole == EGirlSaviorEnemyRole::Stonebreaker))
+            {
+                OutError = LOCTEXT("HuntTargetMismatch", "Отмеченная цель охоты и границы арены должны совпадать с заказом.");
+                return false;
+            }
+        }
         if (InEncounter.bWavesEnabled)
         {
             const auto& Settings = *InEncounter.WaveSettings;
@@ -389,6 +465,11 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     {
         bEnemyRolesMatch &= Spec.EnemyRoles.Contains(AuthoredRole);
     }
+    if (bInHunt && !AuthoredEnemies.Contains(MarkedHuntTarget.Get()))
+    {
+        OutError = LOCTEXT("MissingPlacedHuntTarget", "Добавьте отмеченную цель в список противников маршрута.");
+        return false;
+    }
     if (bEmptyCombatRoom || !bEnemyRolesMatch)
     {
         OutError = LOCTEXT("EnemyRosterMismatch", "Проверьте врагов в обязательных боях и список противников вылазки.");
@@ -409,6 +490,14 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     RewardWeaponName = bInWeaponSearch ? RewardRow->DisplayName : FText::GetEmpty();
     bResourceReplay = bInResourceReplay;
     bCombatClear = bInCombatClear;
+    if (bInHunt)
+    {
+        BoundHuntTarget = MarkedHuntTarget.Get();
+        HuntArena = OrderedRooms[HuntRoomIndex];
+        HuntGate = BoundHuntDoor;
+        HuntTargetInstanceId = Spec.Hunt.TargetInstanceId;
+        HuntTargetDisplayName = Spec.Hunt.TargetDisplayName;
+    }
     RescueHeroineId = bInRescue ? Spec.RescuedHeroineId : NAME_None;
     if (bInRescue)
     {
@@ -572,6 +661,10 @@ void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Ini
         {
             Init.RescueGatedCacheIds.Add(Cache->CacheId);
         }
+        else if (Cache->bRequiresObjective && !HuntTargetInstanceId.IsNone())
+        {
+            Init.HuntGatedCacheIds.Add(Cache->CacheId);
+        }
     }
 }
 
@@ -615,7 +708,31 @@ FName AGirlSaviorExpeditionRoute::GetPendingWeaponId() const
 
 bool AGirlSaviorExpeditionRoute::IsRequiredEnemy(const AGirlSaviorEnemyCharacter& Enemy) const
 {
-    return GateIndexByRequiredEnemy.Contains(&Enemy);
+    return GateIndexByRequiredEnemy.Contains(&Enemy) || (!bHuntObjectiveComplete && IsMarkedHuntTarget(Enemy));
+}
+
+bool AGirlSaviorExpeditionRoute::IsMarkedHuntTarget(const AGirlSaviorEnemyCharacter& Enemy) const
+{
+    return BoundHuntTarget.HasSameIndexAndSerialNumber(TWeakObjectPtr<const AGirlSaviorEnemyCharacter>(&Enemy));
+}
+
+bool AGirlSaviorExpeditionRoute::CanCompleteHuntTargetKill(const AGirlSaviorEnemyCharacter& Enemy) const
+{
+    return !bHuntObjectiveComplete && IsMarkedHuntTarget(Enemy) && HasValidHuntActors() && !HuntGate->IsOpen()
+        && Encounter.IsValid() && Encounter->GetRunState() == EGirlSaviorRunState::Active;
+}
+
+void AGirlSaviorExpeditionRoute::ApplyCommittedHuntTargetKill()
+{
+    check(HuntGate.IsValid() && !bHuntObjectiveComplete);
+    bHuntObjectiveComplete = true;
+    HuntGate->SetOpen(true);
+}
+
+bool AGirlSaviorExpeditionRoute::HasValidHuntActors() const
+{
+    return HuntTargetInstanceId.IsNone() || (HuntArena.IsValid() && HuntGate.IsValid()
+        && (bHuntObjectiveComplete || BoundHuntTarget.IsValid()) && IsValid(EarlyExtraction) && IsValid(FinalExtraction));
 }
 
 void AGirlSaviorExpeditionRoute::NotifyRequiredEnemyKilled(const AGirlSaviorEnemyCharacter& Enemy)
@@ -664,6 +781,10 @@ bool AGirlSaviorExpeditionRoute::AreProgressionGatesOpen() const
 
 bool AGirlSaviorExpeditionRoute::IsObjectiveComplete() const
 {
+    if (!HuntTargetInstanceId.IsNone())
+    {
+        return bHuntObjectiveComplete;
+    }
     if (!RescueHeroineId.IsNone())
     {
         return RescuePhase == EGirlSaviorRescuePhase::Evacuated;
@@ -754,7 +875,21 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
     }
 
     const bool bObjectiveComplete = IsObjectiveComplete();
-    if (!RescueHeroineId.IsNone())
+    if (!HuntTargetInstanceId.IsNone())
+    {
+        View.Objective = FText::Format(LOCTEXT("MarkedHuntObjective", "Цель охоты — {0}"), HuntTargetDisplayName);
+        if (bObjectiveComplete)
+        {
+            View.NextStep = LOCTEXT("HuntReturnAfterKill", "Цель повержена. Финальный выход открыт.");
+        }
+        else
+        {
+            View.NextStep = HuntArena.IsValid() && HuntArena->ContainsPoint(Hero.GetActorLocation())
+                ? LOCTEXT("DefeatHuntTarget", "Победите отмеченного врага.")
+                : LOCTEXT("FindHuntArena", "Найдите арену охоты.");
+        }
+    }
+    else if (!RescueHeroineId.IsNone())
     {
         if (bObjectiveComplete)
         {
@@ -850,7 +985,9 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
                     && Cache->IsPawnInReach(Hero);
             }))
         {
-            View.Status = !RescueHeroineId.IsNone()
+            View.Status = !HuntTargetInstanceId.IsNone()
+                ? LOCTEXT("HuntCacheLocked", "Сундук откроется после завершения охоты.")
+                : !RescueHeroineId.IsNone()
                 ? LOCTEXT("RescueCacheLocked", "Сундук закрыт. Сначала эвакуируйте героиню.")
                 : (bResourceReplay || bCombatClear)
                 ? LOCTEXT("ResourceCacheLocked", "Сундук закрыт. Сначала зачистите обязательные залы.")
@@ -858,7 +995,9 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         }
         else if (IsValid(FinalExtraction) && FinalExtraction->IsPawnInReach(Hero))
         {
-            View.Status = (bResourceReplay || bCombatClear)
+            View.Status = !HuntTargetInstanceId.IsNone()
+                ? LOCTEXT("HuntExitLocked", "Финальный выход откроется после завершения охоты.")
+                : (bResourceReplay || bCombatClear)
                 ? LOCTEXT("ResourceExitLocked", "Сначала зачистите обязательные залы")
                 : !RescueHeroineId.IsNone() ? LOCTEXT("RescueFirst", "Сначала эвакуируйте героиню")
                 : LOCTEXT("PickupFirst", "Сначала подберите оружие");

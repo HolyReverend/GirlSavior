@@ -2,7 +2,6 @@
 
 #include "Camp/GirlSaviorCampPreparation.h"
 #include "Camp/GirlSaviorCampDefinition.h"
-#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -473,6 +472,234 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
         Campaign->TryCommitLegacyExtractedWeapon(*Claim.WeaponTable, Profile->GetCampaignId(), Claim.RunId,
             Claim.MissionId, RifleId, Error), FCommit::AlreadyApplied);
     TestFalse(TEXT("A historical credit-only receipt cannot authorize a managed return"), Session->CanReturn(*RifleRoute));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorHuntSessionTest, "GirlSavior.Expeditions.Session.Hunt",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorHuntSessionTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionSessionTests;
+    using FCommit = EGirlSaviorCampaignCommitResult;
+    const auto* SavedCamp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+    if (!TestNotNull(TEXT("Saved Camp definition"), SavedCamp))
+    {
+        return false;
+    }
+
+    auto* CampDefinition = DuplicateObject(SavedCamp, GetTransientPackage());
+    auto* Catalog = NewObject<UGirlSaviorExpeditionCatalog>(CampDefinition);
+    CampDefinition->ExpeditionCatalog = Catalog;
+    auto* Hunt = NewObject<UGirlSaviorExpeditionDefinition>(Catalog);
+    Hunt->Mode = EGirlSaviorExpeditionMode::Hunt;
+    Hunt->MissionId = TEXT("Hunt.Stonebreaker");
+    Hunt->DisplayName = FText::FromString(TEXT("Stonebreaker Hunt"));
+    Hunt->Description = FText::FromString(TEXT("Defeat the marked Stonebreaker."));
+    Hunt->LocationIcon = NewObject<UTexture2D>(Hunt);
+    Hunt->DestinationMap = SavedCamp->ExpeditionMap;
+    Hunt->CombatLootProfile = LoadObject<UGirlSaviorCombatLootProfile>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_CombatLoot_Weapon.DA_CombatLoot_Weapon"));
+    Hunt->EnemyRoles = { EGirlSaviorEnemyRole::Pursuer, EGirlSaviorEnemyRole::Stonebreaker };
+    Hunt->Rooms = {
+        { TEXT("Hunt.Entry"), EGirlSaviorExpeditionRoomRule::PassThrough },
+        { TEXT("Hunt.Arena"), EGirlSaviorExpeditionRoomRule::DefeatMarkedElite },
+        { TEXT("Hunt.Exit"), EGirlSaviorExpeditionRoomRule::PassThrough }
+    };
+    const FName Liora(TEXT("Liora"));
+    const FName TargetId(TEXT("Hunt.Stonebreaker.Target"));
+    Hunt->Hunt.RequiredRescuedHeroineId = Liora;
+    Hunt->Hunt.TargetInstanceId = TargetId;
+    Hunt->Hunt.TargetRole = EGirlSaviorEnemyRole::Stonebreaker;
+    Hunt->Hunt.TargetDisplayName = FText::FromString(TEXT("Stonebreaker"));
+    Hunt->Hunt.EliteKillAwards = {{TEXT("HardenedCore"), 2}};
+    Hunt->Hunt.ObjectiveAwards = {{TEXT("HardenedCore"), 2}};
+    Catalog->Expeditions.Add(Hunt);
+
+    FText Error;
+    FGirlSaviorExpeditionSpec Spec;
+    if (!TestTrue(TEXT("A test catalog resolves an authored Hunt"), CampDefinition->ResolveExpedition(Hunt->MissionId, Spec, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    Hunt->Hunt.RequiredRescuedHeroineId = TEXT("UnknownHeroine");
+    TestFalse(TEXT("The prerequisite must resolve to the Camp roster"),
+        CampDefinition->ResolveExpedition(Hunt->MissionId, Spec, Error));
+    Hunt->Hunt.RequiredRescuedHeroineId = Liora;
+    auto InvalidSpec = Spec;
+    InvalidSpec.Rooms[0].Rule = EGirlSaviorExpeditionRoomRule::DefeatMarkedElite;
+    TestFalse(TEXT("A second target gate invalidates the Hunt"), InvalidSpec.ValidateHunt(Error));
+    InvalidSpec = Spec;
+    InvalidSpec.Hunt.TargetInstanceId = InvalidSpec.Rooms[1].RoomId;
+    TestFalse(TEXT("The target cannot reuse the room ID"), InvalidSpec.ValidateHunt(Error));
+    InvalidSpec = Spec;
+    InvalidSpec.Hunt.TargetInstanceId = TEXT("Hunt Stonebreaker");
+    TestFalse(TEXT("The target ID must be admissible as an elite reward source"), InvalidSpec.ValidateHunt(Error));
+    InvalidSpec = Spec;
+    InvalidSpec.Hunt.EliteKillAwards[0].MaterialId = TEXT("MissingMaterial");
+    TestFalse(TEXT("The target award needs a known material row"), InvalidSpec.ValidateHunt(Error));
+    InvalidSpec = Spec;
+    InvalidSpec.Mode = EGirlSaviorExpeditionMode::CombatClear;
+    TestFalse(TEXT("Hunt data is exclusive to Hunts"), InvalidSpec.ValidateHunt(Error));
+
+    auto* Instance = NewObject<UGameInstance>();
+    auto* Session = NewObject<UGirlSaviorExpeditionSessionSubsystem>(Instance);
+    auto* Profile = NewObject<UGirlSaviorWeaponProfileSubsystem>(Instance);
+    Profile->SetTestStorage(FGuid::NewGuid(), false, true);
+    Session->SetWeaponProfileForTest(Profile);
+    UWorld* Camp = MakeSessionWorld(*Instance, CampDefinition->CampMap);
+    UWorld* Route = MakeSessionWorld(*Instance, Hunt->DestinationMap);
+    ON_SCOPE_EXIT
+    {
+        for (UWorld* World : { Camp, Route })
+        {
+            if (World)
+            {
+                World->DestroyWorld(false);
+            }
+        }
+    };
+    FGirlSaviorCampPreparation Draft;
+    Draft.Begin(*CampDefinition);
+    if (!TestNotNull(TEXT("Camp world"), Camp) || !TestNotNull(TEXT("Hunt world"), Route)
+        || !TestTrue(TEXT("The locked Hunt can be selected for inspection"), Draft.SelectMission(Hunt->MissionId, *CampDefinition, Error)))
+    {
+        return false;
+    }
+
+    FString Options;
+    TSoftObjectPtr<UWorld> DispatchedMap;
+    const auto CaptureDispatch = [&Options, &DispatchedMap](
+        UWorld&, const TSoftObjectPtr<UWorld>& Map, const FString& TravelOptions)
+    {
+        Options = TEXT("?") + TravelOptions;
+        DispatchedMap = Map;
+        return true;
+    };
+    Session->SetNextDispatchForTest(CaptureDispatch);
+    TestFalse(TEXT("A fresh campaign cannot launch Hunt"),
+        Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
+    auto* Campaign = Profile->GetCampaignSave();
+    const FGuid CampaignId = Profile->GetCampaignId();
+    if (!TestNotNull(TEXT("Campaign save"), Campaign)
+        || !TestTrue(TEXT("Use isolated support override"), Campaign->SetRescuedHeroineIdsForTests(CampaignId, {Liora})))
+    {
+        return false;
+    }
+    TestFalse(TEXT("Support-only availability cannot launch Hunt"),
+        Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
+    TestTrue(TEXT("Locked Hunts never dispatch"), DispatchedMap.IsNull());
+
+    FGirlSaviorRescueObjectiveReceipt Rescue;
+    Rescue.RunId = FGuid::NewGuid();
+    Rescue.MissionId = TEXT("Rescue.Liora");
+    Rescue.HeroineId = Liora;
+    Rescue.Awards = {{TEXT("HardenedCore"), 1}};
+    FGirlSaviorRescueObjectiveReceipt VerifiedRescue;
+    Profile->SetTestReadbackUnavailable(true);
+    TestEqual(TEXT("An unverified rescue stays uncertain"), Campaign->TryCommitRescueObjective(
+        *CampDefinition->WeaponTable, CampaignId, Rescue, VerifiedRescue, Error), FCommit::Uncertain);
+    TestFalse(TEXT("An uncertain rescue is not published"), Campaign->HasCommittedHeroineRescue(CampaignId, Liora));
+    TestFalse(TEXT("An unverified rescue cannot launch Hunt"),
+        Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
+    Profile->SetTestReadbackUnavailable(false);
+    if (!TestEqual(TEXT("Verify the committed rescue"), Campaign->TryCommitRescueObjective(
+        *CampDefinition->WeaponTable, CampaignId, Rescue, VerifiedRescue, Error), FCommit::Applied))
+    {
+        return false;
+    }
+    TestTrue(TEXT("A rescue receipt grants access before any ending"), Campaign->HasCommittedHeroineRescue(CampaignId, Liora));
+    TestFalse(TEXT("The same receipt gives no access under a foreign campaign identity"),
+        Campaign->HasCommittedHeroineRescue(FGuid::NewGuid(), Liora));
+    TestFalse(TEXT("The same receipt does not verify a different heroine"),
+        Campaign->HasCommittedHeroineRescue(CampaignId, TEXT("Ida")));
+
+    if (!TestTrue(TEXT("A verified rescue admits the Hunt"),
+        Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error)))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Launch dispatches the authored map"), DispatchedMap == Hunt->DestinationMap);
+    Hunt->Hunt.TargetInstanceId = TEXT("Changed.After.Dispatch");
+    FGirlSaviorExpeditionLaunch Claim;
+    if (!TestEqual(TEXT("Authored destination claims the Hunt"), Session->ClaimLaunch(*Route, Options, Claim, Error),
+        EGirlSaviorExpeditionClaim::Claimed)
+        || !TestTrue(TEXT("Claim retains the requested target and prerequisite"),
+            Claim.MissionSpec.Hunt.TargetInstanceId == TargetId && Claim.MissionSpec.Hunt.RequiredRescuedHeroineId == Liora)
+        || !TestTrue(TEXT("Commit Hunt setup"), Session->CommitLaunch(*Route, Claim.RunId, Error)))
+    {
+        return false;
+    }
+    Hunt->Hunt.TargetInstanceId = TargetId;
+
+    FGirlSaviorExpeditionSettlementRequest Request;
+    Request.RunId = Claim.RunId;
+    Request.MissionId = Claim.MissionId;
+    Request.MissionName = Claim.MissionSpec.DisplayName;
+    Request.RunType = EGirlSaviorExpeditionResultRunType::Hunt;
+    Request.Ending = EGirlSaviorExpeditionEnding::EarlyExit;
+    Request.Objective = {TargetId, EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat, false, 0, 1};
+    auto InvalidRequest = Request;
+    InvalidRequest.Objective.ObjectiveId = TEXT("ClearRequiredEnemies");
+    TestEqual(TEXT("A different objective cannot settle a Hunt"),
+        Session->TryCommitExpeditionResult(*Route, InvalidRequest, Error), FCommit::Rejected);
+    InvalidRequest = Request;
+    InvalidRequest.Ending = EGirlSaviorExpeditionEnding::FinalExit;
+    TestEqual(TEXT("An incomplete Hunt cannot use the final exit"),
+        Session->TryCommitExpeditionResult(*Route, InvalidRequest, Error), FCommit::Rejected);
+    if (!TestEqual(TEXT("Early exit settles the incomplete target"),
+        Session->TryCommitExpeditionResult(*Route, Request, Error), FCommit::Applied))
+    {
+        return false;
+    }
+    Session->SetNextDispatchForTest(CaptureDispatch);
+    if (!TestTrue(TEXT("Return to Camp"), Session->RequestReturn(*Route, Error)))
+    {
+        return false;
+    }
+    Session->NotifyCampReady(*Camp);
+    if (!TestEqual(TEXT("Acknowledge the Hunt report"), Campaign->TryAcknowledgeExpeditionResult(
+        *Claim.WeaponTable, CampaignId, Claim.RunId, Error), FCommit::Applied))
+    {
+        return false;
+    }
+    const FGuid OriginalRunId = Claim.RunId;
+    Session->SetNextDispatchForTest(CaptureDispatch);
+    TestTrue(TEXT("A prior Hunt receipt does not consume access"),
+        Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
+    if (!TestTrue(TEXT("A repeat Hunt has its own run and the same target"),
+        Session->ClaimLaunch(*Route, Options, Claim, Error) == EGirlSaviorExpeditionClaim::Claimed
+        && Claim.RunId != OriginalRunId && Claim.MissionSpec.Hunt.TargetInstanceId == TargetId)
+        || !TestTrue(TEXT("The repeated Hunt activates"), Session->CommitLaunch(*Route, Claim.RunId, Error)))
+    {
+        return false;
+    }
+
+    Request.RunId = Claim.RunId;
+    Request.Ending = EGirlSaviorExpeditionEnding::FinalExit;
+    Request.Objective.bCompleted = true;
+    Request.Objective.CurrentCount = 1;
+    const FName CoreId(TEXT("HardenedCore"));
+    Request.BagRows.Add({CoreId, 4, {}, FText::FromString(TEXT("Hardened Core"))});
+    Profile->SetTestWriteFailure(true);
+    TestEqual(TEXT("A failed write leaves a completed Hunt available to retry"),
+        Session->TryCommitExpeditionResult(*Route, Request, Error), FCommit::FailedUnchanged);
+    TestNull(TEXT("A failed write publishes no receipt"), Session->GetVerifiedExpeditionReceipt(*Route, Claim.RunId));
+    Profile->SetTestWriteFailure(false);
+    TestEqual(TEXT("A completed Hunt settles at the final exit on retry"),
+        Session->TryCommitExpeditionResult(*Route, Request, Error), FCommit::Applied);
+    TestEqual(TEXT("An exact Hunt settlement retry cannot credit twice"),
+        Session->TryCommitExpeditionResult(*Route, Request, Error), FCommit::AlreadyApplied);
+    if (const auto* Receipt = Session->GetVerifiedExpeditionReceipt(*Route, Claim.RunId))
+    {
+        TestEqual(TEXT("One receipt credits all four carried cores"), Receipt->ResourceCredits.FindRef(CoreId), 4);
+    }
+    else
+    {
+        AddError(TEXT("The successful Hunt settlement must have a verified receipt."));
+    }
     return true;
 }
 

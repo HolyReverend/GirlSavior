@@ -4,6 +4,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Misc/PackageName.h"
 #include "Support/GirlSaviorSupportValidation.h"
@@ -35,20 +36,33 @@ bool GirlSavior::ExpeditionValidation::ValidateRoomRules(EGirlSaviorExpeditionMo
     }
 
     int32 EvacuationSteps = 0;
+    int32 MarkedEliteSteps = 0;
     bool bHasMandatoryCombat = false;
     for (int32 Index = 0; Index < Rooms.Num(); ++Index)
     {
         const auto Rule = Rooms[Index].Rule;
-        if (Rule > EGirlSaviorExpeditionRoomRule::EvacuateHeroine
+        if (Rule > EGirlSaviorExpeditionRoomRule::DefeatMarkedElite
             || (Rule == EGirlSaviorExpeditionRoomRule::RewardRoom && Index != Rooms.Num() - 1)
-            || (Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine && Index == 0))
+            || (Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine && Index == 0)
+            || (Rule == EGirlSaviorExpeditionRoomRule::DefeatMarkedElite
+                && (Mode != EGirlSaviorExpeditionMode::Hunt || Index == 0)))
         {
             OutError = FText::Format(LOCTEXT("InvalidRoomRule", "Invalid room rule for {0}."),
                 FText::FromName(Rooms[Index].RoomId));
             return false;
         }
         EvacuationSteps += Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine;
+        MarkedEliteSteps += Rule == EGirlSaviorExpeditionRoomRule::DefeatMarkedElite;
         bHasMandatoryCombat |= Rule == EGirlSaviorExpeditionRoomRule::DefeatPlacedEnemies;
+    }
+    if (Mode == EGirlSaviorExpeditionMode::Hunt)
+    {
+        if (EvacuationSteps == 0 && MarkedEliteSteps == 1)
+        {
+            return true;
+        }
+        OutError = LOCTEXT("MissingHuntGateRule", "A Hunt requires one marked elite gate between entry and exit.");
+        return false;
     }
     if (Mode == EGirlSaviorExpeditionMode::HeroineRescue ? EvacuationSteps != 1 : EvacuationSteps != 0 || !bHasMandatoryCombat)
     {
@@ -105,7 +119,7 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     TSet<EGirlSaviorEnemyRole> ListedRoles;
     for (const EGirlSaviorEnemyRole Role : EnemyRoles)
     {
-        if (Role > EGirlSaviorEnemyRole::Charger || ListedRoles.Contains(Role))
+        if (Role > EGirlSaviorEnemyRole::Stonebreaker || ListedRoles.Contains(Role))
         {
             return Reject(TEXT("EnemyRoles"), LOCTEXT("InvalidRoles", "List each supported enemy role at most once."));
         }
@@ -121,7 +135,8 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
         return false;
     }
     const bool bWeaponSearch = Mode == EGirlSaviorExpeditionMode::WeaponSearch;
-    if (!bWeaponSearch && Mode != EGirlSaviorExpeditionMode::CombatClear && Mode != EGirlSaviorExpeditionMode::HeroineRescue)
+    if (!bWeaponSearch && Mode != EGirlSaviorExpeditionMode::CombatClear && Mode != EGirlSaviorExpeditionMode::HeroineRescue
+        && Mode != EGirlSaviorExpeditionMode::Hunt)
     {
         return Reject(TEXT("Mode"), LOCTEXT("InvalidMode", "Choose a supported authored mission mode."));
     }
@@ -161,10 +176,15 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     {
         return false;
     }
+    const FGirlSaviorExpeditionSpec Spec = MakeSpec();
     FText AwardsError;
-    if (!MakeSpec().ValidateRescueObjectiveAwards(AwardsError))
+    if (!Spec.ValidateRescueObjectiveAwards(AwardsError))
     {
         return Reject(TEXT("RescueObjectiveAwards"), AwardsError);
+    }
+    if (!Spec.ValidateHunt(AwardsError))
+    {
+        return Reject(TEXT("Hunt"), AwardsError);
     }
     OutError = FText::GetEmpty();
     return true;
@@ -190,7 +210,77 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
         return A.MaterialId.LexicalLess(B.MaterialId);
     });
     Spec.CombatLootProfile = CombatLootProfile;
+    Spec.Hunt = Hunt;
+    const auto SortByMaterialId = [](const FGirlSaviorMaterialAward& A, const FGirlSaviorMaterialAward& B)
+    {
+        return A.MaterialId.LexicalLess(B.MaterialId);
+    };
+    Spec.Hunt.EliteKillAwards.Sort(SortByMaterialId);
+    Spec.Hunt.ObjectiveAwards.Sort(SortByMaterialId);
     return Spec;
+}
+
+bool FGirlSaviorExpeditionSpec::ValidateHunt(FText& OutError) const
+{
+    if (Mode != EGirlSaviorExpeditionMode::Hunt)
+    {
+        if (Hunt.RequiredRescuedHeroineId.IsNone() && Hunt.TargetInstanceId.IsNone()
+            && Hunt.TargetRole == EGirlSaviorEnemyRole::Pursuer && Hunt.TargetDisplayName.IsEmpty()
+            && Hunt.EliteKillAwards.IsEmpty() && Hunt.ObjectiveAwards.IsEmpty())
+        {
+            return true;
+        }
+        OutError = LOCTEXT("UnexpectedHunt", "Hunt settings are available only in Hunt mode.");
+        return false;
+    }
+    if (!GirlSavior::ExpeditionValidation::ValidateRoomRules(Mode, Rooms, OutError))
+    {
+        return false;
+    }
+    if (!GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Hunt.TargetInstanceId))
+    {
+        OutError = LOCTEXT("InvalidHuntRewardSourceId", "The Hunt target key needs ASCII letters, digits, periods, underscores or hyphens.");
+        return false;
+    }
+    TSet<FName> StableIds{MissionId, Hunt.RequiredRescuedHeroineId, Hunt.TargetInstanceId};
+    if (StableIds.Contains(NAME_None) || StableIds.Num() != 3 || !RewardWeaponId.IsNone()
+        || !RescuedHeroineId.IsNone() || Hunt.TargetDisplayName.IsEmptyOrWhitespace()
+        || Hunt.TargetRole != EGirlSaviorEnemyRole::Stonebreaker || !EnemyRoles.Contains(Hunt.TargetRole))
+    {
+        OutError = LOCTEXT("InvalidHuntTarget", "A Hunt needs a distinct mission, prerequisite heroine and named Stonebreaker target.");
+        return false;
+    }
+    for (const FGirlSaviorExpeditionRoomStep& Room : Rooms)
+    {
+        if (Room.RoomId.IsNone() || StableIds.Contains(Room.RoomId))
+        {
+            OutError = LOCTEXT("InvalidHuntRoomIds", "A Hunt needs distinct room IDs that differ from its mission, heroine and target IDs.");
+            return false;
+        }
+        StableIds.Add(Room.RoomId);
+    }
+    const UDataTable* Materials = IsValid(CombatLootProfile) ? CombatLootProfile->MaterialTable.Get() : nullptr;
+    if (!IsValid(Materials) || Materials->GetRowStruct() != FGirlSaviorMaterialRow::StaticStruct()
+        || !GirlSavior::Rescue::AreCanonicalAwards(Hunt.EliteKillAwards)
+        || !GirlSavior::Rescue::AreCanonicalAwards(Hunt.ObjectiveAwards))
+    {
+        OutError = LOCTEXT("InvalidHuntAwards", "A Hunt needs a combat loot profile and separate, nonempty material awards with positive counts.");
+        return false;
+    }
+    for (const TArray<FGirlSaviorMaterialAward>* Awards : {&Hunt.EliteKillAwards, &Hunt.ObjectiveAwards})
+    {
+        for (const FGirlSaviorMaterialAward& Award : *Awards)
+        {
+            if (!Materials->FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("Hunt award"), false))
+            {
+                OutError = FText::Format(LOCTEXT("UnknownHuntAward", "Hunt award material {0} is missing from the catalog."),
+                    FText::FromName(Award.MaterialId));
+                return false;
+            }
+        }
+    }
+    OutError = FText::GetEmpty();
+    return true;
 }
 
 bool FGirlSaviorExpeditionSpec::ValidateRescueObjectiveAwards(FText& OutError) const

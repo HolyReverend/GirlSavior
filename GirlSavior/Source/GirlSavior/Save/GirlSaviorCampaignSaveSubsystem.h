@@ -81,6 +81,7 @@ public:
     EGirlSaviorCampaignCommitResult TryCommitHeroineRescues(const UDataTable& WeaponTable, FGuid CampaignId,
         TConstArrayView<FName> HeroineIds, FText& OutError);
     bool GetRescuedHeroineIds(FGuid ExpectedCampaignId, TSet<FName>& OutHeroineIds) const;
+    bool HasCommittedHeroineRescue(FGuid ExpectedCampaignId, FName HeroineId) const;
     int64 GetGeneration() const;
     bool HasUncertainWrite() const;
     // Recheck disk after losing the local caller. This operation never dispatches a new write.
@@ -107,6 +108,9 @@ public:
     bool SetRescuedHeroineIdsForTests(FGuid ExpectedCampaignId, TSet<FName> HeroineIds);
     void SetStorageForTests(TUniquePtr<IGirlSaviorCampaignSlotStorage> InStorage, const FGuid& Namespace,
         bool bPlaytest = false);
+#endif
+#if WITH_DEV_AUTOMATION_TESTS || UE_BUILD_DEVELOPMENT
+    bool SetBankWriteFailureForTests(FGuid ExpectedCampaignId, bool bFail);
 #endif
 
 private:

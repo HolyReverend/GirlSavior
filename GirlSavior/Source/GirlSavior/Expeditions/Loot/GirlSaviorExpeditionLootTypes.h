@@ -69,6 +69,12 @@ struct GIRLSAVIOR_API FGirlSaviorRunLootSnapshot
 
     UPROPERTY()
     FName AppliedRescueObjectiveId;
+
+    UPROPERTY()
+    FName AppliedHuntEliteId;
+
+    UPROPERTY()
+    FName AppliedHuntObjectiveId;
 };
 
 struct FGirlSaviorRunLootInit
@@ -84,9 +90,20 @@ struct FGirlSaviorRunLootInit
     TSet<FName> RescueGatedCacheIds;
     FName RescueObjectiveId;
     TArray<FGirlSaviorMaterialAward> RescueObjectiveAwards;
+    TSet<FName> HuntGatedCacheIds;
+    FName HuntTargetInstanceId;
+    TArray<FGirlSaviorMaterialAward> HuntEliteAwards;
+    TArray<FGirlSaviorMaterialAward> HuntObjectiveAwards;
 };
 
 enum class EGirlSaviorRescueAwardResult : uint8
+{
+    Applied,
+    AlreadyApplied,
+    Rejected
+};
+
+enum class EGirlSaviorHuntAwardResult : uint8
 {
     Applied,
     AlreadyApplied,
@@ -108,4 +125,10 @@ struct FGirlSaviorLootCommit
     TArray<FGirlSaviorMaterialAward> MaterialAwards;
     TArray<FGirlSaviorRunFind> IndividualFinds;
     double GameTimeSeconds = 0.0;
+};
+
+struct FGirlSaviorHuntLootCommits
+{
+    FGirlSaviorLootCommit Elite;
+    FGirlSaviorLootCommit Objective;
 };

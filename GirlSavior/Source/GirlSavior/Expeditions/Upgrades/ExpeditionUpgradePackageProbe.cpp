@@ -125,7 +125,7 @@ class FExpeditionUpgradePackageProbe
 {
 public:
     explicit FExpeditionUpgradePackageProbe(const FString& InCase)
-        : Case(InCase), MissionId(InCase == TEXT("Supply") ? FName(TEXT("WeaponSearch.Shotgun"))
+        : Case(InCase), MissionId((InCase == TEXT("Supply") || InCase == TEXT("SupplyNoSupport")) ? FName(TEXT("WeaponSearch.Shotgun"))
               : InCase == TEXT("Guard") ? FName(TEXT("WeaponSearch.AssaultRifle")) : FName(TEXT("Rescue.Liora")))
     {
     }
@@ -176,7 +176,8 @@ public:
 
 private:
     bool Fail(const FString& Result) const { return FinishUpgradePackageProbe(Case, false, Result); }
-    bool IsSupply() const { return Case == TEXT("Supply"); }
+    bool IsSupply() const { return Case == TEXT("Supply") || Case == TEXT("SupplyNoSupport"); }
+    bool UsesLiora() const { return Case == TEXT("Supply"); }
     bool IsGuard() const { return Case == TEXT("Guard"); }
 
     void LogStep(const FString& Detail) const
@@ -239,7 +240,7 @@ private:
         {
             return true;
         }
-        if (IsSupply() && !Camp.GetRescuedHeroineIds().Contains(UpgradeProbeLioraId))
+        if (UsesLiora() && !Camp.GetRescuedHeroineIds().Contains(UpgradeProbeLioraId))
         {
             Camp.ConsoleCommand(TEXT("sv_giveallheroines"), false);
             if (!Camp.GetRescuedHeroineIds().Contains(UpgradeProbeLioraId))
@@ -260,7 +261,7 @@ private:
             return Fail(TEXT("TABLE_PREPARATION_MISSING"));
         }
         Camp.AssignSupportSlot(0, NAME_None);
-        const FName SecondSlot = IsSupply() && !bRelaunch ? FName(TEXT("StaticTrace")) : NAME_None;
+        const FName SecondSlot = UsesLiora() && !bRelaunch ? FName(TEXT("StaticTrace")) : NAME_None;
         Camp.AssignSupportSlot(1, SecondSlot);
         const auto Slots = Camp.GetDraft().GetAbilityIds();
         if (SecondSlot.IsNone() ? !Slots.IsEmpty() : Slots.Num() != 2 || !Slots[0].IsNone() || Slots[1] != SecondSlot)
@@ -382,7 +383,7 @@ private:
                 {
                     return Fail(TEXT("INSPECTOR_NO_SLATE_U"));
                 }
-                Step = IsSupply() ? EUpgradePackageStep::Combat : EUpgradePackageStep::EarlyExit;
+                Step = UsesLiora() ? EUpgradePackageStep::Combat : EUpgradePackageStep::EarlyExit;
             }
             return true;
 
@@ -512,7 +513,7 @@ private:
         BeforePreview = Encounter.CaptureExpeditionUpgradeBuild();
         const auto& SecondSlot = BeforePreview.ConfirmedSupportSlots[1];
         if (!BeforePreview.ConfirmedSupportSlots[0].HeroineId.IsNone()
-            || (IsSupply() ? SecondSlot.HeroineId != UpgradeProbeLioraId
+            || (UsesLiora() ? SecondSlot.HeroineId != UpgradeProbeLioraId
                 || SecondSlot.ActiveAbilityEffectKey != UpgradeProbeLightningId || SecondSlot.ResolvedDamage <= 0.0
                 : !SecondSlot.HeroineId.IsNone()))
         {
@@ -532,11 +533,15 @@ private:
         }
         LogStep(FString::Printf(TEXT("OFFER ward=active saved_widget=%s cards=%s run=%s"),
             *Widget->GetClass()->GetName(), *FString::Join(CardNames, TEXT(",")), *FirstRunId.ToString()));
-        if (IsSupply() && !Offer->CardIds.Contains(UpgradeProbeStrongDischargeId))
+        if (UsesLiora() && !Offer->CardIds.Contains(UpgradeProbeStrongDischargeId))
         {
             return Fail(TEXT("NO_STRONG_OFFER retryable_normal_draw"));
         }
-        SelectedCard = IsSupply() ? UpgradeProbeStrongDischargeId : Offer->CardIds[0];
+        if (!UsesLiora() && Offer->CardIds.Contains(UpgradeProbeStrongDischargeId))
+        {
+            return Fail(TEXT("STRONG_OFFER_WITHOUT_LIORA"));
+        }
+        SelectedCard = UsesLiora() ? UpgradeProbeStrongDischargeId : Offer->CardIds[0];
         GameSecondsAtPause = World.GetTimeSeconds();
         HearthSecondsAtPause = Hearth->GetRemainingBurnSeconds();
         RealSecondsAtPause = FPlatformTime::Seconds();
@@ -753,7 +758,7 @@ const FDelegateHandle StartUpgradePackageProbe = FCoreDelegates::OnFEngineLoopIn
     }
     FString Profile;
     FGuid ProfileId;
-    if ((Case != TEXT("Rescue") && Case != TEXT("Supply") && Case != TEXT("Guard"))
+    if ((Case != TEXT("Rescue") && Case != TEXT("Supply") && Case != TEXT("SupplyNoSupport") && Case != TEXT("Guard"))
         || !FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorWeaponTestProfile="), Profile)
         || !FGuid::ParseExact(Profile, EGuidFormats::Digits, ProfileId) || !ProfileId.IsValid()
         || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWeaponPlaytest")))

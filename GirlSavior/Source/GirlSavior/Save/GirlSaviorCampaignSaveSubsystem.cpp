@@ -278,6 +278,9 @@ struct FGirlSaviorCampaignStorageState
     }
     TOptional<FRecoveryCandidate> Recovery;
     TOptional<FPendingCampaignWrite> Pending;
+#if WITH_DEV_AUTOMATION_TESTS || UE_BUILD_DEVELOPMENT
+    bool bFailBankWriteForTest = false;
+#endif
 #if !UE_BUILD_SHIPPING
     bool bResetOnSessionEnd = false;
 #endif
@@ -494,7 +497,12 @@ struct FGirlSaviorCampaignStorageState
             return FCommitResult::FailedUnchanged;
         }
         // Even a failed backend write may have installed the full record. The bytes decide the outcome.
-        Storage->Write(GetSlotName(false, Pending->TargetIndex), Pending->Candidate.Bytes);
+#if WITH_DEV_AUTOMATION_TESTS || UE_BUILD_DEVELOPMENT
+        if (!bFailBankWriteForTest)
+#endif
+        {
+            Storage->Write(GetSlotName(false, Pending->TargetIndex), Pending->Candidate.Bytes);
+        }
         const FCommitResult Result = ReconcilePendingWrite();
         OutError = Result == FCommitResult::Applied ? FText::GetEmpty() : DescribeCommitFailure(Result);
         return Result;
@@ -681,6 +689,16 @@ FLoadStatus FGirlSaviorCampaignStorageState::Load(const UDataTable& Table, FText
 void FGirlSaviorCampaignStorageStateDeleter::operator()(FGirlSaviorCampaignStorageState* State) const
 {
     delete State;
+}
+
+bool UGirlSaviorCampaignSaveSubsystem::HasCommittedHeroineRescue(FGuid ExpectedCampaignId, FName HeroineId) const
+{
+    const auto* Committed = GetCommittedCampaignState();
+    return Committed && ExpectedCampaignId.IsValid() && ExpectedCampaignId == GetCampaignId()
+        && !HeroineId.IsNone() && Committed->RescueObjectiveReceipts.ContainsByPredicate([HeroineId](const auto& Receipt)
+        {
+            return Receipt.HeroineId == HeroineId;
+        });
 }
 
 bool UGirlSaviorCampaignSaveSubsystem::GetRescuedHeroineIds(
@@ -1352,7 +1370,21 @@ bool UGirlSaviorCampaignSaveSubsystem::SetRescuedHeroineIdsForTests(
     SupportFixtureHeroineIds = MoveTemp(HeroineIds);
     return true;
 }
+#endif
 
+#if WITH_DEV_AUTOMATION_TESTS || UE_BUILD_DEVELOPMENT
+bool UGirlSaviorCampaignSaveSubsystem::SetBankWriteFailureForTests(FGuid ExpectedCampaignId, bool bFail)
+{
+    if (!ExpectedCampaignId.IsValid() || ExpectedCampaignId != GetCampaignId() || !StorageState->bIsolatedNamespace)
+    {
+        return false;
+    }
+    StorageState->bFailBankWriteForTest = bFail;
+    return true;
+}
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
 void UGirlSaviorCampaignSaveSubsystem::SetStorageForTests(TUniquePtr<IGirlSaviorCampaignSlotStorage> InStorage,
     const FGuid& Namespace, bool bPlaytest)
 {

@@ -197,6 +197,7 @@ public:
         const AGirlSaviorSafeArea& ExitBoundary) const;
     bool IsWarningVisible(TConstArrayView<FVector> FloorPolygon) const;
     bool IsBodyInView(const FVector& Center, float Radius, float HalfHeight) const;
+    bool IsEliteWarningVisible(TConstArrayView<FVector> SegmentEndpoints) const;
     bool IsStraightWarningVisible(const FVector& Start, const FVector& End, float StripeHalfWidth) const;
     int64 AllocateAttackId();
     bool HasDangerousAttack() const { return DangerousAttackId != 0; }
@@ -279,6 +280,8 @@ private:
     bool InitializeExpeditionUpgrades(FText& OutError);
     bool ValidateInitialExpeditionUpgradeBuild(FText& OutError) const;
     void QueueCampfireUpgrade(FGuid RunId, FName SourceId);
+    void RollEliteUpgradeReward(FGuid RunId, FName TargetInstanceId, const FText& TargetDisplayName);
+    void ScheduleExpeditionUpgradeChoice(AGirlSaviorPlayerController* Controller);
     void ObserveExpeditionUpgradeWorldTick();
     void UpdateExpeditionUpgradePresentation(UWorld* World, ELevelTick TickType, float DeltaSeconds);
     bool ShowNextExpeditionUpgradeChoice(AGirlSaviorCombatHUD& HUD, FText& OutError);

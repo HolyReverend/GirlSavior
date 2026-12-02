@@ -21,6 +21,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Input/Events.h"
@@ -28,6 +29,7 @@
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Styling/CoreStyle.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
+#include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "Widgets/SWidget.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionResults"
@@ -204,6 +206,9 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
     case EGirlSaviorExpeditionResultRunType::CombatClear:
         View.MissionType = LOCTEXT("CombatClearType", "Зачистка");
         break;
+    case EGirlSaviorExpeditionResultRunType::Hunt:
+        View.MissionType = LOCTEXT("HuntType", "Охота");
+        break;
     }
     if (View.MissionType.EqualTo(View.MissionName))
     {
@@ -212,7 +217,23 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
 
     FGirlSaviorExpeditionSpec Mission;
     FText ResolveError;
-    Camp.ResolveExpedition(Request.MissionId, Mission, ResolveError);
+    const UGirlSaviorExpeditionDefinition* Hunt = nullptr;
+    if (Request.RunType == EGirlSaviorExpeditionResultRunType::Hunt)
+    {
+        if (IsValid(Camp.ExpeditionCatalog))
+        {
+            const auto* Definition = Camp.ExpeditionCatalog->FindUniqueExpedition(Request.MissionId, ResolveError);
+            if (Definition && Definition->Mode == EGirlSaviorExpeditionMode::Hunt)
+            {
+                Hunt = Definition;
+                Mission.CombatLootProfile = Hunt->CombatLootProfile.Get();
+            }
+        }
+    }
+    else
+    {
+        Camp.ResolveExpedition(Request.MissionId, Mission, ResolveError);
+    }
     const auto* Materials = Mission.CombatLootProfile ? Mission.CombatLootProfile->MaterialTable.Get() : nullptr;
     const auto& Objective = Request.Objective;
     View.bObjectiveComplete = Objective.bCompleted;
@@ -234,6 +255,14 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
     {
         View.ObjectiveDescription = FText::Format(LOCTEXT("CombatClearCount", "Противники побеждены · {0} из {1}"),
             ResultUI::Number(Objective.CurrentCount), ResultUI::Number(Objective.TargetCount));
+    }
+    else if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat)
+    {
+        const FText TargetName = Hunt && Hunt->Hunt.TargetInstanceId == Objective.ObjectiveId
+            && !Hunt->Hunt.TargetDisplayName.IsEmptyOrWhitespace()
+            ? Hunt->Hunt.TargetDisplayName : LOCTEXT("UnknownMarkedElite", "Отмеченная цель");
+        View.ObjectiveDescription = FText::Format(LOCTEXT("HuntTargetCount", "{0} · {1} из {2}"),
+            TargetName, ResultUI::Number(Objective.CurrentCount), ResultUI::Number(Objective.TargetCount));
     }
     else if (Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceReplay)
     {

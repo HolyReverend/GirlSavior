@@ -201,6 +201,188 @@ void SetEnvelopeSchema(TArray<uint8>& Bytes, uint32 Schema)
         Bytes[ChecksumOffset + ByteIndex] = static_cast<uint8>(Checksum >> (ByteIndex * 8));
     }
 }
+
+FGirlSaviorExpeditionSettlementRequest MakeHuntResult()
+{
+    FGirlSaviorExpeditionSettlementRequest Request;
+    Request.RunId = FGuid::NewGuid();
+    Request.MissionId = TEXT("Hunt.Stonebreaker");
+    Request.MissionName = NSLOCTEXT("CampaignTest", "Hunt", "Stonebreaker Hunt");
+    Request.RunType = EGirlSaviorExpeditionResultRunType::Hunt;
+    Request.Ending = EGirlSaviorExpeditionEnding::FinalExit;
+    Request.Objective.ObjectiveId = TEXT("Hunt.Stonebreaker.Marked");
+    Request.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat;
+    Request.Objective.CurrentCount = 1;
+    Request.Objective.TargetCount = 1;
+    Request.Objective.bCompleted = true;
+    return Request;
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorHuntResultValidationTest, "GirlSavior.Save.Campaign.HuntResultValidation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorHuntResultValidationTest::RunTest(const FString& Parameters)
+{
+    using GirlSavior::CampaignStorage::IsValidExpeditionSettlementRequest;
+    const auto Completed = MakeHuntResult();
+    auto Incomplete = Completed;
+    Incomplete.Objective.CurrentCount = 0;
+    Incomplete.Objective.bCompleted = false;
+    TestTrue(TEXT("Completed Hunt can use the final exit"), IsValidExpeditionSettlementRequest(Completed));
+    TestFalse(TEXT("Incomplete Hunt cannot use the final exit"), IsValidExpeditionSettlementRequest(Incomplete));
+    Incomplete.Ending = EGirlSaviorExpeditionEnding::EarlyExit;
+    TestTrue(TEXT("Incomplete Hunt can use the early exit"), IsValidExpeditionSettlementRequest(Incomplete));
+    Incomplete.Ending = EGirlSaviorExpeditionEnding::Defeated;
+    TestTrue(TEXT("Defeat can record an incomplete Hunt"), IsValidExpeditionSettlementRequest(Incomplete));
+
+    auto Invalid = Completed;
+    Invalid.Objective.ObjectiveId = NAME_None;
+    TestFalse(TEXT("Marked target ID is required"), IsValidExpeditionSettlementRequest(Invalid));
+    Invalid = Completed;
+    Invalid.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::CombatClear;
+    TestFalse(TEXT("Combat clear cannot stand in for the marked target"), IsValidExpeditionSettlementRequest(Invalid));
+    Invalid = Completed;
+    Invalid.Objective.CurrentCount = Invalid.Objective.TargetCount = INDEX_NONE;
+    TestFalse(TEXT("Hunt requires counts"), IsValidExpeditionSettlementRequest(Invalid));
+    Invalid = Completed;
+    Invalid.Objective.CurrentCount = Invalid.Objective.TargetCount = 2;
+    TestFalse(TEXT("Hunt has only one marked target"), IsValidExpeditionSettlementRequest(Invalid));
+    Invalid = Incomplete;
+    Invalid.Objective.bCompleted = true;
+    TestFalse(TEXT("Zero kills cannot complete the objective"), IsValidExpeditionSettlementRequest(Invalid));
+    Invalid = Completed;
+    auto& Weapon = Invalid.BagRows.AddDefaulted_GetRef().Find;
+    Weapon.FindInstanceId = FGuid::NewGuid();
+    Weapon.SourceId = TEXT("Cache");
+    Weapon.DefinitionId = CampaignTestShotgun;
+    TestFalse(TEXT("Hunt cannot carry a weapon find"), IsValidExpeditionSettlementRequest(Invalid));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorHuntResultPersistenceTest, "GirlSavior.Save.Campaign.HuntResultPersistence",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorHuntResultPersistenceTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    using FCommit = EGirlSaviorCampaignCommitResult;
+    using FLoad = EGirlSaviorCampaignLoadStatus;
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Open clean campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready)
+        || !TestEqual(TEXT("Create an ordinary campaign bank"),
+            Fixture.CommitLoadout(*Campaign, PistolInLaterSlot(false), Error), FCommit::Applied))
+    {
+        return false;
+    }
+
+    const FString SlotA = Fixture.SlotName(false, TEXT('A'));
+    const FString SlotB = Fixture.SlotName(false, TEXT('B'));
+    auto& V6Bytes = Fixture.Banks->BytesBySlot.FindChecked(SlotA);
+    // The ordinary payload layout is shared with v6.
+    SetEnvelopeSchema(V6Bytes, 6);
+    auto V6 = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, V6Bytes});
+    TestTrue(TEXT("Decode v6 envelope"), V6.Status == EBankStatus::Valid && V6.SchemaVersion == 6);
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Reopen from v6"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready))
+    {
+        return false;
+    }
+    TestEqual(TEXT("v6 loadout survives reopening"), Campaign->GetCommittedCampaignState()->ConfirmedLoadout.Slot2,
+        CampaignTestPistol);
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const int64 V6Generation = Campaign->GetGeneration();
+    auto Request = MakeHuntResult();
+    const FName Core(TEXT("HardenedCore"));
+    auto& CoreRow = Request.BagRows.AddDefaulted_GetRef();
+    CoreRow.MaterialId = Core;
+    CoreRow.OriginalCount = 4;
+    const auto Commit = [&](const FGirlSaviorExpeditionSettlementRequest& Candidate)
+    {
+        return Campaign->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Candidate, {Core}, Error);
+    };
+
+    const auto BeforeFailure = Fixture.Banks->BytesBySlot;
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("Hunt write failure leaves the campaign unchanged"), Commit(Request), FCommit::FailedUnchanged);
+    TestEqual(TEXT("Failed transaction keeps its generation"), Campaign->GetGeneration(), V6Generation);
+    TestNull(TEXT("Failed transaction publishes no report"), Campaign->GetPendingExpeditionResult());
+    TestTrue(TEXT("Failed transaction preserves both bank bytes"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeFailure));
+    TestEqual(TEXT("Failed transaction awards no cores"), Campaign->GetCommittedCampaignState()->Warehouse.FindRef(Core), 0);
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    if (!TestEqual(TEXT("Exact retry applies the Hunt once"), Commit(Request), FCommit::Applied))
+    {
+        return false;
+    }
+    const auto& V7Bytes = Fixture.Banks->BytesBySlot.FindChecked(SlotB);
+    auto V7 = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, V7Bytes});
+    TestTrue(TEXT("New Hunt bank is written as v7"), V7.Status == EBankStatus::Valid && V7.SchemaVersion == 7);
+    TestTrue(TEXT("Hunt commit preserves the v6 peer"), Fixture.Banks->BytesBySlot.FindChecked(SlotA) == BeforeFailure.FindChecked(SlotA));
+    auto HuntInV6Envelope = V7Bytes;
+    SetEnvelopeSchema(HuntInV6Envelope, 6);
+    TestTrue(TEXT("A Hunt receipt is invalid under a v6 envelope"),
+        DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, MoveTemp(HuntInV6Envelope)}).Status == EBankStatus::Damaged);
+
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Reopen mixed v6/v7 campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready))
+    {
+        return false;
+    }
+    const auto* Pending = Campaign->GetPendingExpeditionResult();
+    if (!TestNotNull(TEXT("Hunt receipt is still unread after reopening"), Pending))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Pending Hunt preserves the run ID"), Pending->RunId, Request.RunId);
+    TestTrue(TEXT("Pending Hunt preserves the objective"), Pending->Report.Request.Objective == Request.Objective);
+    TestTrue(TEXT("Pending Hunt preserves the run type"), Pending->Report.Request.RunType == Request.RunType);
+    TestEqual(TEXT("One extraction credits four cores"), Campaign->GetCommittedCampaignState()->Warehouse.FindRef(Core), 4);
+
+    auto Conflict = Request;
+    Conflict.BagRows[0].OriginalCount = 5;
+    const auto CheckRetry = [&]
+    {
+        const int32 WritesBeforeRetry = Fixture.Banks->WriteAttempts;
+        TestEqual(TEXT("Exact Hunt replay does not settle again"), Commit(Request), FCommit::AlreadyApplied);
+        TestEqual(TEXT("Changed Hunt intent is rejected"), Commit(Conflict), FCommit::Rejected);
+        TestEqual(TEXT("Hunt replays leave storage untouched"), Fixture.Banks->WriteAttempts, WritesBeforeRetry);
+        TestEqual(TEXT("Hunt replay preserves warehouse credits"), Campaign->GetCommittedCampaignState()->Warehouse.FindRef(Core), 4);
+    };
+    CheckRetry();
+    if (!TestEqual(TEXT("Acknowledge the first Hunt"), Campaign->TryAcknowledgeExpeditionResult(
+        *Fixture.Table, CampaignId, Request.RunId, Error), FCommit::Applied))
+    {
+        return false;
+    }
+    auto LaterHunt = MakeHuntResult();
+    LaterHunt.Ending = EGirlSaviorExpeditionEnding::EarlyExit;
+    LaterHunt.Objective.CurrentCount = 0;
+    LaterHunt.Objective.bCompleted = false;
+    for (int32 Index = 0; Index < 8; ++Index)
+    {
+        LaterHunt.RunId = FGuid::NewGuid();
+        if (!TestEqual(TEXT("Settle later Hunt"), Commit(LaterHunt), FCommit::Applied)
+            || !TestEqual(TEXT("Acknowledge later Hunt"), Campaign->TryAcknowledgeExpeditionResult(
+                *Fixture.Table, CampaignId, LaterHunt.RunId, Error), FCommit::Applied))
+        {
+            return false;
+        }
+    }
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Reopen after Hunt history compacts"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), FLoad::Ready))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Original Hunt is retained as a compact intent"),
+        Campaign->GetCommittedCampaignState()->ArchivedExpeditionIntentsV1.ContainsByPredicate([&](const auto& Intent)
+        {
+            return Intent.RunId == Request.RunId;
+        }));
+    CheckRetry();
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignResultTest, "GirlSavior.Save.Campaign.FullExpeditionResult",
@@ -1519,12 +1701,14 @@ bool FGirlSaviorCampaignUnsafeBanksTest::RunTest(const FString& Parameters)
     {
         return false;
     }
-    SetEnvelopeSchema(*OlderBytes, 0x7FFFFFFF);
+    SetEnvelopeSchema(*OlderBytes, 8);
+    SetEnvelopeSchema(Fixture.Banks->BytesBySlot.FindChecked(NewerSlot), 6);
     const auto BeforeFuture = Fixture.Banks->BytesBySlot;
     auto* WithFutureSchema = Fixture.NewCampaign();
     TestEqual(TEXT("A verified future schema blocks even a newer supported generation"),
         WithFutureSchema->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::FutureSchema);
     TestNull(TEXT("Future schema publishes no supported campaign"), WithFutureSchema->GetCommittedCampaignState());
+    TestNull(TEXT("Future schema offers no recovery of its v6 peer"), WithFutureSchema->GetRecoveryOffer());
     TestTrue(TEXT("Future schema load preserves each campaign and legacy bank"),
         Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeFuture));
 

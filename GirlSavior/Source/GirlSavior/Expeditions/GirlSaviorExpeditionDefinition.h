@@ -16,7 +16,8 @@ enum class EGirlSaviorExpeditionRoomRule : uint8
     PassThrough,
     DefeatPlacedEnemies,
     RewardRoom,
-    EvacuateHeroine
+    EvacuateHeroine,
+    DefeatMarkedElite
 };
 
 USTRUCT(BlueprintType)
@@ -39,7 +40,38 @@ enum class EGirlSaviorExpeditionMode : uint8
     LegacyCombat,
     WeaponSearch,
     CombatClear,
-    HeroineRescue
+    HeroineRescue,
+    Hunt
+};
+
+USTRUCT(BlueprintType)
+struct GIRLSAVIOR_API FGirlSaviorHuntSpec
+{
+    GENERATED_BODY()
+
+    // Ключ героини из состава Лагеря. Подтверждённое спасение открывает эту Охоту.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Hunt")
+    FName RequiredRescuedHeroineId;
+
+    // Постоянный ключ актёра и его наград. Допустимы латинские буквы, цифры, точка, дефис и подчёркивание.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Hunt")
+    FName TargetInstanceId;
+
+    // Роль отмеченного противника. Охота на Камнелома требует роль Stonebreaker.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Hunt")
+    EGirlSaviorEnemyRole TargetRole = EGirlSaviorEnemyRole::Pursuer;
+
+    // Имя отмеченной цели на карточке и в списке задач вылазки.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Hunt")
+    FText TargetDisplayName;
+
+    // Материалы за подтверждённое уничтожение отмеченного противника.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Hunt", meta=(TitleProperty="MaterialId"))
+    TArray<FGirlSaviorMaterialAward> EliteKillAwards;
+
+    // Дополнительные материалы за выполнение цели Охоты.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Hunt", meta=(TitleProperty="MaterialId"))
+    TArray<FGirlSaviorMaterialAward> ObjectiveAwards;
 };
 
 USTRUCT()
@@ -90,7 +122,11 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
     UPROPERTY()
     TObjectPtr<const UGirlSaviorCombatLootProfile> CombatLootProfile;
 
+    UPROPERTY()
+    FGirlSaviorHuntSpec Hunt;
+
     bool ValidateRescueObjectiveAwards(FText& OutError) const;
+    bool ValidateHunt(FText& OutError) const;
 
     bool CanReplayForResources() const
     {
@@ -155,6 +191,10 @@ public:
     // Правила боевой добычи и каталог её материалов. Пустая ссылка отключает добычу с врагов.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
     TObjectPtr<UGirlSaviorCombatLootProfile> CombatLootProfile;
+
+    // Условие доступа, сведения об отмеченной цели и материалы Охоты. Используется в режиме Hunt.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(EditCondition="Mode == EGirlSaviorExpeditionMode::Hunt"))
+    FGirlSaviorHuntSpec Hunt;
 
     bool ValidateDefinition(FText& OutError) const;
     FGirlSaviorExpeditionSpec MakeSpec() const;

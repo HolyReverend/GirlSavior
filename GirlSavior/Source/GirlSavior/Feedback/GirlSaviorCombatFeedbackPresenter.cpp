@@ -442,7 +442,9 @@ void AGirlSaviorCombatFeedbackPresenter::HandleAttack(AGirlSaviorEnemyCharacter&
     {
         Pose->Phase = Cue.Phase;
         Pose->AttackId = Cue.AttackId;
-        if (Cue.Role == ERole::Pursuer && Cue.Phase == EPhase::Active)
+        Pose->EliteAttack = Cue.EliteAttack;
+        if ((Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike)
+            && Cue.Phase == EPhase::Active)
         {
             Pose->SwingUntil = GetWorld()->GetTimeSeconds() + 0.14;
         }
@@ -461,9 +463,14 @@ void AGirlSaviorCombatFeedbackPresenter::HandleAttack(AGirlSaviorEnemyCharacter&
         if (Warning)
         {
             Warnings.Add(Cue.AttackId, Warning);
-            USoundBase* Sound = Cue.Role == ERole::Pursuer ? PursuerReady.Get()
+            USoundBase* Sound = Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike ? PursuerReady.Get()
                 : Cue.Role == ERole::Shooter ? ShooterReady.Get() : ChargerReady.Get();
-            PlayCue(ECue::Windup, Sound, Cue.Origin);
+            auto* Windup = PlayCue(ECue::Windup, Sound, Cue.Origin);
+            if (Windup && Cue.EliteAttack != EGirlSaviorEliteAttackKind::None)
+            {
+                Windup->SetPitchMultiplier(Cue.EliteAttack == EGirlSaviorEliteAttackKind::StoneWave ? 0.68f : 0.85f);
+                EliteWindups.Add(Cue.AttackId, Windup);
+            }
         }
     }
     if (!Warning)
@@ -477,7 +484,11 @@ void AGirlSaviorCombatFeedbackPresenter::HandleAttack(AGirlSaviorEnemyCharacter&
         return;
     }
     Warning->ApplyCue(Cue);
-    if (Cue.Phase == EPhase::Active && Cue.Role == ERole::Pursuer)
+    if (Cue.Phase == EPhase::Active && Cue.EliteAttack != EGirlSaviorEliteAttackKind::None)
+    {
+        StopEliteWindup(Cue.AttackId);
+    }
+    if (Cue.Phase == EPhase::Active && (Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike))
     {
         PlayCue(ECue::Swing, PursuerSwing, Cue.Origin);
     }
@@ -485,18 +496,22 @@ void AGirlSaviorCombatFeedbackPresenter::HandleAttack(AGirlSaviorEnemyCharacter&
 
 void AGirlSaviorCombatFeedbackPresenter::HandleAttackEnd(int64 AttackId, EGirlSaviorAttackEndReason Reason)
 {
+    StopEliteWindup(AttackId);
     for (auto& Entry : BodyPoses)
     {
         if (Entry.Value.AttackId == AttackId)
         {
             Entry.Value.AttackId = 0;
-            Entry.Value.Phase = EPhase::Approach;
+            if (Reason != EGirlSaviorAttackEndReason::Completed || Entry.Value.EnemyRole != ERole::Stonebreaker)
+            {
+                Entry.Value.Phase = EPhase::Approach;
+            }
             break;
         }
     }
     if (auto* Warning = Warnings.FindRef(AttackId).Get())
     {
-        if (Reason == EGirlSaviorAttackEndReason::Completed && Warning->IsPursuerSwing())
+        if (Reason == EGirlSaviorAttackEndReason::Completed && Warning->IsFinalMeleeSwing())
         {
             Warning->PlayFinalSwing();
         }
@@ -554,14 +569,31 @@ void AGirlSaviorCombatFeedbackPresenter::ClearWarnings()
         }
     }
     Warnings.Reset();
+    for (const auto& Entry : EliteWindups)
+    {
+        if (auto* Audio = Entry.Value.Get())
+        {
+            Audio->Stop();
+        }
+    }
+    EliteWindups.Reset();
 }
 
-void AGirlSaviorCombatFeedbackPresenter::PlayCue(ECue Cue, USoundBase* Sound, const FVector& Position, bool bForeground)
+void AGirlSaviorCombatFeedbackPresenter::StopEliteWindup(int64 AttackId)
+{
+    TWeakObjectPtr<UAudioComponent> Windup;
+    if (EliteWindups.RemoveAndCopyValue(AttackId, Windup) && Windup.IsValid())
+    {
+        Windup->Stop();
+    }
+}
+
+UAudioComponent* AGirlSaviorCombatFeedbackPresenter::PlayCue(ECue Cue, USoundBase* Sound, const FVector& Position, bool bForeground)
 {
     ++CueCounts.FindOrAdd(Cue);
     if (!Sound)
     {
-        return;
+        return nullptr;
     }
     auto* Audio = bForeground ? UGameplayStatics::SpawnSound2D(this, Sound, 0.85f)
         : UGameplayStatics::SpawnSoundAtLocation(this, Sound, Position, FRotator::ZeroRotator, 0.75f, 1.f, 0.f,
@@ -570,6 +602,7 @@ void AGirlSaviorCombatFeedbackPresenter::PlayCue(ECue Cue, USoundBase* Sound, co
     {
         Sounds.Add(Audio);
     }
+    return Audio;
 }
 
 void AGirlSaviorCombatFeedbackPresenter::AddStroke(const FVector& From, const FVector& To,
@@ -807,7 +840,19 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateBodies(double Now, float DeltaSec
 
         FTransform Goal = Pose.Rest;
         const EPhase PosePhase = Now < Pose.SwingUntil ? EPhase::Active : Pose.Phase;
-        if (PosePhase == EPhase::Preparation || PosePhase == EPhase::Active)
+        if (Pose.EnemyRole == ERole::Stonebreaker)
+        {
+            const bool bSlab = Pose.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike;
+            const float Pitch = PosePhase == EPhase::Preparation ? (bSlab ? -24.f : 14.f)
+                : PosePhase == EPhase::Active ? (bSlab ? 22.f : 8.f) : PosePhase == EPhase::Recovery ? 9.f : 0.f;
+            const float Roll = bSlab && PosePhase == EPhase::Preparation ? -13.f : 0.f;
+            Goal.SetRotation((Pose.Rest.GetRotation() * FRotator(Pitch, 0, Roll).Quaternion()).GetNormalized());
+            if (!bSlab && PosePhase == EPhase::Preparation)
+            {
+                Goal.AddToTranslation(FVector(0, 0, -8));
+            }
+        }
+        else if (PosePhase == EPhase::Preparation || PosePhase == EPhase::Active)
         {
             if (Pose.EnemyRole == ERole::Charger)
             {

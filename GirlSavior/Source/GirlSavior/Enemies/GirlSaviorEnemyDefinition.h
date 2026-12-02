@@ -12,7 +12,8 @@ enum class EGirlSaviorEnemyRole : uint8
 {
     Pursuer,
     Shooter,
-    Charger
+    Charger,
+    Stonebreaker
 };
 
 USTRUCT(BlueprintType)
@@ -129,6 +130,72 @@ struct FGirlSaviorChargerTuning
     float MaxTravel = 750.f;
 };
 
+USTRUCT(BlueprintType)
+struct FGirlSaviorStonebreakerTuning
+{
+    GENERATED_BODY()
+
+    // Предельная дистанция между центрами Камнелома и героя для начала Удара плитой.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slab Strike", meta = (Units = "cm"))
+    float SlabMaxRange = 260.f;
+
+    // Длина зафиксированного сектора удара до внешней дуги.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slab Strike", meta = (Units = "cm"))
+    float SlabReach = 280.f;
+
+    // Угол от зафиксированного направления удара до одной стороны сектора.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slab Strike", meta = (Units = "Degrees"))
+    float SlabHalfAngleDegrees = 55.f;
+
+    // Время показа зафиксированного сектора до удара.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slab Strike", meta = (Units = "s"))
+    float SlabPreparation = 0.85f;
+
+    // Пауза после удара, прежде чем Камнелом снова может идти и атаковать.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slab Strike", meta = (Units = "s"))
+    float SlabRecovery = 0.8f;
+
+    // Физический урон попадания плитой до применения защиты героя.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slab Strike")
+    float SlabPhysicalDamage = 18.f;
+
+    // Предельная дистанция между центрами для начала Каменной волны.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stone Wave", meta = (Units = "cm"))
+    float WaveMaxRange = 500.f;
+
+    // Время показа области предупреждения до появления гребня на полу.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stone Wave", meta = (Units = "s"))
+    float WavePreparation = 1.1f;
+
+    // Длительность движения гребня от стартового кольца к внешней границе.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stone Wave", meta = (Units = "s"))
+    float WaveDuration = 0.7f;
+
+    // Пауза после исчезновения гребня, прежде чем Камнелом снова может идти и атаковать.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stone Wave", meta = (Units = "s"))
+    float WaveRecovery = 1.f;
+
+    // Время до следующей Каменной волны после исчезновения гребня.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stone Wave", meta = (Units = "s"))
+    float WaveCooldown = 6.f;
+
+    // Физический урон первого контакта с гребнем до применения защиты героя.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stone Wave")
+    float WavePhysicalDamage = 20.f;
+
+    // Расстояние от центра волны до внутреннего края гребня в момент выпуска.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stone Wave", meta = (Units = "cm"))
+    float WaveInnerRadius = 130.f;
+
+    // Расстояние между внутренним и внешним краем движущегося гребня.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stone Wave", meta = (Units = "cm"))
+    float WaveThickness = 40.f;
+
+    // Предельный радиус внешнего края гребня при отсутствии препятствий.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stone Wave", meta = (Units = "cm"))
+    float WaveOuterRadius = 500.f;
+};
+
 UCLASS(BlueprintType)
 class GIRLSAVIOR_API UGirlSaviorEnemyDefinition : public UDataAsset
 {
@@ -168,6 +235,10 @@ public:
     // Дистанции начала, фазы подготовки, урон и параметры разбега Тарана.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy")
     FGirlSaviorChargerTuning Charger;
+
+    // Условия выбора, фазы, размеры и урон Удара плитой и Каменной волны.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy")
+    FGirlSaviorStonebreakerTuning Stonebreaker;
 
     bool IsValidForSpawn() const;
 

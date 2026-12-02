@@ -92,6 +92,8 @@ class GIRLSAVIOR_API UGirlSaviorExpeditionUpgradeCatalog : public UDataAsset
     GENERATED_BODY()
 
 public:
+    static constexpr int32 MaxEliteDropChanceBasisPoints = 10000;
+
     // Версия правил выбора входит в зерно. Повышайте её при изменении смысла выдачи.
     UPROPERTY(EditAnywhere, Category="Upgrades", meta=(ClampMin="1"))
     int32 Revision = 1;
@@ -103,6 +105,14 @@ public:
     // Веса редкостей на один слот награды за первый розжиг. Пустые редкости не участвуют.
     UPROPERTY(EditAnywhere, Category="Upgrades")
     FGirlSaviorUpgradeRarityWeights CampfireWeights;
+
+    // Шанс получить выбор карт после убийства отмеченного элитного врага. 3500 означает 35%, 10000 — гарантированную выдачу.
+    UPROPERTY(EditAnywhere, Category="Upgrades", meta=(ClampMin="0", ClampMax="10000"))
+    int32 EliteDropChanceBasisPoints = 3500;
+
+    // Веса редкостей на один слот награды за элитного врага. Пустые редкости не участвуют.
+    UPROPERTY(EditAnywhere, Category="Upgrades")
+    FGirlSaviorUpgradeRarityWeights EliteWeights{45, 40, 15};
 
     bool ValidateCatalog(FText& OutError) const;
 

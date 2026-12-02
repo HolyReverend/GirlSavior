@@ -58,6 +58,20 @@ bool UGirlSaviorEnemyDefinition::IsValidForSpawn() const
             && IsPositiveFinite(Charger.MaxRange) && Charger.MaxRange > Charger.MinRange
             && IsPositiveFinite(Charger.ChargeSpeed) && IsPositiveFinite(Charger.MaxTravel)
             && Charger.MaxTravel >= Charger.MaxRange - CapsuleRadius;
+    case EGirlSaviorEnemyRole::Stonebreaker:
+        return IsPositiveFinite(Stonebreaker.SlabMaxRange) && Stonebreaker.SlabMaxRange > CapsuleRadius
+            && IsPositiveFinite(Stonebreaker.SlabReach) && Stonebreaker.SlabReach >= Stonebreaker.SlabMaxRange
+            && IsPositiveFinite(Stonebreaker.SlabHalfAngleDegrees) && Stonebreaker.SlabHalfAngleDegrees < 90.f
+            && IsPositiveFinite(Stonebreaker.SlabPreparation) && IsPositiveFinite(Stonebreaker.SlabRecovery)
+            && IsPositiveFinite(Stonebreaker.SlabPhysicalDamage)
+            && IsPositiveFinite(Stonebreaker.WaveMaxRange) && Stonebreaker.WaveMaxRange > Stonebreaker.SlabMaxRange
+            && IsPositiveFinite(Stonebreaker.WavePreparation) && IsPositiveFinite(Stonebreaker.WaveDuration)
+            && IsPositiveFinite(Stonebreaker.WaveRecovery) && IsPositiveFinite(Stonebreaker.WaveCooldown)
+            && IsPositiveFinite(Stonebreaker.WavePhysicalDamage)
+            && IsPositiveFinite(Stonebreaker.WaveInnerRadius) && Stonebreaker.WaveInnerRadius > CapsuleRadius
+            && IsPositiveFinite(Stonebreaker.WaveThickness) && IsPositiveFinite(Stonebreaker.WaveOuterRadius)
+            && Stonebreaker.WaveOuterRadius >= Stonebreaker.WaveMaxRange
+            && Stonebreaker.WaveOuterRadius - Stonebreaker.WaveInnerRadius > Stonebreaker.WaveThickness;
     }
     return false;
 }

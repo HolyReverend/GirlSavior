@@ -77,6 +77,9 @@ public:
     void SetWeaponProfileForTest(UGirlSaviorWeaponProfileSubsystem* Profile);
     void InjectSurvivingOriginTravelFailureForTest(UWorld& World);
 #endif
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    void SetNextHuntRunIdForTest(FGuid RunId) { NextHuntRunIdForTest = RunId; }
+#endif
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
@@ -93,6 +96,7 @@ private:
     };
 
     bool OwnsWorld(const UWorld& World) const;
+    bool ValidateLaunchCampaignHuntAccess(FText& OutError) const;
     bool TryDescribeActiveRescue(const UWorld& World, FGuid RunId, FGirlSaviorRescueObjectiveReceipt& OutExpected) const;
     UGirlSaviorWeaponProfileSubsystem* GetWeaponProfile() const;
     bool Dispatch(UWorld& World, const TSoftObjectPtr<UWorld>& Map, const FString& Options);
@@ -128,5 +132,8 @@ private:
 #if WITH_EDITOR
     FDispatchForTest NextDispatchForTest;
     TWeakObjectPtr<UGirlSaviorWeaponProfileSubsystem> WeaponProfileForTest;
+#endif
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    FGuid NextHuntRunIdForTest;
 #endif
 };

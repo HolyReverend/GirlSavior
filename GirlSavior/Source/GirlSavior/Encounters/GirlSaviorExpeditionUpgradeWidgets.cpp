@@ -52,7 +52,7 @@ FSlateChildSize Fill(float Value = 1.f)
     return Size;
 }
 
-UTextBlock* MakeText(UWidgetTree& Tree, const FText& Text, int32 Size,
+UTextBlock* MakeUpgradeText(UWidgetTree& Tree, const FText& Text, int32 Size,
     const FLinearColor& Color = PrimaryText, bool bBold = false)
 {
     auto* Widget = Tree.ConstructWidget<UTextBlock>();
@@ -212,7 +212,7 @@ FText EffectiveCardValue(const FCard& Card, const FBuild& Build)
 void AddLine(UWidgetTree& Tree, UVerticalBox& Column, const FText& Label, const FText& Value, bool bPreview = false)
 {
     const FText Line = Label.IsEmpty() ? Value : FText::Format(LOCTEXT("BuildLine", "{0}   {1}"), Label, Value);
-    auto* Text = MakeText(Tree, Line, 16, bPreview ? Accent : PrimaryText, bPreview);
+    auto* Text = MakeUpgradeText(Tree, Line, 16, bPreview ? Accent : PrimaryText, bPreview);
     Column.AddChildToVerticalBox(Text)->SetPadding(FMargin(0, 0, 0, 8));
 }
 
@@ -266,7 +266,7 @@ UWidget* GirlSavior::ExpeditionUpgrades::MakeUpgradeIcon(UWidgetTree& Tree, cons
         case EEffect::PhysicalResistanceBonus: IconText = LOCTEXT("ResistanceIcon", "▣"); break;
         case EEffect::ChainLightningDamageMultiplier: IconText = LOCTEXT("LightningIcon", "ϟ"); break;
         }
-        auto* Icon = MakeText(Tree, IconText, FMath::RoundToInt(Size * 0.7f), RarityColor(Card.Rarity), true);
+        auto* Icon = MakeUpgradeText(Tree, IconText, FMath::RoundToInt(Size * 0.7f), RarityColor(Card.Rarity), true);
         Icon->SetJustification(ETextJustify::Center);
         Box->SetContent(Icon);
     }
@@ -280,7 +280,7 @@ UWidget* GirlSavior::ExpeditionUpgrades::MakeUpgradeStripIcon(UWidgetTree& Tree,
     Tile->SetContent(Layers);
     auto* IconSlot = Layers->AddChildToOverlay(MakeUpgradeIcon(Tree, Card, 25.f));
     IconSlot->SetPadding(FMargin(0, 0, 6, 0));
-    auto* MarkSlot = Layers->AddChildToOverlay(MakeText(Tree, RarityMark(Card.Rarity), 9, RarityColor(Card.Rarity), true));
+    auto* MarkSlot = Layers->AddChildToOverlay(MakeUpgradeText(Tree, RarityMark(Card.Rarity), 9, RarityColor(Card.Rarity), true));
     MarkSlot->SetHorizontalAlignment(HAlign_Right);
     MarkSlot->SetVerticalAlignment(VAlign_Bottom);
     return Tile;
@@ -311,9 +311,10 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::BuildChoiceLayout()
 {
     auto& Tree = *WidgetTree;
     auto* Layout = BuildModalFrame(Tree, FAnchors(0.045f, 0.045f, 0.955f, 0.955f));
-    Layout->AddChildToVerticalBox(MakeText(Tree, LOCTEXT("ChoiceTitle", "Выбор усиления"), 31, PrimaryText, true));
-    Layout->AddChildToVerticalBox(MakeText(Tree, LOCTEXT("CampfireSource", "Малый костёр"), 17, Accent))
-        ->SetPadding(FMargin(0, 3, 0, 16));
+    Layout->AddChildToVerticalBox(MakeUpgradeText(Tree, LOCTEXT("ChoiceTitle", "Выбор усиления"), 31, PrimaryText, true));
+    SourceHeading = MakeUpgradeText(Tree, FText::GetEmpty(), 17, Accent);
+    SourceHeading->SetAutoWrapText(true);
+    Layout->AddChildToVerticalBox(SourceHeading)->SetPadding(FMargin(0, 3, 0, 16));
 
     BodyScroll = Tree.ConstructWidget<UScrollBox>();
     Layout->AddChildToVerticalBox(BodyScroll)->SetSize(Fill());
@@ -348,7 +349,7 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::BuildChoiceLayout()
     BuildPanelSlot = BodyGrid->AddChildToGrid(BuildFrame, 0, 1);
     BodyGrid->SetColumnFill(0, 1.6f);
     BodyGrid->SetColumnFill(1, 1.f);
-    BuildColumn->AddChildToVerticalBox(MakeText(Tree, LOCTEXT("BuildTitle", "Текущая сборка"), 22, PrimaryText, true))
+    BuildColumn->AddChildToVerticalBox(MakeUpgradeText(Tree, LOCTEXT("BuildTitle", "Текущая сборка"), 22, PrimaryText, true))
         ->SetPadding(FMargin(0, 0, 0, 10));
     auto* Tabs = Tree.ConstructWidget<UHorizontalBox>();
     BuildColumn->AddChildToVerticalBox(Tabs)->SetPadding(FMargin(0, 0, 0, 15));
@@ -358,7 +359,7 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::BuildChoiceLayout()
         auto* Tab = Tree.ConstructWidget<UGirlSaviorExpeditionUpgradeEntryButton>();
         StyleButton(*Tab);
         Tab->SetEntry(Index, UGirlSaviorExpeditionUpgradeEntryButton::FOnEntryActivated::CreateUObject(this, &ThisClass::SelectBuildTab));
-        auto* Text = MakeText(Tree, TabNames[Index], 16, PrimaryText, true);
+        auto* Text = MakeUpgradeText(Tree, TabNames[Index], 16, PrimaryText, true);
         Text->SetJustification(ETextJustify::Center);
         Tab->SetContent(Text);
         auto* TabSlot = Tabs->AddChildToHorizontalBox(Tab);
@@ -381,8 +382,8 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::BuildChoiceLayout()
     LabelSlot->SetSize(Fill());
     LabelSlot->SetVerticalAlignment(VAlign_Center);
     LabelSlot->SetPadding(FMargin(0, 0, 12, 0));
-    SelectionLabel = MakeText(Tree, FText::GetEmpty(), 17, PrimaryText, true);
-    ErrorLabel = MakeText(Tree, FText::GetEmpty(), 15, FLinearColor(1.f, 0.54f, 0.42f));
+    SelectionLabel = MakeUpgradeText(Tree, FText::GetEmpty(), 17, PrimaryText, true);
+    ErrorLabel = MakeUpgradeText(Tree, FText::GetEmpty(), 15, FLinearColor(1.f, 0.54f, 0.42f));
     ErrorLabel->SetVisibility(ESlateVisibility::Collapsed);
     FooterLabels->AddChildToVerticalBox(SelectionLabel);
     FooterLabels->AddChildToVerticalBox(ErrorLabel);
@@ -392,7 +393,7 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::BuildChoiceLayout()
     Footer->AddChildToHorizontalBox(ApplySize);
     ApplyButton = Tree.ConstructWidget<UButton>(UButton::StaticClass(), TEXT("ApplyUpgrade"));
     StyleButton(*ApplyButton, true);
-    auto* ApplyLabel = MakeText(Tree, LOCTEXT("Apply", "Применить"), 18, PrimaryText, true);
+    auto* ApplyLabel = MakeUpgradeText(Tree, LOCTEXT("Apply", "Применить"), 18, PrimaryText, true);
     ApplyLabel->SetJustification(ETextJustify::Center);
     ApplyButton->SetContent(ApplyLabel);
     ApplyButton->SetIsEnabled(false);
@@ -421,6 +422,17 @@ bool UGirlSaviorExpeditionUpgradeChoiceWidget::SetOffer(AGirlSaviorCombatEncount
     if (bNewOffer)
     {
         Offer = InOffer;
+        if (Offer.Source.Kind == EGirlSaviorUpgradeSourceKind::Elite)
+        {
+            const FText& TargetName = Offer.SourceDisplayName;
+            SourceHeading->SetText(TargetName.IsEmptyOrWhitespace()
+                ? LOCTEXT("EliteSource", "Отмеченный элитный враг")
+                : FText::Format(LOCTEXT("NamedEliteSource", "Награда за цель «{0}»"), TargetName));
+        }
+        else
+        {
+            SourceHeading->SetText(LOCTEXT("CampfireSource", "Малый костёр"));
+        }
         SelectedCardIndex = INDEX_NONE;
         SelectedBuildTab = HeroTab;
         Preview.Reset();
@@ -449,14 +461,14 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::RefreshOfferCards()
         auto* ContentSlot = CastChecked<UButtonSlot>(CardButtons[Index]->SetContent(CardPadding));
         ContentSlot->SetHorizontalAlignment(HAlign_Fill);
         ContentSlot->SetVerticalAlignment(VAlign_Fill);
-        Contents->AddChildToVerticalBox(MakeText(Tree, RarityLabel(Card.Rarity), 15, RarityColor(Card.Rarity), true));
+        Contents->AddChildToVerticalBox(MakeUpgradeText(Tree, RarityLabel(Card.Rarity), 15, RarityColor(Card.Rarity), true));
         auto* IconSlot = Contents->AddChildToVerticalBox(GirlSavior::ExpeditionUpgrades::MakeUpgradeIcon(Tree, Card, 60.f));
         IconSlot->SetHorizontalAlignment(HAlign_Center);
         IconSlot->SetPadding(FMargin(0, 14, 0, 16));
-        Contents->AddChildToVerticalBox(MakeText(Tree, Card.Title, 23, PrimaryText, true));
-        Contents->AddChildToVerticalBox(MakeText(Tree, CardBonus(Card), 17, Accent, true))->SetPadding(FMargin(0, 8, 0, 0));
-        Contents->AddChildToVerticalBox(MakeText(Tree, Card.Condition, 15, SecondaryText))->SetPadding(FMargin(0, 7, 0, 12));
-        auto* Label = MakeText(Tree, LOCTEXT("Selected", "✓  Выбрано"), 15, PrimaryText, true);
+        Contents->AddChildToVerticalBox(MakeUpgradeText(Tree, Card.Title, 23, PrimaryText, true));
+        Contents->AddChildToVerticalBox(MakeUpgradeText(Tree, CardBonus(Card), 17, Accent, true))->SetPadding(FMargin(0, 8, 0, 0));
+        Contents->AddChildToVerticalBox(MakeUpgradeText(Tree, Card.Condition, 15, SecondaryText))->SetPadding(FMargin(0, 7, 0, 12));
+        auto* Label = MakeUpgradeText(Tree, LOCTEXT("Selected", "✓  Выбрано"), 15, PrimaryText, true);
         Contents->AddChildToVerticalBox(Label)->SetVerticalAlignment(VAlign_Bottom);
         CardSelectionLabels[Index] = Label;
     }
@@ -671,7 +683,7 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::RefreshBuildDetails()
     if (Selected && Preview.IsSet() && SelectedBuildTab == GetAffectedTab(Selected->Effect))
     {
         const FText Heading = FText::Format(LOCTEXT("PreviewHeading", "{0} · Сейчас → После"), Selected->Title);
-        Details.AddChildToVerticalBox(MakeText(Tree, Heading, 17, Accent, true))->SetPadding(FMargin(0, 0, 0, 9));
+        Details.AddChildToVerticalBox(MakeUpgradeText(Tree, Heading, 17, Accent, true))->SetPadding(FMargin(0, 0, 0, 9));
     }
 
     const FText Meters = LOCTEXT("Meters", "м");
@@ -716,7 +728,7 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::RefreshBuildDetails()
             AddLine(Tree, Details, FText::GetEmpty(), LOCTEXT("NoWeapon", "Оружие не выбрано"));
             break;
         }
-        Details.AddChildToVerticalBox(MakeText(Tree, Weapon.DisplayName, 19, PrimaryText, true))->SetPadding(FMargin(0, 0, 0, 10));
+        Details.AddChildToVerticalBox(MakeUpgradeText(Tree, Weapon.DisplayName, 19, PrimaryText, true))->SetPadding(FMargin(0, 0, 0, 10));
         const FText Damage = Weapon.ProjectileCount > 1
             ? FText::Format(LOCTEXT("VolleyDamage", "{0} ({1} × {2})"), Number(Weapon.DamagePerProjectile * Weapon.ProjectileCount),
                 Number(Weapon.ProjectileCount), Number(Weapon.DamagePerProjectile)) : Number(Weapon.DamagePerProjectile);
@@ -769,18 +781,18 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::RefreshBuildDetails()
 
     if (Selected && Preview.IsSet() && SelectedBuildTab == GetAffectedTab(Selected->Effect) && !Selected->Condition.IsEmpty())
     {
-        Details.AddChildToVerticalBox(MakeText(Tree, Selected->Condition, 15, SecondaryText))->SetPadding(FMargin(0, 7, 0, 5));
+        Details.AddChildToVerticalBox(MakeUpgradeText(Tree, Selected->Condition, 15, SecondaryText))->SetPadding(FMargin(0, 7, 0, 5));
     }
     if (SelectedBuildTab == AbilitiesTab && Run && !Run->GetAcquiredCardIds().IsEmpty())
     {
-        Details.AddChildToVerticalBox(MakeText(Tree, LOCTEXT("ActiveUpgradesTitle", "Действующие усиления"), 19, PrimaryText, true))
+        Details.AddChildToVerticalBox(MakeUpgradeText(Tree, LOCTEXT("ActiveUpgradesTitle", "Действующие усиления"), 19, PrimaryText, true))
             ->SetPadding(FMargin(0, 12, 0, 8));
         for (const FName CardId : Run->GetAcquiredCardIds())
         {
             if (const auto* Card = Run->FindCard(CardId))
             {
                 const FText Heading = FText::Format(LOCTEXT("ActiveCardWithRarity", "{0} · {1}"), Card->Title, RarityLabel(Card->Rarity));
-                Details.AddChildToVerticalBox(MakeText(Tree, Heading, 16, RarityColor(Card->Rarity), true))->SetPadding(FMargin(0, 6, 0, 6));
+                Details.AddChildToVerticalBox(MakeUpgradeText(Tree, Heading, 16, RarityColor(Card->Rarity), true))->SetPadding(FMargin(0, 6, 0, 6));
                 AddAcquiredCardDetails(Tree, Details, *Card, Build);
             }
         }
@@ -800,7 +812,7 @@ void UGirlSaviorExpeditionActiveUpgradesWidget::BuildInspectorLayout()
 {
     auto& Tree = *WidgetTree;
     auto* Layout = BuildModalFrame(Tree, FAnchors(0.13f, 0.13f, 0.87f, 0.87f));
-    Layout->AddChildToVerticalBox(MakeText(Tree, LOCTEXT("ActiveUpgradesTitle", "Действующие усиления"), 29, PrimaryText, true))
+    Layout->AddChildToVerticalBox(MakeUpgradeText(Tree, LOCTEXT("ActiveUpgradesTitle", "Действующие усиления"), 29, PrimaryText, true))
         ->SetPadding(FMargin(0, 0, 0, 19));
     auto* Columns = Tree.ConstructWidget<UHorizontalBox>();
     Layout->AddChildToVerticalBox(Columns)->SetSize(Fill());
@@ -829,7 +841,7 @@ void UGirlSaviorExpeditionActiveUpgradesWidget::BuildInspectorLayout()
     FooterSlot->SetPadding(FMargin(0, 14, 0, 0));
     CloseButton = Tree.ConstructWidget<UButton>(UButton::StaticClass(), TEXT("CloseExpeditionUpgrades"));
     StyleButton(*CloseButton, true);
-    auto* Label = MakeText(Tree, LOCTEXT("Close", "Закрыть"), 17, PrimaryText, true);
+    auto* Label = MakeUpgradeText(Tree, LOCTEXT("Close", "Закрыть"), 17, PrimaryText, true);
     Label->SetJustification(ETextJustify::Center);
     CloseButton->SetContent(Label);
     CloseButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleClose);
@@ -877,10 +889,10 @@ void UGirlSaviorExpeditionActiveUpgradesWidget::RefreshAcquiredCards()
             IconSlot->SetVerticalAlignment(VAlign_Center);
             auto* Labels = Tree.ConstructWidget<UVerticalBox>();
             Row->AddChildToHorizontalBox(Labels)->SetSize(Fill());
-            Labels->AddChildToVerticalBox(MakeText(Tree, Card->Title, 17, PrimaryText, true));
+            Labels->AddChildToVerticalBox(MakeUpgradeText(Tree, Card->Title, 17, PrimaryText, true));
             const FText Metadata = FText::Format(LOCTEXT("PassiveCardWithRarity", "{0} · Пассивное"), RarityLabel(Card->Rarity));
-            Labels->AddChildToVerticalBox(MakeText(Tree, Metadata, 14, RarityColor(Card->Rarity)));
-            auto* Selection = MakeText(Tree, LOCTEXT("SelectedMark", "✓"), 17, Accent, true);
+            Labels->AddChildToVerticalBox(MakeUpgradeText(Tree, Metadata, 14, RarityColor(Card->Rarity)));
+            auto* Selection = MakeUpgradeText(Tree, LOCTEXT("SelectedMark", "✓"), 17, Accent, true);
             Row->AddChildToHorizontalBox(Selection)->SetVerticalAlignment(VAlign_Center);
             AcquiredCards->AddChildToVerticalBox(Entry)->SetPadding(FMargin(0, 0, 0, 7));
             EntryButtons.Add(Entry);
@@ -889,7 +901,7 @@ void UGirlSaviorExpeditionActiveUpgradesWidget::RefreshAcquiredCards()
     }
     if (AcquiredCardIds.IsEmpty())
     {
-        AcquiredCards->AddChildToVerticalBox(MakeText(Tree, LOCTEXT("NoAcquiredCards", "Усилений пока нет"), 17, SecondaryText));
+        AcquiredCards->AddChildToVerticalBox(MakeUpgradeText(Tree, LOCTEXT("NoAcquiredCards", "Усилений пока нет"), 17, SecondaryText));
     }
     SelectCard(AcquiredCardIds.IsEmpty() ? INDEX_NONE : 0);
 }
@@ -903,8 +915,8 @@ void UGirlSaviorExpeditionActiveUpgradesWidget::SelectCard(int32 Index)
     const auto* Card = Run ? Run->FindCard(GetSelectedCardId()) : nullptr;
     if (Card)
     {
-        CardDetails->AddChildToVerticalBox(MakeText(Tree, Card->Title, 24, PrimaryText, true))->SetPadding(FMargin(0, 0, 0, 7));
-        CardDetails->AddChildToVerticalBox(MakeText(Tree, RarityLabel(Card->Rarity), 16, RarityColor(Card->Rarity), true))
+        CardDetails->AddChildToVerticalBox(MakeUpgradeText(Tree, Card->Title, 24, PrimaryText, true))->SetPadding(FMargin(0, 0, 0, 7));
+        CardDetails->AddChildToVerticalBox(MakeUpgradeText(Tree, RarityLabel(Card->Rarity), 16, RarityColor(Card->Rarity), true))
             ->SetPadding(FMargin(0, 0, 0, 17));
         AddAcquiredCardDetails(Tree, *CardDetails, *Card, Build);
     }

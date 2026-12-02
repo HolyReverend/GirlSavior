@@ -9,6 +9,7 @@ class ATriggerBox;
 class UGirlSaviorDamageReceiverComponent;
 class UGirlSaviorEnemyAttackComponent;
 class UGirlSaviorEnemyDefinition;
+class UBoxComponent;
 class ULineBatchComponent;
 class UStaticMeshComponent;
 struct FGirlSaviorDamageResult;
@@ -38,6 +39,9 @@ public:
     void ActivateForEncounter();
     void StopForEncounter();
     bool IsInFixtureRoom(const FVector& Location) const;
+    const UBoxComponent* GetStonebreakerArenaAtAuthoredHome() const;
+    bool IsStonebreakerCapsuleInArena(const FVector& CapsuleCenter) const;
+    const FTransform& GetStonebreakerHomeTransform() const { return StonebreakerHomeTransform; }
     void SetSupportWalkSpeedMultiplier(float Multiplier);
     void ClearSupportWalkSpeedMultiplier();
 
@@ -51,6 +55,7 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    bool TryCaptureStonebreakerArena();
     void HandleDeath(const FGirlSaviorDamageResult& Result);
 
     UPROPERTY(VisibleAnywhere, Category = "Combat")
@@ -62,6 +67,9 @@ private:
     UPROPERTY()
     TObjectPtr<ULineBatchComponent> AttackVisual;
 
+    FTransform StonebreakerHomeTransform = FTransform::Identity;
+    FTransform StonebreakerArenaTransform = FTransform::Identity;
+    FVector StonebreakerArenaExtent = FVector::ZeroVector;
     bool bEncounterInitialized = false;
     bool bRetired = false;
 };

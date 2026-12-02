@@ -75,6 +75,9 @@ void UGirlSaviorEnemyAttackComponent::ActivateForEncounter(AGirlSaviorCombatEnco
     Pursuer = Definition.Pursuer;
     Shooter = Definition.Shooter;
     Charger = Definition.Charger;
+    Stonebreaker = Definition.Stonebreaker;
+    NextHeavyAdmission = 0.0;
+    NextStoneWaveSeconds = 0.0;
     switch (Role)
     {
     case EGirlSaviorEnemyRole::Pursuer:
@@ -91,6 +94,8 @@ void UGirlSaviorEnemyAttackComponent::ActivateForEncounter(AGirlSaviorCombatEnco
         Preparation = Charger.Preparation;
         LockedTail = Charger.LockedTail;
         Recovery = Charger.Recovery;
+        break;
+    case EGirlSaviorEnemyRole::Stonebreaker:
         break;
     }
     AddTickPrerequisiteActor(&Encounter);
@@ -161,6 +166,10 @@ void UGirlSaviorEnemyAttackComponent::TickComponent(float DeltaTime, ELevelTick 
         {
             AdvanceCharge(*Hero, Now, DeltaTime);
         }
+        else if (Cue.EliteAttack == EGirlSaviorEliteAttackKind::StoneWave)
+        {
+            AdvanceStonebreakerWave(*Hero, Now);
+        }
         break;
     }
 }
@@ -183,6 +192,15 @@ bool UGirlSaviorEnemyAttackComponent::ShouldHoldPosition(const AGirlSaviorCharac
         const double Reach = Pursuer.Reach + Hero.GetCapsuleComponent()->GetScaledCapsuleRadius();
         return FVector::DistSquared2D(Body->GetActorLocation(), Hero.GetActorLocation()) <= FMath::Square(Reach);
     }
+    if (Role == EGirlSaviorEnemyRole::Stonebreaker)
+    {
+        const double Distance = FVector::Dist2D(Body->GetActorLocation(), Hero.GetActorLocation());
+        if (Distance > Stonebreaker.SlabMaxRange
+            && (OwningEncounter->HasDangerousAttack() || GetWorld()->GetTimeSeconds() < NextStoneWaveSeconds))
+        {
+            return false;
+        }
+    }
     return CanThreatenFrom(Body->GetActorLocation(), Hero);
 }
 
@@ -194,6 +212,10 @@ bool UGirlSaviorEnemyAttackComponent::CanThreatenFrom(const FVector& Start, cons
     if (!Encounter || !Body || !Visual.IsValid() || !Body->IsInFixtureRoom(Start))
     {
         return false;
+    }
+    if (Role == EGirlSaviorEnemyRole::Stonebreaker)
+    {
+        return CanStonebreakerThreatenFrom(Start, Hero);
     }
     const auto* Capsule = Body->GetCapsuleComponent();
     const auto* HeroCapsule = Hero.GetCapsuleComponent();
@@ -300,6 +322,12 @@ void UGirlSaviorEnemyAttackComponent::UpdateShape(bool bLimitToLockedRange)
 
 bool UGirlSaviorEnemyAttackComponent::CanSeeWarning() const
 {
+    if (Role == EGirlSaviorEnemyRole::Stonebreaker)
+    {
+        const auto* Capsule = Enemy->GetCapsuleComponent();
+        return OwningEncounter->IsBodyInView(Cue.Origin, Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight())
+            && OwningEncounter->IsEliteWarningVisible(Cue.EliteWarningLines);
+    }
     if (Role == EGirlSaviorEnemyRole::Pursuer)
     {
         return OwningEncounter->IsWarningVisible(Cue.FloorPolygon);
@@ -336,7 +364,19 @@ bool UGirlSaviorEnemyAttackComponent::TryStartAttack(AGirlSaviorCharacter& Hero,
     Cue.Role = Role;
     Cue.Origin = Body->GetActorLocation();
     Cue.Direction = DirectionTo(Hero);
-    UpdateShape(false);
+    if (Role == EGirlSaviorEnemyRole::Stonebreaker)
+    {
+        if (!PrepareStonebreakerAttack(Hero, Now))
+        {
+            Cue = {};
+            Cue.Role = Role;
+            return false;
+        }
+    }
+    else
+    {
+        UpdateShape(false);
+    }
     if ((Role == EGirlSaviorEnemyRole::Pursuer && !CanContact(Hero)) || !CanSeeWarning())
     {
         Cue = {};
@@ -377,6 +417,30 @@ void UGirlSaviorEnemyAttackComponent::UpdateUnlockedShape(const AGirlSaviorChara
 
 void UGirlSaviorEnemyAttackComponent::UpdatePreparation(AGirlSaviorCharacter& Hero, const double Now)
 {
+    if (Cue.EliteAttack != EGirlSaviorEliteAttackKind::None)
+    {
+        if (Now >= Cue.PhaseEnd)
+        {
+            ReleaseStonebreakerAttack(Hero, Now);
+            return;
+        }
+        const bool bRefreshShape = Now >= NextStonebreakerShapeRefreshSeconds;
+        if (bRefreshShape)
+        {
+            RefreshStonebreakerShape(false);
+            NextStonebreakerShapeRefreshSeconds = Now + 0.10;
+        }
+        if (!CanSeeWarning())
+        {
+            CancelAttack();
+        }
+        else if (bRefreshShape)
+        {
+            ShowShape(false);
+            PublishCue();
+        }
+        return;
+    }
     // Lock the ray lengths as well as the direction, so opening cover cannot expand a warned attack.
     if (!Cue.bLocked)
     {
@@ -693,6 +757,7 @@ void UGirlSaviorEnemyAttackComponent::EnterRecovery(double Now, bool bFinishCue)
     Cue.PhaseStart = Now;
     Cue.PhaseEnd = Now + Recovery;
     Cue.FloorPolygon.Reset();
+    Cue.EliteWarningLines.Reset();
     Cue.FloorEnd = Cue.FloorStart;
     PublishCue();
     if (bFinishCue && Cue.AttackId == AttackId)
@@ -713,6 +778,7 @@ void UGirlSaviorEnemyAttackComponent::CancelAttack()
     }
     SwingClearAt = 0.0;
     const int64 AttackId = Cue.AttackId;
+    const bool bResetElitePose = Cue.EliteAttack != EGirlSaviorEliteAttackKind::None;
     Cue = {};
     Cue.Role = Role;
     RestoreWalking();
@@ -723,6 +789,10 @@ void UGirlSaviorEnemyAttackComponent::CancelAttack()
             Encounter->ReleaseDangerousAttack(AttackId, *this);
         }
         OnAttackEnded.Broadcast(AttackId, EGirlSaviorAttackEndReason::Cancelled);
+    }
+    if (bResetElitePose)
+    {
+        PublishCue();
     }
 }
 
@@ -759,6 +829,17 @@ void UGirlSaviorEnemyAttackComponent::ShowShape(const bool bSwing) const
     }
     ULineBatchComponent* Batch = Visual.Get();
     Batch->Flush();
+    if (Cue.EliteAttack != EGirlSaviorEliteAttackKind::None)
+    {
+        const FLinearColor Color = bSwing ? FLinearColor(1.f, 0.86f, 0.55f)
+            : FLinearColor(1.f, 0.35f, 0.10f);
+        for (int32 Index = 1; Index < Cue.EliteWarningLines.Num(); Index += 2)
+        {
+            Batch->DrawLine(Cue.EliteWarningLines[Index - 1], Cue.EliteWarningLines[Index], Color,
+                SDPG_World, bSwing ? 9.f : 5.f, 0.f);
+        }
+        return;
+    }
     if (Role != EGirlSaviorEnemyRole::Pursuer)
     {
         const FLinearColor Color = Role == EGirlSaviorEnemyRole::Shooter

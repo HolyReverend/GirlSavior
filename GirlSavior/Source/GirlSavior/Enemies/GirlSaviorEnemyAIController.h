@@ -25,6 +25,7 @@ public:
 
 protected:
     virtual void Tick(float DeltaTime) override;
+    virtual void OnUnPossess() override;
 
 private:
     bool IsPathAdmissible(const AGirlSaviorEnemyCharacter& Body, const FNavPathSharedPtr& Path,
@@ -33,6 +34,8 @@ private:
         FVector& OutGoal, bool& bOutCanThreaten) const;
     bool UpdateCampfireEgress(const AGirlSaviorEnemyCharacter& Body, const AGirlSaviorSafeArea& Boundary, double Now);
     bool TryStartCampfireEgress(const AGirlSaviorEnemyCharacter& Body, const AGirlSaviorSafeArea& Boundary);
+    void UpdateStonebreakerHomeReturn(const AGirlSaviorEnemyCharacter& Body, double Now);
+    bool TryStartStonebreakerMove(const AGirlSaviorEnemyCharacter& Body, const FAIMoveRequest& Request);
 
     TWeakObjectPtr<AGirlSaviorCombatEncounter> OwningEncounter;
     TWeakObjectPtr<const AGirlSaviorSafeArea> FollowingEgressBoundary;
@@ -41,4 +44,5 @@ private:
     double NextQueryTime = 0.0;
     bool bFollowingPosition = false;
     bool bFollowingThreatPosition = false;
+    bool bReturningHome = false;
 };

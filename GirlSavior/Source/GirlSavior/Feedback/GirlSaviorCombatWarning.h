@@ -17,9 +17,10 @@ public:
     AGirlSaviorCombatWarning();
     void ApplyCue(const FGirlSaviorAttackCue& Cue);
     void PlayFinalSwing();
-    bool IsPursuerSwing() const
+    bool IsFinalMeleeSwing() const
     {
-        return Snapshot.Role == EGirlSaviorEnemyRole::Pursuer && Snapshot.Phase == EGirlSaviorEnemyAttackPhase::Active;
+        return Snapshot.Phase == EGirlSaviorEnemyAttackPhase::Active
+            && (Snapshot.Role == EGirlSaviorEnemyRole::Pursuer || Snapshot.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike);
     }
     virtual void Tick(float DeltaSeconds) override;
 

@@ -4,9 +4,10 @@ int32 FGirlSaviorWavePopulation::Get(EGirlSaviorEnemyRole Role) const
 {
     switch (Role)
     {
-    case EGirlSaviorEnemyRole::Pursuer: return Total - Shooters - Chargers;
+    case EGirlSaviorEnemyRole::Pursuer: return Total - Shooters - Chargers - Stonebreakers;
     case EGirlSaviorEnemyRole::Shooter: return Shooters;
     case EGirlSaviorEnemyRole::Charger: return Chargers;
+    case EGirlSaviorEnemyRole::Stonebreaker: return Stonebreakers;
     }
     return 0;
 }
@@ -16,6 +17,7 @@ void FGirlSaviorWavePopulation::Add(EGirlSaviorEnemyRole Role)
     ++Total;
     Shooters += Role == EGirlSaviorEnemyRole::Shooter;
     Chargers += Role == EGirlSaviorEnemyRole::Charger;
+    Stonebreakers += Role == EGirlSaviorEnemyRole::Stonebreaker;
 }
 
 int32 GirlSaviorWavePolicy::GetBudget(const UGirlSaviorWaveSettings& Settings,
@@ -46,7 +48,7 @@ bool GirlSaviorWavePolicy::CanAddGroup(const UGirlSaviorWaveSettings& Settings, 
     }
     for (const auto Role : ReservedRoles)
     {
-        if (Live.Get(Role) >= Settings.GetRoleCap(Role))
+        if (Role == EGirlSaviorEnemyRole::Stonebreaker || Live.Get(Role) >= Settings.GetRoleCap(Role))
         {
             return false;
         }
@@ -62,6 +64,10 @@ TArray<EGirlSaviorEnemyRole> GirlSaviorWavePolicy::SelectRepeatRoles(const UGirl
     bool bHasPursuer = false;
     for (const auto Role : Recipe)
     {
+        if (Role == EGirlSaviorEnemyRole::Stonebreaker)
+        {
+            continue;
+        }
         const int32 PlacesLeft = Budget - Selected.Num();
         if (PlacesLeft <= 0)
         {

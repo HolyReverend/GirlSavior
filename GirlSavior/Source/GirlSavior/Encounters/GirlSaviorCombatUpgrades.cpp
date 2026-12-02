@@ -315,15 +315,22 @@ bool AGirlSaviorCombatEncounter::InitializeExpeditionUpgrades(FText& OutError)
         return false;
     }
     UpgradeRun = NewRun;
-    CampfireUpgradeHandle = ExpeditionRoute->OnCampfireIgnited.AddUObject(this, &ThisClass::QueueCampfireUpgrade);
+    if (IsValid(ExpeditionRoute->Campfire))
+    {
+        CampfireUpgradeHandle = ExpeditionRoute->OnCampfireIgnited.AddUObject(this, &ThisClass::QueueCampfireUpgrade);
+    }
     return true;
 }
 
 bool AGirlSaviorCombatEncounter::ValidateInitialExpeditionUpgradeBuild(FText& OutError) const
 {
-    if (UpgradeRun && !UpgradeRun->CanOfferThreeCards(CaptureExpeditionUpgradeBuild()))
+    const bool bHunt = IsValid(ExpeditionRoute) && !ExpeditionRoute->GetHuntTargetInstanceId().IsNone();
+    const auto SourceKind = bHunt ? EGirlSaviorUpgradeSourceKind::Elite : EGirlSaviorUpgradeSourceKind::Campfire;
+    if (UpgradeRun && !UpgradeRun->CanOfferThreeCards(CaptureExpeditionUpgradeBuild(), SourceKind))
     {
-        OutError = LOCTEXT("InsufficientStartingCards", "Каталог костра не даёт три подходящие карты для этой вылазки.");
+        OutError = bHunt
+            ? LOCTEXT("InsufficientEliteStartingCards", "Каталог награды за элитного врага не даёт три подходящие карты для этой вылазки.")
+            : LOCTEXT("InsufficientStartingCards", "Каталог костра не даёт три подходящие карты для этой вылазки.");
         return false;
     }
     return true;
@@ -346,7 +353,25 @@ void AGirlSaviorCombatEncounter::QueueCampfireUpgrade(FGuid RunId, FName SourceI
     {
         return;
     }
-    if (!UpgradeModalController.IsValid())
+    ScheduleExpeditionUpgradeChoice(Controller);
+}
+
+void AGirlSaviorCombatEncounter::RollEliteUpgradeReward(FGuid RunId, FName TargetInstanceId, const FText& TargetDisplayName)
+{
+    if (!UpgradeRun || RunState != EGirlSaviorRunState::Active || RunId != CampRunId
+        || !IsValid(ExpeditionRoute) || ExpeditionRoute->GetHuntTargetInstanceId() != TargetInstanceId
+        || !UpgradeRun->TryRollEliteReward(RunId, TargetInstanceId, TargetDisplayName))
+    {
+        return;
+    }
+
+    auto* Pawn = Hero.Get();
+    ScheduleExpeditionUpgradeChoice(Pawn ? Cast<AGirlSaviorPlayerController>(Pawn->GetController()) : nullptr);
+}
+
+void AGirlSaviorCombatEncounter::ScheduleExpeditionUpgradeChoice(AGirlSaviorPlayerController* Controller)
+{
+    if (Controller && !UpgradeModalController.IsValid())
     {
         UpgradeModalController = Controller;
         bUpgradeInputWasAvailable = Controller->GetGameplayInputAvailable();

@@ -158,8 +158,9 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     const FName ShotgunMission(TEXT("WeaponSearch.Shotgun"));
     const FName RifleMission(TEXT("WeaponSearch.AssaultRifle"));
     const FName RescueMission(TEXT("Rescue.Liora"));
-    const TArray<FName> ExpectedOrder = {ShotgunMission, RifleMission, RescueMission};
-    TestTrue(TEXT("Camp lists both saved weapon searches and the rescue in order"), SavedCamp->GetListedMissionIds() == ExpectedOrder);
+    const FName HuntMission(TEXT("Hunt.Stonebreaker"));
+    const TArray<FName> ExpectedOrder = {ShotgunMission, RifleMission, RescueMission, HuntMission};
+    TestTrue(TEXT("Camp retains its saved missions in order and lists the Hunt last"), SavedCamp->GetListedMissionIds() == ExpectedOrder);
     FText Error;
     FDataValidationContext Validation;
     if (!TestTrue(TEXT("Camp and referenced expedition definitions pass Editor validation"),
@@ -181,10 +182,15 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         FName(TEXT("/Game/Maps/TestMaps/AbandonedGuardroom")));
     const auto* SavedUpgradeCatalog = LoadObject<UGirlSaviorExpeditionUpgradeCatalog>(nullptr,
         TEXT("/Game/Data/DataAssets/Expeditions/Upgrades/DA_ExpeditionUpgradeCatalog.DA_ExpeditionUpgradeCatalog"));
-    if (TestNotNull(TEXT("Load the saved campfire upgrade catalog"), SavedUpgradeCatalog))
+    if (TestNotNull(TEXT("Load the saved expedition upgrade catalog"), SavedUpgradeCatalog))
     {
         TestTrue(TEXT("The five saved cards pass gameplay validation"),
             SavedUpgradeCatalog->Cards.Num() == 5 && SavedUpgradeCatalog->ValidateCatalog(Error));
+        TestEqual(TEXT("The published elite chance is 35 percent"), SavedUpgradeCatalog->EliteDropChanceBasisPoints, 3500);
+        TestTrue(TEXT("The published elite weights are 45, 40 and 15"),
+            SavedUpgradeCatalog->EliteWeights.GetWeight(EGirlSaviorUpgradeRarity::Bronze) == 45
+            && SavedUpgradeCatalog->EliteWeights.GetWeight(EGirlSaviorUpgradeRarity::Silver) == 40
+            && SavedUpgradeCatalog->EliteWeights.GetWeight(EGirlSaviorUpgradeRarity::Gold) == 15);
         const auto* StrongDischarge = SavedUpgradeCatalog->Cards.FindByPredicate([](const auto& Card)
         {
             return Card.CardId == FName(TEXT("StrongDischarge"));

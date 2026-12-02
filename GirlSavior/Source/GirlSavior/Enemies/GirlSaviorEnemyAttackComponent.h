@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Enemies/GirlSaviorEnemyDefinition.h"
+#include "Enemies/GirlSaviorStonebreakerAttacks.h"
 #include "GirlSaviorEnemyAttackComponent.generated.h"
 
 class AGirlSaviorCharacter;
@@ -28,6 +29,14 @@ enum class EGirlSaviorAttackEndReason : uint8
     Cancelled
 };
 
+UENUM(BlueprintType)
+enum class EGirlSaviorEliteAttackKind : uint8
+{
+    None,
+    SlabStrike,
+    StoneWave
+};
+
 USTRUCT(BlueprintType)
 struct FGirlSaviorAttackCue
 {
@@ -38,6 +47,13 @@ struct FGirlSaviorAttackCue
 
     UPROPERTY(BlueprintReadOnly, Category = "Attack")
     EGirlSaviorEnemyRole Role = EGirlSaviorEnemyRole::Pursuer;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Attack")
+    EGirlSaviorEliteAttackKind EliteAttack = EGirlSaviorEliteAttackKind::None;
+
+    // Consecutive pairs are the segments of the current clipped elite warning.
+    UPROPERTY(BlueprintReadOnly, Category = "Attack")
+    TArray<FVector> EliteWarningLines;
 
     UPROPERTY(BlueprintReadOnly, Category = "Attack")
     EGirlSaviorEnemyAttackPhase Phase = EGirlSaviorEnemyAttackPhase::Approach;
@@ -139,6 +155,17 @@ private:
     bool CanContact(const AGirlSaviorCharacter& Hero) const;
     void ShowShape(bool bSwing) const;
     void PublishCue();
+    bool CanStonebreakerThreatenFrom(const FVector& Start, const AGirlSaviorCharacter& Hero) const;
+    bool PrepareStonebreakerAttack(const AGirlSaviorCharacter& Hero, double Now);
+    void RefreshStonebreakerShape(bool bLockShape);
+    void UpdateStonebreakerWarning(float InnerRadiusCm, float OuterRadiusCm);
+    void ReleaseStonebreakerAttack(AGirlSaviorCharacter& Hero, double Now);
+    void AdvanceStonebreakerWave(AGirlSaviorCharacter& Hero, double Now);
+    float TraceStonebreakerReach(const FVector& BodyStart, const FVector& FloorStart, const FVector& Direction,
+        float LimitCm) const;
+    bool CanStonebreakerContact(const AGirlSaviorCharacter& Hero, const FVector& FloorContact,
+        const FVector& CapsuleCenter) const;
+    void ApplyStonebreakerDamage(AGirlSaviorCharacter& Hero, const FVector& Contact);
 
     TWeakObjectPtr<AGirlSaviorEnemyCharacter> Enemy;
     TWeakObjectPtr<AGirlSaviorCombatEncounter> OwningEncounter;
@@ -147,6 +174,14 @@ private:
     UPROPERTY()
     FGirlSaviorShooterTuning Shooter;
     FGirlSaviorChargerTuning Charger;
+    FGirlSaviorStonebreakerTuning Stonebreaker;
+    GirlSavior::Stonebreaker::FClippedFan LockedStonebreakerShape;
+    GirlSavior::Stonebreaker::FClippedFan CurrentStonebreakerShape;
+    FVector PreviousWaveHeroCenter = FVector::ZeroVector;
+    double PreviousWaveSampleSeconds = 0.0;
+    double NextStoneWaveSeconds = 0.0;
+    double NextStonebreakerShapeRefreshSeconds = 0.0;
+    bool bWaveContactAttempted = false;
     EGirlSaviorEnemyRole Role = EGirlSaviorEnemyRole::Pursuer;
     FGirlSaviorAttackCue Cue;
     TArray<float> CurrentRanges;

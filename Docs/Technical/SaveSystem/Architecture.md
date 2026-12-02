@@ -35,7 +35,7 @@ flowchart LR
 
 Schema v4 stores the rescued heroine IDs and the verified rescue objective receipts. An evacuation commits both the heroine and the receipt for the active run in one bank write. A pending evacuation can be verified by readback during terminal settlement. The saved terminal result uses the exact receipt for its run. Migration from v1 or v2 starts with an empty rescued set. Existing v3 ownership and terminal reports survive without generating new objective receipts or awards. [Rescue persistence and migration](../HeroineRescue/PersistenceAndLoot.md)
 
-Schema v6 retains recent expedition reports and keeps durable retry history in verified pages linked to each A/B bank. The current reader accepts schemas v1 through v6. The first verified write after opening a previous schema publishes the new layout. [Retention and retry rules](Storage.md#expedition-history-retention)
+The current reader accepts schemas v1 through v7. Schemas v6 and v7 share verified history pages and the same layout for recent reports. Schema v7 admits the Hunt result and marked-elite objective. The first verified write after opening an older schema uses the current version. [Retention and retry rules](Storage.md#expedition-history-retention)
 
 | Block | Saved values | Stage |
 | --- | --- | --- |

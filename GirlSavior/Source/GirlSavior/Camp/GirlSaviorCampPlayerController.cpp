@@ -66,6 +66,8 @@ FText ExpeditionEnemyLabel(EGirlSaviorEnemyRole EnemyRole)
         return LOCTEXT("ExpeditionShooter", "Стрелок");
     case EGirlSaviorEnemyRole::Charger:
         return LOCTEXT("ExpeditionCharger", "Таранщик");
+    case EGirlSaviorEnemyRole::Stonebreaker:
+        return LOCTEXT("ExpeditionStonebreaker", "Камнелом");
     }
     return FText::GetEmpty();
 }
@@ -73,6 +75,46 @@ FText ExpeditionEnemyLabel(EGirlSaviorEnemyRole EnemyRole)
 FText ResourceReplayObjective()
 {
     return LOCTEXT("ResourceReplayObjective", "Соберите материалы и вернитесь в лагерь.");
+}
+
+bool MeetsHuntPrerequisite(const FGirlSaviorExpeditionSpec& Spec, const UGirlSaviorWeaponProfileSubsystem* Profile)
+{
+    if (Spec.Mode != EGirlSaviorExpeditionMode::Hunt)
+    {
+        return true;
+    }
+    const auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+    return Campaign && Campaign->HasCommittedHeroineRescue(Profile->GetCampaignId(), Spec.Hunt.RequiredRescuedHeroineId);
+}
+
+FText HuntLockedStatus(const UGirlSaviorCampDefinition& Camp, const FGirlSaviorExpeditionSpec& Spec)
+{
+    const auto* Heroine = Camp.FindUniqueRosterHeroine(Spec.Hunt.RequiredRescuedHeroineId);
+    return Heroine
+        ? FText::Format(LOCTEXT("HuntLocked", "Требуется подтверждённое спасение · {0}"), Heroine->DisplayName)
+        : LOCTEXT("HuntUnavailable", "Охота недоступна.");
+}
+
+FText HuntObjectiveText(const FGirlSaviorExpeditionSpec& Spec)
+{
+    return FText::Format(LOCTEXT("HuntObjective", "Отмеченная цель · {0}"), Spec.Hunt.TargetDisplayName);
+}
+
+FText HuntObjectiveRewardText(const FGirlSaviorExpeditionSpec& Spec)
+{
+    TArray<FText> Materials;
+    const auto* Table = Spec.CombatLootProfile ? Spec.CombatLootProfile->MaterialTable.Get() : nullptr;
+    for (const FGirlSaviorMaterialAward& Award : Spec.Hunt.ObjectiveAwards)
+    {
+        const auto* Material = Table
+            ? Table->FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("Camp Hunt objective award"), false) : nullptr;
+        if (Material)
+        {
+            Materials.Add(FText::Format(LOCTEXT("HuntMaterialAmount", "{0} × {1}"),
+                Material->DisplayName, FText::AsNumber(Award.Count)));
+        }
+    }
+    return FText::Join(LOCTEXT("HuntAwardSeparator", ", "), Materials);
 }
 
 FGirlSaviorRescueCardView BuildRescueCardView(const UGirlSaviorCampDefinition& Camp,
@@ -162,7 +204,25 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
         }
         View.Rescue = BuildRescueCardView(Camp, Spec);
 
-        if (Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue && RescuedIds.Contains(Spec.RescuedHeroineId))
+        if (Spec.Mode == EGirlSaviorExpeditionMode::Hunt)
+        {
+            View.Description = FText::Format(LOCTEXT("HuntCardDescription", "{0}\n{1}"), HuntObjectiveText(Spec), Spec.Description);
+            View.RewardName = HuntObjectiveRewardText(Spec);
+            if (!MeetsHuntPrerequisite(Spec, LoadedProfile))
+            {
+                View.StatusText = HuntLockedStatus(Camp, Spec);
+            }
+            else if (bTablePrerequisitesMet)
+            {
+                View.Status = EGirlSaviorExpeditionCardStatus::Available;
+                View.StatusText = LOCTEXT("RepeatableHunt", "Повторяемая охота");
+            }
+            else
+            {
+                View.StatusText = LOCTEXT("UnavailableHuntCard", "Охота недоступна.");
+            }
+        }
+        else if (Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue && RescuedIds.Contains(Spec.RescuedHeroineId))
         {
             View.Status = EGirlSaviorExpeditionCardStatus::Completed;
             View.StatusText = LOCTEXT("RescueAlreadyCompleted", "Завершена · героиня спасена");
@@ -514,6 +574,10 @@ void AGirlSaviorCampPlayerController::SelectInitialExpedition(const UGirlSaviorC
     {
         FGirlSaviorExpeditionSpec Spec;
         if (!Catalog.ResolveExpedition(MissionId, Spec, Error))
+        {
+            continue;
+        }
+        if (!MeetsHuntPrerequisite(Spec, &Profile))
         {
             continue;
         }
@@ -1010,6 +1074,11 @@ bool AGirlSaviorCampPlayerController::ResolvePreparableExpedition(FGirlSaviorExp
         OutError = WeaponProfileLoadStatus;
         return false;
     }
+    if (!MeetsHuntPrerequisite(OutSpec, Profile))
+    {
+        OutError = HuntLockedStatus(*Catalog, OutSpec);
+        return false;
+    }
     if (OutSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
         && GetRescuedHeroineIds().Contains(OutSpec.RescuedHeroineId))
     {
@@ -1131,6 +1200,10 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
         && Profile->GetUnlockedWeaponIds().Contains(SelectedExpedition.RewardWeaponId))
     {
         VisibleStatus = ResourceReplayObjective();
+    }
+    if (VisibleStatus.IsEmpty() && bOnPreparation && bCanPrepare && SelectedExpedition.Mode == EGirlSaviorExpeditionMode::Hunt)
+    {
+        VisibleStatus = HuntObjectiveText(SelectedExpedition);
     }
     const auto Labels = BuildWeaponSlotLabels(Catalog->WeaponTable.Get(),
         bProfileAvailable ? &Profile->GetConfirmedLoadout() : nullptr);

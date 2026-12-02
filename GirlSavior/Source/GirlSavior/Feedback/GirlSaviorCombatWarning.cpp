@@ -55,7 +55,17 @@ void AGirlSaviorCombatWarning::DrawWarning(float Intensity)
         Shape.Emplace(From, To, LineColor, 0.f, Thickness, SDPG_World);
     };
 
-    if (Snapshot.Role == ERole::Pursuer)
+    if (Snapshot.EliteAttack != EGirlSaviorEliteAttackKind::None)
+    {
+        const bool bWave = Snapshot.EliteAttack == EGirlSaviorEliteAttackKind::StoneWave;
+        const FLinearColor LineColor = bWave ? (bActive ? FLinearColor(1.f, 0.86f, 0.64f)
+            : FLinearColor(1.f, 0.54f, 0.14f)) * Intensity : Color;
+        for (int32 Index = 1; Index < Snapshot.EliteWarningLines.Num(); Index += 2)
+        {
+            Add(Snapshot.EliteWarningLines[Index - 1], Snapshot.EliteWarningLines[Index], LineColor, bActive ? 10.f : 6.f);
+        }
+    }
+    else if (Snapshot.Role == ERole::Pursuer)
     {
         const auto& Points = Snapshot.FloorPolygon;
         if (Points.Num() < 3)

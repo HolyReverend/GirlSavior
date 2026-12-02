@@ -18,6 +18,12 @@ constexpr double PathRefreshSeconds = 0.20;
 constexpr double GoalMoveThreshold = 65.0;
 constexpr float ThreatPositionAcceptance = 20.f;
 constexpr float EgressAcceptanceCm = 3.f;
+constexpr float HomeAcceptanceCm = 20.f;
+
+bool IsStonebreaker(const AGirlSaviorEnemyCharacter& Body)
+{
+    return Body.Definition && Body.Definition->Role == EGirlSaviorEnemyRole::Stonebreaker;
+}
 
 // A projected position uses a tighter stopping radius than a normal chase.
 FAIMoveRequest MakeApproachRequest(const FVector& Goal, float Acceptance, bool bPositioning)
@@ -56,9 +62,16 @@ void AGirlSaviorEnemyAIController::PauseApproach()
 void AGirlSaviorEnemyAIController::StopForEncounter()
 {
     PauseApproach();
+    bReturningHome = false;
     FollowingEgressBoundary.Reset();
     OwningEncounter.Reset();
     SetActorTickEnabled(false);
+}
+
+void AGirlSaviorEnemyAIController::OnUnPossess()
+{
+    StopForEncounter();
+    Super::OnUnPossess();
 }
 
 // Validate the remaining segments from the live body position, including paths that navigation recalculates.
@@ -79,6 +92,7 @@ bool AGirlSaviorEnemyAIController::IsPathAdmissible(const AGirlSaviorEnemyCharac
     const float Radius = Capsule.GetScaledCapsuleRadius();
     const float HalfHeight = Capsule.GetScaledCapsuleHalfHeight();
     const auto* ActiveWard = Encounter->GetActiveCampfireBoundary();
+    const bool bStonebreaker = IsStonebreaker(Body);
     FVector Start = Capsule.GetComponentLocation();
     FVector PreviousPathCenter = Start;
     bool bInsideEgressBoundary = EgressBoundary && EgressBoundary->IntersectsCapsule(Body);
@@ -86,10 +100,14 @@ bool AGirlSaviorEnemyAIController::IsPathAdmissible(const AGirlSaviorEnemyCharac
     {
         const FVector FloorPoint = Points[Index].Location;
         const FVector PathCenter = FloorPoint + FVector(0, 0, HalfHeight);
-        const FVector End = EgressBoundary ? PathCenter : FVector(FloorPoint.X, FloorPoint.Y, Start.Z);
-        if (!Body.IsInFixtureRoom(End))
+        const FVector End = EgressBoundary || bStonebreaker ? PathCenter : FVector(FloorPoint.X, FloorPoint.Y, Start.Z);
+        if (bStonebreaker ? !Body.IsStonebreakerCapsuleInArena(End) : !Body.IsInFixtureRoom(End))
         {
-            return false;
+            // A displaced Stonebreaker may enter directly from its current position on the first segment.
+            if (!bStonebreaker || !bReturningHome || Index != 0 || Points.Num() < 2 || !End.Equals(Start, 3.0))
+            {
+                return false;
+            }
         }
         if (bInsideEgressBoundary)
         {
@@ -101,7 +119,8 @@ bool AGirlSaviorEnemyAIController::IsPathAdmissible(const AGirlSaviorEnemyCharac
             bInsideEgressBoundary = EgressBoundary->IntersectsCapsuleAt(End, Radius, HalfHeight);
         }
         else if (!Encounter->CanTraverseCombatSegment(Start, End, Radius)
-            || (ActiveWard && ActiveWard->IntersectsCapsuleSweep(PreviousPathCenter, PathCenter, Radius, HalfHeight)))
+            || (bStonebreaker ? Encounter->CrossesSafeAreaWithCapsule(Start, End, Radius, HalfHeight)
+                : ActiveWard && ActiveWard->IntersectsCapsuleSweep(PreviousPathCenter, PathCenter, Radius, HalfHeight)))
         {
             return false;
         }
@@ -110,6 +129,63 @@ bool AGirlSaviorEnemyAIController::IsPathAdmissible(const AGirlSaviorEnemyCharac
     }
     return !bInsideEgressBoundary && (!EgressBoundary || !EgressBoundary->IntersectsCapsuleAt(
         Start, Radius + EgressAcceptanceCm, HalfHeight + EgressAcceptanceCm));
+}
+
+bool AGirlSaviorEnemyAIController::TryStartStonebreakerMove(const AGirlSaviorEnemyCharacter& Body,
+    const FAIMoveRequest& Request)
+{
+    FPathFindingQuery Query;
+    if (!BuildPathfindingQuery(Request, Query))
+    {
+        return false;
+    }
+    FNavPathSharedPtr Path;
+    FindPathForMoveRequest(Request, Query, Path);
+    if (!IsPathAdmissible(Body, Path, 0))
+    {
+        return false;
+    }
+    // Navmesh invalidation must go through the next query before an alternative path is followed.
+    Path->EnableRecalculationOnInvalidation(false);
+    return RequestMove(Request, Path).IsValid();
+}
+
+void AGirlSaviorEnemyAIController::UpdateStonebreakerHomeReturn(const AGirlSaviorEnemyCharacter& Body, double Now)
+{
+    if (!bReturningHome)
+    {
+        PauseApproach();
+        bReturningHome = true;
+        NextQueryTime = 0.0;
+    }
+    const UPathFollowingComponent* Following = GetPathFollowingComponent();
+    if (Following && Following->GetStatus() == EPathFollowingStatus::Moving
+        && IsPathAdmissible(Body, Following->GetPath(), static_cast<int32>(Following->GetNextPathIndex())))
+    {
+        return;
+    }
+    PauseApproach();
+    if (Now < NextQueryTime)
+    {
+        return;
+    }
+    NextQueryTime = Now + PathRefreshSeconds;
+    const FVector Home = Body.GetStonebreakerHomeTransform().GetLocation();
+    const double HalfHeight = Body.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    if (FVector::DistSquared2D(Home, Body.GetActorLocation()) <= FMath::Square(HomeAcceptanceCm)
+        && FMath::Abs(Home.Z - Body.GetActorLocation().Z) <= HalfHeight
+        && Body.IsStonebreakerCapsuleInArena(Body.GetActorLocation()))
+    {
+        return;
+    }
+    auto* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+    FNavLocation HomeFloor;
+    const FVector AuthoredFeet = Home - FVector(0, 0, HalfHeight);
+    if (Navigation && Navigation->ProjectPointToNavigation(AuthoredFeet, HomeFloor, FVector(35, 35, 35),
+        &GetNavAgentPropertiesRef()))
+    {
+        TryStartStonebreakerMove(Body, MakeApproachRequest(HomeFloor.Location, HomeAcceptanceCm, true));
+    }
 }
 
 void AGirlSaviorEnemyAIController::OnCampfireBoundaryChanged()
@@ -265,7 +341,7 @@ bool AGirlSaviorEnemyAIController::UpdateCampfireEgress(const AGirlSaviorEnemyCh
     return true;
 }
 
-// Project four local alternatives and use the shortest complete path to a position that can threaten now.
+// Project local alternatives and use the shortest complete path to a position that can threaten now.
 bool AGirlSaviorEnemyAIController::FindThreatPosition(const AGirlSaviorEnemyCharacter& Body,
     const AGirlSaviorCharacter& Hero, FVector& OutGoal, bool& bOutCanThreaten) const
 {
@@ -276,14 +352,17 @@ bool AGirlSaviorEnemyAIController::FindThreatPosition(const AGirlSaviorEnemyChar
     }
     const UGirlSaviorEnemyDefinition& Definition = *Body.Definition;
     const bool bShooter = Definition.Role == EGirlSaviorEnemyRole::Shooter;
+    const bool bStonebreaker = Definition.Role == EGirlSaviorEnemyRole::Stonebreaker;
     const FVector HeroLocation = Hero.GetActorLocation();
     const FVector BodyLocation = Body.GetActorLocation();
     const double DistanceToHero = FVector::Dist2D(BodyLocation, HeroLocation);
-    const bool bMustBackAway = !bShooter && DistanceToHero < Definition.Charger.MinRange;
+    const bool bMustBackAway = Definition.Role == EGirlSaviorEnemyRole::Charger
+        && DistanceToHero < Definition.Charger.MinRange;
     const double PositionRadius = bShooter ? Definition.Shooter.PreferredDistance
+        : bStonebreaker ? Definition.Stonebreaker.SlabMaxRange * 0.9
         : FMath::Lerp(double(Definition.Charger.MinRange), double(Definition.Charger.MaxRange), 0.5);
     const FVector Away = (BodyLocation - HeroLocation).GetSafeNormal2D(UE_SMALL_NUMBER, -Body.GetActorForwardVector());
-    constexpr double SampleAngles[] = {25.0, -25.0, 70.0, -70.0};
+    constexpr double SampleAngles[] = {0.0, 25.0, -25.0, 70.0, -70.0};
     const double HalfHeight = Body.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     double BestThreatLength = TNumericLimits<double>::Max();
     double BestStepLength = TNumericLimits<double>::Max();
@@ -292,6 +371,10 @@ bool AGirlSaviorEnemyAIController::FindThreatPosition(const AGirlSaviorEnemyChar
 
     for (const double Angle : SampleAngles)
     {
+        if (Angle == 0.0 && !bStonebreaker)
+        {
+            continue;
+        }
         const FVector Sample = HeroLocation + Away.RotateAngleAxis(Angle, FVector::UpVector) * PositionRadius;
         FNavLocation Projected;
         if (!Navigation->ProjectPointToNavigation(Sample, Projected, FVector(60, 60, HalfHeight + 35),
@@ -368,6 +451,24 @@ void AGirlSaviorEnemyAIController::Tick(float DeltaTime)
         return;
     }
     const AGirlSaviorCharacter* Hero = Encounter->GetHero();
+    const bool bStonebreaker = IsStonebreaker(*Body);
+    if (bStonebreaker)
+    {
+        if (Hero && Hero->GetDamageReceiver()->IsAlive() && Encounter->GetRunState() == EGirlSaviorRunState::Active
+            && (!Body->IsInFixtureRoom(Hero->GetActorLocation())
+                || !Body->IsStonebreakerCapsuleInArena(Body->GetActorLocation())))
+        {
+            Body->GetAttackComponent()->CancelForTargetChange();
+            UpdateStonebreakerHomeReturn(*Body, Now);
+            return;
+        }
+        if (bReturningHome)
+        {
+            PauseApproach();
+            bReturningHome = false;
+            NextQueryTime = 0.0;
+        }
+    }
     if (!Hero || !Encounter->CanEnemyEngage(*Body)
         || Body->GetAttackComponent()->GetAttackPhase() != EGirlSaviorEnemyAttackPhase::Approach)
     {
@@ -414,11 +515,26 @@ void AGirlSaviorEnemyAIController::Tick(float DeltaTime)
 
     // Heavy enemies without a usable angle keep approaching on navmesh until the view permits a fresh admission.
     const float ChaseAcceptance = Body->Definition->Role == EGirlSaviorEnemyRole::Shooter ? 35.f : 25.f;
-    const FAIMoveRequest Request = MakeApproachRequest(Goal, bPositioning ? ThreatPositionAcceptance : ChaseAcceptance,
-        bPositioning);
-    FNavPathSharedPtr Path;
-    const FPathFollowingRequestResult Result = MoveTo(Request, &Path);
-    if (Result.Code == EPathFollowingRequestResult::RequestSuccessful && IsPathAdmissible(*Body, Path, 0))
+    const float Acceptance = bPositioning ? ThreatPositionAcceptance : ChaseAcceptance;
+    bool bStartedMove = false;
+    if (bStonebreaker)
+    {
+        auto* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+        FNavLocation ChaseFloor;
+        if (bPositioning || (Navigation && Navigation->ProjectPointToNavigation(Hero->GetNavAgentLocation(), ChaseFloor,
+            FVector(60, 60, 35), &GetNavAgentPropertiesRef())))
+        {
+            const FVector FloorGoal = bPositioning ? Goal : ChaseFloor.Location;
+            bStartedMove = TryStartStonebreakerMove(*Body, MakeApproachRequest(FloorGoal, Acceptance, true));
+        }
+    }
+    else
+    {
+        FNavPathSharedPtr Path;
+        const FPathFollowingRequestResult Result = MoveTo(MakeApproachRequest(Goal, Acceptance, bPositioning), &Path);
+        bStartedMove = Result.Code == EPathFollowingRequestResult::RequestSuccessful && IsPathAdmissible(*Body, Path, 0);
+    }
+    if (bStartedMove)
     {
         LastRequestedGoal = Goal;
         LastTargetPosition = TargetPosition;

@@ -61,6 +61,91 @@ FGirlSaviorRunLootInit MakeLootInit(const UGirlSaviorCombatLootProfile& Profile)
 }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorHuntLootTest, "GirlSavior.EliteHunt.Loot.AtomicAwards",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorHuntLootTest::RunTest(const FString& Parameters)
+{
+    using EResult = EGirlSaviorHuntAwardResult;
+    const FName TargetId(TEXT("Hunt.Test.Target"));
+    const FName CacheId(TEXT("Hunt.Test.FinalCache"));
+    auto Init = MakeLootInit(*MakeLootProfile());
+    Init.HuntTargetInstanceId = TargetId;
+    Init.HuntEliteAwards = {{MaterialId, 2}};
+    Init.HuntObjectiveAwards = {{MaterialId, 2}};
+    auto* Cache = NewObject<UGirlSaviorLootCacheDefinition>();
+    Cache->DisplayName = FText::FromString(TEXT("Hunt test cache"));
+    Cache->FixedAwards = {{MaterialId, 1}};
+    Init.CacheDefinitions.Add(CacheId, Cache);
+    Init.HuntGatedCacheIds.Add(CacheId);
+
+    FText Error;
+    auto* Loot = NewObject<UGirlSaviorExpeditionLootComponent>();
+    auto InvalidInit = Init;
+    InvalidInit.HuntObjectiveAwards[0].Count = MAX_int32;
+    TestFalse(TEXT("Each award fits on its own but their sum does not"), Loot->TryInitializeRun(InvalidInit, Error));
+    if (!TestTrue(TEXT("Initialize the Hunt loot"), Loot->TryInitializeRun(Init, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+
+    TArray<EGirlSaviorLootSourceKind> PublishedSources;
+    const FDelegateHandle Feed = Loot->OnLootCommitted.AddLambda([this, &PublishedSources, Loot](const FGirlSaviorLootCommit& Commit)
+    {
+        PublishedSources.Add(Commit.SourceKind);
+        TestTrue(TEXT("The complete stack is visible before a reward event"),
+            Loot->GetBagState().MaterialCounts.FindRef(MaterialId) >= 4);
+    });
+    TestFalse(TEXT("A gated cache rejects access before both awards"), Loot->TryOpenCache(CacheId, Error));
+    FGirlSaviorHuntLootCommits Commits;
+    TestEqual(TEXT("An unrelated actor stable ID is rejected"),
+        Loot->TryCommitHuntAwards(Init.RunId, TEXT("Hunt.Test.Unmarked"), Commits), EResult::Rejected);
+    TestEqual(TEXT("A different run ID is rejected"),
+        Loot->TryCommitHuntAwards(FGuid::NewGuid(), TargetId, Commits), EResult::Rejected);
+    TestTrue(TEXT("Rejected awards leave the bag empty"), Loot->GetBagState().MaterialCounts.IsEmpty());
+    TestEqual(TEXT("The target credits both awards in one commit"),
+        Loot->TryCommitHuntAwards(Init.RunId, TargetId, Commits), EResult::Applied);
+    TestEqual(TEXT("Two same-material awards form one four-unit stack"), Loot->GetBagState().MaterialCounts.FindRef(MaterialId), 4);
+    TestTrue(TEXT("Elite credit leaves ordinary cadence intact"), Loot->CaptureRunLoot().CombatByRoom.IsEmpty());
+    TestTrue(TEXT("The encounter controls when the notifications publish"), PublishedSources.IsEmpty());
+    Loot->PublishHuntAwards(Commits);
+    TestTrue(TEXT("The feed retains distinct combat and objective sources"),
+        PublishedSources == TArray<EGirlSaviorLootSourceKind>{EGirlSaviorLootSourceKind::Combat, EGirlSaviorLootSourceKind::Objective});
+    TestEqual(TEXT("Repeating the exact credit is idempotent"),
+        Loot->TryCommitHuntAwards(Init.RunId, TargetId, Commits), EResult::AlreadyApplied);
+    Loot->PublishHuntAwards(Commits);
+    TestEqual(TEXT("A repeat provides no feed entries"), PublishedSources.Num(), 2);
+    TestTrue(TEXT("Committed objective unlocks the gated cache"), Loot->TryOpenCache(CacheId, Error));
+    TestFalse(TEXT("The cache can only be opened once"), Loot->TryOpenCache(CacheId, Error));
+    Loot->OnLootCommitted.Remove(Feed);
+
+    const auto Snapshot = Loot->CaptureRunLoot();
+    auto HalfApplied = Snapshot;
+    HalfApplied.AppliedHuntObjectiveId = NAME_None;
+    auto* Restored = NewObject<UGirlSaviorExpeditionLootComponent>();
+    TestFalse(TEXT("A half-present Hunt ledger cannot be restored"), Restored->TryRestoreRunLoot(Init, HalfApplied, Error));
+    auto WrongAggregate = Snapshot;
+    WrongAggregate.Bag.MaterialCounts[MaterialId] = 4;
+    TestFalse(TEXT("Snapshot cannot omit one of its credits"), Restored->TryRestoreRunLoot(Init, WrongAggregate, Error));
+    TestTrue(TEXT("Snapshot reconstructs both keys and the opened cache"), Restored->TryRestoreRunLoot(Init, Snapshot, Error));
+    TestEqual(TEXT("Restored ledger does not issue the award again"),
+        Restored->TryCommitHuntAwards(Init.RunId, TargetId, Commits), EResult::AlreadyApplied);
+
+    Loot->ResetRun();
+    if (TestTrue(TEXT("Initialize a clean run for capacity checks"), Loot->TryInitializeRun(Init, Error)))
+    {
+        TestFalse(TEXT("A credit cannot spend space reserved for the Hunt"),
+            Loot->TryGrantFeedFixtureMaterials({{MaterialId, MAX_int32 - 3}}));
+        TestTrue(TEXT("Other sources may use the unreserved space"),
+            Loot->TryGrantFeedFixtureMaterials({{MaterialId, MAX_int32 - 4}}));
+        TestEqual(TEXT("Both Hunt credits still fit"),
+            Loot->TryCommitHuntAwards(Init.RunId, TargetId, Commits), EResult::Applied);
+        TestEqual(TEXT("Capacity is reached without overflow"), Loot->GetBagState().MaterialCounts.FindRef(MaterialId), MAX_int32);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCombatLootCadenceTest, "GirlSavior.Expedition.Loot.CombatCadence",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

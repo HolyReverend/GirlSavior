@@ -161,6 +161,7 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
     FName LootRoomId, bool bFixture, int64 GroupId)
 {
     if (LiveEnemies.Contains(&Enemy) || !IsValid(Enemy.Definition)
+        || (!bFixture && Enemy.Definition->Role == ERole::Stonebreaker)
         || (bFixture ? RunState != EGirlSaviorRunState::Waiting : RunState != EGirlSaviorRunState::Active))
     {
         return false;
@@ -194,8 +195,8 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
     Record.LootRoomId = LootRoomId;
     Record.bFixture = bFixture;
     const auto* Route = GetBoundExpeditionRoute();
-    Record.bRetain = bFixture
-        && (Enemy.ActorHasTag(TEXT("CombatRetainFixture")) || (Route && Route->IsRequiredEnemy(Enemy)));
+    Record.bRetain = bFixture && (EnemyRole == ERole::Stonebreaker
+        || Enemy.ActorHasTag(TEXT("CombatRetainFixture")) || (Route && Route->IsRequiredEnemy(Enemy)));
     Record.GroupId = GroupId;
     return true;
 }

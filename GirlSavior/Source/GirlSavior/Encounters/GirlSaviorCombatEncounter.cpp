@@ -111,7 +111,9 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
     {
         const bool bWeaponSearch = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
         const bool bRescue = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
-        const bool bSettlementRoute = bWeaponSearch || bRescue || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear;
+        const bool bHunt = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt;
+        const bool bSettlementRoute = bWeaponSearch || bRescue || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear
+            || bHunt;
         const auto* RewardRow = bWeaponSearch && Launch.WeaponTable
             ? Launch.WeaponTable->FindRow<FGirlSaviorWeaponRow>(Launch.MissionSpec.RewardWeaponId, TEXT("ExpeditionRoute"), false)
             : nullptr;
@@ -128,7 +130,8 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
         MissionName = Launch.MissionSpec.DisplayName;
         ResultRunType = Launch.bReplayForResources ? EGirlSaviorExpeditionResultRunType::ResourceReplay
             : (bWeaponSearch ? EGirlSaviorExpeditionResultRunType::Weapon
-                : bRescue ? EGirlSaviorExpeditionResultRunType::HeroineRescue : EGirlSaviorExpeditionResultRunType::CombatClear);
+                : bRescue ? EGirlSaviorExpeditionResultRunType::HeroineRescue
+                : bHunt ? EGirlSaviorExpeditionResultRunType::Hunt : EGirlSaviorExpeditionResultRunType::CombatClear);
         ExpeditionLootWeaponTable = Launch.WeaponTable;
         if (Launch.MissionSpec.CombatLootProfile)
         {
@@ -138,6 +141,9 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
             LootInit.CombatLootProfile = Launch.MissionSpec.CombatLootProfile.Get();
             LootInit.RescueObjectiveId = Launch.MissionSpec.RescuedHeroineId;
             LootInit.RescueObjectiveAwards = Launch.MissionSpec.RescueObjectiveAwards;
+            LootInit.HuntTargetInstanceId = Launch.MissionSpec.Hunt.TargetInstanceId;
+            LootInit.HuntEliteAwards = Launch.MissionSpec.Hunt.EliteKillAwards;
+            LootInit.HuntObjectiveAwards = Launch.MissionSpec.Hunt.ObjectiveAwards;
             for (const AGirlSaviorCombatRoom* Room : Rooms)
             {
                 if (!IsValid(Room) || Room->RoomId.IsNone() || LootInit.RoomIds.Contains(Room->RoomId))
@@ -557,6 +563,12 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
                 LOCTEXT("RescueActorsRemoved", "Портал, проход эвакуации или точка возврата больше недоступны."));
             return;
         }
+        if (bSettlementRouteBound && !ExpeditionRoute->HasValidHuntActors())
+        {
+            EnterCampRecovery(GetWorld()->GetFirstPlayerController(),
+                LOCTEXT("HuntActorsRemoved", "Цель, арена или выход охоты больше недоступны."));
+            return;
+        }
         APawn* Current = UGameplayStatics::GetPlayerPawn(this, 0);
         if (Current != Hero.Get() || (!Current && !Hero.IsExplicitlyNull()))
         {
@@ -753,7 +765,14 @@ FGirlSaviorExpeditionSettlementRequest AGirlSaviorCombatEncounter::CaptureSettle
             ? LOCTEXT("UnknownLethalCause", "Смертельное попадание") : DefeatResult.Spec.Cause;
     }
     Request.Objective.bCompleted = Route.IsObjectiveComplete();
-    if (ResultRunType == EGirlSaviorExpeditionResultRunType::Weapon)
+    if (ResultRunType == EGirlSaviorExpeditionResultRunType::Hunt)
+    {
+        Request.Objective.ObjectiveId = Route.GetHuntTargetInstanceId();
+        Request.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat;
+        Request.Objective.CurrentCount = Request.Objective.bCompleted ? 1 : 0;
+        Request.Objective.TargetCount = 1;
+    }
+    else if (ResultRunType == EGirlSaviorExpeditionResultRunType::Weapon)
     {
         Request.Objective.ObjectiveId = TEXT("FindWeapon");
         Request.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::WeaponPickup;
@@ -995,6 +1014,8 @@ bool AGirlSaviorCombatEncounter::CanEnemyEngage(const AActor& Source) const
     if (!(RunState == EGirlSaviorRunState::Active && Hero.IsValid() && IsValid(SafeArea)
         && Hero->IsLocallyControlled() && Hero->GetDamageReceiver()->IsAlive() && !IsActorProtected(Source)
         && !IsHeroProtected()
+        && (!Enemy || !Enemy->Definition || Enemy->Definition->Role != EGirlSaviorEnemyRole::Stonebreaker
+            || Enemy->IsStonebreakerCapsuleInArena(Source.GetActorLocation()))
         && (!Enemy || (Enemy->IsInFixtureRoom(Source.GetActorLocation())
             && Enemy->IsInFixtureRoom(Hero->GetActorLocation())))))
     {
@@ -1341,6 +1362,38 @@ bool AGirlSaviorCombatEncounter::IsBodyInView(const FVector& Center, float Radiu
     return false;
 }
 
+bool AGirlSaviorCombatEncounter::IsEliteWarningVisible(TConstArrayView<FVector> SegmentEndpoints) const
+{
+    constexpr double MinimumVisiblePixels = 32.0;
+    const FVector Offset(0, 0, 3);
+    double VisiblePixels = 0.0;
+    for (int32 EndIndex = 1; EndIndex < SegmentEndpoints.Num(); EndIndex += 2)
+    {
+        const FVector From = SegmentEndpoints[EndIndex - 1] + Offset;
+        const FVector To = SegmentEndpoints[EndIndex] + Offset;
+        const FVector Midpoint = FMath::Lerp(From, To, 0.5);
+        FVector2D FromPixel;
+        FVector2D MidPixel;
+        FVector2D ToPixel;
+        if (ProjectIntoView(Midpoint, MidPixel, true))
+        {
+            if (ProjectIntoView(From, FromPixel, true))
+            {
+                VisiblePixels += FVector2D::Distance(FromPixel, MidPixel);
+            }
+            if (ProjectIntoView(To, ToPixel, true))
+            {
+                VisiblePixels += FVector2D::Distance(MidPixel, ToPixel);
+            }
+            if (VisiblePixels >= MinimumVisiblePixels)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Require a continuous visible section, including the edges of a stripe at one sample.
 bool AGirlSaviorCombatEncounter::IsStraightWarningVisible(
     const FVector& Start, const FVector& End, float StripeHalfWidth) const
@@ -1448,11 +1501,30 @@ void AGirlSaviorCombatEncounter::NotifyEnemyKilled(AGirlSaviorEnemyCharacter& En
     Record->bDeathProcessed = true;
     const FName LootRoomId = Record->LootRoomId;
     const EGirlSaviorEnemyRole EnemyRole = Record->Role;
+    const bool bCredited = Result.Spec.SourceFaction == EGirlSaviorFaction::Hero;
     if (auto* Route = GetBoundExpeditionRoute())
     {
+        if (Route->IsMarkedHuntTarget(Enemy))
+        {
+            FGirlSaviorHuntLootCommits Commits;
+            if (!bCredited || !Hero.IsValid() || !Hero->GetDamageReceiver()->IsAlive()
+                || !Route->CanCompleteHuntTargetKill(Enemy)
+                || ExpeditionLoot->TryCommitHuntAwards(CampRunId, Route->GetHuntTargetInstanceId(), Commits)
+                    != EGirlSaviorHuntAwardResult::Applied)
+            {
+                bRequiredEnemyRemoved = true;
+                return;
+            }
+            // The route and the bag agree before any reward observers run.
+            Route->ApplyCommittedHuntTargetKill();
+            RollEliteUpgradeReward(CampRunId, Route->GetHuntTargetInstanceId(), Route->GetHuntTargetDisplayName());
+            ExpeditionLoot->PublishHuntAwards(Commits);
+            OnEnemyKillCredited.Broadcast(LootRoomId, EnemyRole, Result);
+            return;
+        }
         Route->NotifyRequiredEnemyKilled(Enemy);
     }
-    if (Result.Spec.SourceFaction == EGirlSaviorFaction::Hero)
+    if (bCredited)
     {
         ExpeditionLoot->RecordCreditedOrdinaryKill(LootRoomId, EnemyRole);
         OnEnemyKillCredited.Broadcast(LootRoomId, EnemyRole, Result);

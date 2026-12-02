@@ -10,11 +10,11 @@ constexpr EGirlSaviorUpgradeRarity UpgradeRarities[] = {
     EGirlSaviorUpgradeRarity::Bronze, EGirlSaviorUpgradeRarity::Silver, EGirlSaviorUpgradeRarity::Gold
 };
 
-int32 MakeUpgradeOfferSeed(const FGuid& RunId, const FGirlSaviorUpgradeSourceKey& Source, int32 CatalogRevision)
+int32 MakeUpgradeSourceSeed(const FGuid& RunId, const FGirlSaviorUpgradeSourceKey& Source, const FString& SeedDomain)
 {
     // IDs use only ASCII and cannot contain the separator. Case-insensitive FNames need one spelling in the seed.
-    const FString SeedKey = FString::Printf(TEXT("%s|%u|%s|%d"), *RunId.ToString(EGuidFormats::DigitsLower),
-        static_cast<uint32>(Source.Kind), *Source.InstanceId.ToString().ToLower(), CatalogRevision);
+    const FString SeedKey = FString::Printf(TEXT("%s|%u|%s|%s"), *RunId.ToString(EGuidFormats::DigitsLower),
+        static_cast<uint32>(Source.Kind), *Source.InstanceId.ToString().ToLower(), *SeedDomain);
     const FTCHARToUTF8 SeedBytes(*SeedKey);
     return static_cast<int32>(FCrc::MemCrc32(SeedBytes.Get(), SeedBytes.Length()));
 }
@@ -52,6 +52,8 @@ bool UGirlSaviorExpeditionUpgradeRun::TryInitialize(const FGuid& InRunId,
     RunId = InRunId;
     CatalogRevision = Catalog.Revision;
     CampfireWeights = Catalog.CampfireWeights;
+    EliteWeights = Catalog.EliteWeights;
+    EliteDropChanceBasisPoints = Catalog.EliteDropChanceBasisPoints;
     OrderedCards = Catalog.Cards;
     OrderedCards.Sort([](const auto& Left, const auto& Right) { return Left.CardId.LexicalLess(Right.CardId); });
     return true;
@@ -61,32 +63,78 @@ bool UGirlSaviorExpeditionUpgradeRun::TryQueueReward(const FGuid& RewardRunId,
     const FGirlSaviorUpgradeSourceKey& Source)
 {
     check(IsInGameThread());
-    if (bChangingState || !RunId.IsValid() || RewardRunId != RunId || Source.Kind != EGirlSaviorUpgradeSourceKind::Campfire
-        || !GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Source.InstanceId) || AdmittedSources.Contains(Source))
+    if (Source.Kind != EGirlSaviorUpgradeSourceKind::Campfire || !CanCheckReward(RewardRunId, Source))
     {
         return false;
     }
 
     const TGuardValue<bool> ChangingState(bChangingState, true);
-    AdmittedSources.Add(Source);
-    QueuedSources.Add(Source);
-    OnChanged.Broadcast();
+    CheckedRewardSources.Add(Source);
+    EnqueueReward(Source, FText::GetEmpty());
     return true;
 }
 
-bool UGirlSaviorExpeditionUpgradeRun::IsEligibleForOffer(const FGirlSaviorUpgradeBuildSnapshot& Build,
-    const FGirlSaviorExpeditionUpgradeCardDefinition& Card) const
+bool UGirlSaviorExpeditionUpgradeRun::TryRollEliteReward(const FGuid& RewardRunId, FName TargetInstanceId,
+    const FText& TargetDisplayName)
 {
-    return CampfireWeights.GetWeight(Card.Rarity) > 0 && !AcquiredCardIds.Contains(Card.CardId)
+    check(IsInGameThread());
+    const FGirlSaviorUpgradeSourceKey Source{EGirlSaviorUpgradeSourceKind::Elite, TargetInstanceId};
+    if (!CanCheckReward(RewardRunId, Source))
+    {
+        return false;
+    }
+
+    const TGuardValue<bool> ChangingState(bChangingState, true);
+    CheckedRewardSources.Add(Source);
+    FRandomStream Random(MakeUpgradeSourceSeed(RunId, Source, TEXT("elite-upgrade-chance")));
+    if (DrawUpgradeIndex(Random, UGirlSaviorExpeditionUpgradeCatalog::MaxEliteDropChanceBasisPoints)
+        >= EliteDropChanceBasisPoints)
+    {
+        return false;
+    }
+
+    EnqueueReward(Source, TargetDisplayName);
+    return true;
+}
+
+bool UGirlSaviorExpeditionUpgradeRun::HasCheckedEliteReward(FName TargetInstanceId) const
+{
+    return CheckedRewardSources.Contains({EGirlSaviorUpgradeSourceKind::Elite, TargetInstanceId});
+}
+
+bool UGirlSaviorExpeditionUpgradeRun::CanCheckReward(const FGuid& RewardRunId,
+    const FGirlSaviorUpgradeSourceKey& Source) const
+{
+    return !bChangingState && RunId.IsValid() && RewardRunId == RunId
+        && GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Source.InstanceId) && !CheckedRewardSources.Contains(Source);
+}
+
+void UGirlSaviorExpeditionUpgradeRun::EnqueueReward(const FGirlSaviorUpgradeSourceKey& Source, const FText& SourceDisplayName)
+{
+    QueuedRewards.Add({Source, SourceDisplayName});
+    OnChanged.Broadcast();
+}
+
+const FGirlSaviorUpgradeRarityWeights& UGirlSaviorExpeditionUpgradeRun::GetSourceWeights(EGirlSaviorUpgradeSourceKind SourceKind) const
+{
+    return SourceKind == EGirlSaviorUpgradeSourceKind::Elite ? EliteWeights : CampfireWeights;
+}
+
+bool UGirlSaviorExpeditionUpgradeRun::IsEligibleForOffer(const FGirlSaviorUpgradeBuildSnapshot& Build,
+    const FGirlSaviorExpeditionUpgradeCardDefinition& Card, const FGirlSaviorUpgradeRarityWeights& Weights) const
+{
+    return Weights.GetWeight(Card.Rarity) > 0 && !AcquiredCardIds.Contains(Card.CardId)
         && GirlSavior::ExpeditionUpgrades::ProjectImprovedValue(Build, Card).IsSet();
 }
 
-bool UGirlSaviorExpeditionUpgradeRun::CanOfferThreeCards(const FGirlSaviorUpgradeBuildSnapshot& Build) const
+bool UGirlSaviorExpeditionUpgradeRun::CanOfferThreeCards(const FGirlSaviorUpgradeBuildSnapshot& Build,
+    EGirlSaviorUpgradeSourceKind SourceKind) const
 {
+    const auto& Weights = GetSourceWeights(SourceKind);
     int32 EligibleCount = 0;
     for (const auto& Card : OrderedCards)
     {
-        if (IsEligibleForOffer(Build, Card) && ++EligibleCount == FGirlSaviorUpgradeOffer::CardCount)
+        if (IsEligibleForOffer(Build, Card, Weights) && ++EligibleCount == FGirlSaviorUpgradeOffer::CardCount)
         {
             return true;
         }
@@ -97,32 +145,33 @@ bool UGirlSaviorExpeditionUpgradeRun::CanOfferThreeCards(const FGirlSaviorUpgrad
 bool UGirlSaviorExpeditionUpgradeRun::TryResolveNextOffer(const FGirlSaviorUpgradeBuildSnapshot& Build, FText& OutError)
 {
     check(IsInGameThread());
-    if (bChangingState || PendingOffer.IsSet() || QueuedSources.IsEmpty())
+    if (bChangingState || PendingOffer.IsSet() || QueuedRewards.IsEmpty())
     {
         OutError = LOCTEXT("NoQueuedOffer", "Сейчас нельзя открыть следующее предложение.");
         return false;
     }
 
+    const auto& Reward = QueuedRewards[0];
+    const auto& Weights = GetSourceWeights(Reward.Source.Kind);
     int32 EligibleCount = 0;
     TArray<FName> CardsByRarity[UE_ARRAY_COUNT(UpgradeRarities)];
     for (const auto& Card : OrderedCards)
     {
-        if (IsEligibleForOffer(Build, Card))
+        if (IsEligibleForOffer(Build, Card, Weights))
         {
             CardsByRarity[static_cast<int32>(Card.Rarity)].Add(Card.CardId);
             ++EligibleCount;
         }
     }
-    const FGirlSaviorUpgradeSourceKey Source = QueuedSources[0];
     if (EligibleCount < FGirlSaviorUpgradeOffer::CardCount)
     {
         OutError = FText::Format(LOCTEXT("NotEnoughCards", "Для награды «{0}» подходят только {1} из трёх нужных карт."),
-            FText::FromName(Source.InstanceId), FText::AsNumber(EligibleCount));
+            FText::FromName(Reward.Source.InstanceId), FText::AsNumber(EligibleCount));
         return false;
     }
 
-    FRandomStream Random(MakeUpgradeOfferSeed(RunId, Source, CatalogRevision));
-    FGirlSaviorUpgradeOffer Offer{RunId, Source, {}};
+    FRandomStream Random(MakeUpgradeSourceSeed(RunId, Reward.Source, FString::FromInt(CatalogRevision)));
+    FGirlSaviorUpgradeOffer Offer{RunId, Reward.Source, {}, Reward.SourceDisplayName};
     for (int32 CardIndex = 0; CardIndex < FGirlSaviorUpgradeOffer::CardCount; ++CardIndex)
     {
         int32 AvailableWeights[UE_ARRAY_COUNT(UpgradeRarities)] = {};
@@ -131,7 +180,7 @@ bool UGirlSaviorExpeditionUpgradeRun::TryResolveNextOffer(const FGirlSaviorUpgra
         {
             if (!CardsByRarity[RarityIndex].IsEmpty())
             {
-                AvailableWeights[RarityIndex] = CampfireWeights.GetWeight(UpgradeRarities[RarityIndex]);
+                AvailableWeights[RarityIndex] = Weights.GetWeight(UpgradeRarities[RarityIndex]);
                 TotalWeight += AvailableWeights[RarityIndex];
             }
         }
@@ -152,7 +201,7 @@ bool UGirlSaviorExpeditionUpgradeRun::TryResolveNextOffer(const FGirlSaviorUpgra
     }
 
     const TGuardValue<bool> ChangingState(bChangingState, true);
-    QueuedSources.RemoveAt(0, EAllowShrinking::No);
+    QueuedRewards.RemoveAt(0, EAllowShrinking::No);
     PendingOffer = MoveTemp(Offer);
     OutError = FText::GetEmpty();
     OnChanged.Broadcast();

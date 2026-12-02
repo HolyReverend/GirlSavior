@@ -115,6 +115,9 @@ private:
     TObjectPtr<UButton> ApplyButton;
 
     UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> SourceHeading;
+
+    UPROPERTY(Transient)
     TObjectPtr<UTextBlock> SelectionLabel;
 
     UPROPERTY(Transient)
