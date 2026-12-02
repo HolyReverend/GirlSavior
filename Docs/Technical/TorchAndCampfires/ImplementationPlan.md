@@ -10,6 +10,8 @@
 
 **Design** — [Roadmap Step 8](../DevelopmentRoadmap.md#b-decisions-during-an-expedition) · [Torch](../../GameDesign/Mechanics/Expeditions/Torch.md) · [Safe rooms](../../GameDesign/Mechanics/Expeditions/SafeRooms.md) · [Wave rules](../../GameDesign/Mechanics/Encounters/EnemyWaves.md) · [GS-026](../../OpenItems/GS-026-TorchAndCampfires.md)
 
+For future visual work, see the [design comparison of dynamic lighting options](../../GameDesign/Mechanics/Lighting/DynamicLightingOptions.md).
+
 ## Required skills
 
 - Use `stage-orchestrator` when executing the complete stage. Follow the companion documents for the skills required by each pass.
