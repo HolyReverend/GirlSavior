@@ -9,6 +9,11 @@ UGirlSaviorCharacterMovementComponent::UGirlSaviorCharacterMovementComponent()
     MaxWalkSpeed = 500.0f;
 }
 
+float UGirlSaviorCharacterMovementComponent::GetMaxSpeed() const
+{
+    return MovementMode == MOVE_Walking && !IsCrouching() ? GetExpeditionWalkSpeed() : Super::GetMaxSpeed();
+}
+
 void UGirlSaviorCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
 {
     // Keep unsupported paths and engine early-out guards in the stock implementation.

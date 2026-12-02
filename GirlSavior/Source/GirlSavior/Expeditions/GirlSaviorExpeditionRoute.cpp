@@ -12,6 +12,7 @@
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/TriggerBox.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
+#include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
@@ -289,6 +290,11 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             return false;
         }
         InteractionBoxes.Add(PortalBox);
+    }
+    if (UpgradeCatalog && !Campfire)
+    {
+        OutError = LOCTEXT("MissingUpgradeCampfire", "Для каталога усилений нужен костёр на маршруте.");
+        return false;
     }
     if (Campfire)
     {
@@ -630,6 +636,11 @@ void AGirlSaviorExpeditionRoute::NotifyRequiredEnemyKilled(const AGirlSaviorEnem
     }
 }
 
+AGirlSaviorCombatEncounter* AGirlSaviorExpeditionRoute::GetBoundEncounter() const
+{
+    return Encounter.Get();
+}
+
 bool AGirlSaviorExpeditionRoute::CanHeroInteract(const AGirlSaviorCharacter& Hero) const
 {
     return Encounter.IsValid() && Encounter->GetRunState() == EGirlSaviorRunState::Active
@@ -884,7 +895,7 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
 bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& OutError)
 {
     OutError = FText::GetEmpty();
-    if (!CanHeroInteract(Hero) || ExtractionRequest.IsSet())
+    if (!CanHeroInteract(Hero) || ExtractionRequest.IsSet() || Encounter->HasMandatoryExpeditionUpgradeChoice())
     {
         return false;
     }

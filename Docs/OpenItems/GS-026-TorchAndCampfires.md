@@ -20,6 +20,8 @@
 
 [Факел](../GameDesign/Mechanics/Expeditions/Torch.md) · [Безопасные комнаты](../GameDesign/Mechanics/Expeditions/SafeRooms.md) · [Костёр](../GameDesign/Mechanics/Camp/CampHub.md#костёр)
 
+В 10C малый костёр появился в боковой нише Склада припасов. Проверены сохранённые выходы из зоны, свободный основной проход и остановка таймера во время выбора усиления. [Размещение и проверка](../Technical/ExpeditionUpgrades/PresentationAndRoutes.md#saved-content-readback)
+
 В CP4 добавлен тестовый тёплый Факел на маршруте боевого прототипа. Стартовые значения — 3600 лм и радиус 950 см. Источник остаётся при герое во время падения. Проверку улучшений и очагов проводим в вылазке. [Настройки прототипа](../Technical/CombatPrototype/CombatFeedback.md#cp4-authored-setup)
 
 22 ноября 2026 года пользователь подтвердил ручную приёмку CP4. [Результаты этапа](../Technical/CombatPrototype/ImplementationPlan.md#cp4-execution-record--2026-11-22)

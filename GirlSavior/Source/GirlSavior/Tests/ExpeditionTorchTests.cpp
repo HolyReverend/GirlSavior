@@ -1,9 +1,11 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Characters/GirlSaviorCharacter.h"
+#include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Characters/GirlSaviorTorchSettings.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Combat/GirlSaviorSafeArea.h"
+#include "Combat/GirlSaviorVitalsSettings.h"
 #include "Components/BoxComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -11,9 +13,11 @@
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Enemies/GirlSaviorEnemyDefinition.h"
+#include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
@@ -97,6 +101,216 @@ float SelectExpectedTorchRadius(float BaseRadiusCm, float ExtendedRadiusCm)
 #endif
     return BaseRadiusCm;
 }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorUpgradeStatsAndRebindTest,
+    "GirlSavior.Expeditions.Upgrades.StatsAndRebind",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FGirlSaviorUpgradeStatsAndRebindTest::RunTest(const FString& Parameters)
+{
+    FTorchCombatFixture Fixture;
+    if (!TestTrue(TEXT("The fixture binds a local combat hero"), Fixture.SpawnAndPossessCombatHero()))
+    {
+        return false;
+    }
+    auto* Hero = Fixture.Hero;
+    Hero->TorchSettings = nullptr;
+    auto* Receiver = Hero->GetDamageReceiver();
+    if (!TestTrue(TEXT("Fixture vitals"), Receiver->InitializeVitals(
+        FGirlSaviorVitals{100.f, 0.f, 0.1f, 0.f}, EGirlSaviorFaction::Hero)))
+    {
+        return false;
+    }
+    auto* Encounter = Fixture.SpawnEncounter();
+    auto* Enemy = Fixture.World->SpawnActor<AGirlSaviorEnemyCharacter>(FVector(800, 0, 100), FRotator::ZeroRotator);
+    Enemy->Definition = NewObject<UGirlSaviorEnemyDefinition>(Enemy);
+    Encounter->PlacedEnemies = {Enemy};
+    Encounter->Tick(0.0f);
+    if (!TestEqual(TEXT("The encounter publishes the hero"), Encounter->GetHero(), Hero))
+    {
+        return false;
+    }
+
+    auto* Catalog = NewObject<UGirlSaviorExpeditionUpgradeCatalog>();
+    const auto AddCard = [Catalog](const TCHAR* Id, EGirlSaviorUpgradeEffect Effect, double Magnitude)
+    {
+        auto& Card = Catalog->Cards.AddDefaulted_GetRef();
+        Card.CardId = Id;
+        Card.Effect = Effect;
+        Card.Magnitude = Magnitude;
+        Card.Title = FText::FromString(Id);
+        Card.Condition = FText::FromString(Id);
+        Card.Icon = NewObject<UTexture2D>(Catalog);
+    };
+    AddCard(TEXT("Fortress"), EGirlSaviorUpgradeEffect::MaxHealthBonus, 0.03);
+    AddCard(TEXT("LightStep"), EGirlSaviorUpgradeEffect::WalkSpeedBonus, 0.03);
+    AddCard(TEXT("ClearLight"), EGirlSaviorUpgradeEffect::TorchRadiusMultiplier, 1.08);
+    Encounter->CampRunId = FGuid(10, 2, 1, 1);
+    Encounter->UpgradeRun = NewObject<UGirlSaviorExpeditionUpgradeRun>(Encounter);
+    auto& Run = *Encounter->UpgradeRun;
+    FText Error;
+    const FGirlSaviorUpgradeSourceKey Source{EGirlSaviorUpgradeSourceKind::Campfire, TEXT("Fixture.Hearth")};
+    if (!TestTrue(TEXT("The starter fixture initializes and queues"), Run.TryInitialize(Encounter->CampRunId, *Catalog, Error)
+        && Run.TryQueueReward(Encounter->CampRunId, Source)))
+    {
+        return false;
+    }
+
+    FGirlSaviorDamageSpec Hit;
+    Hit.SourceFaction = EGirlSaviorFaction::Enemy;
+    Hit.Delivery = EGirlSaviorDamageDelivery::Area;
+    Hit.Magical = 28.f;
+    Receiver->ResolveDamage(Hit);
+    TestEqual(TEXT("The hero is wounded before Fortress"), Receiver->GetHealth(), 72.0);
+    const auto Before = Encounter->CaptureExpeditionUpgradeBuild();
+    const auto Preview = GirlSavior::ExpeditionUpgrades::BuildExpeditionUpgradePreview(Before, Catalog->Cards[0]);
+    TestTrue(TEXT("Fortress can be previewed"), Preview.IsSet());
+    if (Preview.IsSet())
+    {
+        TestEqual(TEXT("Fortress previews 75/103"), Preview->ProjectedHealth, 75.0);
+        TestEqual(TEXT("Fortress previews the cap"), Preview->ProjectedValue, 103.0);
+    }
+    TestEqual(TEXT("Preview leaves live HP untouched"), Receiver->GetHealth(), 72.0);
+    if (!TestTrue(TEXT("The fixture resolves a real offer"), Run.TryResolveNextOffer(Before, Error)))
+    {
+        return false;
+    }
+    int32 VitalsEvents = 0;
+    const auto VitalsHandle = Receiver->OnVitalsChanged.AddLambda([&] { ++VitalsEvents; });
+    TestTrue(TEXT("Confirm Fortress through the encounter"), Encounter->TryConfirmExpeditionUpgrade(
+        *Fixture.Controller, Encounter->CampRunId, Source, TEXT("Fortress"), Error));
+    Receiver->OnVitalsChanged.Remove(VitalsHandle);
+    TestEqual(TEXT("Fortress publishes one non-damage vitals update"), VitalsEvents, 1);
+    TestEqual(TEXT("Fortress grants exactly the capacity increase"), Receiver->GetHealth(), 75.0);
+    TestEqual(TEXT("Fortress sets the live cap"), Receiver->GetMaxHealth(), 103.0);
+    TestFalse(TEXT("A stale confirmation cannot grant health again"), Encounter->TryConfirmExpeditionUpgrade(
+        *Fixture.Controller, Encounter->CampRunId, Source, TEXT("Fortress"), Error));
+    Fixture.Controller->UnPossess();
+    Encounter->Tick(0.0f);
+    Fixture.Controller->Possess(Hero);
+    Encounter->Tick(0.0f);
+    TestEqual(TEXT("A wounded same-pawn rebind keeps exactly 75 health"), Receiver->GetHealth(), 75.0);
+
+    auto* Movement = CastChecked<UGirlSaviorCharacterMovementComponent>(Hero->GetCharacterMovement());
+    Movement->SetMovementMode(MOVE_Walking);
+    const auto DashCooldown = Movement->GetDashCooldownRemaining();
+    auto PermanentWalkBonusBuild = Before;
+    PermanentWalkBonusBuild.ResolvedWalkSpeedCmPerSecond = 550.0;
+    const auto WalkPreview = GirlSavior::ExpeditionUpgrades::BuildExpeditionUpgradePreview(PermanentWalkBonusBuild,
+        Catalog->Cards[1]);
+    TestTrue(TEXT("Light Step adds three percent of base on top of a permanent bonus"),
+        WalkPreview.IsSet() && WalkPreview->ProjectedValue == 565.0);
+    TestTrue(TEXT("Apply Light Step to its movement owner"), Encounter->TryApplyExpeditionUpgrade(Catalog->Cards[1], Error));
+    TestEqual(TEXT("Normal walk speed gains 15 cm/s"), Movement->GetMaxSpeed(), 515.f);
+    TestEqual(TEXT("Light Step leaves dash cooldown unchanged"), Movement->GetDashCooldownRemaining(), DashCooldown);
+    auto* Torch = Encounter->ExpeditionTorch.Get();
+    if (!TestNotNull(TEXT("The bound hero retains a registered Torch"), Torch))
+    {
+        return false;
+    }
+    const float BaseTorchRadius = SelectExpectedTorchRadius(950.f, 1250.f);
+    TestTrue(TEXT("Apply Clear Light to the bound Torch"), Encounter->TryApplyExpeditionUpgrade(Catalog->Cards[2], Error));
+    TestEqual(TEXT("The active light is the same component"), Encounter->ExpeditionTorch.Get(), Torch);
+    TestTrue(TEXT("Clear Light applies eight percent to the selected preset"),
+        FMath::IsNearlyEqual(Torch->AttenuationRadius, BaseTorchRadius * 1.08f, 0.01f));
+    FGirlSaviorExpeditionUpgradeCardDefinition HardSkin;
+    HardSkin.Effect = EGirlSaviorUpgradeEffect::PhysicalResistanceBonus;
+    HardSkin.Magnitude = 0.03;
+    auto NearResistanceLimit = Before;
+    NearResistanceLimit.ResolvedPhysicalResistance = 0.99;
+    const auto ResistancePreview = GirlSavior::ExpeditionUpgrades::BuildExpeditionUpgradePreview(NearResistanceLimit, HardSkin);
+    TestTrue(TEXT("Hard Skin clips to 100 percent physical resistance"),
+        ResistancePreview.IsSet() && ResistancePreview->ProjectedValue == 1.0);
+    TestTrue(TEXT("Apply Hard Skin to the receiver"), Encounter->TryApplyExpeditionUpgrade(HardSkin, Error));
+    TestTrue(TEXT("Mixed damage uses the new physical resistance only"),
+        FMath::IsNearlyEqual(Receiver->ComputeResistedDamage(10.f, 10.f), 18.7, 0.00001));
+
+    FGirlSaviorExpeditionUpgradeCardDefinition Lightning;
+    Lightning.Effect = EGirlSaviorUpgradeEffect::ChainLightningDamageMultiplier;
+    Lightning.Magnitude = 1.20;
+    Lightning.RequiredHeroineId = TEXT("Liora");
+    Lightning.RequiredAbilityEffectKey = TEXT("ChainLightning");
+    auto LioraInSecondSlot = Before;
+    LioraInSecondSlot.ConfirmedSupportSlots[1] = {TEXT("Liora"), TEXT("ChainLightning"), 13.2};
+    const auto LightningPreview = GirlSavior::ExpeditionUpgrades::BuildExpeditionUpgradePreview(LioraInSecondSlot, Lightning);
+    TestTrue(TEXT("Lightning preview identifies its affected stat and selected support slot"),
+        LightningPreview.IsSet() && LightningPreview->AffectedEffect == Lightning.Effect
+        && LightningPreview->AffectedSupportSlotIndex == 1
+        && FMath::IsNearlyEqual(LightningPreview->ProjectedValue, 15.84, 0.00001));
+
+    Hit.Magical = 74.f;
+    Receiver->ResolveDamage(Hit);
+    TestEqual(TEXT("The hero is at one HP"), Receiver->GetHealth(), 1.0);
+    Fixture.Controller->UnPossess();
+    Encounter->Tick(0.0f);
+    Fixture.Controller->Possess(Hero);
+    Encounter->Tick(0.0f);
+    TestEqual(TEXT("Same-pawn handoff retains the exact wounded health"), Receiver->GetHealth(), 1.0);
+    TestEqual(TEXT("Same-pawn handoff retains the installed cap"), Receiver->GetMaxHealth(), 103.0);
+    auto* Replacement = Fixture.SpawnHero(FVector(400, 0, 100));
+    if (!TestNotNull(TEXT("A fresh replacement is available"), Replacement))
+    {
+        return false;
+    }
+    Fixture.Controller->Possess(Replacement);
+    Encounter->Tick(0.0f);
+    TestEqual(TEXT("The earlier receiver retains its one HP"), Receiver->GetHealth(), 1.0);
+    TestEqual(TEXT("The earlier receiver returns to baseline cap"), Receiver->GetMaxHealth(), 100.0);
+    auto* ReplacementReceiver = Replacement->GetDamageReceiver();
+    TestEqual(TEXT("A fresh replacement spawns at the upgraded cap"),
+        ReplacementReceiver->GetHealth(), ReplacementReceiver->GetMaxHealth());
+    TestTrue(TEXT("A fresh replacement receives the acquired effect"),
+        ReplacementReceiver->GetMaxHealth() > ReplacementReceiver->GetBaseMaxHealth());
+    const double UpgradedCap = ReplacementReceiver->GetMaxHealth();
+    TestTrue(TEXT("Install support reserve to absorb the next hit"), ReplacementReceiver->InstallSupportBarrier(4.0));
+    Hit.Magical = 1.f;
+    const auto AbsorbedHit = ReplacementReceiver->ResolveDamage(Hit);
+    TestEqual(TEXT("A fully absorbed hit costs zero health at the upgraded cap"), AbsorbedHit.HealthLost, 0.0);
+    TestEqual(TEXT("The upgraded health survives a fully absorbed hit"), ReplacementReceiver->GetHealth(), UpgradedCap);
+    Fixture.Controller->UnPossess();
+    Encounter->Tick(0.0f);
+    Fixture.Controller->Possess(Replacement);
+    Encounter->Tick(0.0f);
+    TestEqual(TEXT("A full same-pawn rebind keeps upgraded health"), ReplacementReceiver->GetHealth(), UpgradedCap);
+
+    auto* RejectedPawn = Fixture.SpawnHero(FVector(600, 0, 100));
+    if (!TestNotNull(TEXT("A replacement for rollback is available"), RejectedPawn))
+    {
+        return false;
+    }
+    Encounter->SupportRun = NewObject<UGirlSaviorSupportRun>(Encounter);
+    AddExpectedMessage(TEXT("Camp support attach failed:"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+    Fixture.Controller->Possess(RejectedPawn);
+    Encounter->Tick(0.0f);
+    TestNull(TEXT("The failed bind never publishes its pawn"), Encounter->GetHero());
+    const auto* RejectedReceiver = RejectedPawn->GetDamageReceiver();
+    TestEqual(TEXT("The failed bind rolls back the cap"), RejectedReceiver->GetMaxHealth(), RejectedReceiver->GetBaseMaxHealth());
+    TestEqual(TEXT("The failed bind rolls health back to the baseline cap"),
+        RejectedReceiver->GetHealth(), RejectedReceiver->GetBaseMaxHealth());
+    Encounter->SupportRun = nullptr;
+
+    auto* WoundedReplacement = Fixture.SpawnHero(FVector(500, 0, 100));
+    if (!TestNotNull(TEXT("A previously initialized replacement is available"), WoundedReplacement))
+    {
+        return false;
+    }
+    auto* WoundedReceiver = WoundedReplacement->GetDamageReceiver();
+    TestTrue(TEXT("Initialize replacement vitals"), WoundedReceiver->InitializeVitals(
+        FGirlSaviorVitals{100.f, 0.f, 0.f, 0.f}, EGirlSaviorFaction::Hero));
+    Hit.Magical = 44.f;
+    WoundedReceiver->ResolveDamage(Hit);
+    Fixture.Controller->Possess(WoundedReplacement);
+    Encounter->Tick(0.0f);
+    TestEqual(TEXT("A preinitialized replacement keeps its health"), WoundedReceiver->GetHealth(), 56.0);
+    TestEqual(TEXT("A preinitialized replacement inherits the upgraded cap"), WoundedReceiver->GetMaxHealth(), 103.0);
+    Hit.Magical = 100.f;
+    const auto Defeat = WoundedReceiver->ResolveDamage(Hit);
+    TestTrue(TEXT("The lethal hit resolves before deferred vitals cleanup"), Defeat.bKilled);
+    TestEqual(TEXT("Defeat leaves health at zero"), WoundedReceiver->GetHealth(), 0.0);
+    TestEqual(TEXT("Defeat removes the upgraded cap"), WoundedReceiver->GetMaxHealth(), 100.0);
+    TestNull(TEXT("Run closure drops acquired upgrade state"), Encounter->GetExpeditionUpgradeRun());
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionTorchLifecycleTest, "GirlSavior.Expeditions.Torch.Lifecycle",

@@ -173,10 +173,15 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
             SupportRun->OnChanged.AddWeakLambda(this, [this] { OnSupportChanged.Broadcast(); });
             SupportRun->OnCue.AddWeakLambda(this, [this](const FGirlSaviorSupportCue& Cue) { OnSupportCue.Broadcast(Cue); });
         }
+        if (!InitializeExpeditionUpgrades(Error))
+        {
+            EnterCampRecovery(Pawn.GetController(), Error);
+            return false;
+        }
     }
 
     auto* CombatPawn = Cast<AGirlSaviorCharacter>(&Pawn);
-    if (!CombatPawn || !InitializeCombat(*CombatPawn)
+    if (!CombatPawn || !InitializeCombat(*CombatPawn) || !ValidateInitialExpeditionUpgradeBuild(Error)
         || (bCampOrigin && !Session->CommitLaunch(*GetWorld(), CampRunId, Error)))
     {
         if (bCampOrigin)
@@ -293,11 +298,17 @@ bool AGirlSaviorCombatEncounter::BindHero(AGirlSaviorCharacter& Pawn)
     {
         return false;
     }
-    if (Receiver->HasVitals()
+    const bool bHadVitals = Receiver->HasVitals();
+    if (bHadVitals
         ? Receiver->GetFaction() != EGirlSaviorFaction::Hero || !Receiver->IsAlive()
         : !Receiver->InitializeVitals(Pawn.CombatVitals, EGirlSaviorFaction::Hero))
     {
         Pawn.GetFireComponent()->SetCombatEncounter(nullptr);
+        return false;
+    }
+    if (!RestoreExpeditionPawnUpgrades(Pawn, !bHadVitals))
+    {
+        Fire->SetCombatEncounter(nullptr);
         return false;
     }
     if (SupportRun)
@@ -307,6 +318,7 @@ bool AGirlSaviorCombatEncounter::BindHero(AGirlSaviorCharacter& Pawn)
         {
             UE_LOG(LogGirlSaviorEncounter, Error, TEXT("Camp support attach failed: run=%s reason=%s"),
                 *CampRunId.ToString(), *Error.ToString());
+            ClearExpeditionPawnUpgrades();
             Pawn.GetFireComponent()->SetCombatEncounter(nullptr);
             return false;
         }
@@ -320,6 +332,7 @@ bool AGirlSaviorCombatEncounter::BindHero(AGirlSaviorCharacter& Pawn)
         {
             SupportRun->Detach();
         }
+        ClearExpeditionPawnUpgrades();
         Pawn.GetFireComponent()->SetCombatEncounter(nullptr);
         return false;
     }
@@ -387,6 +400,7 @@ void AGirlSaviorCombatEncounter::UnbindHero(bool bPreserveWeapons)
     }
     if (!bPreserveWeapons)
     {
+        ClearExpeditionPawnUpgrades();
         if (auto* Fire = SuspendedFire.Get())
         {
             Fire->SetCombatEncounter(nullptr);
@@ -417,6 +431,7 @@ void AGirlSaviorCombatEncounter::AttachExpeditionTorch(AGirlSaviorCharacter& Paw
 #endif
     const TCHAR* Preset = bExtended ? TEXT("Extended") : TEXT("Base");
     const float RadiusCm = bExtended ? Settings.ExtendedRadiusCm : Settings.BaseRadiusCm;
+    ExpeditionTorchBaseRadiusCm = RadiusCm;
     // The fallback preserves the tint saved in the CP4 presenter.
     const FLinearColor Color = bUseAuthoredSettings ? Settings.LightColor : FLinearColor(1.f, 0.78f, 0.50f);
 
@@ -424,7 +439,7 @@ void AGirlSaviorCombatEncounter::AttachExpeditionTorch(AGirlSaviorCharacter& Paw
     ExpeditionTorch->SetMobility(EComponentMobility::Movable);
     ExpeditionTorch->SetIntensityUnits(ELightUnits::Lumens);
     ExpeditionTorch->SetIntensity(Settings.IntensityLumens);
-    ExpeditionTorch->SetAttenuationRadius(RadiusCm);
+    ExpeditionTorch->SetAttenuationRadius(ResolveExpeditionTorchRadius(RadiusCm));
     ExpeditionTorch->SetLightColor(Color);
     ExpeditionTorch->SetSourceRadius(Settings.SourceRadiusCm);
     ExpeditionTorch->SetCastShadows(true);
@@ -459,11 +474,28 @@ void AGirlSaviorCombatEncounter::DetachExpeditionTorch()
         ExpeditionTorch->DestroyComponent();
     }
     ExpeditionTorch = nullptr;
+    ExpeditionTorchBaseRadiusCm = 0.f;
     if (UMeshComponent* BodyMesh = TorchBodyMesh.Get())
     {
         BodyMesh->SetCastShadow(bTorchBodyOriginallyCastShadow);
     }
     TorchBodyMesh.Reset();
+}
+
+bool AGirlSaviorCombatEncounter::TryRebindHero(APawn* Current)
+{
+    CancelReservation(TEXT("hero-changed"));
+    const auto Enemies = LiveEnemies;
+    for (const auto& Entry : Enemies)
+    {
+        if (Entry.Key.IsValid())
+        {
+            Entry.Key->GetAttackComponent()->CancelForTargetChange();
+        }
+    }
+    UnbindHero(true);
+    auto* Pawn = Cast<AGirlSaviorCharacter>(Current);
+    return Pawn && BindHero(*Pawn);
 }
 
 void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
@@ -528,18 +560,7 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
         APawn* Current = UGameplayStatics::GetPlayerPawn(this, 0);
         if (Current != Hero.Get() || (!Current && !Hero.IsExplicitlyNull()))
         {
-            CancelReservation(TEXT("hero-changed"));
-            const auto Enemies = LiveEnemies;
-            for (const auto& Entry : Enemies)
-            {
-                if (Entry.Key.IsValid())
-                {
-                    Entry.Key->GetAttackComponent()->CancelForTargetChange();
-                }
-            }
-            UnbindHero(true);
-            auto* Pawn = Cast<AGirlSaviorCharacter>(Current);
-            const bool bBound = Pawn && BindHero(*Pawn);
+            const bool bBound = TryRebindHero(Current);
             if (bCampOrigin && Current && !bBound)
             {
                 EnterCampRecovery(Current->GetController(),
@@ -776,6 +797,7 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
     TGuardValue<bool> Resolving(bResolvingSettlement, true);
     const bool bWasPending = PendingSettlementEnding.IsSet();
     const bool bDefeated = Ending == EGirlSaviorExpeditionEnding::Defeated;
+    const bool bRestoreUpgradeInput = !bWasPending && UpgradeModalController.IsValid() && bUpgradeInputWasAvailable;
     if (!bWasPending)
     {
         if (RunState != EGirlSaviorRunState::Active || !IsValid(ExpeditionRoute))
@@ -785,10 +807,12 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
         ExpeditionRoute->CancelExtractionRequest();
         PendingSettlementEnding = Ending;
         RunState = EGirlSaviorRunState::ExtractionSavePending;
+        ReleaseExpeditionUpgradePresentation(false);
         CancelReservation(TEXT("settlement-pending"));
         if (bDefeated)
         {
             StopCampfire();
+            CloseExpeditionUpgrades();
         }
         if (SupportRun)
         {
@@ -883,7 +907,7 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
         {
             SupportRun->SetSuspended(false);
         }
-        if (bWasPending)
+        if (bWasPending || bRestoreUpgradeInput)
         {
             if (Controller)
             {
@@ -895,6 +919,10 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
             OnRunStateChanged.Broadcast(RunState);
         }
         PublishDeferredRescueAward();
+        if (HasMandatoryExpeditionUpgradeChoice())
+        {
+            ObserveExpeditionUpgradeWorldTick();
+        }
         return false;
     }
 
@@ -1485,6 +1513,7 @@ void AGirlSaviorCombatEncounter::CloseRun(EGirlSaviorRunState TerminalState)
         return;
     }
     RunState = TerminalState;
+    CloseExpeditionUpgrades();
     StopCampfire();
     ExpeditionLoot->ResetRun();
     ExpeditionLootWeaponTable = nullptr;
@@ -1531,6 +1560,7 @@ void AGirlSaviorCombatEncounter::CloseRun(EGirlSaviorRunState TerminalState)
 // Publish the diagnostic only after releasing the partial setup and recording trusted recovery.
 void AGirlSaviorCombatEncounter::EnterCampRecovery(AController* LocalController, const FText& Message)
 {
+    CloseExpeditionUpgrades();
     RecoveryMessage = Message.IsEmpty() ? LOCTEXT("LaunchFailed", "Не удалось запустить вылазку.") : Message;
     if (auto* Session = GetExpeditionSession(); Session && CampRunId.IsValid())
     {
@@ -1610,6 +1640,7 @@ bool AGirlSaviorCombatEncounter::ReturnToCamp(FText& OutError)
 
 void AGirlSaviorCombatEncounter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    CloseExpeditionUpgrades();
     StopCampfire();
     ReleaseExtractionPause();
     CancelReservation(TEXT("end-play"));

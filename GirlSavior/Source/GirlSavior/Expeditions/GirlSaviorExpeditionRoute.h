@@ -12,6 +12,7 @@ class AGirlSaviorCombatEncounter;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
 class AGirlSaviorExpeditionCampfire;
+class UGirlSaviorExpeditionUpgradeCatalog;
 class AGirlSaviorLootCache;
 class UGirlSaviorExpeditionLootComponent;
 class UGirlSaviorWaveProfile;
@@ -104,7 +105,13 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionCampfire> Campfire;
 
+    // Каталог включает выдачу временного усиления за первый розжиг на этом маршруте.
+    UPROPERTY(EditInstanceOnly, Category="Route|Campfire")
+    TObjectPtr<UGirlSaviorExpeditionUpgradeCatalog> UpgradeCatalog;
+
     FGirlSaviorCampfireIgnited OnCampfireIgnited;
+    AGirlSaviorCombatEncounter* GetBoundEncounter() const;
+    bool HasPendingExtractionRequest() const { return ExtractionRequest.IsSet(); }
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TArray<TObjectPtr<AGirlSaviorLootCache>> LootCaches;

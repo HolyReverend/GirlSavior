@@ -9,6 +9,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
+#include "Encounters/GirlSaviorExpeditionUpgradeWidgets.h"
 #include "Encounters/GirlSaviorWaveSettings.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/DataTable.h"
@@ -16,11 +17,13 @@
 #include "Engine/Texture2D.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
+#include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorRescuePortal.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
 #include "Misc/AutomationTest.h"
@@ -176,15 +179,86 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         FName(TEXT("/Game/Maps/TestMaps/SupplyVault")));
     TestEqual(TEXT("Rifle map"), Rifle.DestinationMap.ToSoftObjectPath().GetLongPackageFName(),
         FName(TEXT("/Game/Maps/TestMaps/AbandonedGuardroom")));
-    const auto* LegacyWorld = Shotgun.DestinationMap.LoadSynchronous();
-    if (TestNotNull(TEXT("Load the saved Supply Vault route"), LegacyWorld) && LegacyWorld->PersistentLevel)
+    const auto* SavedUpgradeCatalog = LoadObject<UGirlSaviorExpeditionUpgradeCatalog>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/Upgrades/DA_ExpeditionUpgradeCatalog.DA_ExpeditionUpgradeCatalog"));
+    if (TestNotNull(TEXT("Load the saved campfire upgrade catalog"), SavedUpgradeCatalog))
     {
-        const auto* LegacyRoute = LegacyWorld->PersistentLevel->Actors.FindByPredicate([](const AActor* Actor)
+        TestTrue(TEXT("The five saved cards pass gameplay validation"),
+            SavedUpgradeCatalog->Cards.Num() == 5 && SavedUpgradeCatalog->ValidateCatalog(Error));
+        const auto* StrongDischarge = SavedUpgradeCatalog->Cards.FindByPredicate([](const auto& Card)
         {
-            return IsValid(Actor) && Actor->IsA<AGirlSaviorExpeditionRoute>();
+            return Card.CardId == FName(TEXT("StrongDischarge"));
         });
-        TestTrue(TEXT("The saved Supply Vault route accepts an empty optional hearth reference"),
-            LegacyRoute && !CastChecked<AGirlSaviorExpeditionRoute>(LegacyRoute->Get())->Campfire);
+        TestTrue(TEXT("Strong Discharge is saved as a Liora silver card"), StrongDischarge
+            && StrongDischarge->Rarity == EGirlSaviorUpgradeRarity::Silver
+            && StrongDischarge->RequiredHeroineId == FName(TEXT("Liora"))
+            && StrongDischarge->Magnitude == 1.20);
+    }
+    const auto CheckSavedUpgradePresenter = [this](const ULevel& Level)
+    {
+        const FString Map = Level.GetOutermost()->GetName();
+        const AGirlSaviorCombatFeedbackPresenter* Presenter = nullptr;
+        int32 PresenterCount = 0;
+        for (const AActor* Actor : Level.Actors)
+        {
+            if (const auto* Candidate = Cast<AGirlSaviorCombatFeedbackPresenter>(Actor))
+            {
+                Presenter = Candidate;
+                ++PresenterCount;
+            }
+        }
+        if (TestEqual(Map + TEXT(" has one saved combat presenter"), PresenterCount, 1))
+        {
+            TestEqual(Map + TEXT(" presenter instance resolves the saved choice widget"),
+                GetPathNameSafe(Presenter->ExpeditionUpgradeChoiceWidgetClass.Get()),
+                FString(TEXT("/Game/Blueprints/Combat/UI/WBP_ExpeditionUpgradeChoice.WBP_ExpeditionUpgradeChoice_C")));
+            TestEqual(Map + TEXT(" presenter instance resolves the saved active upgrades widget"),
+                GetPathNameSafe(Presenter->ExpeditionActiveUpgradesWidgetClass.Get()),
+                FString(TEXT("/Game/Blueprints/Combat/UI/WBP_ExpeditionActiveUpgrades.WBP_ExpeditionActiveUpgrades_C")));
+        }
+    };
+    for (const auto* Search : {&Shotgun, &Rifle})
+    {
+        const auto* SearchWorld = Search->DestinationMap.LoadSynchronous();
+        if (!TestNotNull(TEXT("Load the saved weapon route"), SearchWorld) || !SearchWorld->PersistentLevel)
+        {
+            continue;
+        }
+        const AGirlSaviorExpeditionRoute* SearchRoute = nullptr;
+        const AGirlSaviorCombatEncounter* SearchEncounter = nullptr;
+        int32 HearthCount = 0;
+        for (const AActor* Actor : SearchWorld->PersistentLevel->Actors)
+        {
+            if (const auto* RouteActor = Cast<AGirlSaviorExpeditionRoute>(Actor))
+            {
+                SearchRoute = RouteActor;
+            }
+            if (const auto* EncounterActor = Cast<AGirlSaviorCombatEncounter>(Actor))
+            {
+                SearchEncounter = EncounterActor;
+            }
+            HearthCount += Actor && Actor->IsA<AGirlSaviorExpeditionCampfire>();
+        }
+        if (!TestNotNull(TEXT("The weapon world has its route"), SearchRoute))
+        {
+            continue;
+        }
+        if (Search == &Shotgun)
+        {
+            CheckSavedUpgradePresenter(*SearchWorld->PersistentLevel);
+            const auto* Hearth = SearchRoute->Campfire.Get();
+            TestEqual(TEXT("Supply Vault has exactly one optional hearth"), HearthCount, 1);
+            TestTrue(TEXT("Supply Vault opts into the shared upgrade catalog"), SearchRoute->UpgradeCatalog == SavedUpgradeCatalog);
+            TestTrue(TEXT("Supply Vault has a valid separately bound reward source"), Hearth && SearchEncounter
+                && Hearth->SourceId == FName(TEXT("SupplyVault.Campfire"))
+                && Hearth->GetCampfirePhase() == EGirlSaviorCampfirePhase::Unlit
+                && Hearth->HasValidAuthoredSetup(*SearchEncounter));
+        }
+        else
+        {
+            TestTrue(TEXT("Abandoned Guardroom keeps the optional hearth and catalog empty"),
+                HearthCount == 0 && !SearchRoute->Campfire && !SearchRoute->UpgradeCatalog);
+        }
     }
     TestEqual(TEXT("Shotgun search awards the shotgun row"), Shotgun.RewardWeaponId, FName(TEXT("Shotgun")));
     TestEqual(TEXT("Rifle search awards the rifle row"), Rifle.RewardWeaponId, FName(TEXT("AssaultRifle")));
@@ -208,6 +282,7 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     {
         return false;
     }
+    CheckSavedUpgradePresenter(*RescueWorld->PersistentLevel);
     const auto* TorchSettings = LoadObject<UGirlSaviorTorchSettings>(nullptr,
         TEXT("/Game/Data/DataAssets/Combat/DA_ExpeditionTorchSettings.DA_ExpeditionTorchSettings"));
     const AWorldSettings* RescueWorldSettings = RescueWorld->GetWorldSettings();
@@ -254,6 +329,7 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         return false;
     }
     TestEqual(TEXT("Exactly one hearth is saved on the Liora route"), CampfireCount, 1);
+    TestTrue(TEXT("Liora's rescue opts into the shared upgrade catalog"), Route->UpgradeCatalog == SavedUpgradeCatalog);
     if (TestNotNull(TEXT("Saved route references the authored hearth"), Route->Campfire.Get()))
     {
         const auto& Campfire = *Route->Campfire;

@@ -50,7 +50,15 @@ public:
 	EGirlSaviorFaction GetFaction() const { return Faction; }
 
 	UFUNCTION(BlueprintPure, Category = "Prototype|Damage")
-	double GetMaxHealth() const { return MaxHealth; }
+	double GetMaxHealth() const { return BaseMaxHealth + ExpeditionMaxHealthBonus; }
+	double GetBaseMaxHealth() const { return BaseMaxHealth; }
+	double GetBasePhysicalResistance() const { return BasePhysicalResistance; }
+	double GetPhysicalResistance() const { return FMath::Min(1.0, BasePhysicalResistance + ExpeditionPhysicalResistanceBonus); }
+	double GetMagicalResistance() const { return MagicalResistance; }
+	// The encounter publishes the changed vitals after confirmation, when the acquired card is visible.
+	bool TrySetExpeditionVitalsBonuses(double MaxHealthBonus, double PhysicalResistanceBonus, bool bGrantAddedHealth);
+	void ClearExpeditionVitalsBonuses();
+	FSimpleMulticastDelegate OnVitalsChanged;
 
 	UFUNCTION(BlueprintPure, Category = "Prototype|Damage")
 	double GetHealth() const { return Health; }
@@ -69,6 +77,7 @@ public:
 	void SetSupportDamageReduction(const UObject& Owner, double Multiplier, double EndsAt);
 	void ClearSupportDamageReduction(const UObject& Owner);
 	void RefillSupportBarrier();
+	bool RefillSupportBarrier(double NewCapacity);
 	void RemoveSupportBarrier();
 	FGirlSaviorBarrierChanged OnBarrierChanged;
 
@@ -100,7 +109,7 @@ private:
 	FGirlSaviorDamageResult LastLethalResult;
 
 	EGirlSaviorFaction Faction = EGirlSaviorFaction::Neutral;
-	double MaxHealth = 0.0;
+	double BaseMaxHealth = 0.0;
 	double Health = 0.0;
 	double Barrier = 0.0;
 	double InitialBarrier = 0.0;
@@ -109,9 +118,12 @@ private:
 	TWeakObjectPtr<const UObject> DamageReductionOwner;
 	double SupportDamageMultiplier = 1.0;
 	double SupportDamageReductionEndsAt = 0.0;
-	double PhysicalResistance = 0.0;
+	double BasePhysicalResistance = 0.0;
 	double MagicalResistance = 0.0;
+	double ExpeditionMaxHealthBonus = 0.0;
+	double ExpeditionPhysicalResistanceBonus = 0.0;
 	bool bHasVitals = false;
 	bool bResolvingDamage = false;
 	bool bSupportRemovalPending = false;
+	bool bExpeditionVitalsRemovalPending = false;
 };

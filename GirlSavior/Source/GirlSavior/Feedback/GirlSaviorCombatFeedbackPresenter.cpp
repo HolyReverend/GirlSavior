@@ -16,6 +16,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatHUD.h"
+#include "Encounters/GirlSaviorExpeditionUpgradeWidgets.h"
 #include "Encounters/GirlSaviorCombatTarget.h"
 #include "Encounters/GirlSaviorCombatWidgets.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
@@ -160,7 +161,8 @@ void AGirlSaviorCombatFeedbackPresenter::ConfigureHUD()
     auto* HUD = Controller ? Cast<AGirlSaviorCombatHUD>(Controller->GetHUD()) : nullptr;
     if (HUD && IsValid(Encounter) && ConfiguredHUD.Get() != HUD)
     {
-        HUD->ConfigurePresentation(*Encounter, VitalsWidgetClass, OutcomeWidgetClass);
+        HUD->ConfigurePresentation(*Encounter, VitalsWidgetClass, OutcomeWidgetClass,
+            ExpeditionUpgradeChoiceWidgetClass, ExpeditionActiveUpgradesWidgetClass);
         ConfiguredHUD = HUD;
     }
 }

@@ -11,6 +11,7 @@
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatWidgets.h"
 #include "Encounters/GirlSaviorExpeditionBagWidget.h"
+#include "Encounters/GirlSaviorExpeditionUpgradeWidgets.h"
 #include "Encounters/GirlSaviorLootFeedWidget.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/GameInstance.h"
@@ -35,6 +36,7 @@ AGirlSaviorCombatHUD::AGirlSaviorCombatHUD()
 
 void AGirlSaviorCombatHUD::ReleasePresentation()
 {
+    HideExpeditionUpgradeModal();
     UnbindEncounter();
     RemovePresentation();
 }
@@ -138,19 +140,28 @@ void AGirlSaviorCombatHUD::BeginPlay()
 
 void AGirlSaviorCombatHUD::ConfigurePresentation(AGirlSaviorCombatEncounter& InEncounter,
     TSubclassOf<UGirlSaviorCombatVitalsWidget> InVitalsClass,
-    TSubclassOf<UGirlSaviorCombatOutcomeWidget> InOutcomeClass)
+    TSubclassOf<UGirlSaviorCombatOutcomeWidget> InOutcomeClass,
+    TSubclassOf<UGirlSaviorExpeditionUpgradeChoiceWidget> InUpgradeChoiceClass,
+    TSubclassOf<UGirlSaviorExpeditionActiveUpgradesWidget> InActiveUpgradesClass)
 {
     UClass* ResolvedVitalsClass = InVitalsClass ? InVitalsClass.Get() : UGirlSaviorCombatVitalsWidget::StaticClass();
     UClass* ResolvedOutcomeClass = InOutcomeClass ? InOutcomeClass.Get() : UGirlSaviorCombatOutcomeWidget::StaticClass();
     if (Encounter.Get() == &InEncounter && VitalsClass.Get() == ResolvedVitalsClass
-        && OutcomeClass.Get() == ResolvedOutcomeClass && IsPresentationAttached())
+        && OutcomeClass.Get() == ResolvedOutcomeClass && UpgradeChoiceClass == InUpgradeChoiceClass
+        && ActiveUpgradesClass == InActiveUpgradesClass && IsPresentationAttached())
     {
         return;
+    }
+    if (Encounter.Get() != &InEncounter)
+    {
+        HideExpeditionUpgradeModal();
     }
     UnbindEncounter();
     Encounter = &InEncounter;
     VitalsClass = ResolvedVitalsClass;
     OutcomeClass = ResolvedOutcomeClass;
+    UpgradeChoiceClass = InUpgradeChoiceClass;
+    ActiveUpgradesClass = InActiveUpgradesClass;
     InEncounter.OnHeroChanged.AddUObject(this, &ThisClass::BindHero);
     InEncounter.OnRunStateChanged.AddUObject(this, &ThisClass::HandleRunStateChanged);
     InEncounter.OnSupportChanged.AddUObject(this, &ThisClass::RefreshSupportReadouts);
@@ -159,6 +170,107 @@ void AGirlSaviorCombatHUD::ConfigurePresentation(AGirlSaviorCombatEncounter& InE
         Session->OnTravelRequestFailed.AddUObject(this, &ThisClass::HandleTravelRequestFailed);
     }
     RebuildPresentation();
+}
+
+bool AGirlSaviorCombatHUD::ShowExpeditionUpgradeChoice(AGirlSaviorCombatEncounter& InEncounter)
+{
+    const auto* Run = InEncounter.GetExpeditionUpgradeRun();
+    const auto* Offer = Run ? Run->GetPendingOffer() : nullptr;
+    auto* Controller = GetOwningPlayerController();
+    auto* LocalPlayer = Controller ? Controller->GetLocalPlayer() : nullptr;
+    auto* Viewport = UGameViewportSubsystem::Get();
+    if (Encounter.Get() != &InEncounter || !Offer || !LocalPlayer || !LocalPlayer->ViewportClient || !Viewport
+        || GetWorld()->bIsTearingDown)
+    {
+        return false;
+    }
+    if (!UpgradeChoiceWidget || !UpgradeChoiceWidget->IsInViewport())
+    {
+        UpgradeChoiceWidget = CreateAttachedWidget(Controller, *LocalPlayer, *Viewport, UpgradeChoiceClass, 25);
+    }
+    if (!UpgradeChoiceWidget || !UpgradeChoiceWidget->SetOffer(InEncounter, *Offer))
+    {
+        HideExpeditionUpgradeModal();
+        return false;
+    }
+    if (ActiveUpgradesWidget)
+    {
+        ActiveUpgradesWidget->RemoveFromParent();
+        ActiveUpgradesWidget = nullptr;
+    }
+    return true;
+}
+
+bool AGirlSaviorCombatHUD::ShowExpeditionActiveUpgrades(AGirlSaviorCombatEncounter& InEncounter)
+{
+    auto* Controller = Cast<AGirlSaviorPlayerController>(GetOwningPlayerController());
+    auto* LocalPlayer = Controller ? Controller->GetLocalPlayer() : nullptr;
+    auto* Viewport = UGameViewportSubsystem::Get();
+    if (Encounter.Get() != &InEncounter || !InEncounter.GetExpeditionUpgradeRun() || UpgradeChoiceWidget
+        || !LocalPlayer || !LocalPlayer->ViewportClient || !Viewport || GetWorld()->bIsTearingDown)
+    {
+        return false;
+    }
+    if (!ActiveUpgradesWidget || !ActiveUpgradesWidget->IsInViewport())
+    {
+        ActiveUpgradesWidget = CreateAttachedWidget(Controller, *LocalPlayer, *Viewport, ActiveUpgradesClass, 25);
+    }
+    if (!ActiveUpgradesWidget)
+    {
+        return false;
+    }
+    ActiveUpgradesWidget->SetBuild(InEncounter, Controller->GetExpeditionUpgradesKey());
+    return true;
+}
+
+void AGirlSaviorCombatHUD::HideExpeditionUpgradeModal()
+{
+    if (UpgradeChoiceWidget)
+    {
+        UpgradeChoiceWidget->RemoveFromParent();
+        UpgradeChoiceWidget = nullptr;
+    }
+    if (ActiveUpgradesWidget)
+    {
+        ActiveUpgradesWidget->RemoveFromParent();
+        ActiveUpgradesWidget = nullptr;
+    }
+}
+
+void AGirlSaviorCombatHUD::FocusExpeditionUpgradeModal()
+{
+    auto* Controller = GetOwningPlayerController();
+    UWidget* Target = nullptr;
+    if (UpgradeChoiceWidget && UpgradeChoiceWidget->IsInViewport())
+    {
+        Target = UpgradeChoiceWidget->GetModalFocusTarget();
+    }
+    else if (ActiveUpgradesWidget && ActiveUpgradesWidget->IsInViewport())
+    {
+        Target = ActiveUpgradesWidget->GetModalFocusTarget();
+    }
+    if (Controller && Target)
+    {
+        Controller->bShowMouseCursor = true;
+        FInputModeUIOnly Mode;
+        Mode.SetWidgetToFocus(Target->TakeWidget());
+        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+        Controller->SetInputMode(Mode);
+        Target->SetUserFocus(Controller);
+    }
+}
+
+void AGirlSaviorCombatHUD::RefreshExpeditionUpgradeStrip()
+{
+    if (!VitalsWidget)
+    {
+        return;
+    }
+    const auto* Current = Encounter.Get();
+    const auto* Run = Current && BoundHero.IsValid() && Current->GetRunState() == EGirlSaviorRunState::Active
+        ? Current->GetExpeditionUpgradeRun() : nullptr;
+    const auto* Controller = Cast<AGirlSaviorPlayerController>(GetOwningPlayerController());
+    VitalsWidget->SetExpeditionUpgradeStrip(Run, Controller ? Controller->GetExpeditionUpgradesKey() : FKey());
 }
 
 void AGirlSaviorCombatHUD::RebuildPresentation()
@@ -240,6 +352,7 @@ void AGirlSaviorCombatHUD::BindHero(AGirlSaviorCharacter* Hero)
     {
         PreviousReceiver->OnDamageResolved.RemoveDynamic(this, &ThisClass::HandleDamageResolved);
         PreviousReceiver->OnBarrierChanged.RemoveAll(this);
+        PreviousReceiver->OnVitalsChanged.RemoveAll(this);
     }
     if (auto* PreviousFire = FireComponent.Get())
     {
@@ -260,7 +373,8 @@ void AGirlSaviorCombatHUD::BindHero(AGirlSaviorCharacter* Hero)
     if (Current)
     {
         Current->OnDamageResolved.AddUniqueDynamic(this, &ThisClass::HandleDamageResolved);
-        Current->OnBarrierChanged.AddUObject(this, &ThisClass::HandleBarrierChanged);
+        Current->OnBarrierChanged.AddUObject(this, &ThisClass::RefreshVitalsFromReceiver);
+        Current->OnVitalsChanged.AddUObject(this, &ThisClass::RefreshVitalsFromReceiver);
     }
     if (VitalsWidget)
     {
@@ -281,6 +395,7 @@ void AGirlSaviorCombatHUD::BindHero(AGirlSaviorCharacter* Hero)
     RefreshWeaponView();
     RefreshExpeditionLootBinding();
     RefreshSupportReadouts();
+    RefreshExpeditionUpgradeStrip();
 }
 
 UGirlSaviorExpeditionBagWidget* AGirlSaviorCombatHUD::GetExpeditionBagWidget() const
@@ -472,8 +587,8 @@ void AGirlSaviorCombatHUD::HandleDamageResolved(const FGirlSaviorDamageResult& R
     }
 }
 
-// Recharge and grant removal publish a vitals update without a new hit.
-void AGirlSaviorCombatHUD::HandleBarrierChanged()
+// Barrier and upgrade changes publish vitals without a new hit.
+void AGirlSaviorCombatHUD::RefreshVitalsFromReceiver()
 {
     if (VitalsWidget && Receiver.IsValid())
     {
@@ -562,6 +677,10 @@ void AGirlSaviorCombatHUD::RefreshDash()
 
 void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
 {
+    if (State != EGirlSaviorRunState::Active)
+    {
+        HideExpeditionUpgradeModal();
+    }
     ReleaseOutcomeFocus();
     RefreshSupportReadouts();
     const bool bPausedForSave = State == EGirlSaviorRunState::ExtractionSavePending && GetWorld()->IsPaused();
@@ -584,6 +703,7 @@ void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
     }
     RefreshDash();
     RefreshExpeditionLootBinding();
+    RefreshExpeditionUpgradeStrip();
 }
 
 void AGirlSaviorCombatHUD::RefreshSupportReadouts()
@@ -791,8 +911,7 @@ void AGirlSaviorCombatHUD::Tick(float DeltaSeconds)
 void AGirlSaviorCombatHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     GetWorldTimerManager().ClearAllTimersForObject(this);
-    UnbindEncounter();
-    RemovePresentation();
+    ReleasePresentation();
     Super::EndPlay(EndPlayReason);
 }
 

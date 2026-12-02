@@ -14,15 +14,18 @@
 class AGirlSaviorCharacter;
 class AGirlSaviorCombatTarget;
 class AGirlSaviorCombatDoor;
+class AGirlSaviorCombatHUD;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
 class AGirlSaviorExpeditionRoute;
+class AGirlSaviorPlayerController;
 class AGirlSaviorSafeArea;
 class AGirlSaviorTestProjectile;
 class UBoxComponent;
 class UDataTable;
 class UGirlSaviorDamageReceiverComponent;
 class UGirlSaviorExpeditionLootComponent;
+class UGirlSaviorExpeditionUpgradeRun;
 class UGirlSaviorExpeditionSessionSubsystem;
 class UGirlSaviorFireComponent;
 class UGirlSaviorSupportRun;
@@ -32,6 +35,9 @@ enum class EGirlSaviorExpeditionInteractionKind : uint8;
 struct FGirlSaviorWeaponShotCue;
 struct FGirlSaviorRescueObjectiveReceipt;
 struct FGirlSaviorWaveEntrance;
+struct FGirlSaviorExpeditionUpgradeCardDefinition;
+struct FGirlSaviorUpgradeBuildSnapshot;
+struct FGirlSaviorUpgradeSourceKey;
 
 UENUM(BlueprintType)
 enum class EGirlSaviorRunState : uint8
@@ -115,6 +121,14 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Combat")
     const UGirlSaviorSupportRun* GetSupportRun() const { return SupportRun.Get(); }
+    const UGirlSaviorExpeditionUpgradeRun* GetExpeditionUpgradeRun() const;
+    FGirlSaviorUpgradeBuildSnapshot CaptureExpeditionUpgradeBuild() const;
+    float ResolveExpeditionChainLightningDamage(FName HeroineId, float ResolvedDamage) const;
+    bool TryConfirmExpeditionUpgrade(AGirlSaviorPlayerController& RequestingController, const FGuid& ExpectedRunId,
+        const FGirlSaviorUpgradeSourceKey& ExpectedSource, FName CardId, FText& OutError);
+    bool HasMandatoryExpeditionUpgradeChoice() const;
+    bool TryOpenExpeditionUpgradeInspector(AGirlSaviorPlayerController& Controller);
+    void CloseExpeditionUpgradeInspector();
     FGirlSaviorSupportChanged OnSupportChanged;
     FGirlSaviorSupportCueEvent OnSupportCue;
     TOptional<FGirlSaviorSupportTarget> FindClosestVisibleSupportTarget(const FGirlSaviorSupportTargetQuery& Query) const;
@@ -214,6 +228,7 @@ private:
     friend class FGirlSaviorExpeditionCampfireLifecycleTest;
     friend class FGirlSaviorExpeditionCampfireProtectionTest;
     friend class FGirlSaviorExpeditionCampfireWavesTest;
+    friend class FGirlSaviorUpgradeStatsAndRebindTest;
 #endif
 
     struct FEnemyRecord
@@ -256,6 +271,22 @@ private:
     void UnbindHero(bool bPreserveWeapons = false);
     void AttachExpeditionTorch(AGirlSaviorCharacter& Pawn);
     void DetachExpeditionTorch();
+    float ResolveExpeditionTorchRadius(float BaseRadiusCm) const;
+    bool TryApplyExpeditionUpgrade(const FGirlSaviorExpeditionUpgradeCardDefinition& Card, FText& OutError);
+    bool RestoreExpeditionPawnUpgrades(AGirlSaviorCharacter& Pawn, bool bInitializedVitals);
+    void ClearExpeditionPawnUpgrades();
+    void CloseExpeditionUpgrades();
+    bool InitializeExpeditionUpgrades(FText& OutError);
+    bool ValidateInitialExpeditionUpgradeBuild(FText& OutError) const;
+    void QueueCampfireUpgrade(FGuid RunId, FName SourceId);
+    void ObserveExpeditionUpgradeWorldTick();
+    void UpdateExpeditionUpgradePresentation(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+    bool ShowNextExpeditionUpgradeChoice(AGirlSaviorCombatHUD& HUD, FText& OutError);
+    void ReleaseExpeditionUpgradePresentation(bool bRestoreGameplay);
+    void EnterExpeditionUpgradeRecovery(AGirlSaviorPlayerController* Controller, const FText& Error);
+    bool AcquireExpeditionUpgradePause(AGirlSaviorPlayerController& Controller);
+    bool CanReleaseExpeditionUpgradePause() const { return !bOwnsUpgradePause; }
+    bool TryRebindHero(APawn* Current);
     void StopCampfire();
     bool IsActorProtected(const AActor& Actor) const;
     void RememberWeaponSelection(int32 SlotIndex);
@@ -302,6 +333,7 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UPointLightComponent> ExpeditionTorch;
+    float ExpeditionTorchBaseRadiusCm = 0.f;
 
     TWeakObjectPtr<UMeshComponent> TorchBodyMesh;
     bool bTorchBodyOriginallyCastShadow = false;
@@ -325,6 +357,21 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UGirlSaviorSupportRun> SupportRun;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorExpeditionUpgradeRun> UpgradeRun;
+
+    TWeakObjectPtr<AGirlSaviorCharacter> UpgradeInstalledHero;
+
+    enum class EUpgradeModal : uint8 { None, Choice, Inspector };
+    EUpgradeModal UpgradeModal = EUpgradeModal::None;
+    TWeakObjectPtr<AGirlSaviorPlayerController> UpgradeModalController;
+    TWeakObjectPtr<AGirlSaviorCombatHUD> UpgradeModalHUD;
+    FDelegateHandle UpgradeWorldTickHandle;
+    FDelegateHandle CampfireUpgradeHandle;
+    uint32 UpgradeModalPossessionRevision = 0;
+    bool bOwnsUpgradePause = false;
+    bool bUpgradeInputWasAvailable = false;
 
     UPROPERTY(Transient)
     TArray<FGirlSaviorResolvedWeaponSlot> RunWeaponSlots;

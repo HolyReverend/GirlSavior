@@ -24,6 +24,7 @@ namespace
 {
 	constexpr int32 WeaponSlotCount = 3;
 	const FName ExpeditionBagMappingName(TEXT("Expedition.ShowBag"));
+	const FName ExpeditionUpgradesMappingName(TEXT("Expedition.ShowUpgrades"));
 }
 
 AGirlSaviorPlayerController::AGirlSaviorPlayerController()
@@ -121,11 +122,21 @@ bool AGirlSaviorPlayerController::RegisterExpeditionInteractionInput(AGirlSavior
 				this, &ThisClass::CancelExpeditionBagInput).GetHandle());
 		}
 	}
-	Subsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::RefreshExpeditionBagKeys);
+	if (ExpeditionUpgradesAction && ExpeditionUpgradesAction != ExpeditionInteractionAction
+		&& ExpeditionUpgradesAction != ExpeditionBagAction && ExpeditionUpgradesAction->ValueType == EInputActionValueType::Boolean
+		&& ExpeditionInteractionMappingContext->GetMappings().ContainsByPredicate([this](const FEnhancedActionKeyMapping& Mapping)
+		{
+			return Mapping.Action == ExpeditionUpgradesAction && Mapping.GetMappingName() == ExpeditionUpgradesMappingName;
+		}))
+	{
+		ExpeditionUpgradesBindingHandle = EnhancedInput->BindAction(ExpeditionUpgradesAction, ETriggerEvent::Started,
+			this, &ThisClass::InspectExpeditionUpgrades).GetHandle();
+	}
+	Subsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::RefreshExpeditionInteractionKeys);
 	FModifyContextOptions Options;
 	Options.bIgnoreAllPressedKeysUntilRelease = true;
 	Subsystem->AddMappingContext(ExpeditionInteractionMappingContext, 1, Options);
-	RefreshExpeditionBagKeys();
+	RefreshExpeditionInteractionKeys();
 	return true;
 }
 
@@ -136,6 +147,10 @@ void AGirlSaviorPlayerController::RemoveExpeditionInteractionInput()
 		if (auto* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent))
 		{
 			EnhancedInput->RemoveBindingByHandle(ExpeditionInteractionBindingHandle.GetValue());
+			if (ExpeditionUpgradesBindingHandle.IsSet())
+			{
+				EnhancedInput->RemoveBindingByHandle(ExpeditionUpgradesBindingHandle.GetValue());
+			}
 			for (const uint32 Handle : ExpeditionBagBindingHandles)
 			{
 				EnhancedInput->RemoveBindingByHandle(Handle);
@@ -143,15 +158,16 @@ void AGirlSaviorPlayerController::RemoveExpeditionInteractionInput()
 		}
 		if (auto* Subsystem = RegisteredInputSubsystem.Get())
 		{
-			Subsystem->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &ThisClass::RefreshExpeditionBagKeys);
+			Subsystem->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &ThisClass::RefreshExpeditionInteractionKeys);
 			Subsystem->RemoveMappingContext(ExpeditionInteractionMappingContext);
 		}
 		ExpeditionInteractionBindingHandle.Reset();
 	}
 	InteractionRoute.Reset();
+	ExpeditionUpgradesBindingHandle.Reset();
 	ExpeditionBagBindingHandles.Reset();
 	CancelExpeditionBagInput();
-	RefreshExpeditionBagKeys();
+	RefreshExpeditionInteractionKeys();
 }
 
 void AGirlSaviorPlayerController::InteractWithExpedition()
@@ -161,6 +177,17 @@ void AGirlSaviorPlayerController::InteractWithExpedition()
 	{
 		FText Error;
 		Route->TryInteract(*Hero, Error);
+	}
+}
+
+void AGirlSaviorPlayerController::InspectExpeditionUpgrades()
+{
+	if (const auto* Route = InteractionRoute.Get(); Route && CanUseGameplayInput())
+	{
+		if (auto* Encounter = Route->GetBoundEncounter())
+		{
+			Encounter->TryOpenExpeditionUpgradeInspector(*this);
+		}
 	}
 }
 
@@ -197,12 +224,15 @@ FText AGirlSaviorPlayerController::GetExpeditionBagKeyText() const
 	return ExpeditionBagKeys.IsEmpty() ? FText::GetEmpty() : ExpeditionBagKeys[0].GetDisplayName();
 }
 
-void AGirlSaviorPlayerController::RefreshExpeditionBagKeys()
+void AGirlSaviorPlayerController::RefreshExpeditionInteractionKeys()
 {
 	const auto* Subsystem = RegisteredInputSubsystem.Get();
 	const TArray<FKey> InteractionKeys = Subsystem && ExpeditionInteractionBindingHandle.IsSet()
 		? Subsystem->QueryKeysMappedToAction(ExpeditionInteractionAction) : TArray<FKey>();
 	ExpeditionInteractionKeyText = InteractionKeys.IsEmpty() ? FText::GetEmpty() : InteractionKeys[0].GetDisplayName();
+	const TArray<FKey> UpgradeKeys = Subsystem && ExpeditionUpgradesBindingHandle.IsSet()
+		? Subsystem->QueryKeysMappedToAction(ExpeditionUpgradesAction) : TArray<FKey>();
+	ExpeditionUpgradesKey = UpgradeKeys.IsEmpty() ? FKey() : UpgradeKeys[0];
 	TArray<FKey> ActiveKeys = Subsystem && !ExpeditionBagBindingHandles.IsEmpty()
 		? Subsystem->QueryKeysMappedToAction(ExpeditionBagAction) : TArray<FKey>();
 	if (ActiveKeys != ExpeditionBagKeys)
@@ -217,6 +247,7 @@ void AGirlSaviorPlayerController::RefreshExpeditionBagKeys()
 void AGirlSaviorPlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
+	++PossessionRevision;
 	if (auto* Hero = Cast<AGirlSaviorCharacter>(GetPawn()); IsLocalController() && Hero)
 	{
 		RegisterGameplayInput();
@@ -367,6 +398,7 @@ void AGirlSaviorPlayerController::FlushPressedKeys()
 
 void AGirlSaviorPlayerController::OnUnPossess()
 {
+	++PossessionRevision;
 	CancelCombatInput();
 	SafeAreas.Empty();
 	ClearMovementAndAim();

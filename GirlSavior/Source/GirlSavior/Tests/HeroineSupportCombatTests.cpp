@@ -14,7 +14,9 @@
 #include "Enemies/GirlSaviorEnemyDefinition.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
 #include "Math/ScaleMatrix.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -175,6 +177,131 @@ bool FGirlSaviorSupportSealTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorSupportBarrierUpgradeTest, "GirlSavior.Support.BarrierAfterFortress",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorSupportBarrierUpgradeTest::RunTest(const FString& Parameters)
+{
+    auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+    if (!TestNotNull(TEXT("Barrier fixture world"), World))
+    {
+        return false;
+    }
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+        GEngine->DestroyWorldContext(World);
+    };
+
+    FGirlSaviorVitals Vitals;
+    Vitals.MaxHealth = 100.0;
+    Vitals.InitialBarrier = 5.0;
+    FActorSpawnParameters Spawn;
+    Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    const auto SpawnHero = [&](double X)
+    {
+        auto* Hero = World->SpawnActor<AGirlSaviorCharacter>(FVector(X, 0, 100), FRotator::ZeroRotator, Spawn);
+        return Hero && Hero->GetDamageReceiver()->InitializeVitals(Vitals, EGirlSaviorFaction::Hero) ? Hero : nullptr;
+    };
+    auto* OldHero = SpawnHero(0.0);
+    auto* NewHero = SpawnHero(400.0);
+    if (!TestNotNull(TEXT("Starting pawn"), OldHero) || !TestNotNull(TEXT("Replacement pawn"), NewHero))
+    {
+        return false;
+    }
+    auto& OldReceiver = *OldHero->GetDamageReceiver();
+    auto& NewReceiver = *NewHero->GetDamageReceiver();
+    auto* Run = NewObject<UGirlSaviorSupportRun>();
+    ON_SCOPE_EXIT { Run->Detach(); };
+    auto* Seal = NewObject<UGirlSaviorSupportAbilityDefinition>(Run);
+    Seal->AbilityId = TEXT("GuardianSeal");
+    Seal->Effects.Add(NewObject<UGirlSaviorGuardianSealEffectDefinition>(Seal));
+    auto* Barrier = NewObject<UGirlSaviorSupportAbilityDefinition>(Run);
+    Barrier->AbilityId = TEXT("TravelersBarrier");
+    auto* BarrierEffect = NewObject<UGirlSaviorRechargeBarrierEffectDefinition>(Barrier);
+    BarrierEffect->HealthFraction = 0.08f;
+    BarrierEffect->RechargeDelaySeconds = 6.f;
+    Barrier->Effects.Add(BarrierEffect);
+    FGirlSaviorResolvedSupportSlot Slot;
+    Slot.SlotIndex = 0;
+    Slot.HeroineId = TEXT("Saira");
+    Slot.ActiveAbility = Seal;
+    Slot.PassiveAbility = Barrier;
+    const TArray<FGirlSaviorResolvedSupportSlot> Slots{Slot};
+    FText Error;
+    if (!TestTrue(TEXT("Attach Saira at 100 maximum health"),
+        Run->ConfigureSlots(Slots, Error) && Run->Attach(*OldHero, Error))
+        || !TestTrue(TEXT("Apply Fortress to the current pawn"), OldReceiver.TrySetExpeditionVitalsBonuses(3.0, 0.0, true))
+        || !TestTrue(TEXT("Bind Fortress to the replacement pawn"), NewReceiver.TrySetExpeditionVitalsBonuses(3.0, 0.0, false)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestEqual(TEXT("Fortress leaves the full installed capacity alone"), OldReceiver.GetSupportBarrierCapacity(), 8.0, 1.e-5);
+    TestEqual(TEXT("Fortress leaves the installed reserve alone"), OldReceiver.GetSupportBarrier(), 8.0, 1.e-5);
+    TestFalse(TEXT("Fortress leaves a full reserve without a countdown"), Run->GetBarrierRechargeEndsAt().IsSet());
+    Run->Detach();
+    if (!TestTrue(TEXT("Rebind a full reserve after Fortress"), Run->Attach(*OldHero, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestEqual(TEXT("Full reserve rebind retains capacity"), OldReceiver.GetSupportBarrierCapacity(), 8.0, 1.e-5);
+    TestEqual(TEXT("Full reserve rebind stays full"), OldReceiver.GetSupportBarrier(), 8.0, 1.e-5);
+    TestFalse(TEXT("Full reserve rebind leaves no phantom countdown"), Run->GetBarrierRechargeEndsAt().IsSet());
+
+    FGirlSaviorDamageSpec Hit;
+    Hit.SourceFaction = EGirlSaviorFaction::Enemy;
+    Hit.Physical = 3.f;
+    TestEqual(TEXT("The opening hit spends only support reserve"), OldReceiver.ResolveDamage(Hit).SupportBarrierLost, 3.0, 1.e-5);
+    const double Deadline = World->GetTimeSeconds() + BarrierEffect->RechargeDelaySeconds;
+    TestEqual(TEXT("The hit schedules the original six-second countdown"), Run->GetBarrierRechargeEndsAt().Get(0.0), Deadline);
+    Run->Detach();
+    TestEqual(TEXT("The replaced pawn retains only its ordinary barrier"), OldReceiver.GetBarrier(), 5.0);
+    if (!TestTrue(TEXT("Transfer a partially spent reserve before recharge"), Run->Attach(*NewHero, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestEqual(TEXT("Replacement preserves the old capacity"), NewReceiver.GetSupportBarrierCapacity(), 8.0, 1.e-5);
+    TestEqual(TEXT("Replacement preserves the spent reserve"), NewReceiver.GetSupportBarrier(), 5.0, 1.e-5);
+    TestEqual(TEXT("Replacement preserves the original deadline"), Run->GetBarrierRechargeEndsAt().Get(0.0), Deadline);
+
+    int32 BarrierChanges = 0;
+    const FDelegateHandle BarrierChanged = NewReceiver.OnBarrierChanged.AddLambda([&BarrierChanges] { ++BarrierChanges; });
+    ON_SCOPE_EXIT { NewReceiver.OnBarrierChanged.Remove(BarrierChanged); };
+    TGuardValue<uint64> FixtureFrame(GFrameCounter, GFrameCounter + 1);
+    const auto AdvancePast = [&](double Time)
+    {
+        for (int32 Frame = 0; Frame < 128 && World->GetTimeSeconds() <= Time; ++Frame)
+        {
+            ++GFrameCounter;
+            World->Tick(LEVELTICK_All, 0.0625f);
+        }
+    };
+    AdvancePast(Deadline + 0.0625);
+    TestEqual(TEXT("The elapsed timer recalculates capacity from 103 maximum health"),
+        NewReceiver.GetSupportBarrierCapacity(), 8.24, 1.e-5);
+    TestEqual(TEXT("The elapsed timer fills to the recalculated capacity"), NewReceiver.GetSupportBarrier(), 8.24, 1.e-5);
+    TestEqual(TEXT("Capacity and refill publish one barrier change"), BarrierChanges, 1);
+    TestEqual(TEXT("Refill preserves the ordinary barrier"), NewReceiver.GetBarrier() - NewReceiver.GetSupportBarrier(), 5.0, 1.e-5);
+    TestFalse(TEXT("Recharge clears the countdown"), Run->GetBarrierRechargeEndsAt().IsSet());
+
+    NewReceiver.ResolveDamage(Hit);
+    const double DetachedDeadline = World->GetTimeSeconds() + BarrierEffect->RechargeDelaySeconds;
+    Run->Detach();
+    AdvancePast(DetachedDeadline);
+    if (!TestTrue(TEXT("Rebind after the deadline elapsed while detached"), Run->Attach(*OldHero, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestEqual(TEXT("Due rebind fills the current capacity"), OldReceiver.GetSupportBarrier(), 8.24, 1.e-5);
+    TestFalse(TEXT("Due rebind clears the old countdown"), Run->GetBarrierRechargeEndsAt().IsSet());
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorOffensiveSupportTest, "GirlSavior.Support.OffensiveActives",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -242,6 +369,7 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     };
     FGirlSaviorResolvedSupportSlot Lightning;
     Lightning.SlotIndex = 0;
+    Lightning.HeroineId = TEXT("Liora");
     Lightning.ActiveAbility = LoadAbility(TEXT("ChainLightning"));
     Lightning.PassiveAbility = LoadAbility(TEXT("StaticTrace"));
     FGirlSaviorResolvedSupportSlot Turret;
@@ -408,6 +536,118 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     {
         Encounter->UnregisterEnemy(Other);
     }
+
+    auto* UpgradeCatalog = NewObject<UGirlSaviorExpeditionUpgradeCatalog>(Encounter);
+    auto* UpgradeIcon = NewObject<UTexture2D>(UpgradeCatalog);
+    const auto AddUpgradeCard = [&](FName CardId, EGirlSaviorUpgradeEffect Effect, double Magnitude)
+    {
+        auto& Card = UpgradeCatalog->Cards.AddDefaulted_GetRef();
+        Card.CardId = CardId;
+        Card.Effect = Effect;
+        Card.Magnitude = Magnitude;
+        Card.Title = FText::FromName(CardId);
+        Card.Condition = FText::FromString(TEXT("Fixture condition"));
+        Card.Icon = UpgradeIcon;
+    };
+    AddUpgradeCard(TEXT("LightStep"), EGirlSaviorUpgradeEffect::WalkSpeedBonus, 0.03);
+    AddUpgradeCard(TEXT("Fortress"), EGirlSaviorUpgradeEffect::MaxHealthBonus, 0.03);
+    AddUpgradeCard(TEXT("ClearLight"), EGirlSaviorUpgradeEffect::TorchRadiusMultiplier, 1.08);
+    const FName StrongDischargeId(TEXT("StrongDischarge"));
+    AddUpgradeCard(StrongDischargeId, EGirlSaviorUpgradeEffect::ChainLightningDamageMultiplier, 1.20);
+    auto& StrongDischarge = UpgradeCatalog->Cards.Last();
+    StrongDischarge.Rarity = EGirlSaviorUpgradeRarity::Silver;
+    StrongDischarge.RequiredHeroineId = TEXT("Liora");
+    StrongDischarge.RequiredAbilityEffectKey = TEXT("ChainLightning");
+    Encounter->UpgradeRun = NewObject<UGirlSaviorExpeditionUpgradeRun>(Encounter);
+    const FGuid UpgradeRunId(10, 2, 0, 1);
+    const FGirlSaviorUpgradeSourceKey UpgradeSource{EGirlSaviorUpgradeSourceKind::Campfire, TEXT("SupportFixture")};
+    FGirlSaviorUpgradeBuildSnapshot UpgradeBuild;
+    UpgradeBuild.BaseWalkSpeedCmPerSecond = UpgradeBuild.ResolvedWalkSpeedCmPerSecond = 500.0;
+    UpgradeBuild.BaseMaxHealth = UpgradeBuild.ResolvedMaxHealth = 100.0;
+    // The test leaves the Torch absent so the three eligible cards include Strong Discharge.
+    UpgradeBuild.ConfirmedSupportSlots[0] = {TEXT("Liora"), TEXT("ChainLightning"), 12.0};
+    if (!TestTrue(TEXT("Acquire Strong Discharge for this encounter"),
+        Encounter->UpgradeRun->TryInitialize(UpgradeRunId, *UpgradeCatalog, Error)
+        && Encounter->UpgradeRun->TryQueueReward(UpgradeRunId, UpgradeSource)
+        && Encounter->UpgradeRun->TryResolveNextOffer(UpgradeBuild, Error)
+        && Encounter->UpgradeRun->TryConfirmUpgrade(UpgradeRunId, UpgradeSource, StrongDischargeId,
+            [](const FGirlSaviorExpeditionUpgradeCardDefinition&, FText&) { return true; }, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+
+    auto* RankedAbility = DuplicateObject(Lightning.ActiveAbility.Get(), Encounter);
+    if (!TestNotNull(TEXT("Rank-resolved definition"), RankedAbility))
+    {
+        return false;
+    }
+    const auto* RankedEffectEntry = RankedAbility->Effects.FindByPredicate([](const auto& Effect)
+    {
+        return Cast<UGirlSaviorChainLightningEffectDefinition>(Effect.Get()) != nullptr;
+    });
+    auto* RankedEffect = RankedEffectEntry ? Cast<UGirlSaviorChainLightningEffectDefinition>(RankedEffectEntry->Get()) : nullptr;
+    if (!TestNotNull(TEXT("Rank-resolved definition has a Chain Lightning effect"), RankedEffect))
+    {
+        return false;
+    }
+    RankedEffect->Damage = 13.2f;
+    struct FDischargeCase
+    {
+        const TCHAR* Label;
+        FName HeroineId;
+        bool bRanked;
+        float OpeningHealth;
+        double ExpectedOpeningDamage;
+        double ExpectedJumpDamage;
+    };
+    const FDischargeCase DischargeCases[] = {
+        {TEXT("Rank 0 Liora"), TEXT("Liora"), false, 100.f, 14.4, 7.2},
+        {TEXT("Rank 0 Liora with lethal opening"), TEXT("Liora"), false, 13.f, 13.0, 7.2},
+        {TEXT("Rank 1 Liora"), TEXT("Liora"), true, 100.f, 15.84, 7.92},
+        {TEXT("Another heroine using the same effect"), TEXT("Ida"), false, 100.f, 12.0, 6.0},
+        {TEXT("Legacy slot without heroine identity"), NAME_None, false, 100.f, 12.0, 6.0},
+    };
+    for (const FDischargeCase& Case : DischargeCases)
+    {
+        FGirlSaviorResolvedSupportSlot Slot = Lightning;
+        Slot.HeroineId = Case.HeroineId;
+        if (Case.bRanked)
+        {
+            Slot.ActiveAbility = RankedAbility;
+        }
+        Run = BeginSupport(Slot);
+        auto* Opening = SpawnEnemy(FVector(200, 0, 90), Case.OpeningHealth);
+        const float FirstJumpResistance = Case.bRanked ? 0.25f : 0.f;
+        const float SecondJumpResistance = Case.bRanked ? 0.50f : 0.f;
+        const float SecondJumpBarrier = Case.bRanked ? 2.f : 0.f;
+        auto* FirstJump = SpawnEnemy(FVector(425, 0, 90), 100.f, FirstJumpResistance);
+        auto* SecondJump = SpawnEnemy(FVector(650, 0, 90), 100.f, SecondJumpResistance, SecondJumpBarrier);
+        if (!Run || !Opening || !FirstJump || !SecondJump)
+        {
+            AddError(FString::Printf(TEXT("Could not set up Strong Discharge case %s"), Case.Label));
+            return false;
+        }
+        Run->Advance(*Encounter, 0.0);
+        const FString Label(Case.Label);
+        TestEqual(Label + TEXT(" applies the opening damage"), Health(*Opening), Case.OpeningHealth - Case.ExpectedOpeningDamage, 1.e-5);
+        TestEqual(Label + TEXT(" applies half damage with first jump resistance"), Health(*FirstJump),
+            100.0 - Case.ExpectedJumpDamage * (1.0 - FirstJumpResistance), 1.e-5);
+        TestEqual(Label + TEXT(" applies half damage with second jump resistance and barrier"), Health(*SecondJump),
+            100.0 - (Case.ExpectedJumpDamage * (1.0 - SecondJumpResistance) - SecondJumpBarrier), 1.e-5);
+        TestEqual(Label + TEXT(" preserves barrier absorption order"), SecondJump->GetDamageReceiver()->GetBarrier(), 0.0);
+        TestEqual(Label + TEXT(" preserves the original cooldown"), Run->GetAbilities()[0].CooldownEndsAt, 8.0);
+        TestTrue(Label + TEXT(" emits all three segments"),
+            CueIndices(EGirlSaviorSupportCue::LightningSegment) == TArray<int32>({0, 1, 2}));
+        for (auto* Target : {Opening, FirstJump, SecondJump})
+        {
+            Encounter->UnregisterEnemy(Target);
+            // The fixture world owns destruction. Retired targets must leave the next case's collision queries.
+            Target->SetActorEnableCollision(false);
+        }
+    }
+    TestEqual(TEXT("Enhanced lethal opening awards one additional kill credit"), KillCredits, 2);
+
     Move(*Third, FVector(800, 0, 90));
     Run = BeginSupport(Turret);
     if (!Run)

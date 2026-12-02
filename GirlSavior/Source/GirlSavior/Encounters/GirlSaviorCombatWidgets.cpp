@@ -16,6 +16,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Encounters/GirlSaviorExpeditionBagWidget.h"
+#include "Encounters/GirlSaviorExpeditionUpgradeWidgets.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Encounters/GirlSaviorLootFeedWidget.h"
 #include "Engine/Texture2D.h"
@@ -188,12 +189,68 @@ TSharedRef<SWidget> UGirlSaviorCombatVitalsWidget::RebuildWidget()
         RefreshBarrierRecharge();
         DashText = MakeText(*WidgetTree, DashStatus, 12, DashColor);
         Column->AddChildToVerticalBox(DashText.Get())->SetPadding(FMargin(0, 10, 0, 0));
+        ExpeditionUpgradeStrip = WidgetTree->ConstructWidget<UHorizontalBox>();
+        ExpeditionUpgradeStrip->SetVisibility(ESlateVisibility::Collapsed);
+        Column->AddChildToVerticalBox(ExpeditionUpgradeStrip)->SetPadding(FMargin(0, 9, 0, 0));
         RefreshVitals();
         BuildWeaponStrip(*Root);
         BuildExpeditionReadout(*Root);
         BuildSupportCards(*Root);
     }
     return Super::RebuildWidget();
+}
+
+void UGirlSaviorCombatVitalsWidget::SetExpeditionUpgradeStrip(const UGirlSaviorExpeditionUpgradeRun* Run, const FKey& InspectorKey)
+{
+    DisplayedUpgradeIconCount = 0;
+    DisplayedUpgradeOverflowCount = 0;
+    if (!ExpeditionUpgradeStrip)
+    {
+        return;
+    }
+    auto& Strip = *ExpeditionUpgradeStrip;
+    Strip.ClearChildren();
+    Strip.SetVisibility(ESlateVisibility::Collapsed);
+    if (!Run || Run->GetAcquiredCardIds().IsEmpty())
+    {
+        return;
+    }
+    auto& Tree = *WidgetTree;
+    constexpr int32 MaxUpgradeIcons = 3;
+    for (const FName CardId : Run->GetAcquiredCardIds())
+    {
+        if (const auto* Card = Run->FindCard(CardId))
+        {
+            if (DisplayedUpgradeIconCount < MaxUpgradeIcons)
+            {
+                auto* Icon = GirlSavior::ExpeditionUpgrades::MakeUpgradeStripIcon(Tree, *Card);
+                Strip.AddChildToHorizontalBox(Icon)->SetPadding(FMargin(0, 0, 4, 0));
+                ++DisplayedUpgradeIconCount;
+            }
+            else
+            {
+                ++DisplayedUpgradeOverflowCount;
+            }
+        }
+    }
+    if (DisplayedUpgradeIconCount == 0)
+    {
+        return;
+    }
+    if (DisplayedUpgradeOverflowCount > 0)
+    {
+        const FText Overflow = FText::Format(LOCTEXT("UpgradeOverflow", "+{0}"), FText::AsNumber(DisplayedUpgradeOverflowCount));
+        auto* OverflowSlot = Strip.AddChildToHorizontalBox(MakeText(Tree, Overflow, 12, WarmColor, true));
+        OverflowSlot->SetPadding(FMargin(2, 0, 5, 0));
+        OverflowSlot->SetVerticalAlignment(VAlign_Center);
+    }
+    if (InspectorKey.IsValid())
+    {
+        const FText Prompt = FText::Format(LOCTEXT("UpgradeInspectorKey", "[{0}] Усиления"), InspectorKey.GetDisplayName(false));
+        auto* PromptSlot = Strip.AddChildToHorizontalBox(MakeText(Tree, Prompt, 10, TextColor));
+        PromptSlot->SetVerticalAlignment(VAlign_Center);
+    }
+    Strip.SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
 void UGirlSaviorCombatVitalsWidget::BuildSupportCards(UCanvasPanel& Root)

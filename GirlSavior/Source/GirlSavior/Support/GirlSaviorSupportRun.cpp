@@ -57,7 +57,8 @@ bool UGirlSaviorSupportRun::ConfigureSlots(TConstArrayView<FGirlSaviorResolvedSu
             return false;
         }
         HeroineDefinitions.Add(Slot.Heroine);
-        const int32 Index = AbilityStates.Add({Slot.SlotIndex, Slot.Heroine.Get(), Slot.ActiveAbility.Get(), Slot.PassiveAbility.Get()});
+        const int32 Index = AbilityStates.Add(
+            {Slot.SlotIndex, Slot.Heroine.Get(), Slot.ActiveAbility.Get(), Slot.PassiveAbility.Get(), Slot.HeroineId});
         for (const UGirlSaviorSupportAbilityDefinition* Ability : {Slot.PassiveAbility.Get(), Slot.ActiveAbility.Get()})
         {
             AbilityDefinitions.Add(Ability);
@@ -286,16 +287,16 @@ void UGirlSaviorWeaponRateRuntime::Detach()
     Fire.Reset();
 }
 
-// Install the full support pool after the encounter initializes the hero's baseline vitals.
 bool UGirlSaviorRechargeBarrierRuntime::Attach(AGirlSaviorCharacter& Hero, FText& OutError)
 {
     auto* Component = Hero.GetDamageReceiver();
     UWorld* World = Hero.GetWorld();
-    const double Cap = Component ? Component->GetMaxHealth() * HealthFraction : 0.0;
     const double Now = World ? World->GetTimeSeconds() : 0.0;
     const bool bRechargeDue = RechargeEndsAt > 0.0 && RechargeEndsAt <= Now;
-    if (!Component || !World || !Component->InstallSupportBarrier(Cap,
-        SavedAmount < 0.0 || bRechargeDue ? Cap : SavedAmount))
+    // Keep a transferred reserve on its installed cap until the recharge deadline.
+    const bool bUseSavedBarrier = SavedCapacity > 0.0 && !bRechargeDue;
+    const double Capacity = bUseSavedBarrier ? SavedCapacity : (Component ? Component->GetMaxHealth() * HealthFraction : 0.0);
+    if (!Component || !World || !Component->InstallSupportBarrier(Capacity, bUseSavedBarrier ? SavedAmount : Capacity))
     {
         OutError = LOCTEXT("InvalidBarrier", "Не удалось применить барьер поддержки.");
         return false;
@@ -352,9 +353,14 @@ void UGirlSaviorRechargeBarrierRuntime::Recharge()
     auto* Run = GetTypedOuter<UGirlSaviorSupportRun>();
     if (auto* Component = Receiver.Get(); Component && Run->IsAttached())
     {
+        const double PreviousDeadline = RechargeEndsAt;
         RechargeEndsAt = 0.0;
         const double PreviousAmount = Component->GetSupportBarrier();
-        Component->RefillSupportBarrier();
+        if (!Component->RefillSupportBarrier(Component->GetMaxHealth() * HealthFraction))
+        {
+            RechargeEndsAt = PreviousDeadline;
+            return;
+        }
         if (Receiver.Get() == Component && Component->GetSupportBarrier() > PreviousAmount)
         {
             AActor* Hero = Component->GetOwner();
@@ -375,6 +381,7 @@ void UGirlSaviorRechargeBarrierRuntime::Detach()
     if (auto* Component = Receiver.Get())
     {
         Component->OnDamageResolved.RemoveDynamic(this, &ThisClass::OnDamageResolved);
+        SavedCapacity = Component->GetSupportBarrierCapacity();
         SavedAmount = Component->GetSupportBarrier();
         Component->RemoveSupportBarrier();
     }

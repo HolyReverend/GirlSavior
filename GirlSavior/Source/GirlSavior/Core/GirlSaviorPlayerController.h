@@ -49,6 +49,8 @@ public:
 	bool IsExpeditionBagHeld() const { return bExpeditionBagHeld; }
 	FText GetExpeditionBagKeyText() const;
 	const FText& GetExpeditionInteractionKeyText() const { return ExpeditionInteractionKeyText; }
+	FKey GetExpeditionUpgradesKey() const { return ExpeditionUpgradesKey; }
+	uint32 GetPossessionRevision() const { return PossessionRevision; }
 	FSimpleMulticastDelegate OnExpeditionBagInputChanged;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
 	void SetAllowBackgroundViewportInputForTest(bool bAllow) { bAllowBackgroundViewportInputForTest = bAllow; }
@@ -87,14 +89,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Expedition|Input")
 	TObjectPtr<UInputAction> ExpeditionBagAction;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Expedition|Input")
+	TObjectPtr<UInputAction> ExpeditionUpgradesAction;
+
 private:
 	void SelectWeaponSlot(int32 SlotIndex);
 	void InteractWithExpedition();
+	void InspectExpeditionUpgrades();
 	bool CanOpenExpeditionBag() const;
 	void StartExpeditionBagHold();
 	void CancelExpeditionBagInput();
 	UFUNCTION()
-	void RefreshExpeditionBagKeys();
+	void RefreshExpeditionInteractionKeys();
 	void RegisterGameplayInput();
 	void RemoveGameplayInput();
 	FViewport* GetGameplayViewport() const;
@@ -114,6 +120,7 @@ private:
 	TSet<TWeakObjectPtr<AActor>> SafeAreas;
 
 	bool bGameplayInputAvailable = true;
+	uint32 PossessionRevision = 0;
 
 	FVector2D ScreenMoveIntent = FVector2D::ZeroVector;
 
@@ -125,8 +132,10 @@ private:
 
 	TWeakObjectPtr<AGirlSaviorExpeditionRoute> InteractionRoute;
 	TOptional<uint32> ExpeditionInteractionBindingHandle;
+	TOptional<uint32> ExpeditionUpgradesBindingHandle;
 	TArray<uint32, TInlineAllocator<3>> ExpeditionBagBindingHandles;
 	TArray<FKey> ExpeditionBagKeys;
+	FKey ExpeditionUpgradesKey;
 	FText ExpeditionInteractionKeyText;
 	bool bExpeditionBagPressPending = false;
 	bool bExpeditionBagHeld = false;

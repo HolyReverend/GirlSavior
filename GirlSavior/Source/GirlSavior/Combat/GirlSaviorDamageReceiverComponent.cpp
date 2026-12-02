@@ -43,19 +43,50 @@ bool UGirlSaviorDamageReceiverComponent::InitializeVitals(const FGirlSaviorVital
 	}
 
 	Faction = InFaction;
-	MaxHealth = Settings.MaxHealth;
-	Health = MaxHealth;
+	BaseMaxHealth = Settings.MaxHealth;
+	Health = BaseMaxHealth;
 	InitialBarrier = Barrier = Settings.InitialBarrier;
-	PhysicalResistance = Settings.PhysicalResistance;
+	BasePhysicalResistance = Settings.PhysicalResistance;
 	MagicalResistance = Settings.MagicalResistance;
 	bHasVitals = true;
 	return true;
 }
 
-// A support grant starts full and has its own cap and remaining amount.
+bool UGirlSaviorDamageReceiverComponent::TrySetExpeditionVitalsBonuses(double MaxHealthBonus,
+	double PhysicalResistanceBonus, bool bGrantAddedHealth)
+{
+	const double NewMaxHealth = BaseMaxHealth + MaxHealthBonus;
+	if (!IsInGameThread() || bResolvingDamage || !IsAlive() || Faction != EGirlSaviorFaction::Hero
+		|| !FMath::IsFinite(NewMaxHealth) || MaxHealthBonus < 0.0
+		|| !FMath::IsFinite(PhysicalResistanceBonus) || PhysicalResistanceBonus < 0.0 || PhysicalResistanceBonus > 1.0)
+	{
+		return false;
+	}
+	const double CapacityIncrease = FMath::Max(0.0, NewMaxHealth - GetMaxHealth());
+	ExpeditionMaxHealthBonus = MaxHealthBonus;
+	ExpeditionPhysicalResistanceBonus = PhysicalResistanceBonus;
+	Health = FMath::Min(NewMaxHealth, Health + (bGrantAddedHealth ? CapacityIncrease : 0.0));
+	return true;
+}
+
+void UGirlSaviorDamageReceiverComponent::ClearExpeditionVitalsBonuses()
+{
+	if (bResolvingDamage)
+	{
+		bExpeditionVitalsRemovalPending = true;
+		return;
+	}
+	if (ExpeditionMaxHealthBonus != 0.0 || ExpeditionPhysicalResistanceBonus != 0.0)
+	{
+		ExpeditionMaxHealthBonus = ExpeditionPhysicalResistanceBonus = 0.0;
+		Health = FMath::Min(Health, BaseMaxHealth);
+		OnVitalsChanged.Broadcast();
+	}
+}
+
 double UGirlSaviorDamageReceiverComponent::ComputeResistedDamage(float Physical, float Magical) const
 {
-	return Physical * (1.0 - PhysicalResistance) + Magical * (1.0 - MagicalResistance);
+	return Physical * (1.0 - GetPhysicalResistance()) + Magical * (1.0 - MagicalResistance);
 }
 
 void UGirlSaviorDamageReceiverComponent::SetSupportDamageReduction(const UObject& Owner, double Multiplier, double EndsAt)
@@ -94,11 +125,22 @@ bool UGirlSaviorDamageReceiverComponent::InstallSupportBarrier(double Capacity, 
 // Recharge the support grant only. Damage may have already spent the baseline pool.
 void UGirlSaviorDamageReceiverComponent::RefillSupportBarrier()
 {
-	if (IsAlive() && !bResolvingDamage && SupportBarrier < SupportBarrierCap)
+	RefillSupportBarrier(SupportBarrierCap);
+}
+
+bool UGirlSaviorDamageReceiverComponent::RefillSupportBarrier(double NewCapacity)
+{
+	if (!IsAlive() || bResolvingDamage || SupportBarrierCap <= 0.0 || NewCapacity <= 0.0
+		|| !FMath::IsFinite(NewCapacity + InitialBarrier))
 	{
-		SupportBarrier = SupportBarrierCap;
+		return false;
+	}
+	if (SupportBarrierCap != NewCapacity || SupportBarrier != NewCapacity)
+	{
+		SupportBarrierCap = SupportBarrier = NewCapacity;
 		OnBarrierChanged.Broadcast();
 	}
+	return true;
 }
 
 // Leave the original barrier exactly as the current fight has worn it down.
@@ -171,6 +213,11 @@ FGirlSaviorDamageResult UGirlSaviorDamageReceiverComponent::ResolveDamage(const 
 			bSupportRemovalPending = false;
 			RemoveSupportBarrier();
 		}
+		if (bExpeditionVitalsRemovalPending)
+		{
+			bExpeditionVitalsRemovalPending = false;
+			ClearExpeditionVitalsBonuses();
+		}
 	};
 	TGuardValue<bool> ResolvingGuard(bResolvingDamage, true);
 	if (DamageAdmission.IsBound())
@@ -217,7 +264,7 @@ FGirlSaviorDamageResult UGirlSaviorDamageReceiverComponent::ResolveDamage(const 
 		const double BaselineAbsorbed = FMath::Min(Barrier, Remainder);
 		SupportBarrier -= SupportAbsorbed;
 		Barrier -= BaselineAbsorbed;
-		Health = FMath::Clamp(Health - (Remainder - BaselineAbsorbed), 0.0, MaxHealth);
+		Health = FMath::Clamp(Health - (Remainder - BaselineAbsorbed), 0.0, GetMaxHealth());
 		Result.HealthAfter = Health;
 		Result.BarrierAfter = GetBarrier();
 		Result.HealthLost = Result.HealthBefore - Health;

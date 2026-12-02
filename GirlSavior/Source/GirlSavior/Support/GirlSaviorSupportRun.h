@@ -43,6 +43,7 @@ struct FGirlSaviorSupportAbilityState
     const UGirlSaviorHeroineDefinition* Heroine = nullptr;
     const UGirlSaviorSupportAbilityDefinition* Active = nullptr;
     const UGirlSaviorSupportAbilityDefinition* Passive = nullptr;
+    FName HeroineId;
     double CooldownSeconds = 0.0;
     double CooldownEndsAt = 0.0;
     double ActiveEndsAt = 0.0;
@@ -145,7 +146,8 @@ private:
     TWeakObjectPtr<UGirlSaviorDamageReceiverComponent> Receiver;
     TWeakObjectPtr<UWorld> EffectWorld;
     FTimerHandle RechargeTimer;
-    double SavedAmount = -1.0;
+    double SavedCapacity = 0.0;
+    double SavedAmount = 0.0;
     double RechargeEndsAt = 0.0;
 };
 

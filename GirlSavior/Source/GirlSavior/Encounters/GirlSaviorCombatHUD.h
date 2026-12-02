@@ -12,8 +12,10 @@ class AGirlSaviorPlayerController;
 class UGirlSaviorCombatOutcomeWidget;
 class UGirlSaviorCombatVitalsWidget;
 class UGirlSaviorDamageReceiverComponent;
+class UGirlSaviorExpeditionActiveUpgradesWidget;
 class UGirlSaviorExpeditionBagWidget;
 class UGirlSaviorExpeditionLootComponent;
+class UGirlSaviorExpeditionUpgradeChoiceWidget;
 class UGirlSaviorFireComponent;
 class UGirlSaviorLootFeedWidget;
 enum class EGirlSaviorRunState : uint8;
@@ -29,8 +31,21 @@ public:
     AGirlSaviorCombatHUD();
     void ConfigurePresentation(AGirlSaviorCombatEncounter& InEncounter,
         TSubclassOf<UGirlSaviorCombatVitalsWidget> InVitalsClass,
-        TSubclassOf<UGirlSaviorCombatOutcomeWidget> InOutcomeClass);
+        TSubclassOf<UGirlSaviorCombatOutcomeWidget> InOutcomeClass,
+        TSubclassOf<UGirlSaviorExpeditionUpgradeChoiceWidget> InUpgradeChoiceClass = nullptr,
+        TSubclassOf<UGirlSaviorExpeditionActiveUpgradesWidget> InActiveUpgradesClass = nullptr);
     void ReleasePresentation();
+    bool ShowExpeditionUpgradeChoice(AGirlSaviorCombatEncounter& InEncounter);
+    bool ShowExpeditionActiveUpgrades(AGirlSaviorCombatEncounter& InEncounter);
+    void HideExpeditionUpgradeModal();
+    void FocusExpeditionUpgradeModal();
+    void RefreshExpeditionUpgradeStrip();
+
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    UGirlSaviorExpeditionUpgradeChoiceWidget* GetExpeditionUpgradeChoiceWidget() const { return UpgradeChoiceWidget; }
+
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    UGirlSaviorExpeditionActiveUpgradesWidget* GetExpeditionActiveUpgradesWidget() const { return ActiveUpgradesWidget; }
 
     UFUNCTION(BlueprintPure, Category = "Combat HUD")
     UGirlSaviorExpeditionBagWidget* GetExpeditionBagWidget() const;
@@ -76,7 +91,7 @@ private:
     void RefreshSupportReadouts();
     void HandleTravelRequestFailed(UWorld& OriginWorld, const FText& Error);
     void FocusOutcome();
-    void HandleBarrierChanged();
+    void RefreshVitalsFromReceiver();
     void HandleRunStateChanged(EGirlSaviorRunState State);
     void HandleRetry();
 
@@ -93,10 +108,22 @@ private:
     TSubclassOf<UGirlSaviorCombatOutcomeWidget> OutcomeClass;
 
     UPROPERTY(Transient)
+    TSubclassOf<UGirlSaviorExpeditionUpgradeChoiceWidget> UpgradeChoiceClass;
+
+    UPROPERTY(Transient)
+    TSubclassOf<UGirlSaviorExpeditionActiveUpgradesWidget> ActiveUpgradesClass;
+
+    UPROPERTY(Transient)
     TObjectPtr<UGirlSaviorCombatVitalsWidget> VitalsWidget;
 
     UPROPERTY(Transient)
     TObjectPtr<UGirlSaviorCombatOutcomeWidget> OutcomeWidget;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorExpeditionUpgradeChoiceWidget> UpgradeChoiceWidget;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorExpeditionActiveUpgradesWidget> ActiveUpgradesWidget;
 
     TWeakObjectPtr<AGirlSaviorCombatEncounter> Encounter;
     TWeakObjectPtr<AGirlSaviorCharacter> BoundHero;

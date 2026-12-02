@@ -17,6 +17,8 @@ class APlayerController;
 class UAudioComponent;
 class UGirlSaviorCombatOutcomeWidget;
 class UGirlSaviorCombatVitalsWidget;
+class UGirlSaviorExpeditionActiveUpgradesWidget;
+class UGirlSaviorExpeditionUpgradeChoiceWidget;
 class ULineBatchComponent;
 class UMaterialInterface;
 class UNiagaraComponent;
@@ -66,6 +68,12 @@ public:
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
     TSubclassOf<UGirlSaviorCombatOutcomeWidget> OutcomeWidgetClass;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Expedition Upgrades")
+    TSubclassOf<UGirlSaviorExpeditionUpgradeChoiceWidget> ExpeditionUpgradeChoiceWidgetClass;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Expedition Upgrades")
+    TSubclassOf<UGirlSaviorExpeditionActiveUpgradesWidget> ExpeditionActiveUpgradesWidgetClass;
 
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Visual")
     TObjectPtr<UMaterialInterface> DarkBodyMaterial;

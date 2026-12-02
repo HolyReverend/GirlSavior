@@ -271,7 +271,7 @@ void UGirlSaviorActiveSupportRuntime::Advance(AGirlSaviorCombatEncounter& Encoun
     Query.Source = Hero;
     if (Kind == EGirlSaviorSupportActive::Lightning)
     {
-        Query.Magical = Amount;
+        Query.Magical = Encounter.ResolveExpeditionChainLightningDamage(State.HeroineId, Amount);
         if (Strike(Encounter, Query, 0))
         {
             Query.RangeCm = SecondaryRangeCm;

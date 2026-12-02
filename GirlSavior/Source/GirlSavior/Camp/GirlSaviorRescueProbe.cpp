@@ -37,6 +37,7 @@
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/PlatformMisc.h"
 #include "InputAction.h"
@@ -80,6 +81,7 @@ public:
     ~FRescueProbe()
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
+        FTSTicker::RemoveTicker(CampfireUpgradeTicker);
 #if WITH_DEV_AUTOMATION_TESTS
         FTSTicker::RemoveTicker(CampfireSavePauseTicker);
         UnbindObjectiveAwards();
@@ -103,6 +105,7 @@ private:
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
         TickHandle.Reset();
+        FTSTicker::RemoveTicker(CampfireUpgradeTicker);
 #if WITH_DEV_AUTOMATION_TESTS
         FTSTicker::RemoveTicker(CampfireSavePauseTicker);
         UnbindObjectiveAwards();
@@ -801,7 +804,7 @@ private:
             if (PreviousGoalDistance - Distance < 6.0)
             {
                 const FHitResult Blocked = SweepWalkPath(Hero, Direct, 85.0);
-                const auto* Enemy = Cast<AGirlSaviorEnemyCharacter>(Blocked.GetActor());
+                auto* Enemy = Cast<AGirlSaviorEnemyCharacter>(Blocked.GetActor());
                 if (Enemy && Enemy->GetDamageReceiver()->IsAlive())
                 {
                     // A moving pursuer can pin a straight input against another pawn. Walk around it like a player.
@@ -827,6 +830,19 @@ private:
                     {
                         SidestepTarget = Position + BestDirection * (BestClearance - 5.0);
                         SidestepEndTime = Now + 1.25;
+                    }
+                    else if (bVerifyCampfireBeforeFinalRescue && bClearPinnedGateFixture && Leg == TEXT("ForwardGate"))
+                    {
+                        // This traversal fixture suppresses attacks and has no weapon input to clear a pin.
+                        FGirlSaviorDamageSpec FixtureHit;
+                        FixtureHit.Physical = 10000.f;
+                        FixtureHit.Magical = 10000.f;
+                        FixtureHit.Delivery = EGirlSaviorDamageDelivery::Area;
+                        const FName EnemyName = Enemy->GetFName();
+                        Enemy->GetDamageReceiver()->ResolveDamage(FixtureHit);
+                        UE_LOG(LogRescueProbe, Display, TEXT("Rescue gate fixture cleared blocking enemy %s clearance=%.1f"),
+                            *EnemyName.ToString(), BestClearance);
+                        return;
                     }
                     if (bTraceWalking)
                     {
@@ -1049,6 +1065,37 @@ private:
             CampfirePressTime = Now;
             Controller->InputKey(FInputKeyEventArgs(Viewport, INPUTDEVICEID_NONE, EKeys::E,
                 IE_Pressed, FPlatformTime::Cycles64()));
+            if (Encounter.GetExpeditionUpgradeRun())
+            {
+                const TWeakObjectPtr<AGirlSaviorCombatEncounter> ObservedEncounter(&Encounter);
+                const TWeakObjectPtr<AGirlSaviorPlayerController> ObservedController(Controller);
+                CampfireUpgradeTicker = FTSTicker::GetCoreTicker().AddTicker(
+                    FTickerDelegate::CreateLambda([this, ObservedEncounter, ObservedController](float)
+                    {
+                        auto* Current = ObservedEncounter.Get();
+                        auto* Player = ObservedController.Get();
+                        const auto* Run = Current ? Current->GetExpeditionUpgradeRun() : nullptr;
+                        const auto* Offer = Run ? Run->GetPendingOffer() : nullptr;
+                        if (!Current || !Player || !Run || FPlatformTime::Seconds() >= Deadline)
+                        {
+                            CampfireUpgradeTicker.Reset();
+                            Finish(false, TEXT("campfire smoke could not reach its mandatory offer"));
+                            return false;
+                        }
+                        if (!Offer || !Current->GetWorld()->IsPaused())
+                        {
+                            return true;
+                        }
+                        const auto Choice = *Offer;
+                        FText Error;
+                        CampfireUpgradeTicker.Reset();
+                        if (!Current->TryConfirmExpeditionUpgrade(*Player, Choice.RunId, Choice.Source, Choice.CardIds[0], Error))
+                        {
+                            Finish(false, *Error.ToString());
+                        }
+                        return false;
+                    }));
+            }
             return false;
         }
         if (bCampfireInteractHeld && Now > CampfirePressTime.GetValue() + 0.05)
@@ -1457,6 +1504,7 @@ private:
     double NextProgressCheck = 0.0;
     double PreviousGoalDistance = 0.0;
     const bool bTraceWalking = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueWalkDiagnostics"));
+    const bool bClearPinnedGateFixture = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueClearPinnedGateFixture"));
     double NextWalkTrace = 0.0;
     uint64 LastInjectionFrame = 0;
     FVector2D LastInjectedIntent = FVector2D::ZeroVector;
@@ -1490,6 +1538,7 @@ private:
     bool bCampfireInteractHeld = true;
     bool bCampfireFadeObserved = false;
     bool bCampfireSmokePassed = false;
+    FTSTicker::FDelegateHandle CampfireUpgradeTicker;
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
     const bool bObserveCampfirePresentation = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorCampfirePresentationProbe"));
     bool bTravelFaultArmed = false;

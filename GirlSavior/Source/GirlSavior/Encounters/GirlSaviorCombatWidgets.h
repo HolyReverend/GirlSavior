@@ -9,6 +9,7 @@ class UBorder;
 class UButton;
 class UCanvasPanel;
 class UGirlSaviorExpeditionBagWidget;
+class UGirlSaviorExpeditionUpgradeRun;
 class UGirlSaviorLootFeedWidget;
 class UHorizontalBox;
 class UImage;
@@ -46,6 +47,13 @@ public:
     void SetDash(const FText& Status, const FLinearColor& Color);
     void SetWeaponView(const FGirlSaviorWeaponView& InView);
     void SetExpeditionReadout(const FGirlSaviorExpeditionInteractionView& View);
+    void SetExpeditionUpgradeStrip(const UGirlSaviorExpeditionUpgradeRun* Run, const FKey& InspectorKey);
+
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    int32 GetDisplayedUpgradeIconCount() const { return DisplayedUpgradeIconCount; }
+
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    int32 GetDisplayedUpgradeOverflowCount() const { return DisplayedUpgradeOverflowCount; }
 
     UFUNCTION(BlueprintPure, Category = "Combat HUD")
     FText GetDisplayedCampfireReadout() const;
@@ -109,6 +117,12 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UHorizontalBox> WeaponStrip;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UHorizontalBox> ExpeditionUpgradeStrip;
+
+    int32 DisplayedUpgradeIconCount = 0;
+    int32 DisplayedUpgradeOverflowCount = 0;
 
     UPROPERTY(Transient)
     TObjectPtr<UGirlSaviorExpeditionBagWidget> ExpeditionBagWidget;

@@ -16,6 +16,9 @@ public:
     UGirlSaviorCharacterMovementComponent();
 
     virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
+    virtual float GetMaxSpeed() const override;
+    float GetExpeditionWalkSpeed() const { return MaxWalkSpeed + ExpeditionWalkSpeedBonusCmPerSecond; }
+    void SetExpeditionWalkSpeedBonus(float BonusCmPerSecond) { ExpeditionWalkSpeedBonusCmPerSecond = BonusCmPerSecond; }
     virtual void Launch(const FVector& LaunchVelocity) override;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement|Dash")
@@ -94,5 +97,6 @@ private:
     double DashTravel = 0.0;
     double DashProtectionEndTime = 0.0;
     double NextDashReadyTime = 0.0;
+    float ExpeditionWalkSpeedBonusCmPerSecond = 0.f;
     bool bDashSliding = false;
 };
