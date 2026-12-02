@@ -60,6 +60,7 @@
 - [Подбор комнат и настроек](Mechanics/Expeditions/ExpeditionRoomSelection.md) — формулы длины, веса наполнения, сложность по типу миссии и постоянному прогрессу.
 - [Головоломки](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) — шесть вариантов, обязательные и боковые загадки, автоматический подбор и расчёт сундуков.
 - [Комнаты Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) — облик, атмосфера, отсылки к мирам героинь и сборка декораций.
+- [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md) — темы, зоны размещения, ограничения, Seed и критерии приёмки. [Примеры для одного зала](Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md).
 - [Спасение героинь](Mechanics/Expeditions/HeroineRescue.md) — зарядка портала, эвакуация и исход испытания.
 - [Возвращение из экспедиции](Mechanics/Expeditions/ExpeditionReturn.md) — выходы, перенос добычи и последствия гибели.
 
