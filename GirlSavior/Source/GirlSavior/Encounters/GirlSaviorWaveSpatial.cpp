@@ -142,11 +142,12 @@ EVisibility EnemyVisibility(const FSceneViewProjectionData& View, const AGirlSav
 
 // Check the exact authored capsule and real supporting floor before trying the navmesh.
 bool IsSlotClear(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorEnemyCharacter& Defaults,
-    const FTransform& Transform, float FloorTolerance)
+    const FTransform& Transform)
 {
+    constexpr float FloorToleranceCm = 6.f;
     const UGirlSaviorEnemyDefinition* Definition = Defaults.Definition;
     const UWorld* World = Encounter.GetWorld();
-    if (!World || !Definition || !FMath::IsFinite(FloorTolerance) || FloorTolerance <= 0.0f
+    if (!World || !Definition
         || Transform.ContainsNaN() || !Transform.GetScale3D().Equals(FVector::OneVector)
         || !Transform.GetRotation().GetUpVector().Equals(FVector::UpVector))
     {
@@ -168,7 +169,7 @@ bool IsSlotClear(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorE
     }
 
     const FVector Floor = Center - FVector(0, 0, HalfHeight);
-    const FVector TestHeight(0, 0, FloorTolerance);
+    const FVector TestHeight(0, 0, FloorToleranceCm);
     FHitResult Support;
     return World->LineTraceSingleByChannel(Support, Floor + TestHeight, Floor - TestHeight, ObjectType, Query, Responses)
         && Support.Component.IsValid() && Support.Component->GetCollisionObjectType() != ECC_Pawn

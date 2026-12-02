@@ -23,7 +23,6 @@ namespace
 {
 constexpr double QueryInterval = 0.25;
 constexpr float PathSampleSpacing = 100.f;
-constexpr float GroundedSlotTolerance = 6.f;
 constexpr int32 PathFailuresBeforeRetirement = 2;
 using ERole = EGirlSaviorEnemyRole;
 using EWaveVisibility = GirlSaviorWaveSpatial::EVisibility;
@@ -111,10 +110,21 @@ bool AGirlSaviorCombatEncounter::ValidateWaveRoute() const
     for (const AGirlSaviorCombatRoom* Room : Rooms)
     {
         if (!IsValid(Room) || Room->GetWorld() != GetWorld() || Room->RoomId.IsNone() || RoomIds.Contains(Room->RoomId)
-            || !IsValid(Room->Profile) || !Room->Profile->IsConfigurationValid(WaveSettings)
-            || !Room->Volume || Room->Volume->GetScaledBoxExtent().GetMin() <= 0.0 || Room->Entrances.IsEmpty())
+            || !Room->Volume || Room->Volume->GetScaledBoxExtent().GetMin() <= 0.0)
         {
             UE_LOG(LogGirlSaviorWaves, Error, TEXT("Invalid/duplicate wave room %s."), *GetNameSafe(Room));
+            return false;
+        }
+        if (Room->bAllowsReinforcements
+            && (!IsValid(Room->Profile) || !Room->Profile->IsConfigurationValid(WaveSettings) || Room->Entrances.IsEmpty()))
+        {
+            UE_LOG(LogGirlSaviorWaves, Error, TEXT("Invalid/duplicate wave room %s."), *GetNameSafe(Room));
+            return false;
+        }
+        if (!Room->bAllowsReinforcements && (Room->Profile || !Room->Entrances.IsEmpty()))
+        {
+            UE_LOG(LogGirlSaviorWaves, Error,
+                TEXT("Room with reinforcements disabled must omit its profile and entrances: %s."), *Room->RoomId.ToString());
             return false;
         }
         RoomIds.Add(Room->RoomId);
@@ -292,6 +302,10 @@ void AGirlSaviorCombatEncounter::RefreshHeroRoom()
 
 const UGirlSaviorWaveProfile* AGirlSaviorCombatEncounter::ResolveWaveProfileForRoom(const AGirlSaviorCombatRoom& Room) const
 {
+    if (!Room.bAllowsReinforcements)
+    {
+        return nullptr;
+    }
     if (const auto* Route = GetBoundExpeditionRoute())
     {
         if (const auto* ActiveProfile = Route->GetActiveRescueWaveProfile(Room))
@@ -490,23 +504,31 @@ bool AGirlSaviorCombatEncounter::CheckSpawnSlot(const AGirlSaviorCombatRoom& Roo
     {
         return Reject(TEXT("slot-changed"));
     }
+    const FVector SlotLocation = Member.Transform.GetLocation();
+    if (Rooms.ContainsByPredicate([&SlotLocation](const auto& Candidate)
+        {
+            return IsValid(Candidate) && !Candidate->bAllowsReinforcements && Candidate->ContainsPoint(SlotLocation);
+        }))
+    {
+        return Reject(TEXT("slot-room-disabled"));
+    }
     const auto Visibility = GirlSaviorWaveSpatial::ProjectBounds(View,
         GirlSaviorWaveSpatial::SpawnBounds(*Defaults, Member.Transform), WaveSettings->ScreenMargin);
     if (Visibility != EWaveVisibility::Outside)
     {
         return Reject(Visibility == EWaveVisibility::Visible ? TEXT("slot-in-frame") : TEXT("invalid-projection"));
     }
-    if (!GirlSaviorWaveSpatial::IsSlotClear(*this, *Defaults, Member.Transform, GroundedSlotTolerance))
+    if (!GirlSaviorWaveSpatial::IsSlotClear(*this, *Defaults, Member.Transform))
     {
         return Reject(TEXT("slot-collision-or-floor"));
     }
-    auto* SlotRoom = FindRoomAt(Member.Transform.GetLocation());
+    const auto* SlotRoom = FindRoomAt(SlotLocation);
     if (SlotRoom && !IsRoomReachable(SlotRoom, &Room))
     {
         return Reject(TEXT("closed-or-unlinked-room"));
     }
     TArray<FVector> Path;
-    if (!GirlSaviorWaveSpatial::FindApproachPath(*this, RouteDoors, *Defaults, Member.Transform.GetLocation(),
+    if (!GirlSaviorWaveSpatial::FindApproachPath(*this, RouteDoors, *Defaults, SlotLocation,
         *LastOutsideApproach, WaveSettings->NavProjectionTolerance, Path, OutPathLength))
     {
         return Reject(TEXT("approach-unreachable"));

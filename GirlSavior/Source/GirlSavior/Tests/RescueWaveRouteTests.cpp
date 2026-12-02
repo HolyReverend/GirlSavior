@@ -104,6 +104,7 @@ bool FGirlSaviorRescueWaveRouteTest::RunTest(const FString& Parameters)
         AddEnemyClass(ERole::Pursuer, TEXT("/Game/Blueprints/Combat/BP_EnemyPursuer.BP_EnemyPursuer_C"));
         AddEnemyClass(ERole::Shooter, TEXT("/Game/Blueprints/Combat/BP_EnemyShooter.BP_EnemyShooter_C"));
         AddEnemyClass(ERole::Charger, TEXT("/Game/Blueprints/Combat/BP_EnemyCharger.BP_EnemyCharger_C"));
+        TestTrue(TEXT("Rooms without an authored override allow reinforcements"), Approach->bAllowsReinforcements);
         if (!TestTrue(TEXT("The fixture satisfies the shared wave route validator"), Encounter->ValidateWaveRoute()))
         {
             return false;
@@ -137,6 +138,35 @@ bool FGirlSaviorRescueWaveRouteTest::RunTest(const FString& Parameters)
             }
             TestTrue(TEXT("The roster includes repeat and introduction roles, but excludes an unused class slot"),
                 WaveRoles.Num() == 2 && WaveRoles.Contains(ERole::Pursuer) && WaveRoles.Contains(ERole::Shooter));
+
+            {
+                TGuardValue<bool> DisableStart(Approach->bAllowsReinforcements, false);
+                AddExpectedError(TEXT("Room with reinforcements disabled must omit its profile and entrances"),
+                    EAutomationExpectedErrorFlags::Contains, 2);
+                {
+                    TGuardValue<TArray<FGirlSaviorWaveEntrance>> RemoveEntrances(Approach->Entrances, {});
+                    TestFalse(TEXT("A disabled room rejects a wave profile"), Encounter->ValidateWaveRoute());
+                }
+                {
+                    TGuardValue<TObjectPtr<UGirlSaviorWaveProfile>> RemoveProfile(Approach->Profile, nullptr);
+                    TestFalse(TEXT("A disabled room rejects wave entrances"), Encounter->ValidateWaveRoute());
+                    TGuardValue<TArray<FGirlSaviorWaveEntrance>> RemoveEntrances(Approach->Entrances, {});
+                    TestTrue(TEXT("A disabled start with no wave bindings contributes no roles"),
+                        Route->TryGetAuthoredRescueWaveRoles(*Encounter, *Arena, WaveRoles)
+                        && WaveRoles.Num() == 2 && WaveRoles.Contains(ERole::Pursuer) && WaveRoles.Contains(ERole::Shooter));
+                    AddExpectedError(TEXT("Invalid topology link"), EAutomationExpectedErrorFlags::Contains, 1);
+                    Approach->Neighbors.Add({Approach, nullptr});
+                    TestFalse(TEXT("Topology links are still checked in a disabled room"), Encounter->ValidateWaveRoute());
+                    Approach->Neighbors.Pop();
+                }
+            }
+            {
+                TGuardValue<bool> DisableArena(Arena->bAllowsReinforcements, false);
+                TGuardValue<TObjectPtr<UGirlSaviorWaveProfile>> RemoveProfile(Arena->Profile, nullptr);
+                TGuardValue<TArray<FGirlSaviorWaveEntrance>> RemoveEntrances(Arena->Entrances, {});
+                TestFalse(TEXT("The rescue arena must allow its active reinforcements"),
+                    Route->TryGetAuthoredRescueWaveRoles(*Encounter, *Arena, WaveRoles));
+            }
 
             {
                 TGuardValue<int32> InvalidThreshold(ActiveProfile->RefillThreshold, 7);
@@ -342,6 +372,44 @@ bool FGirlSaviorRescueWaveRouteTest::RunTest(const FString& Parameters)
             Group.DueAt = Now + 1.0;
             Group.Members = {{ERole::Pursuer, 0, FTransform::Identity}, {ERole::Pursuer, 1, FTransform::Identity}};
         };
+
+        if (!bLethalAtThreshold)
+        {
+            TGuardValue<bool> DisableStart(Approach->bAllowsReinforcements, false);
+            TGuardValue<TObjectPtr<UGirlSaviorWaveProfile>> RemoveProfile(Approach->Profile, nullptr);
+            TGuardValue<TArray<FGirlSaviorWaveEntrance>> RemoveEntrances(Approach->Entrances, {});
+            TestTrue(TEXT("The disabled room still has reciprocal pursuit links"),
+                Encounter->IsRoomReachable(Arena, Approach) && Encounter->IsRoomReachable(Approach, Arena));
+
+            FGirlSaviorWaveEntrance NeighborEntrance = Arena->Entrances[0];
+            NeighborEntrance.Slots[0] = FTransform(Approach->GetActorLocation() - Arena->GetActorLocation());
+            const auto WorldSlot = NeighborEntrance.Slots[0] * Arena->GetActorTransform();
+            const AGirlSaviorCombatEncounter::FWaveMember NeighborMember{ERole::Pursuer, 0, WorldSlot};
+            const TCHAR* Failure = TEXT("");
+            double PathLength = 0.0;
+            TestFalse(TEXT("A neighbor's entrance cannot place a spawn inside the disabled room"),
+                Encounter->CheckSpawnSlot(*Arena, NeighborEntrance, NeighborMember, PathLength, &Failure));
+            TestEqual(TEXT("The slot is rejected for its physical room"), FString(Failure), FString(TEXT("slot-room-disabled")));
+
+            StageReservation(*Arena, *Arena->Profile);
+            MoveHero(Approach->GetActorLocation());
+            TestFalse(TEXT("The disabled room test is outside the actual ward"), Encounter->IsHeroProtected());
+            TestEqual(TEXT("The disabled room remains tracked for passage"), Encounter->GetCurrentRoom(), Approach);
+            TestNull(TEXT("The disabled room resolves no reinforcement profile"), Resolve(*Approach));
+            Encounter->UpdateWaves(Now);
+            TestEqual(TEXT("Entering the disabled room releases the group before its deadline"), Encounter->GetReservedEnemyCount(), 0);
+            Encounter->UpdateWaves(Now + 1.0);
+            TestEqual(TEXT("The canceled group never spawns in the disabled room"), Encounter->GetLivePopulation().Total, 0);
+            TestEqual(TEXT("The disabled room leaves the last commit time intact"), Encounter->GetLastCommittedGroupTime(), LastCommitTime);
+
+            TGuardValue<bool> EnableIntroduction(Arena->Profile->bHasIntroduction, true);
+            MoveHero(Arena->GetActorLocation());
+            const auto* NextRoomProfile = Resolve(*Arena);
+            TestTrue(TEXT("Leaving the disabled room restores the next room's unserved Pursuer introduction"),
+                NextRoomProfile && NextRoomProfile->bHasIntroduction && NextRoomProfile->IntroductionRole == ERole::Pursuer
+                && !Encounter->ServedIntroductions.Contains(Arena->RoomId) && Encounter->WaveTimingAllows(*NextRoomProfile, Now));
+            Encounter->NextWaveQuery = Now;
+        }
 
         TestTrue(TEXT("Before activation the arena resolves its default"), Resolve(*Arena) == Arena->Profile.Get());
         StageReservation(*Arena, *Arena->Profile);

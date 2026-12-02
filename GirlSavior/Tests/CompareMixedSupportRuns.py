@@ -8,6 +8,9 @@ from collections import Counter
 from pathlib import Path
 
 
+RESCUE_CHARGE_PROFILES = {"DA_WaveProfile_RescueActive", "DA_WaveProfile_RescueFixedActive"}
+
+
 def load_runs(path):
     runs = json.loads(path.read_text(encoding="utf-8"))
     assert runs["complete"] and not runs["issues"] and len(runs["rows"]) == 21, str(path)
@@ -50,7 +53,8 @@ def starts_match(fight, rescue, control_fight, control_rescue):
             and rescue["activationHealth"] == control_rescue["activationHealth"]
             and rescue["activationBaseBarrier"] == control_rescue["activationBaseBarrier"]
             and rescue["seed"] == control_rescue["seed"]
-            and rescue["chargedProfile"] == control_rescue["chargedProfile"] == "DA_WaveProfile_RescueActive"
+            and rescue["chargedProfile"] == control_rescue["chargedProfile"]
+            and rescue["chargedProfile"] in RESCUE_CHARGE_PROFILES
             and math.dist(rescue["activationPosition"], control_rescue["activationPosition"]) <= 25)
 
 

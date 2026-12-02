@@ -29,6 +29,7 @@
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -79,6 +80,37 @@ bool SendKey(AGirlSaviorPlayerController& Controller, const FKey& Key, EInputEve
     Client->InputKey(FInputKeyEventArgs(Client->Viewport, Keyboard, Key, Event, FPlatformTime::Cycles64()));
     return true;
 }
+
+TOptional<FVector> ResolveArenaLanding(const AGirlSaviorExpeditionRoute& Route, const AGirlSaviorCombatRoom& Arena)
+{
+    const auto* Layout = Route.FixedRescueRoute.Layout.Get();
+    if (!Layout)
+    {
+        return {};
+    }
+    const FName ApproachId = Route.FixedRescueRoute.ApproachRoomId;
+    const auto* Join = Layout->Connections.FindByPredicate([ApproachId, &Arena](const auto& Connection)
+    {
+        return Connection.InsertKind == EGirlSaviorRoomInsert::Arch
+            && ((Connection.First.RoomInstanceId == ApproachId && Connection.Second.RoomInstanceId == Arena.RoomId)
+                || (Connection.Second.RoomInstanceId == ApproachId && Connection.First.RoomInstanceId == Arena.RoomId));
+    });
+    const auto* ArenaModule = Layout->Rooms.FindByPredicate([&Arena](const auto& Module)
+    {
+        return IsValid(Module) && Module->CombatRoom == &Arena;
+    });
+    if (!Join || !ArenaModule)
+    {
+        return {};
+    }
+    const FName OpeningId = Join->First.RoomInstanceId == Arena.RoomId ? Join->First.OpeningId : Join->Second.OpeningId;
+    const auto* Opening = (*ArenaModule)->Openings.FindByPredicate([OpeningId](const auto& Candidate)
+    {
+        return Candidate.OpeningId == OpeningId && Candidate.bAllowsEntry;
+    });
+    return Opening ? TOptional<FVector>((*ArenaModule)->GetActorTransform().TransformPosition(
+        Opening->EntryTransformLocal.GetLocation())) : TOptional<FVector>();
+}
 }
 
 struct FGirlSaviorMixedSupportRescuePIEProbe
@@ -112,19 +144,26 @@ struct FGirlSaviorMixedSupportRescuePIEProbe
 
         const auto Spec = Definition->MakeSpec();
         FText Reason;
-        if (Spec.MissionId != FName(TEXT("Rescue.Liora")) || !FMath::IsNearlyEqual(Spec.RescueChargeDurationSeconds, 30.f)
-            || !Rescue->ActiveRescueWaveProfile || Rescue->ActiveRescueWaveProfile->GetFName() != TEXT("DA_WaveProfile_RescueActive")
-            || !Rescue->ActiveRescueWaveProfile->bHasIntroduction
-            || Rescue->ActiveRescueWaveProfile->IntroductionRole != EGirlSaviorEnemyRole::Shooter
+        if (Spec.MissionId != FName(TEXT("Rescue.Liora"))
+            || Spec.RouteTopology != EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue
+            || !FMath::IsNearlyEqual(Spec.RescueChargeDurationSeconds, 30.f)
             || !Rescue->BindRoute(*Combat, Spec, nullptr, false, Reason))
         {
             return Error(FString::Printf(TEXT("saved rescue route contract failed: %s"), *Reason.ToString()));
         }
-        if (!Rescue->GetEntryRoom() || !Rescue->GetRescueRoom() || !Rescue->RescuePortal
-            || !Spec.CombatLootProfile || !Rescue->HasValidRescueActors())
+        const auto* Arena = Rescue->GetRescueRoom();
+        if (!Rescue->GetEntryRoom() || !Arena || !Arena->Profile || !Rescue->RescuePortal
+            || !Spec.CombatLootProfile || !Rescue->HasValidRescueActors()
+            || Arena->Profile == Rescue->ActiveRescueWaveProfile || Rescue->GetActiveRescueWaveProfile(*Arena))
         {
-            return Error(TEXT("saved room, portal or ordinary loot bindings are missing"));
+            return Error(TEXT("saved room, idle arena profile, portal or ordinary loot binding is invalid"));
         }
+        const auto Landing = ResolveArenaLanding(*Rescue, *Arena);
+        if (!Landing.IsSet() || !Arena->ContainsPoint(Landing.GetValue()))
+        {
+            return Error(TEXT("the authored landing from the quiet approach is unavailable"));
+        }
+        ArenaLanding = Landing.GetValue();
         const auto* SafeVolume = Combat->SafeArea->SafeVolume.Get();
         const FVector SafeCenter = SafeVolume->GetComponentLocation();
         const FVector OutOfSafeArea = (Rescue->GetEntryRoom()->GetActorLocation() - SafeCenter).GetSafeNormal2D();
@@ -343,6 +382,16 @@ private:
             auto* Enemy = Entry.Key;
             ObservedActors.Add(Entry.Value.RegistrationOrder);
             WaveEvents.Add(EnemyJson(*Enemy, Entry.Value, Pawn));
+            const auto* Rescue = Route.Get();
+            const auto* Arena = Rescue ? Rescue->GetRescueRoom() : nullptr;
+            if (bStagedAtPortalApproach && !ArenaQuietGroupId.IsSet() && Arena && Entry.Value.GroupId > 0
+                && !Entry.Value.bFixture && Entry.Value.LootRoomId == Arena->RoomId
+                && Combat.GetCurrentRoom() == Arena && Combat.ResolveWaveProfileForRoom(*Arena) == Arena->Profile.Get())
+            {
+                ArenaQuietGroupId = Entry.Value.GroupId;
+                UE_LOG(LogMixedSupportRescue, Display, TEXT("9D RESCUE QUIET_GROUP run=%s room=%s group=%lld profile=%s"),
+                    *RunId.ToString(), *Arena->RoomId.ToString(), Entry.Value.GroupId, *GetNameSafe(Arena->Profile.Get()));
+            }
         }
     }
 
@@ -557,6 +606,13 @@ private:
             const auto Phase = Rescue->GetRescuePhase();
             if (Phase == EGirlSaviorRescuePhase::Charging)
             {
+                const auto* Arena = Rescue->GetRescueRoom();
+                if (!ArenaQuietGroupId.IsSet() || !Arena || Combat->GetPhysicalHeroRoom() != Arena
+                    || Combat->ResolveWaveProfileForRoom(*Arena) != Rescue->ActiveRescueWaveProfile.Get())
+                {
+                    Error(TEXT("portal did not switch the observed quiet arena to its saved active profile"));
+                    return;
+                }
                 ActivatedAt = FMath::Max(InteractionPressedAt, Now - DeltaSeconds);
                 ActivationPosition = Pawn->GetActorLocation();
                 HealthAtActivation = Pawn->GetDamageReceiver()->GetHealth();
@@ -581,7 +637,7 @@ private:
                 return;
             }
             else if (Combat->GetRunState() == EGirlSaviorRunState::Active && Rescue->RescuePortal->IsPawnInReach(*Pawn)
-                && Rescue->IsHeroInRescueZone(*Pawn) && Combat->GetLastCommittedGroupTime() >= 0.0)
+                && Rescue->IsHeroInRescueZone(*Pawn) && ArenaQuietGroupId.IsSet())
             {
                 Steer(*Player, FVector::ZeroVector);
                 if (InteractionPressedAt < 0.0)
@@ -602,34 +658,31 @@ private:
                 // NavMesh excludes the protected pocket. Walk through its authored gap before querying a path.
                 bWalkedThroughSafeExit |= !Combat->IsHeroProtected()
                     && FVector::DistSquared2D(Pawn->GetActorLocation(), SafeExit) < FMath::Square(85.0);
-                if (bWalkedThroughSafeExit)
-                {
-                    if (!bStagedAtPortalApproach && Combat->GetLastCommittedGroupTime() >= 0.0)
-                    {
-                        const FVector Portal = Rescue->RescuePortal->GetActorLocation();
-                        const FVector Entry = Rescue->GetEntryRoom()->GetActorLocation();
-                        FVector Approach = Portal - (Portal - Entry).GetSafeNormal2D() * 260.;
-                        Approach.Z = Pawn->GetActorLocation().Z;
-                        if (!Rescue->GetRescueRoom()->ContainsPoint(Approach))
-                        {
-                            Error(TEXT("the common rescue starting point lies outside the authored arena"));
-                            return;
-                        }
-                        Pawn->SetActorLocation(Approach, false, nullptr, ETeleportType::TeleportPhysics);
-                        Pawn->GetCharacterMovement()->StopMovementImmediately();
-                        if (auto* Camera = Cast<AGirlSaviorPlayerCameraManager>(Player->PlayerCameraManager))
-                        {
-                            Camera->RequestFollowSnap();
-                        }
-                        bStagedAtPortalApproach = true;
-                        UE_LOG(LogMixedSupportRescue, Display, TEXT("9D RESCUE APPROACH run=%s position=%s quietGroup=%.3f"),
-                            *RunId.ToString(), *Approach.ToCompactString(), Combat->GetLastCommittedGroupTime());
-                    }
-                    WalkToPortal(*InWorld, *Player, *Pawn, Rescue->RescuePortal->GetActorLocation());
-                }
-                else
+                if (!bWalkedThroughSafeExit)
                 {
                     Steer(*Player, (SafeExit - Pawn->GetActorLocation()).GetSafeNormal2D());
+                }
+                else if (!bStagedAtPortalApproach && Combat->GetRunState() == EGirlSaviorRunState::Active)
+                {
+                    // This fixture compares the arena hold. The ordinary route walk is a separate probe.
+                    Steer(*Player, FVector::ZeroVector);
+                    if (!Pawn->SetActorLocation(ArenaLanding, false, nullptr, ETeleportType::TeleportPhysics))
+                    {
+                        Error(TEXT("could not stage the arena hold at the authored landing"));
+                        return;
+                    }
+                    Pawn->GetCharacterMovement()->StopMovementImmediately();
+                    if (auto* Camera = Cast<AGirlSaviorPlayerCameraManager>(Player->PlayerCameraManager))
+                    {
+                        Camera->RequestFollowSnap();
+                    }
+                    bStagedAtPortalApproach = true;
+                    UE_LOG(LogMixedSupportRescue, Display, TEXT("9D RESCUE APPROACH run=%s fixtureStage=1 position=%s"),
+                        *RunId.ToString(), *ArenaLanding.ToCompactString());
+                }
+                else if (ArenaQuietGroupId.IsSet())
+                {
+                    WalkToPortal(*InWorld, *Player, *Pawn, Rescue->RescuePortal->GetActorLocation());
                 }
                 return;
             }
@@ -711,6 +764,8 @@ private:
     TArray<FVector> PathPoints;
     TSet<FKey> HeldMovementKeys;
     FVector SafeExit = FVector::ZeroVector;
+    FVector ArenaLanding = FVector::ZeroVector;
+    TOptional<int64> ArenaQuietGroupId;
     FVector SpawnPosition = FVector::ZeroVector;
     FVector ActivationPosition = FVector::ZeroVector;
     FVector RetreatDirection = FVector::ZeroVector;

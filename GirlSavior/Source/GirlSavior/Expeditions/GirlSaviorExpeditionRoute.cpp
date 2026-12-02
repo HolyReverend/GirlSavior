@@ -17,6 +17,7 @@
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Rooms/GirlSaviorFixedRescueRouteValidation.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionRoute"
@@ -126,6 +127,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
 {
     const UWorld* World = GetWorld();
     const bool bInRescue = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
+    const bool bInFixedRescue = Spec.RouteTopology == EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue;
     const bool bInCombatClear = Spec.Mode == EGirlSaviorExpeditionMode::CombatClear;
     const bool bInWeaponSearch = Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
     const bool bInHunt = Spec.Mode == EGirlSaviorExpeditionMode::Hunt;
@@ -144,7 +146,8 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         OutError = LOCTEXT("RouteIdentity", "Маршрут не соответствует выбранной вылазке.");
         return false;
     }
-    if (!GirlSavior::ExpeditionValidation::ValidateRoomRules(Spec.Mode, Spec.Rooms, OutError)
+    if ((!bInFixedRescue
+            && !GirlSavior::ExpeditionValidation::ValidateRoomRules(Spec.Mode, Spec.RouteTopology, Spec.Rooms, OutError))
         || !Spec.ValidateHunt(OutError))
     {
         return false;
@@ -167,8 +170,8 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         return false;
     }
 
-    TArray<AGirlSaviorCombatRoom*> OrderedRooms;
-    OrderedRooms.Reserve(Spec.Rooms.Num());
+    TArray<AGirlSaviorCombatRoom*> RoomsInSpecOrder;
+    RoomsInSpecOrder.Reserve(Spec.Rooms.Num());
     for (const FGirlSaviorExpeditionRoomStep& Step : Spec.Rooms)
     {
         AGirlSaviorCombatRoom* Room = nullptr;
@@ -178,7 +181,13 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
                 FText::FromName(Step.RoomId));
             return false;
         }
-        OrderedRooms.Add(Room);
+        RoomsInSpecOrder.Add(Room);
+    }
+
+    FGirlSaviorResolvedFixedRescueRoute FixedRoute;
+    if (bInFixedRescue && !TryResolveFixedRescueRoute(Spec, FixedRescueRoute, InEncounter, FixedRoute, OutError))
+    {
+        return false;
     }
 
     TArray<FProgressionGate> BoundGates;
@@ -187,12 +196,13 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     int32 RescueRoomIndex = INDEX_NONE;
     int32 HuntRoomIndex = INDEX_NONE;
     int32 FirstClearanceRoomIndex = INDEX_NONE;
-    AGirlSaviorCombatDoor* BoundRescueDoor = nullptr;
+    AGirlSaviorCombatDoor* BoundRescueDoor = FixedRoute.FinalGate;
     AGirlSaviorCombatDoor* BoundHuntDoor = nullptr;
-    for (int32 RoomIndex = 0; RoomIndex < OrderedRooms.Num(); ++RoomIndex)
+    const int32 LinearRoomCount = bInFixedRescue ? 0 : RoomsInSpecOrder.Num();
+    for (int32 RoomIndex = 0; RoomIndex < LinearRoomCount; ++RoomIndex)
     {
-        AGirlSaviorCombatRoom* Room = OrderedRooms[RoomIndex];
-        const bool bHasNextRoom = OrderedRooms.IsValidIndex(RoomIndex + 1);
+        AGirlSaviorCombatRoom* Room = RoomsInSpecOrder[RoomIndex];
+        const bool bHasNextRoom = RoomsInSpecOrder.IsValidIndex(RoomIndex + 1);
         const EGirlSaviorExpeditionRoomRule Rule = Spec.Rooms[RoomIndex].Rule;
         const int32 ExpectedLinks = static_cast<int32>(RoomIndex > 0) + static_cast<int32>(bHasNextRoom);
         if (Room->Neighbors.Num() != ExpectedLinks)
@@ -206,7 +216,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             continue;
         }
 
-        AGirlSaviorCombatRoom* NextRoom = OrderedRooms[RoomIndex + 1];
+        AGirlSaviorCombatRoom* NextRoom = RoomsInSpecOrder[RoomIndex + 1];
         const FGirlSaviorRoomLink* Forward = Room->Neighbors.FindByPredicate(
             [NextRoom](const FGirlSaviorRoomLink& Link) { return Link.Room == NextRoom; });
         const FGirlSaviorRoomLink* Backward = NextRoom->Neighbors.FindByPredicate(
@@ -263,7 +273,9 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         }
     }
 
-    const AGirlSaviorCombatRoom* RewardRoom = OrderedRooms.Last();
+    AGirlSaviorCombatRoom* BoundRescueRoom = bInFixedRescue ? FixedRoute.RescueRoom
+        : (bInRescue ? RoomsInSpecOrder[RescueRoomIndex] : nullptr);
+    const AGirlSaviorCombatRoom* RewardRoom = bInFixedRescue ? FixedRoute.FinalRoom : RoomsInSpecOrder.Last();
     if (!IsValid(InEncounter.SafeArea) || !IsValid(InEncounter.SafeArea->SafeVolume)
         || InEncounter.SafeArea->GetWorld() != World
         || (bInWeaponSearch && (!IsAuthoredPoint(WeaponPickup, World, EGirlSaviorExpeditionInteractionKind::WeaponPickup)
@@ -271,6 +283,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         || !IsAuthoredPoint(EarlyExtraction, World, EGirlSaviorExpeditionInteractionKind::EarlyExtraction)
         || !IsAuthoredPoint(FinalExtraction, World, EGirlSaviorExpeditionInteractionKind::FinalExtraction)
         || !RewardRoom->ContainsPoint(FinalExtraction->GetActorLocation())
+        || (bInFixedRescue && !ContainsZone(*RewardRoom, *FinalExtraction->InteractionVolume))
         || RewardRoom->ContainsPoint(EarlyExtraction->GetActorLocation()))
     {
         OutError = LOCTEXT("InvalidInteractionPoints", "Проверьте боевые ворота, безопасную зону и точки подбора и выхода.");
@@ -283,7 +296,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     TArray<FBox> InteractionBoxes{EarlyBox, FinalBox};
     if (bInWeaponSearch)
     {
-        if (!IsWeaponExitOnOpenApproach(OrderedRooms, FirstClearanceRoomIndex, *BoundGates[0].Door,
+        if (!IsWeaponExitOnOpenApproach(RoomsInSpecOrder, FirstClearanceRoomIndex, *BoundGates[0].Door,
             EarlyExtraction->InteractionVolume->GetComponentLocation()))
         {
             OutError = LOCTEXT("UnreachableWeaponExit", "Разместите досрочный выход на доступном участке маршрута до закрытых ворот.");
@@ -305,11 +318,21 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     }
     if (bInRescue)
     {
-        const AGirlSaviorCombatRoom& PortalRoom = *OrderedRooms[RescueRoomIndex];
-        bool bEarlyExitOnApproach = false;
-        for (int32 RoomIndex = 0; RoomIndex < RescueRoomIndex; ++RoomIndex)
+        const AGirlSaviorCombatRoom& PortalRoom = *BoundRescueRoom;
+        const FVector EarlyExitLocation = EarlyExtraction->GetActorLocation();
+        bool bEarlyExitOnApproach;
+        if (bInFixedRescue)
         {
-            bEarlyExitOnApproach |= OrderedRooms[RoomIndex]->ContainsPoint(EarlyExtraction->GetActorLocation());
+            bEarlyExitOnApproach = FixedRoute.EarlyExitRoom->ContainsPoint(EarlyExitLocation)
+                && ContainsZone(*FixedRoute.EarlyExitRoom, *EarlyExtraction->InteractionVolume);
+        }
+        else
+        {
+            bEarlyExitOnApproach = MakeArrayView(RoomsInSpecOrder).Left(RescueRoomIndex)
+                .ContainsByPredicate([EarlyExitLocation](const AGirlSaviorCombatRoom* Room)
+                {
+                    return Room->ContainsPoint(EarlyExitLocation);
+                });
         }
         if (!bEarlyExitOnApproach || !PortalRoom.ContainsPoint(RescuePortal->GetActorLocation())
             || !ContainsZone(PortalRoom, *RescuePortal->InteractionVolume))
@@ -331,9 +354,9 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         bool bGateBlocksRetreat = GetWorldBox(*BoundHuntDoor->Bounds).Intersect(EarlyBox);
         for (int32 Index = 0; Index < HuntRoomIndex; ++Index)
         {
-            bEarlyExitBeforeArena |= ContainsZone(*OrderedRooms[Index], *EarlyExtraction->InteractionVolume);
-            bGateBlocksRetreat |= BoundHuntDoor->Crosses(OrderedRooms[Index]->Volume->GetComponentLocation(),
-                OrderedRooms[Index + 1]->Volume->GetComponentLocation());
+            bEarlyExitBeforeArena |= ContainsZone(*RoomsInSpecOrder[Index], *EarlyExtraction->InteractionVolume);
+            bGateBlocksRetreat |= BoundHuntDoor->Crosses(RoomsInSpecOrder[Index]->Volume->GetComponentLocation(),
+                RoomsInSpecOrder[Index + 1]->Volume->GetComponentLocation());
         }
         if (bGateBlocksRetreat || !bEarlyExitBeforeArena || !ContainsZone(*RewardRoom, *FinalExtraction->InteractionVolume))
         {
@@ -369,7 +392,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         }
         const UBoxComponent& Ward = *Campfire->Boundary->SafeVolume;
         const FBox WardBox = GetWorldBox(Ward);
-        if (!OrderedRooms.ContainsByPredicate([&Ward](const AGirlSaviorCombatRoom* Room)
+        if (!RoomsInSpecOrder.ContainsByPredicate([&Ward](const AGirlSaviorCombatRoom* Room)
             {
                 return ContainsZone(*Room, Ward);
             })
@@ -381,7 +404,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         }
         InteractionBoxes.Add(WardBox);
     }
-    if (!ValidateLootPoints(Spec, OrderedRooms, SafeBox, MoveTemp(InteractionBoxes), OutError))
+    if (!ValidateLootPoints(Spec, RoomsInSpecOrder, SafeBox, MoveTemp(InteractionBoxes), OutError))
     {
         return false;
     }
@@ -391,7 +414,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     TSet<EGirlSaviorEnemyRole> AuthoredEnemyRoles;
     FGirlSaviorWavePopulation PlacedPopulation;
     if (InEncounter.bWavesEnabled
-        && !TryGetAuthoredRescueWaveRoles(InEncounter, *OrderedRooms[RescueRoomIndex], AuthoredEnemyRoles))
+        && !TryGetAuthoredRescueWaveRoles(InEncounter, *BoundRescueRoom, AuthoredEnemyRoles))
     {
         OutError = LOCTEXT("InvalidRescueWaves", "Проверьте входы подкреплений, профили волн и лимиты ролей.");
         return false;
@@ -408,7 +431,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         }
         const FVector EnemyPosition = Enemy->GetActorLocation();
         AGirlSaviorCombatRoom* EnemyRoom = nullptr;
-        for (AGirlSaviorCombatRoom* Room : OrderedRooms)
+        for (AGirlSaviorCombatRoom* Room : RoomsInSpecOrder)
         {
             if (Room->ContainsPoint(EnemyPosition))
             {
@@ -431,7 +454,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             const bool bAssignedTarget = Enemy == MarkedHuntTarget;
             if ((bAssignedTarget != Enemy->ActorHasTag(Spec.Hunt.TargetInstanceId))
                 || (bAssignedTarget && (EnemyRole != Spec.Hunt.TargetRole
-                    || EnemyRoom != OrderedRooms[HuntRoomIndex] || !Enemy->Definition->IsValidForSpawn()
+                    || EnemyRoom != RoomsInSpecOrder[HuntRoomIndex] || !Enemy->Definition->IsValidForSpawn()
                     || !MatchesHuntArenaBounds(*Enemy, *EnemyRoom)))
                 || (!bAssignedTarget && EnemyRole == EGirlSaviorEnemyRole::Stonebreaker))
             {
@@ -477,7 +500,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     }
 
     Encounter = &InEncounter;
-    EntryRoom = OrderedRooms[0];
+    EntryRoom = bInFixedRescue ? FixedRoute.EntryRoom : RoomsInSpecOrder[0];
     ProgressionGates = MoveTemp(BoundGates);
     RequiredEnemyCount = BoundRequiredEnemies.Num();
     GateIndexByRequiredEnemy = MoveTemp(BoundRequiredEnemies);
@@ -493,7 +516,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     if (bInHunt)
     {
         BoundHuntTarget = MarkedHuntTarget.Get();
-        HuntArena = OrderedRooms[HuntRoomIndex];
+        HuntArena = RoomsInSpecOrder[HuntRoomIndex];
         HuntGate = BoundHuntDoor;
         HuntTargetInstanceId = Spec.Hunt.TargetInstanceId;
         HuntTargetDisplayName = Spec.Hunt.TargetDisplayName;
@@ -501,7 +524,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     RescueHeroineId = bInRescue ? Spec.RescuedHeroineId : NAME_None;
     if (bInRescue)
     {
-        RescueRoom = OrderedRooms[RescueRoomIndex];
+        RescueRoom = BoundRescueRoom;
         RescueDoor = BoundRescueDoor;
         RescueTargetSeconds = Spec.RescueChargeDurationSeconds;
         RescueCompletionText = Spec.RescueHeroineDisplayName.IsEmptyOrWhitespace()
@@ -530,7 +553,7 @@ bool AGirlSaviorExpeditionRoute::TryGetAuthoredRescueWaveRoles(const AGirlSavior
     const AGirlSaviorCombatRoom& Arena, TSet<EGirlSaviorEnemyRole>& OutWaveRoles) const
 {
     const UGirlSaviorWaveSettings* Settings = InEncounter.WaveSettings.Get();
-    if (!InEncounter.bWavesEnabled || !IsValid(ActiveRescueWaveProfile) || !IsValid(Arena.Profile)
+    if (!InEncounter.bWavesEnabled || !Arena.bAllowsReinforcements || !IsValid(ActiveRescueWaveProfile) || !IsValid(Arena.Profile)
         || ActiveRescueWaveProfile == Arena.Profile || Arena.Profile->bHasIntroduction
         || !InEncounter.Rooms.Contains(&Arena) || !InEncounter.ValidateWaveRoute()
         || !ActiveRescueWaveProfile->IsConfigurationValid(Settings))
@@ -564,7 +587,7 @@ bool AGirlSaviorExpeditionRoute::TryGetAuthoredRescueWaveRoles(const AGirlSavior
     }
     for (const AGirlSaviorCombatRoom* Room : InEncounter.Rooms)
     {
-        if (!AddProfileRoles(*Room->Profile))
+        if (Room->bAllowsReinforcements && !AddProfileRoles(*Room->Profile))
         {
             return false;
         }

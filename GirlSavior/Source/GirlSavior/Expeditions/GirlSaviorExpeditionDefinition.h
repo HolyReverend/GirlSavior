@@ -44,6 +44,13 @@ enum class EGirlSaviorExpeditionMode : uint8
     Hunt
 };
 
+UENUM(BlueprintType)
+enum class EGirlSaviorExpeditionRouteTopology : uint8
+{
+    Linear,
+    FixedTwoBranchRescue
+};
+
 USTRUCT(BlueprintType)
 struct GIRLSAVIOR_API FGirlSaviorHuntSpec
 {
@@ -81,6 +88,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
 
     UPROPERTY()
     EGirlSaviorExpeditionMode Mode = EGirlSaviorExpeditionMode::LegacyCombat;
+
+    UPROPERTY()
+    EGirlSaviorExpeditionRouteTopology RouteTopology = EGirlSaviorExpeditionRouteTopology::Linear;
 
     UPROPERTY()
     FName MissionId;
@@ -144,6 +154,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
     EGirlSaviorExpeditionMode Mode = EGirlSaviorExpeditionMode::WeaponSearch;
 
+    // Задаёт форму маршрута. Линейная проверка следует порядку комнат, спасение с развилкой читает связи с карты.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    EGirlSaviorExpeditionRouteTopology RouteTopology = EGirlSaviorExpeditionRouteTopology::Linear;
+
     // Постоянный ключ вылазки. Оставьте его прежним при переименовании карточки или ассета.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
     FName MissionId;
@@ -184,7 +198,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(TitleProperty="MaterialId", EditCondition="Mode == EGirlSaviorExpeditionMode::HeroineRescue"))
     TArray<FGirlSaviorMaterialAward> RescueObjectiveAwards;
 
-    // Шаги в порядке прохождения. Каждый шаг задаёт условие открытия прохода вперёд.
+    // Правила комнат. На линейном маршруте порядок определяет проход вперёд. На развилке связи заданы на карте.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(TitleProperty="RoomId"))
     TArray<FGirlSaviorExpeditionRoomStep> Rooms;
 
@@ -206,7 +220,8 @@ public:
 
 namespace GirlSavior::ExpeditionValidation
 {
-bool ValidateRoomRules(EGirlSaviorExpeditionMode Mode, TConstArrayView<FGirlSaviorExpeditionRoomStep> Rooms, FText& OutError);
+bool ValidateRoomRules(EGirlSaviorExpeditionMode Mode, EGirlSaviorExpeditionRouteTopology Topology,
+    TConstArrayView<FGirlSaviorExpeditionRoomStep> Rooms, FText& OutError);
 bool ValidateSavedWorldReference(const UObject& Owner, const FString& Field,
     const TSoftObjectPtr<UWorld>& Map, FText& OutError);
 }

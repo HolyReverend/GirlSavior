@@ -12,6 +12,7 @@ class AGirlSaviorCombatEncounter;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
 class AGirlSaviorExpeditionCampfire;
+class AGirlSaviorRoomConnectionLayout;
 class UGirlSaviorExpeditionUpgradeCatalog;
 class AGirlSaviorLootCache;
 class UGirlSaviorExpeditionLootComponent;
@@ -74,6 +75,36 @@ struct FGirlSaviorExpeditionInteractionView
     bool bCampfireSpentNearby = false;
 };
 
+USTRUCT()
+struct FGirlSaviorFixedRescueRouteBindings
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category = "Fixed Rescue")
+    TObjectPtr<AGirlSaviorRoomConnectionLayout> Layout;
+
+    UPROPERTY(EditAnywhere, Category = "Fixed Rescue")
+    FName EntryRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Fixed Rescue")
+    FName EarlyExitRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Fixed Rescue")
+    FName ForkRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Fixed Rescue")
+    FName QuietBranchRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Fixed Rescue")
+    FName RiskBranchRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Fixed Rescue")
+    FName ApproachRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Fixed Rescue")
+    FName FinalGateConnectionId;
+};
+
 UCLASS(Blueprintable)
 class GIRLSAVIOR_API AGirlSaviorExpeditionRoute : public AActor
 {
@@ -84,6 +115,9 @@ public:
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     FName MissionId;
+
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Rescue")
+    FGirlSaviorFixedRescueRouteBindings FixedRescueRoute;
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionInteractionPoint> WeaponPickup;

@@ -19,7 +19,7 @@ FBox EnemyBounds(const AGirlSaviorEnemyCharacter& Enemy);
 EVisibility EnemyVisibility(const FSceneViewProjectionData& View, const AGirlSaviorEnemyCharacter& Enemy);
 
 bool IsSlotClear(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorEnemyCharacter& Defaults,
-    const FTransform& Transform, float FloorTolerance);
+    const FTransform& Transform);
 bool IsSegmentOpen(const AGirlSaviorCombatEncounter& Encounter, TConstArrayView<TWeakObjectPtr<const AGirlSaviorCombatDoor>> Doors,
     const FVector& StartCenter, const FVector& EndCenter, float Radius, float CapsuleHalfHeight = 0.f,
     const AGirlSaviorSafeArea* IgnoredCampfireBoundary = nullptr);

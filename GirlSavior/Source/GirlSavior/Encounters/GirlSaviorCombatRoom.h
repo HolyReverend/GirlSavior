@@ -99,6 +99,10 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Combat Room")
     FName RoomId = NAME_None;
 
+    // Controls reinforcement admission while keeping room links available for traversal.
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Combat Room")
+    bool bAllowsReinforcements = true;
+
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Combat Room")
     TObjectPtr<UGirlSaviorWaveProfile> Profile;
 

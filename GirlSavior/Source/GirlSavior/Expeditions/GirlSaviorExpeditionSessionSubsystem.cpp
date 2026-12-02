@@ -157,7 +157,10 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         OutError = LOCTEXT("InvalidMissionSnapshot", "Данные выбранной вылазки недоступны.");
         return false;
     }
-    return MissionSpec.ValidateRescueObjectiveAwards(OutError)
+    return (MissionSpec.RouteTopology == EGirlSaviorExpeditionRouteTopology::Linear
+            || GirlSavior::ExpeditionValidation::ValidateRoomRules(MissionSpec.Mode, MissionSpec.RouteTopology,
+                MissionSpec.Rooms, OutError))
+        && MissionSpec.ValidateRescueObjectiveAwards(OutError)
         && MissionSpec.ValidateHunt(OutError)
         && (!MissionSpec.CombatLootProfile || MissionSpec.CombatLootProfile->ValidateProfile(OutError));
 }

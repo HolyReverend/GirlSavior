@@ -24,9 +24,51 @@
 
 using GirlSavior::SupportValidation::Fail;
 
-bool GirlSavior::ExpeditionValidation::ValidateRoomRules(EGirlSaviorExpeditionMode Mode,
-    TConstArrayView<FGirlSaviorExpeditionRoomStep> Rooms, FText& OutError)
+namespace
 {
+bool ValidateFixedRescueRoomRules(TConstArrayView<FGirlSaviorExpeditionRoomStep> Rooms, FText& OutError)
+{
+    using ERoomRule = EGirlSaviorExpeditionRoomRule;
+    TSet<FName> RoomIds;
+    int32 RescueRooms = 0;
+    int32 FinalRooms = 0;
+    for (const FGirlSaviorExpeditionRoomStep& Room : Rooms)
+    {
+        if (Room.RoomId.IsNone() || RoomIds.Contains(Room.RoomId)
+            || (Room.Rule != ERoomRule::PassThrough && Room.Rule != ERoomRule::EvacuateHeroine
+                && Room.Rule != ERoomRule::RewardRoom))
+        {
+            OutError = FText::Format(LOCTEXT("InvalidFixedRescueRoom", "Invalid ID or fixed rescue rule for room {0}."),
+                FText::FromName(Room.RoomId));
+            return false;
+        }
+        RoomIds.Add(Room.RoomId);
+        RescueRooms += Room.Rule == ERoomRule::EvacuateHeroine;
+        FinalRooms += Room.Rule == ERoomRule::RewardRoom;
+    }
+    if (RescueRooms != 1 || FinalRooms != 1)
+    {
+        OutError = LOCTEXT("FixedRescueRoomRules", "A fixed rescue requires exactly one evacuation room and one final room.");
+        return false;
+    }
+    return true;
+}
+}
+
+bool GirlSavior::ExpeditionValidation::ValidateRoomRules(EGirlSaviorExpeditionMode Mode,
+    EGirlSaviorExpeditionRouteTopology Topology, TConstArrayView<FGirlSaviorExpeditionRoomStep> Rooms, FText& OutError)
+{
+    if (Topology != EGirlSaviorExpeditionRouteTopology::Linear)
+    {
+        if (Topology != EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue
+            || Mode != EGirlSaviorExpeditionMode::HeroineRescue)
+        {
+            OutError = LOCTEXT("UnsupportedRouteTopology", "The route topology is not supported by this expedition mode.");
+            return false;
+        }
+        return ValidateFixedRescueRoomRules(Rooms, OutError);
+    }
+
     const auto FinalRule = Mode == EGirlSaviorExpeditionMode::WeaponSearch ? EGirlSaviorExpeditionRoomRule::RewardRoom
         : EGirlSaviorExpeditionRoomRule::PassThrough;
     if (Rooms.Num() < 2 || Rooms.Last().Rule != FinalRule)
@@ -157,7 +199,7 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     }
 
     FText RoomRuleError;
-    if (!GirlSavior::ExpeditionValidation::ValidateRoomRules(Mode, Rooms, RoomRuleError))
+    if (!GirlSavior::ExpeditionValidation::ValidateRoomRules(Mode, RouteTopology, Rooms, RoomRuleError))
     {
         return Reject(TEXT("Rooms"), RoomRuleError);
     }
@@ -194,6 +236,7 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
 {
     FGirlSaviorExpeditionSpec Spec;
     Spec.Mode = Mode;
+    Spec.RouteTopology = RouteTopology;
     Spec.MissionId = MissionId;
     Spec.DisplayName = DisplayName;
     Spec.Description = Description;
@@ -233,7 +276,7 @@ bool FGirlSaviorExpeditionSpec::ValidateHunt(FText& OutError) const
         OutError = LOCTEXT("UnexpectedHunt", "Hunt settings are available only in Hunt mode.");
         return false;
     }
-    if (!GirlSavior::ExpeditionValidation::ValidateRoomRules(Mode, Rooms, OutError))
+    if (!GirlSavior::ExpeditionValidation::ValidateRoomRules(Mode, RouteTopology, Rooms, OutError))
     {
         return false;
     }

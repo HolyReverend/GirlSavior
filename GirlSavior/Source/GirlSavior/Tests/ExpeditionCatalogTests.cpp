@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Algo/AllOf.h"
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorCampPreparation.h"
 #include "Characters/GirlSaviorCharacter.h"
@@ -7,13 +8,18 @@
 #include "Combat/GirlSaviorSafeArea.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Encounters/GirlSaviorExpeditionUpgradeWidgets.h"
 #include "Encounters/GirlSaviorWaveSettings.h"
+#include "Encounters/GirlSaviorWaveSpatial.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "Engine/CollisionProfile.h"
 #include "Engine/DataTable.h"
+#include "Engine/Engine.h"
 #include "Engine/Level.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
@@ -23,11 +29,16 @@
 #include "Expeditions/GirlSaviorRescuePortal.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Rooms/GirlSaviorFixedRescueRouteValidation.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/PlayerStart.h"
 #include "GameFramework/WorldSettings.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/DataValidation.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/LinkerInstancingContext.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
 namespace
@@ -48,6 +59,50 @@ UGirlSaviorExpeditionDefinition* MakeWeaponSearch(FName MissionId, FName RewardW
         {TEXT("Cache"), EGirlSaviorExpeditionRoomRule::RewardRoom}
     };
     return Expedition;
+}
+
+UWorld* LoadIsolatedRescueWorld(const TSoftObjectPtr<UWorld>& DestinationMap)
+{
+    // Load the bytes on disk even when the map is open with unsaved edits.
+    const FName MapPackage = DestinationMap.ToSoftObjectPath().GetLongPackageFName();
+    const FName InstanceName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/RescueCatalogAutomation"));
+    UPackage* InstancePackage = CreatePackage(*InstanceName.ToString());
+    InstancePackage->SetFlags(RF_Transient);
+    FLinkerInstancingContext InstancingContext;
+    InstancingContext.AddPackageMapping(MapPackage, InstanceName);
+
+    UWorld::WorldTypePreLoadMap.Add(InstanceName, EWorldType::EditorPreview);
+    ON_SCOPE_EXIT { UWorld::WorldTypePreLoadMap.Remove(InstanceName); };
+    UPackage* LoadedPackage = LoadPackage(InstancePackage, *MapPackage.ToString(), LOAD_None, nullptr, &InstancingContext);
+    return LoadedPackage ? UWorld::FindWorldInPackage(LoadedPackage) : nullptr;
+}
+
+using ERole = EGirlSaviorEnemyRole;
+
+void CheckSavedRescueProfile(FAutomationTestBase& Test, const FString& Binding, const UGirlSaviorWaveProfile* Profile,
+    const TCHAR* AssetName, int32 TargetCount, int32 RefillThreshold, float Interval, TOptional<ERole> Introduction,
+    bool bAccelerateEmptyFrame, const TArray<TArray<ERole>>& Recipes)
+{
+    if (!Test.TestNotNull(Binding + TEXT(" has a saved wave profile"), Profile))
+    {
+        return;
+    }
+    Test.TestEqual(Binding + TEXT(" profile asset"), Profile->GetPathName(),
+        FString::Printf(TEXT("/Game/Data/DataAssets/Combat/%s.%s"), AssetName, AssetName));
+    Test.TestEqual(Binding + TEXT(" target count"), Profile->TargetCount, TargetCount);
+    Test.TestEqual(Binding + TEXT(" refill threshold"), Profile->RefillThreshold, RefillThreshold);
+    Test.TestEqual(Binding + TEXT(" interval in seconds"), Profile->Interval, Interval);
+    Test.TestTrue(Binding + TEXT(" introductory role"), Profile->bHasIntroduction == Introduction.IsSet()
+        && (!Introduction.IsSet() || Profile->IntroductionRole == Introduction.GetValue()));
+    Test.TestTrue(Binding + TEXT(" empty-frame acceleration"), Profile->bAccelerateEmptyFrame == bAccelerateEmptyFrame);
+    if (Test.TestEqual(Binding + TEXT(" recipe count"), Profile->Recipes.Num(), Recipes.Num()))
+    {
+        for (int32 Index = 0; Index < Recipes.Num(); ++Index)
+        {
+            Test.TestTrue(FString::Printf(TEXT("%s has the authored role order for recipe %d"), *Binding, Index + 1),
+                Profile->Recipes[Index].Roles == Recipes[Index]);
+        }
+    }
 }
 }
 
@@ -273,21 +328,45 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Each saved search has three ordered rooms and unique location art"),
         Shotgun.Rooms.Num() == 3 && Rifle.Rooms.Num() == 3 && Shotgun.LocationIcon != Rifle.LocationIcon);
     FGirlSaviorExpeditionSpec Rescue;
-    TestTrue(TEXT("Camp resolves a heroine rescue with a dedicated map and no weapon reward"),
-        SavedCamp->ResolveExpedition(RescueMission, Rescue, Error)
-        && Rescue.Mode == EGirlSaviorExpeditionMode::HeroineRescue
+    if (!TestTrue(TEXT("Camp resolves the saved Rescue Liora mission"), SavedCamp->ResolveExpedition(RescueMission, Rescue, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    if (!TestTrue(TEXT("Liora uses the fixed rescue topology, canonical map and no weapon reward"),
+        Rescue.Mode == EGirlSaviorExpeditionMode::HeroineRescue
+        && Rescue.RouteTopology == EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue
         && Rescue.RescuedHeroineId == FName(TEXT("Liora")) && Rescue.RewardWeaponId.IsNone()
-        && Rescue.DestinationMap.ToSoftObjectPath().GetLongPackageFName() == FName(TEXT("/Game/Maps/TestMaps/RescueLiora")));
-    TestTrue(TEXT("Liora launches with the authored support loot profile and fixed award batch"),
-        Rescue.CombatLootProfile && Rescue.CombatLootProfile->OrdinaryMaterialId == FName(TEXT("EchoThread"))
-        && Rescue.RescueObjectiveAwards == TArray<FGirlSaviorMaterialAward>({{TEXT("BuildingMaterials"), 4},
-            {TEXT("EchoThread"), 4}, {TEXT("MountingAssembly"), 1}, {TEXT("ResonancePrism"), 1}}));
-    auto* RescueWorld = Rescue.DestinationMap.LoadSynchronous();
-    if (!TestNotNull(TEXT("Load the saved Liora world"), RescueWorld)
-        || !TestNotNull(TEXT("Liora world has a persistent level"), RescueWorld->PersistentLevel.Get()))
+        && Rescue.DestinationMap.ToSoftObjectPath().GetLongPackageFName() == FName(TEXT("/Game/Maps/TestMaps/RescueLiora"))))
     {
         return false;
     }
+    TestTrue(TEXT("Liora launches with the authored support loot profile and fixed award batch"),
+        Rescue.CombatLootProfile && Rescue.CombatLootProfile->GetPathName() ==
+            TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_CombatLoot_Support.DA_CombatLoot_Support")
+        && Rescue.CombatLootProfile->OrdinaryMaterialId == FName(TEXT("EchoThread"))
+        && Rescue.RescueObjectiveAwards == TArray<FGirlSaviorMaterialAward>({{TEXT("BuildingMaterials"), 4},
+            {TEXT("EchoThread"), 4}, {TEXT("MountingAssembly"), 1}, {TEXT("ResonancePrism"), 1}}));
+    UWorld* RescueWorld = LoadIsolatedRescueWorld(Rescue.DestinationMap);
+    if (!TestNotNull(TEXT("Load an isolated copy of the saved Liora world"), RescueWorld))
+    {
+        return false;
+    }
+    GEngine->CreateNewWorldContext(EWorldType::EditorPreview).SetCurrentWorld(RescueWorld);
+    ON_SCOPE_EXIT
+    {
+        RescueWorld->DestroyWorld(false);
+        GEngine->DestroyWorldContext(RescueWorld);
+    };
+    if (!TestNotNull(TEXT("Liora world has a persistent level"), RescueWorld->PersistentLevel.Get()))
+    {
+        return false;
+    }
+    RescueWorld->InitWorld(UWorld::InitializationValues()
+        .AllowAudioPlayback(false).RequiresHitProxies(false).CreateNavigation(false).CreateAISystem(false)
+        .ShouldSimulatePhysics(false).EnableTraceCollision(true).SetTransactional(false).CreateFXSystem(false));
+    RescueWorld->UpdateWorldComponents(false, false);
+
     CheckSavedUpgradePresenter(*RescueWorld->PersistentLevel);
     const auto* TorchSettings = LoadObject<UGirlSaviorTorchSettings>(nullptr,
         TEXT("/Game/Data/DataAssets/Combat/DA_ExpeditionTorchSettings.DA_ExpeditionTorchSettings"));
@@ -310,23 +389,48 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Saved Torch color"), TorchSettings->LightColor.Equals(FLinearColor(1.f, 0.72f, 0.43f)));
         TestEqual(TEXT("Saved Torch local offset"), TorchSettings->LocalOffsetCm, FVector(0, 0, 110));
     }
-    const AGirlSaviorCombatEncounter* Encounter = nullptr;
-    const AGirlSaviorExpeditionRoute* Route = nullptr;
+    AGirlSaviorCombatEncounter* Encounter = nullptr;
+    AGirlSaviorExpeditionRoute* Route = nullptr;
+    const APlayerStart* PlayerStart = nullptr;
+    int32 PlayerStartCount = 0;
+    int32 LayoutCount = 0;
     int32 PlacedCombatantCount = 0;
     int32 CampfireCount = 0;
-    for (const AActor* Actor : RescueWorld->PersistentLevel->Actors)
+    int32 BranchCueCount = 0;
+    for (AActor* Actor : RescueWorld->PersistentLevel->Actors)
     {
-        if (const auto* Candidate = Cast<AGirlSaviorCombatEncounter>(Actor))
+        if (auto* Candidate = Cast<AGirlSaviorCombatEncounter>(Actor))
         {
             Encounter = Candidate;
         }
-        if (const auto* Candidate = Cast<AGirlSaviorExpeditionRoute>(Actor))
+        if (auto* Candidate = Cast<AGirlSaviorExpeditionRoute>(Actor))
         {
             Route = Candidate;
         }
+        if (const auto* Candidate = Cast<APlayerStart>(Actor))
+        {
+            PlayerStart = Candidate;
+            ++PlayerStartCount;
+        }
+        if (auto* Door = Cast<AGirlSaviorCombatDoor>(Actor))
+        {
+            // The preview world skips BeginPlay, which applies the authored initial door state.
+            Door->SetOpen(Door->bStartsOpen);
+        }
+        LayoutCount += Actor && Actor->IsA<AGirlSaviorRoomConnectionLayout>();
         PlacedCombatantCount += Actor && Actor->IsA<AGirlSaviorEnemyCharacter>();
         CampfireCount += Actor && Actor->IsA<AGirlSaviorExpeditionCampfire>();
+        if (Actor && Actor->ActorHasTag(TEXT("RescueLiora13C_Cue")))
+        {
+            ++BranchCueCount;
+            const auto* Cue = Cast<AStaticMeshActor>(Actor);
+            const auto* Mesh = Cue ? Cue->GetStaticMeshComponent() : nullptr;
+            TestTrue(Actor->GetName() + TEXT(" branch cue remains visual-only after saved map load"),
+                Mesh && Mesh->GetCollisionProfileName() == UCollisionProfile::NoCollision_ProfileName
+                && Mesh->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Mesh->CanEverAffectNavigation());
+        }
     }
+    TestTrue(TEXT("The saved route contains branch cues"), BranchCueCount > 0);
     if (!TestNotNull(TEXT("Saved rescue encounter"), Encounter) || !TestNotNull(TEXT("Saved rescue route"), Route)
         || !TestNotNull(TEXT("Saved early extraction point"), Route->EarlyExtraction.Get())
         || !TestNotNull(TEXT("Saved final extraction point"), Route->FinalExtraction.Get())
@@ -354,34 +458,83 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         && Encounter->SafeArea && Encounter->SafeArea->GetWorld() == RescueWorld);
     TestEqual(TEXT("Saved portal source identity"), Route->RescuePortal->SourceId, FName(TEXT("Rescue.Liora.Portal")));
     TestEqual(TEXT("Saved portal uses 30 seconds"), Rescue.RescueChargeDurationSeconds, 30.f);
-    const auto FindRoom = [Encounter](FName Id) -> const AGirlSaviorCombatRoom*
+    const FName StartId(TEXT("Supply.Entry"));
+    const FName IntroPursuerId(TEXT("Rescue.Liora.IntroPursuer"));
+    const FName IntroShooterId(TEXT("Rescue.Liora.IntroShooter"));
+    const FName IntroChargerId(TEXT("Rescue.Liora.IntroCharger"));
+    const FName EarlyExitId(TEXT("Rescue.Liora.EarlyExit"));
+    const FName RepeatShooterId(TEXT("Rescue.Liora.RepeatShooter"));
+    const FName RepeatChargerId(TEXT("Rescue.Liora.RepeatCharger"));
+    const FName ForkId(TEXT("Rescue.Liora.Fork"));
+    const FName QuietBranchId(TEXT("Rescue.Liora.QuietBranch"));
+    const FName RiskBranchId(TEXT("Rescue.Liora.RiskBranch"));
+    const FName ApproachId(TEXT("Rescue.Liora.Approach"));
+    const FName ArenaId(TEXT("Supply.Storage"));
+    const FName FinalRoomId(TEXT("Supply.Cache"));
+    const auto& Bindings = Route->FixedRescueRoute;
+    if (!TestEqual(TEXT("The rescue world has one saved connection manifest"), LayoutCount, 1)
+        || !TestNotNull(TEXT("The rescue route references its saved connection manifest"), Bindings.Layout.Get()))
     {
-        for (const AGirlSaviorCombatRoom* Room : Encounter->Rooms)
+        return false;
+    }
+    const auto& Layout = *Bindings.Layout;
+    TestEqual(TEXT("The mission has 13 room rules"), Rescue.Rooms.Num(), 13);
+    TestEqual(TEXT("The encounter has 13 combat rooms"), Encounter->Rooms.Num(), 13);
+    TestEqual(TEXT("The manifest has 13 room instances"), Layout.Rooms.Num(), 13);
+    TestEqual(TEXT("The manifest has 13 physical joins"), Layout.Connections.Num(), 13);
+    TestEqual(TEXT("The manifest uses the shared expedition opening standard"), GetPathNameSafe(Layout.Standard.Get()),
+        FString(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionRoomConnectionStandard.DA_ExpeditionRoomConnectionStandard")));
+    TestTrue(TEXT("Saved fixed room roles use their stable route IDs"),
+        Bindings.EntryRoomId == StartId && Bindings.EarlyExitRoomId == EarlyExitId && Bindings.ForkRoomId == ForkId
+        && Bindings.QuietBranchRoomId == QuietBranchId && Bindings.RiskBranchRoomId == RiskBranchId
+        && Bindings.ApproachRoomId == ApproachId);
+    TestEqual(TEXT("Saved final gate connection identity"), Bindings.FinalGateConnectionId,
+        FName(TEXT("Rescue.Liora.Connection.FinalGate")));
+
+    const auto CheckSavedPath = [this, &Layout](const TArray<FName>& Path)
+    {
+        for (int32 Index = 1; Index < Path.Num(); ++Index)
         {
-            if (Room && Room->RoomId == Id)
-            {
-                return Room;
-            }
+            const FName From = Path[Index - 1];
+            const FName To = Path[Index];
+            TestTrue(FString::Printf(TEXT("The saved route joins %s and %s"), *From.ToString(), *To.ToString()),
+                Layout.Connections.ContainsByPredicate([From, To](const FGirlSaviorRoomConnection& Join)
+                {
+                    return (Join.First.RoomInstanceId == From && Join.Second.RoomInstanceId == To)
+                        || (Join.First.RoomInstanceId == To && Join.Second.RoomInstanceId == From);
+                }));
         }
-        return nullptr;
     };
-    if (!TestEqual(TEXT("Saved rescue has the three expected route steps"), Rescue.Rooms.Num(), 3))
+    CheckSavedPath({StartId, IntroPursuerId, IntroShooterId, IntroChargerId, EarlyExitId,
+        RepeatShooterId, RepeatChargerId, ForkId, QuietBranchId, ApproachId, ArenaId, FinalRoomId});
+    CheckSavedPath({ForkId, RiskBranchId, ApproachId});
+
+    FGirlSaviorResolvedFixedRescueRoute Resolved;
+    if (!TryResolveFixedRescueRoute(Rescue, Bindings, *Encounter, Resolved, Error))
     {
+        AddError(FString::Printf(TEXT("Saved Rescue Liora manifest failed native validation: %s"), *Error.ToString()));
         return false;
     }
-    const auto* Approach = FindRoom(Rescue.Rooms[0].RoomId);
-    const auto* Arena = FindRoom(Rescue.Rooms[1].RoomId);
-    const auto* ExitRoom = FindRoom(Rescue.Rooms[2].RoomId);
-    if (!TestNotNull(TEXT("Saved approach"), Approach) || !TestNotNull(TEXT("Saved portal arena"), Arena)
-        || !TestNotNull(TEXT("Saved final room"), ExitRoom))
-    {
-        return false;
-    }
-    TestTrue(TEXT("The saved rescue keeps its ordered room identities and rules"),
-        Approach->RoomId == FName(TEXT("Supply.Entry")) && Arena->RoomId == FName(TEXT("Supply.Storage"))
-        && ExitRoom->RoomId == FName(TEXT("Supply.Cache"))
-        && Rescue.Rooms[0].Rule == EGirlSaviorExpeditionRoomRule::PassThrough
-        && Rescue.Rooms[2].Rule == EGirlSaviorExpeditionRoomRule::PassThrough);
+    TestTrue(TEXT("Native admission resolves the saved start, hub, arena and final room"),
+        Resolved.EntryRoom->RoomId == StartId && Resolved.EarlyExitRoom->RoomId == EarlyExitId
+        && Resolved.RescueRoom->RoomId == ArenaId && Resolved.FinalRoom->RoomId == FinalRoomId);
+    TestFalse(TEXT("Native admission finds the initially shut final gate"), Resolved.FinalGate->IsOpen());
+    TestTrue(TEXT("The saved interaction points belong to the hub, arena and final room"),
+        Resolved.EarlyExitRoom->ContainsPoint(Route->EarlyExtraction->GetActorLocation())
+        && Resolved.RescueRoom->ContainsPoint(Route->RescuePortal->GetActorLocation())
+        && Resolved.FinalRoom->ContainsPoint(Route->FinalExtraction->GetActorLocation()));
+    TestTrue(TEXT("The optional hearth is in the early-exit hub"), Route->Campfire
+        && Resolved.EarlyExitRoom->ContainsPoint(Route->Campfire->GetActorLocation()));
+
+    TestEqual(TEXT("The rescue has exactly one authored PlayerStart"), PlayerStartCount, 1);
+    const auto* PlayerCapsule = CombatPawn ? CombatPawn->GetCapsuleComponent() : nullptr;
+    TestTrue(TEXT("The PlayerStart is inside the start room and protected by its permanent pocket"),
+        PlayerStart && PlayerCapsule && Encounter->SafeArea && Encounter->SafeArea->SafeVolume
+        && Encounter->SafeArea->bStartsActive && Encounter->SafeArea->IsProtectionActive()
+        && Resolved.EntryRoom->ContainsPoint(Encounter->SafeArea->SafeVolume->GetComponentLocation())
+        && Resolved.EntryRoom->ContainsPoint(PlayerStart->GetActorLocation())
+        && Encounter->SafeArea->IntersectsCapsuleAt(PlayerStart->GetActorLocation(),
+            PlayerCapsule->GetScaledCapsuleRadius(), PlayerCapsule->GetScaledCapsuleHalfHeight()));
     TestTrue(TEXT("The saved rescue uses wave-only opposition"),
         Encounter->bWavesEnabled && Encounter->PlacedEnemies.IsEmpty() && PlacedCombatantCount == 0);
 
@@ -410,105 +563,135 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
             BoundClass && BoundClass->Get() && BoundClass->Get()->GetPathName() == ExpectedClass.Value);
     }
 
-    const UGirlSaviorWaveProfile* Quiet = Approach->Profile.Get();
-    const FString QuietPath = GetPathNameSafe(Quiet);
-    TestTrue(TEXT("All three rooms use the same approved quiet profile as their default"),
-        (QuietPath == TEXT("/Game/Data/DataAssets/Combat/DA_WaveProfile_Quiet.DA_WaveProfile_Quiet")
-         || QuietPath == TEXT("/Game/Data/DataAssets/Combat/DA_WaveProfile_RescueQuiet.DA_WaveProfile_RescueQuiet"))
-        && Arena->Profile == Quiet && ExitRoom->Profile == Quiet);
-    TestTrue(TEXT("Quiet defaults refill two Pursuers at one or fewer every ten seconds"),
-        Quiet && Quiet->TargetCount == 2 && Quiet->RefillThreshold == 1 && FMath::IsNearlyEqual(Quiet->Interval, 10.f)
-        && !Quiet->bHasIntroduction && !Quiet->bAccelerateEmptyFrame && Quiet->Recipes.Num() == 1
-        && Quiet->Recipes[0].Roles == TArray<ERole>({ERole::Pursuer, ERole::Pursuer}));
-
-    const UGirlSaviorWaveProfile* Active = Route->ActiveRescueWaveProfile.Get();
-    TestTrue(TEXT("The rescue route binds the dedicated active pressure asset"),
-        Active && Active->GetPathName() ==
-            TEXT("/Game/Data/DataAssets/Combat/DA_WaveProfile_RescueActive.DA_WaveProfile_RescueActive"));
-    TestTrue(TEXT("Active pressure starts with a Shooter and has the approved ordered refill recipes"),
-        Active && Active->TargetCount == 6 && Active->RefillThreshold == 4 && FMath::IsNearlyEqual(Active->Interval, 4.f)
-        && Active->bHasIntroduction && Active->IntroductionRole == ERole::Shooter
-        && Active->bAccelerateEmptyFrame && Active->Recipes.Num() == 2
-        && Active->Recipes[0].Roles == TArray<ERole>({ERole::Pursuer, ERole::Shooter, ERole::Pursuer, ERole::Pursuer})
-        && Active->Recipes[1].Roles == TArray<ERole>({ERole::Pursuer, ERole::Pursuer, ERole::Pursuer, ERole::Pursuer}));
+    const auto FindRoom = [Encounter](FName Id)
+    {
+        const auto* FoundRoom = Encounter->Rooms.FindByPredicate([Id](const auto& Room) { return Room && Room->RoomId == Id; });
+        return FoundRoom ? FoundRoom->Get() : nullptr;
+    };
+    const auto CheckRoomProfile = [this, &FindRoom](FName RoomId, const TCHAR* AssetName, int32 TargetCount, int32 RefillThreshold,
+        float Interval, TOptional<ERole> Introduction, const TArray<TArray<ERole>>& Recipes)
+    {
+        const AGirlSaviorCombatRoom* Room = FindRoom(RoomId);
+        CheckSavedRescueProfile(*this, RoomId.ToString(), Room ? Room->Profile.Get() : nullptr,
+            AssetName, TargetCount, RefillThreshold, Interval, Introduction, false, Recipes);
+    };
+    constexpr ERole Pursuer = ERole::Pursuer;
+    constexpr ERole Shooter = ERole::Shooter;
+    constexpr ERole Charger = ERole::Charger;
+    for (const FName RoomId : {EarlyExitId, ForkId, QuietBranchId, ApproachId, ArenaId, FinalRoomId})
+    {
+        CheckRoomProfile(RoomId, TEXT("DA_WaveProfile_RescueQuiet"), 2, 1, 10.f, {}, {{Pursuer, Pursuer}});
+    }
+    CheckRoomProfile(IntroPursuerId, TEXT("DA_WaveProfile_RescueIntroPursuer"), 3, 1, 7.f, Pursuer, {{Pursuer, Pursuer}});
+    CheckRoomProfile(IntroShooterId, TEXT("DA_WaveProfile_RescueIntroShooter"), 3, 1, 7.f, Shooter, {{Pursuer, Shooter}});
+    CheckRoomProfile(IntroChargerId, TEXT("DA_WaveProfile_RescueIntroCharger"), 3, 1, 7.f, Charger, {{Pursuer, Charger}});
+    CheckRoomProfile(RepeatShooterId, TEXT("DA_WaveProfile_RescueRepeatShooter"), 5, 3, 6.f, {}, {{Pursuer, Shooter, Pursuer}});
+    CheckRoomProfile(RepeatChargerId, TEXT("DA_WaveProfile_RescueRepeatCharger"), 5, 3, 6.f, {}, {{Pursuer, Charger, Pursuer}});
+    CheckRoomProfile(RiskBranchId, TEXT("DA_WaveProfile_RescueRiskBranch"), 6, 4, 5.f, {},
+        {{Pursuer, Shooter, Charger}, {Pursuer, Shooter}, {Pursuer, Charger}, {Pursuer, Pursuer}});
+    CheckSavedRescueProfile(*this, TEXT("Charging or verifying rescue in the arena"), Route->ActiveRescueWaveProfile.Get(),
+        TEXT("DA_WaveProfile_RescueFixedActive"), 6, 4, 4.f, {}, true,
+        {{Pursuer, Shooter, Pursuer, Pursuer}, {Pursuer, Pursuer, Pursuer, Pursuer}});
 
     double MinimumSlotSeparationCm = 0.0;
-    for (const ERole SpawnRole : {ERole::Pursuer, ERole::Shooter})
+    TArray<const AGirlSaviorEnemyCharacter*> EnemyDefaults;
+    for (const ERole SpawnRole : {Pursuer, Shooter, Charger})
     {
         const auto SpawnClass = Encounter->EnemyClasses.FindRef(SpawnRole);
         if (const auto* Defaults = SpawnClass.GetDefaultObject())
         {
+            EnemyDefaults.Add(Defaults);
             MinimumSlotSeparationCm = FMath::Max(MinimumSlotSeparationCm,
                 2.0 * Defaults->GetCapsuleComponent()->GetScaledCapsuleRadius());
         }
     }
-    for (const AGirlSaviorCombatRoom* Room : {Approach, Arena, ExitRoom})
+    TestTrue(TEXT("The protected start disables reinforcements and has neither profile nor entrances"),
+        !Resolved.EntryRoom->bAllowsReinforcements && !Resolved.EntryRoom->Profile && Resolved.EntryRoom->Entrances.IsEmpty());
+    for (const AGirlSaviorCombatRoom* Room : Encounter->Rooms)
     {
-        TestFalse(FString::Printf(TEXT("%s has a saved entrance"), *Room->RoomId.ToString()), Room->Entrances.IsEmpty());
+        if (Room == Resolved.EntryRoom)
+        {
+            continue;
+        }
+        const FString RoomName = Room->RoomId.ToString();
+        TestTrue(RoomName + TEXT(" enables reinforcements"), Room->bAllowsReinforcements);
+        TestEqual(RoomName + TEXT(" has exactly two approach banks"), Room->Entrances.Num(), 2);
         for (const FGirlSaviorWaveEntrance& Entrance : Room->Entrances)
         {
-            TestEqual(FString::Printf(TEXT("%s/%s has four exact authored slots"),
-                *Room->RoomId.ToString(), *Entrance.EntranceId.ToString()), Entrance.Slots.Num(), 4);
+            const FString Bank = RoomName + TEXT("/") + Entrance.EntranceId.ToString();
+            TestEqual(Bank + TEXT(" has four authored slots"), Entrance.Slots.Num(), 4);
             TArray<FVector> SlotCenters;
             bool bAllSlotsSeparated = true;
             for (const FTransform& Slot : Entrance.Slots)
             {
-                const FVector Center = Room->GetActorTransform().TransformPosition(Slot.GetLocation());
+                const FTransform WorldSlot = Slot * Room->GetActorTransform();
+                const FVector Center = WorldSlot.GetLocation();
                 bAllSlotsSeparated &= !SlotCenters.ContainsByPredicate([&](const FVector& OtherCenter)
                 {
                     return FVector::DistSquared2D(Center, OtherCenter) < FMath::Square(MinimumSlotSeparationCm);
                 });
                 SlotCenters.Add(Center);
+                TestTrue(FString::Printf(TEXT("%s slot %d clears all three enemy capsules and has walkable support"),
+                        *Bank, SlotCenters.Num()),
+                    EnemyDefaults.Num() == 3 && Algo::AllOf(EnemyDefaults, [Encounter, &WorldSlot](const auto* Defaults)
+                    {
+                        return GirlSaviorWaveSpatial::IsSlotClear(*Encounter, *Defaults, WorldSlot);
+                    }));
             }
-            TestTrue(FString::Printf(TEXT("%s/%s has enough separation for simultaneous wave capsules"),
-                *Room->RoomId.ToString(), *Entrance.EntranceId.ToString()), bAllSlotsSeparated);
+            TestTrue(Bank + TEXT(" has enough separation for the largest admitted capsule"), bAllSlotsSeparated);
         }
     }
 
     TSet<ERole> AuthoredWaveRoles;
-    TestTrue(TEXT("The saved route passes rescue wave admission with valid rooms, entrances and classes"),
-        Route->TryGetAuthoredRescueWaveRoles(*Encounter, *Arena, AuthoredWaveRoles));
-    TestTrue(TEXT("The Table roster lists exactly the two roles discovered in the saved rescue wave profiles"),
-        Rescue.EnemyRoles.Num() == 2 && AuthoredWaveRoles.Num() == Rescue.EnemyRoles.Num()
-        && Rescue.EnemyRoles.Contains(ERole::Pursuer) && AuthoredWaveRoles.Contains(ERole::Pursuer)
-        && Rescue.EnemyRoles.Contains(ERole::Shooter) && AuthoredWaveRoles.Contains(ERole::Shooter));
+    TestTrue(TEXT("The saved route passes wave admission with valid rooms, entrances and classes"),
+        Route->TryGetAuthoredRescueWaveRoles(*Encounter, *Resolved.RescueRoom, AuthoredWaveRoles));
+    TestTrue(TEXT("The Table and saved wave profiles agree on exactly Pursuer, Shooter and Charger"),
+        Rescue.EnemyRoles.Num() == 3 && AuthoredWaveRoles.Num() == 3
+        && Rescue.EnemyRoles.Contains(Pursuer) && AuthoredWaveRoles.Contains(Pursuer)
+        && Rescue.EnemyRoles.Contains(Shooter) && AuthoredWaveRoles.Contains(Shooter)
+        && Rescue.EnemyRoles.Contains(Charger) && AuthoredWaveRoles.Contains(Charger));
 
-    const auto* Retreat = Arena->Neighbors.FindByPredicate([Approach](const auto& Link) { return Link.Room == Approach; });
-    const auto* Return = Approach->Neighbors.FindByPredicate([Arena](const auto& Link) { return Link.Room == Arena; });
-    TestTrue(TEXT("The saved retreat connection is reciprocal and initially open"),
-        Retreat && Return && Retreat->Door == Return->Door && (!Retreat->Door || Retreat->Door->bStartsOpen));
-    const auto* Forward = Arena->Neighbors.FindByPredicate([ExitRoom](const auto& Link) { return Link.Room == ExitRoom; });
-    const auto* Back = ExitRoom->Neighbors.FindByPredicate([Arena](const auto& Link) { return Link.Room == Arena; });
-    TestTrue(TEXT("The saved forward evacuation door is reciprocal and initially shut"),
-        Rescue.Rooms[1].Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine
-        && Forward && Back && Forward->Door && Forward->Door == Back->Door && !Forward->Door->bStartsOpen
-        && (Forward->Door->GetFName() == FName(TEXT("SupplyVault_ArmoryGate"))
-            || Forward->Door->GetActorLabel() == TEXT("SupplyVault_ArmoryGate")));
-    TestTrue(TEXT("The saved interaction points belong to their route rooms"),
-        Approach->ContainsPoint(Route->EarlyExtraction->GetActorLocation())
-        && Arena->ContainsPoint(Route->RescuePortal->GetActorLocation())
-        && ExitRoom->ContainsPoint(Route->FinalExtraction->GetActorLocation()));
-    TestEqual(TEXT("Two saved cache sources"), Route->LootCaches.Num(), 2);
-    int32 MatchingCaches = 0;
-    for (const AGirlSaviorLootCache* Cache : Route->LootCaches)
+    TestEqual(TEXT("The rescue route binds exactly three saved cache sources"), Route->LootCaches.Num(), 3);
+    const auto FindCache = [Route](FName Id)
     {
-        if (!Cache || !Cache->CacheDefinition || Cache->CacheId != Cache->SourceId)
-        {
-            continue;
-        }
-        if (Cache->CacheId == FName(TEXT("Rescue.Liora.ConstructionCache")))
-        {
-            MatchingCaches += !Cache->bRequiresObjective && Cache->RequiredRoomId == Approach->RoomId
-                && Approach->ContainsPoint(Cache->GetActorLocation()) && Cache->CacheDefinition->RandomMaterialPool.IsEmpty()
-                && Cache->CacheDefinition->FixedAwards == TArray<FGirlSaviorMaterialAward>({{TEXT("BuildingMaterials"), 4}});
-        }
-        if (Cache->CacheId == FName(TEXT("Rescue.Liora.FinalCache")))
-        {
-            MatchingCaches += Cache->bRequiresObjective && Cache->RequiredRoomId == ExitRoom->RoomId
-                && ExitRoom->ContainsPoint(Cache->GetActorLocation()) && Cache->CacheDefinition->RandomMaterialPool.Num() == 9;
-        }
+        const auto* FoundCache = Route->LootCaches.FindByPredicate([Id](const auto& Cache) { return Cache && Cache->CacheId == Id; });
+        return FoundCache ? FoundCache->Get() : nullptr;
+    };
+    const auto* ConstructionCache = FindCache(TEXT("Rescue.Liora.ConstructionCache"));
+    TestTrue(TEXT("The hub construction cache is immediately available and awards four building materials"),
+        ConstructionCache && ConstructionCache->SourceId == ConstructionCache->CacheId
+        && !ConstructionCache->bRequiresObjective && ConstructionCache->RequiredRoomId == EarlyExitId
+        && Resolved.EarlyExitRoom->ContainsPoint(ConstructionCache->GetActorLocation()) && ConstructionCache->CacheDefinition
+        && ConstructionCache->CacheDefinition->RandomMaterialPool.IsEmpty()
+        && ConstructionCache->CacheDefinition->FixedAwards == TArray<FGirlSaviorMaterialAward>({{TEXT("BuildingMaterials"), 4}}));
+    const auto* RiskCache = FindCache(TEXT("Rescue.Liora.RiskCache"));
+    const auto* RiskRoom = FindRoom(RiskBranchId);
+    TestTrue(TEXT("The risky branch cache is ungated and uses the dedicated fixed award of two building materials"),
+        RiskCache && RiskCache->SourceId == RiskCache->CacheId
+        && !RiskCache->bRequiresObjective && RiskCache->RequiredRoomId == RiskBranchId
+        && RiskCache->GetClass()->GetPathName() ==
+            TEXT("/Game/Blueprints/Expeditions/Loot/BP_ExpeditionLootCache.BP_ExpeditionLootCache_C")
+        && RiskRoom && RiskRoom->ContainsPoint(RiskCache->GetActorLocation()) && RiskCache->CacheDefinition
+        && RiskCache->CacheDefinition->GetPathName() ==
+            TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_LootCache_RescueRiskBranch.DA_LootCache_RescueRiskBranch")
+        && RiskCache->CacheDefinition->RandomMaterialPool.IsEmpty()
+        && RiskCache->CacheDefinition->FixedAwards == TArray<FGirlSaviorMaterialAward>({{TEXT("BuildingMaterials"), 2}}));
+    const auto* FinalCache = FindCache(TEXT("Rescue.Liora.FinalCache"));
+    TestTrue(TEXT("The final cache keeps its nine-material pool and requires verified evacuation"),
+        FinalCache && FinalCache->SourceId == FinalCache->CacheId
+        && FinalCache->bRequiresObjective && FinalCache->RequiredRoomId == FinalRoomId
+        && Resolved.FinalRoom->ContainsPoint(FinalCache->GetActorLocation()) && FinalCache->CacheDefinition
+        && FinalCache->CacheDefinition->RandomMaterialPool.Num() == 9);
+
+    if (!Route->BindRoute(*Encounter, Rescue, nullptr, false, Error))
+    {
+        AddError(FString::Printf(TEXT("Saved Rescue Liora world failed native route binding: %s"), *Error.ToString()));
+        return false;
     }
-    TestEqual(TEXT("Saved caches use the authored rewards and only the final cache is gated"), MatchingCaches, 2);
+    TestTrue(TEXT("The bound route starts awaiting Liora's activation with its final gate shut"),
+        Route->GetBoundEncounter() == Encounter && Route->GetEntryRoom() == Resolved.EntryRoom
+        && Route->GetRescueRoom() == Resolved.RescueRoom && Route->HasValidRescueActors()
+        && Route->GetRescuePhase() == EGirlSaviorRescuePhase::AwaitingActivation && !Resolved.FinalGate->IsOpen());
     return true;
 }
 
