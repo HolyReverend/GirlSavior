@@ -45,6 +45,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
+#include "Navigation/PathFollowingComponent.h"
+#include "NavigationData.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "UnrealClient.h"
@@ -148,9 +150,26 @@ private:
         return Observed > 0;
     }
 
+    static bool SendCampTableKey(AGirlSaviorCampPlayerController& Controller, EInputEvent Event)
+    {
+        const auto* Player = Controller.GetLocalPlayer();
+        auto* Viewport = Player && Player->ViewportClient ? Player->ViewportClient->Viewport : nullptr;
+        if (!Viewport)
+        {
+            return false;
+        }
+        Controller.InputKey(FInputKeyEventArgs(Viewport, INPUTDEVICEID_NONE, EKeys::E, Event, FPlatformTime::Cycles64()));
+        return true;
+    }
+
     void VisitCamp(UWorld& World, AGirlSaviorCampPlayerController& Controller)
     {
         Controller.SetAllowBackgroundViewportInputForTest(true);
+        if (bCampTableKeyHeld)
+        {
+            SendCampTableKey(Controller, IE_Released);
+            bCampTableKeyHeld = false;
+        }
         auto* Profile = World.GetGameInstance()->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
 #if WITH_DEV_AUTOMATION_TESTS
         if ((Mode == ERescueProbeMode::RetryExit || Mode == ERescueProbeMode::DefeatPending)
@@ -188,6 +207,15 @@ private:
             {
                 if (!bCapturedResults)
                 {
+                    if (bVerifyRoomConnections)
+                    {
+                        if (!State || State->ExpeditionReceipts.Num() != 1)
+                        {
+                            Finish(false, TEXT("Camp must publish one terminal result for the rescue"));
+                            return;
+                        }
+                        UE_LOG(LogRescueProbe, Display, TEXT("12D LIORA Camp result once completed=%d"), ExpectsRescue());
+                    }
                     Capture(TEXT("RescueResults.png"));
                     bCapturedResults = true;
                     return;
@@ -211,6 +239,27 @@ private:
                 return;
             }
             UWidgetBlueprintLibrary::SetFocusToGameViewport();
+            if (bVerifyRoomConnections)
+            {
+                if (CampTableStagingWorld.Get() != &World)
+                {
+                    if (auto* CampHero = Cast<AGirlSaviorCharacter>(Controller.GetPawn()))
+                    {
+                        const FVector Anchor = Table->GetInteractionLocation();
+                        FVector Approach = Anchor + (CampHero->GetActorLocation() - Anchor).GetSafeNormal2D() * 105.0;
+                        Approach.Z = CampHero->GetActorLocation().Z;
+                        CampHero->GetCharacterMovement()->StopMovementImmediately();
+                        MoveWithCamera(*CampHero, Approach);
+                        CampTableStagingWorld = &World;
+                    }
+                    return;
+                }
+                if (Controller.CanUseGameplayInput() && Controller.GetDisplayedTarget() == *Table)
+                {
+                    bCampTableKeyHeld = SendCampTableKey(Controller, IE_Pressed);
+                }
+                return;
+            }
             Table->Interact(Controller);
         }
         if (Controller.GetCurrentPage() != EGirlSaviorCampPage::Missions)
@@ -228,6 +277,10 @@ private:
             }
             if (!bCapturedMission)
             {
+                if (bVerifyRoomConnections)
+                {
+                    UE_LOG(LogRescueProbe, Display, TEXT("12D LIORA opened the Camp Table with mapped E and selected Rescue.Liora"));
+                }
                 Capture(TEXT("RescueTable.png"));
                 bCapturedMission = true;
                 return;
@@ -902,6 +955,26 @@ private:
         }) : nullptr;
     }
 
+    static bool VerifyBoundGateSegment(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorCombatDoor& Gate,
+        const AGirlSaviorCharacter& Hero)
+    {
+        const UBoxComponent& Bounds = *Gate.Bounds;
+        const FVector Extent = Bounds.GetScaledBoxExtent();
+        const bool bThinnerAlongX = Extent.X < Extent.Y;
+        const FVector Normal = bThinnerAlongX ? Bounds.GetComponentQuat().GetAxisX() : Bounds.GetComponentQuat().GetAxisY();
+        const float CapsuleRadius = Hero.GetCapsuleComponent()->GetScaledCapsuleRadius();
+        const FVector Offset = Normal * ((bThinnerAlongX ? Extent.X : Extent.Y) + CapsuleRadius + 65.0);
+        const FVector Center = Bounds.GetComponentLocation();
+        const FVector Start = Center - Offset;
+        const FVector End = Center + Offset;
+        const bool bUnprotected = !Encounter.CrossesSafeArea(Start, End, CapsuleRadius);
+        const bool bAdmitted = Encounter.CanTraverseCombatSegment(Start, End, CapsuleRadius);
+        const bool bPassed = bUnprotected && bAdmitted == Gate.IsOpen();
+        UE_LOG(LogRescueProbe, Display, TEXT("12D LIORA bound gate segment %s open=%d admitted=%d clear_of_wards=%d"),
+            bPassed ? TEXT("PASS") : TEXT("FAIL"), Gate.IsOpen(), bAdmitted, bUnprotected);
+        return bPassed;
+    }
+
     bool WalkThroughForwardGate(const AGirlSaviorCombatEncounter& Encounter,
         const AGirlSaviorExpeditionRoute& Route, AGirlSaviorCharacter& Hero)
     {
@@ -913,6 +986,15 @@ private:
         }
 
         const auto& DoorBounds = *ForwardLink->Door->Bounds;
+        if (bVerifyRoomConnections && !bOpenGateGuardVerified)
+        {
+            bOpenGateGuardVerified = VerifyBoundGateSegment(Encounter, *ForwardLink->Door, Hero);
+            if (!bOpenGateGuardVerified)
+            {
+                Finish(false, TEXT("bound open rescue gate rejected its ward-free crossing segment"));
+                return false;
+            }
+        }
         const FVector DoorCenter = DoorBounds.GetComponentLocation();
         const FVector ExitPosition = Route.FinalExtraction->GetActorLocation();
         const FVector DoorExtent = DoorBounds.GetScaledBoxExtent();
@@ -1023,6 +1105,120 @@ private:
         bVerifiedPause = true;
         UE_LOG(LogRescueProbe, Display, TEXT("Rescue walking return reached the charge zone at %.2fs charge=%.3f"),
             Now, Route.GetRescueChargeFraction());
+    }
+
+    bool ObserveLiveReinforcementApproach(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorCharacter& Hero)
+    {
+        const double CommitTime = Encounter.GetLastCommittedGroupTime();
+        if (CommitTime <= RescueActivationTime)
+        {
+            return false;
+        }
+        const auto LivingEnemies = Encounter.GetLivingEnemies();
+        if (CommitTime > LatestReinforcementGroupTime)
+        {
+            LatestReinforcementGroup.Reset();
+            for (const auto* Enemy : LivingEnemies)
+            {
+                const TWeakObjectPtr<const AGirlSaviorEnemyCharacter> EnemyRef(Enemy);
+                if (!ObservedRescueEnemies.Contains(EnemyRef))
+                {
+                    LatestReinforcementGroup.Add(EnemyRef);
+                    ObservedRescueEnemies.Add(EnemyRef);
+                }
+            }
+            LatestReinforcementGroupTime = CommitTime;
+        }
+        for (const auto* Enemy : LivingEnemies)
+        {
+            if (!LatestReinforcementGroup.Contains(TWeakObjectPtr<const AGirlSaviorEnemyCharacter>(Enemy))
+                || !Enemy->GetDamageReceiver()->IsAlive())
+            {
+                continue;
+            }
+            const auto* Controller = Enemy->GetController();
+            const auto* Following = Controller ? Controller->FindComponentByClass<UPathFollowingComponent>() : nullptr;
+            const auto Path = Following ? Following->GetPath() : nullptr;
+            if (!Path.IsValid() || !Path->IsValid() || Path->IsPartial() || Following->GetStatus() != EPathFollowingStatus::Moving)
+            {
+                continue;
+            }
+            const auto* Capsule = Enemy->GetCapsuleComponent();
+            const FVector Offset(0, 0, Capsule->GetScaledCapsuleHalfHeight());
+            const auto& Points = Path->GetPathPoints();
+            const int32 NextIndex = static_cast<int32>(Following->GetNextPathIndex());
+            if (!Points.IsValidIndex(NextIndex)
+                || FVector::DistSquared2D(Points.Last().Location, Hero.GetActorLocation()) > FMath::Square(200.0))
+            {
+                continue;
+            }
+            FVector Previous = Enemy->GetActorLocation();
+            bool bRouteClear = true;
+            for (int32 Index = NextIndex; Index < Points.Num(); ++Index)
+            {
+                const FVector Next = Points[Index].Location + Offset;
+                if (!Encounter.CanTraverseCombatSegment(Previous, Next, Capsule->GetScaledCapsuleRadius()))
+                {
+                    bRouteClear = false;
+                    break;
+                }
+                Previous = Next;
+            }
+            if (bRouteClear)
+            {
+                UE_LOG(LogRescueProbe, Display,
+                    TEXT("12D LIORA live reinforcement=%s commit=%.3fs gate=closed points=%d pathEnd=%s"),
+                    *Enemy->GetName(), LatestReinforcementGroupTime, Points.Num(), *Previous.ToCompactString());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void WalkEarlyExtractionWithClosedGate(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        AGirlSaviorCharacter& Hero)
+    {
+        const auto* ForwardLink = FindForwardRescueLink(Route);
+        if (!ForwardLink || !ForwardLink->Door || ForwardLink->Door->IsOpen() || Route.IsObjectiveComplete())
+        {
+            Finish(false, TEXT("early extraction requires the rescue gate to remain closed and the objective incomplete"));
+            return;
+        }
+        if (!bClosedGateGuardVerified)
+        {
+            bClosedGateGuardVerified = VerifyBoundGateSegment(Encounter, *ForwardLink->Door, Hero);
+            if (!bClosedGateGuardVerified)
+            {
+                Finish(false, TEXT("bound closed rescue gate admitted its ward-free crossing segment"));
+                return;
+            }
+        }
+        if (!bObservedClosedGateReinforcement)
+        {
+            bObservedClosedGateReinforcement = ObserveLiveReinforcementApproach(Encounter, Hero);
+            return;
+        }
+        const FVector EarlyLocation = Route.EarlyExtraction->GetActorLocation();
+        if (!Route.EarlyExtraction->IsPawnInReach(Hero) || Route.IsHeroInRescueZone(Hero)
+            || Encounter.GetPhysicalHeroRoom() != Route.GetEntryRoom())
+        {
+            WalkToward(Hero, EarlyLocation, TEXT("EarlyExtraction"));
+            return;
+        }
+        if (!InjectRescueWalkInput(Hero, FVector::ZeroVector))
+        {
+            return;
+        }
+        Hero.GetCharacterMovement()->StopMovementImmediately();
+        FText Error;
+        bExitRequested = Route.TryInteract(Hero, Error);
+        if (!bExitRequested)
+        {
+            Finish(false, TEXT("the reached early exit rejected an incomplete rescue"));
+            return;
+        }
+        Capture(TEXT("RescueRetreat.png"));
+        UE_LOG(LogRescueProbe, Display, TEXT("12D LIORA walked to early extraction gate=closed objective=incomplete"));
     }
 
     bool VerifySavedCampfire(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
@@ -1248,6 +1444,10 @@ private:
                 Finish(false, TEXT("the final exit accepted interaction before evacuation"));
                 return;
             }
+            if (bVerifyRoomConnections && Mode == ERescueProbeMode::Abort)
+            {
+                UE_LOG(LogRescueProbe, Display, TEXT("12D LIORA final extraction unavailable before evacuation"));
+            }
             bCheckedCaches = true;
         }
         if (!bPortalStarted)
@@ -1275,6 +1475,14 @@ private:
                 Finish(false, TEXT("exactly one portal activation must be accepted"));
                 return;
             }
+            if (bVerifyRoomConnections && Mode == ERescueProbeMode::Abort)
+            {
+                RescueActivationTime = Hero.GetWorld()->GetTimeSeconds();
+                for (const auto* Enemy : Encounter.GetLivingEnemies())
+                {
+                    ObservedRescueEnemies.Emplace(Enemy);
+                }
+            }
             if (!Encounter.bWavesEnabled)
             {
                 // Preserve the stationary roster used by the placed-enemy rescue probe.
@@ -1301,6 +1509,11 @@ private:
                 }
                 Capture(TEXT("RescuePortal.png"));
                 bCapturedPortal = true;
+                return;
+            }
+            if (bVerifyRoomConnections && Mode == ERescueProbeMode::Abort)
+            {
+                WalkEarlyExtractionWithClosedGate(Encounter, Route, Hero);
                 return;
             }
             if (Encounter.bWavesEnabled && Mode == ERescueProbeMode::Success)
@@ -1505,6 +1718,17 @@ private:
     double PreviousGoalDistance = 0.0;
     const bool bTraceWalking = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueWalkDiagnostics"));
     const bool bClearPinnedGateFixture = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueClearPinnedGateFixture"));
+    const bool bVerifyRoomConnections = UE_BUILD_DEVELOPMENT
+        && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueRoomConnections"));
+    TWeakObjectPtr<UWorld> CampTableStagingWorld;
+    bool bCampTableKeyHeld = false;
+    TSet<TWeakObjectPtr<const AGirlSaviorEnemyCharacter>> ObservedRescueEnemies;
+    TSet<TWeakObjectPtr<const AGirlSaviorEnemyCharacter>> LatestReinforcementGroup;
+    double RescueActivationTime = 0.0;
+    double LatestReinforcementGroupTime = -1.0;
+    bool bObservedClosedGateReinforcement = false;
+    bool bClosedGateGuardVerified = false;
+    bool bOpenGateGuardVerified = false;
     double NextWalkTrace = 0.0;
     uint64 LastInjectionFrame = 0;
     FVector2D LastInjectedIntent = FVector2D::ZeroVector;

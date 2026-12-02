@@ -84,6 +84,8 @@ struct FGirlSaviorAttackCue
 
     UPROPERTY(BlueprintReadOnly, Category = "Attack")
     float HalfWidth = 0.f;
+
+    bool DoesFloorPolygonOverlapDisc(const FVector& Center, float Radius) const;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGirlSaviorAttackCueEvent, const FGirlSaviorAttackCue&, Cue);

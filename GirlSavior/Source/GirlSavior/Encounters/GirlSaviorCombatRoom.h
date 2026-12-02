@@ -40,7 +40,7 @@ public:
     bool IsOpen() const { return bOpen; }
 
     UFUNCTION(BlueprintCallable, Category = "Combat Door")
-    void SetOpen(bool bNewOpen);
+    virtual void SetOpen(bool bNewOpen);
 
     bool Crosses(const FVector& Start, const FVector& End, float Radius = 0.f) const;
 

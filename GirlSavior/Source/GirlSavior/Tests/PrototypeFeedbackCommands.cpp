@@ -20,6 +20,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "EnhancedPlayerInput.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionFixtureGate.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
@@ -148,9 +149,29 @@ void RunFeedbackFixture(const TArray<FString>& Args, UWorld* World)
     {
         return;
     }
+    const FString& Action = Args[0];
+    if (Action == TEXT("GateKey"))
+    {
+        const TActorIterator<AGirlSaviorRoomConnectionFixtureGate> FixtureGates(World);
+        if (!FixtureGates || Args.Num() != 2 || (Args[1] != TEXT("Down") && Args[1] != TEXT("Up")))
+        {
+            return;
+        }
+
+        APlayerController* Controller = World->GetFirstPlayerController();
+        const ULocalPlayer* Player = Controller ? Controller->GetLocalPlayer() : nullptr;
+        UGameViewportClient* Client = Player ? Player->ViewportClient.Get() : nullptr;
+        if (FViewport* Viewport = Client ? Client->Viewport : nullptr)
+        {
+            const EInputEvent Event = Args[1] == TEXT("Down") ? IE_Pressed : IE_Released;
+            Controller->InputKey(FInputKeyEventArgs(Viewport, INPUTDEVICEID_NONE, EKeys::G,
+                Event, FPlatformTime::Cycles64()));
+        }
+        return;
+    }
+
     TActorIterator<AGirlSaviorCombatEncounter> Encounters(World);
     AGirlSaviorCombatEncounter* Encounter = Encounters ? *Encounters : nullptr;
-    const FString& Action = Args[0];
     auto* Hero = Encounter && (Encounter->HasFeedbackPresenter() || Action == TEXT("Slot"))
         ? Encounter->GetHero() : nullptr;
     auto* Controller = Hero ? Cast<AGirlSaviorPlayerController>(Hero->GetController()) : nullptr;
@@ -364,7 +385,7 @@ void RunFeedbackFixture(const TArray<FString>& Args, UWorld* World)
 }
 
 FAutoConsoleCommandWithWorldAndArgs FeedbackFixtureCommand(TEXT("GirlSavior.TestFeedback"),
-    TEXT("Combat PIE stimuli: Viewport W H, MeasureView, Focus [Background/Foreground], Aim X Y, Fire or Move or Interact or DashKey Down/Up, WalkWorld X Y, Slot N Down/Up, Hit N, Dash, Shot Dx Dy, VolleyWall, BarrierVolley, Retry."),
+    TEXT("Combat PIE stimuli: Viewport W H, MeasureView, Focus [Background/Foreground], Aim X Y, Fire or Move or Interact or DashKey Down/Up, WalkWorld X Y, Slot N Down/Up, Hit N, Dash, Shot Dx Dy, VolleyWall, BarrierVolley, Retry. Room connection fixture: GateKey Down/Up."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunFeedbackFixture));
 }
 

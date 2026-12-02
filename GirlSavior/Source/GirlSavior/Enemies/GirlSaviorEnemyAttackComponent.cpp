@@ -26,20 +26,21 @@ constexpr double WarningFloorOffset = 3.0;
 constexpr double SwingDisplaySeconds = 0.14;
 constexpr double ChargeLegLength = 20.0;
 constexpr ECollisionChannel CombatOccluder = GirlSaviorCombatChannels::Occluder;
+}
 
 // A center inside the fan or any touching edge counts as a capsule contact.
-bool IntersectsDisc(TConstArrayView<FVector> Polygon, const FVector& Center, const float Radius)
+bool FGirlSaviorAttackCue::DoesFloorPolygonOverlapDisc(const FVector& Center, const float Radius) const
 {
-    if (Polygon.Num() < 3)
+    if (FloorPolygon.Num() < 3)
     {
         return false;
     }
     bool bInside = false;
     const FVector2D Point(Center.X, Center.Y);
-    for (int32 Index = 0, Previous = Polygon.Num() - 1; Index < Polygon.Num(); Previous = Index++)
+    for (int32 Index = 0, Previous = FloorPolygon.Num() - 1; Index < FloorPolygon.Num(); Previous = Index++)
     {
-        const FVector2D A(Polygon[Previous].X, Polygon[Previous].Y);
-        const FVector2D B(Polygon[Index].X, Polygon[Index].Y);
+        const FVector2D A(FloorPolygon[Previous].X, FloorPolygon[Previous].Y);
+        const FVector2D B(FloorPolygon[Index].X, FloorPolygon[Index].Y);
         const FVector2D Edge = B - A;
         const double LengthSquared = Edge.SizeSquared();
         const double Alpha = LengthSquared > UE_SMALL_NUMBER
@@ -54,7 +55,6 @@ bool IntersectsDisc(TConstArrayView<FVector> Polygon, const FVector& Center, con
         }
     }
     return bInside;
-}
 }
 
 UGirlSaviorEnemyAttackComponent::UGirlSaviorEnemyAttackComponent()
@@ -522,7 +522,7 @@ bool UGirlSaviorEnemyAttackComponent::CanContact(const AGirlSaviorCharacter& Her
     const float VerticalExtent = HeroCapsule->GetScaledCapsuleHalfHeight()
         + Enemy->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     if (FMath::Abs(Center.Z - Cue.Origin.Z) > VerticalExtent
-        || !IntersectsDisc(Cue.FloorPolygon, Center, HeroCapsule->GetScaledCapsuleRadius())
+        || !Cue.DoesFloorPolygonOverlapDisc(Center, HeroCapsule->GetScaledCapsuleRadius())
         || OwningEncounter->CrossesSafeArea(Cue.Origin, Center))
     {
         return false;
@@ -890,15 +890,24 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorPursuerSectorTest, "GirlSavior.Comba
 
 bool FGirlSaviorPursuerSectorTest::RunTest(const FString& Parameters)
 {
-    const TArray<FVector> ClippedFan = {
+    FGirlSaviorAttackCue Cue;
+    Cue.FloorPolygon = {
         FVector(0, 0, 3), FVector(90, -65, 3), FVector(170, 0, 3), FVector(90, 65, 3)
     };
-    TestTrue(TEXT("A capsule center inside the fan is hit"), IntersectsDisc(ClippedFan, FVector(100, 0, 90), 34.f));
-    TestTrue(TEXT("A capsule edge meeting the fan is hit"), IntersectsDisc(ClippedFan, FVector(198, 0, 90), 34.f));
+    TestTrue(TEXT("A capsule center inside the fan is hit"), Cue.DoesFloorPolygonOverlapDisc(FVector(100, 0, 90), 34.f));
+    TestTrue(TEXT("A capsule edge meeting the fan is hit"), Cue.DoesFloorPolygonOverlapDisc(FVector(198, 0, 90), 34.f));
     TestFalse(TEXT("Walking sideways beyond the warning avoids the swing"),
-        IntersectsDisc(ClippedFan, FVector(100, 110, 90), 34.f));
+        Cue.DoesFloorPolygonOverlapDisc(FVector(100, 110, 90), 34.f));
     TestFalse(TEXT("Clipped sides never use the unclipped attack radius"),
-        IntersectsDisc(ClippedFan, FVector(120, -95, 90), 15.f));
+        Cue.DoesFloorPolygonOverlapDisc(FVector(120, -95, 90), 15.f));
+
+    Cue.FloorPolygon = {
+        FVector(0, 0, 3), FVector(160, -120, 3), FVector(100, 0, 3), FVector(160, 120, 3)
+    };
+    TestTrue(TEXT("A capsule inside a concave warning still overlaps"),
+        Cue.DoesFloorPolygonOverlapDisc(FVector(82, 48, 90), 3.f));
+    TestFalse(TEXT("A capsule in the clipped recess avoids the swing"),
+        Cue.DoesFloorPolygonOverlapDisc(FVector(125, 0, 90), 3.f));
     return true;
 }
 #endif

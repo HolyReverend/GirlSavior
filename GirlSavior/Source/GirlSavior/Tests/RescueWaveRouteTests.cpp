@@ -274,6 +274,23 @@ bool FGirlSaviorRescueWaveRouteTest::RunTest(const FString& Parameters)
             return false;
         }
 
+        if (!bLethalAtThreshold)
+        {
+            Encounter->SafeArea->ConfigureForCombat();
+            // Exercise the guard without navigation. The Development launch checks normal gate registration.
+            Encounter->RouteDoors.Add(TWeakObjectPtr<const AGirlSaviorCombatDoor>(Arena->Neighbors.Last().Door.Get()));
+            const FVector ArenaSide(780, 0, 0);
+            const FVector FinalSide(1020, 0, 0);
+            constexpr float CapsuleRadiusCm = 34.0f;
+            TestFalse(TEXT("The test segment is clear of protection"), Encounter->CrossesSafeArea(ArenaSide, FinalSide, CapsuleRadiusCm));
+            TestFalse(TEXT("The bound closed rescue gate immediately rejects a crossing segment"),
+                Encounter->CanTraverseCombatSegment(ArenaSide, FinalSide, CapsuleRadiusCm));
+            Gate->SetOpen(true);
+            TestTrue(TEXT("The same segment immediately passes once the bound rescue gate opens"),
+                Encounter->CanTraverseCombatSegment(ArenaSide, FinalSide, CapsuleRadiusCm));
+            Gate->SetOpen(false);
+        }
+
         auto* Hero = World->SpawnActor<AGirlSaviorCharacter>(Arena->GetActorLocation(), FRotator::ZeroRotator);
         auto* Controller = World->SpawnActor<APlayerController>();
         Controller->SetAsLocalPlayerController();

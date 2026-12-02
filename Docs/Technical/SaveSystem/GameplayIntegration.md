@@ -44,6 +44,8 @@ A kill, pickup or menu exit never creates a checkpoint by itself. Quitting from 
 
 Do not save values obtained from a world clock as absolute deadlines. Store remaining simulation time and recreate local deadlines from the new world clock on release. Persistent IDs are required for owner callbacks such as enemy, projectile/threat, room and reward links. Restore the minimum logical data needed to recreate their effects, navigation, timers and UI.
 
+For a route built with the room connection standard, capture the stable room instance ID, entry opening ID and connection ID for the last accepted entry. Capture the state of each shared gate by connection ID. Restore the hero at the exact saved entry marker and apply the gate state before releasing the pawn or AI. Verify a resume from each side of the same gate, including a closed-gate resume. [Room connection acceptance](../ExpeditionRoomConnections/Acceptance.md)
+
 ## Expedition restore in step 17
 
 1. Resolve the checkpoint's mission, route definition and required IDs against the current catalog before opening the map. Build a transient trusted launch with the original run ID and checkpoint data. Arm the existing session claim with the expected map and restore intent, then travel through the regular handoff. For a post-evacuation rescue, validate the completed checkpoint against the exact saved objective receipt for that run. The already-owned check continues to block fresh launches from the Table. Leave the durable checkpoint intact on map, catalog or travel failure. [Rescue restart boundary](../HeroineRescue/PersistenceAndLoot.md#terminal-resolution-and-retry)
