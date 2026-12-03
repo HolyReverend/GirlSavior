@@ -5,8 +5,13 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Kismet/GameplayStatics.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
@@ -157,6 +162,15 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         OutError = LOCTEXT("InvalidMissionSnapshot", "Данные выбранной вылазки недоступны.");
         return false;
     }
+    if (AssemblyRecord.IsValid() && (!IsValid(AssemblyCatalog) || MissionSpec.Mode != EGirlSaviorExpeditionMode::HeroineRescue
+        || AssemblyRecord->RunId != RunId || AssemblyRecord->Destination != ExpeditionMap.ToSoftObjectPath()
+        || AssemblyRecord->Layout.Request.MissionId != MissionId
+        || AssemblyRecord->Layout.Request.ObjectiveId != MissionSpec.RescuedHeroineId
+        || (!AssemblyRecord->bAuthoredFallback && ExpeditionMap != AssemblyCatalog->DestinationMap)))
+    {
+        OutError = LOCTEXT("InvalidAssemblySnapshot", "Данные сборки выбранной вылазки недоступны.");
+        return false;
+    }
     return (MissionSpec.RouteTopology == EGirlSaviorExpeditionRouteTopology::Linear
             || GirlSavior::ExpeditionValidation::ValidateRoomRules(MissionSpec.Mode, MissionSpec.RouteTopology,
                 MissionSpec.Rooms, OutError))
@@ -165,7 +179,18 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         && (!MissionSpec.CombatLootProfile || MissionSpec.CombatLootProfile->ValidateProfile(OutError));
 }
 
+bool FGirlSaviorExpeditionLaunch::IsGeneratedLayout() const
+{
+    return AssemblyRecord.IsValid() && !AssemblyRecord->bAuthoredFallback;
+}
+
 #if WITH_EDITOR
+void UGirlSaviorExpeditionSessionSubsystem::SetGeneratedLaunchForTest(int32 Seed, EGirlSaviorGeneratedLaunchFault Fault)
+{
+    GeneratedSeedForTest = Seed;
+    GeneratedFaultForTest = Fault;
+}
+
 void UGirlSaviorExpeditionSessionSubsystem::SetWeaponProfileForTest(UGirlSaviorWeaponProfileSubsystem* Profile)
 {
     check(!Profile || Profile->GetOuter() == GetGameInstance());
@@ -353,7 +378,71 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
     Launch.CampMap = CampMap;
     Launch.ExpeditionMap = SelectedExpedition.DestinationMap;
     Launch.MissionSpec = MoveTemp(SelectedExpedition);
-    if (Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt && !Launch.ValidateMission(OutError))
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    if (Launch.MissionId == TEXT("Rescue.Liora") && Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue)
+    {
+        bool bGenerate = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"));
+        TOptional<int32> TestSeed;
+        auto Fault = EGirlSaviorGeneratedLaunchFault::None;
+#if WITH_EDITOR
+        if (GeneratedSeedForTest.IsSet())
+        {
+            bGenerate = true;
+            TestSeed = GeneratedSeedForTest;
+            GeneratedSeedForTest.Reset();
+            Fault = GeneratedFaultForTest;
+            GeneratedFaultForTest = EGirlSaviorGeneratedLaunchFault::None;
+        }
+#endif
+        if (bGenerate)
+        {
+            FString SeedText;
+            FString ReplayText;
+            FString FaultText;
+            const bool bHasSeed = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionSeed="), SeedText);
+            const bool bHasReplay = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionReplay="), ReplayText);
+            const bool bHasFault = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionFault="), FaultText);
+            if ((bHasSeed || bHasReplay || bHasFault || TestSeed.IsSet()) && !Campaign->UsesIsolatedCampaignStorage())
+            {
+                ClearRun();
+                OutError = LOCTEXT("GenerationRequiresTestProfile", "Для заданной раскладки используйте отдельное тестовое сохранение.");
+                return false;
+            }
+            int32 Seed = TestSeed.IsSet() ? TestSeed.GetValue() : static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
+            FGuid ReplayRunId;
+            if (bHasFault)
+            {
+                if (FaultText == TEXT("Fallback")) { Fault = EGirlSaviorGeneratedLaunchFault::UseFallback; }
+                if (FaultText == TEXT("Reject")) { Fault = EGirlSaviorGeneratedLaunchFault::RejectPreflight; }
+                if (FaultText == TEXT("Readiness")) { Fault = EGirlSaviorGeneratedLaunchFault::FailReadiness; }
+                if (FaultText == TEXT("Timeout")) { Fault = EGirlSaviorGeneratedLaunchFault::TimeoutReadiness; }
+                if (FaultText == TEXT("Geometry")) { Fault = EGirlSaviorGeneratedLaunchFault::ImpossibleGeometry; }
+                if (FaultText == TEXT("GeometryNoFallback")) { Fault = EGirlSaviorGeneratedLaunchFault::ImpossibleGeometryWithoutFallback; }
+                if (FaultText == TEXT("MissingPackage")) { Fault = EGirlSaviorGeneratedLaunchFault::MissingShellPackage; }
+                if (FaultText == TEXT("MissingGate")) { Fault = EGirlSaviorGeneratedLaunchFault::MissingGateRegistration; }
+            }
+            if ((bHasSeed && !LexTryParseString(Seed, *SeedText))
+                || (bHasReplay && (!FGuid::ParseExact(ReplayText, EGuidFormats::Digits, ReplayRunId) || !ReplayRunId.IsValid()))
+                || (bHasFault && Fault == EGirlSaviorGeneratedLaunchFault::None) || (bHasReplay && bHasFault))
+            {
+                ClearRun();
+                OutError = LOCTEXT("InvalidAssemblyFixture", "Проверьте параметры тестового маршрута.");
+                return false;
+            }
+            if (!GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*Profile, CampaignId, Seed, ReplayRunId, Fault, Launch, OutError)
+                || !CanOpenMap(Launch.ExpeditionMap))
+            {
+                ClearRun();
+                if (OutError.IsEmpty())
+                {
+                    OutError = LOCTEXT("GeneratedMapUnavailable", "Карта собранного маршрута недоступна.");
+                }
+                return false;
+            }
+        }
+    }
+#endif
+    if ((Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt || Launch.AssemblyRecord.IsValid()) && !Launch.ValidateMission(OutError))
     {
         ClearRun();
         return false;
@@ -433,6 +522,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
 {
     if (Phase != EPhase::LaunchPending || ExpeditionWorld.Get() != &World || !OwnsWorld(World)
         || bTravelFailed || !RunId.IsValid() || Launch.RunId != RunId
+        || (Launch.IsGeneratedLayout() && (!bGeneratedLayoutReady || !IsGeneratedLayoutPending(World, RunId)))
         || !Launch.ValidateMission(OutError) || !ValidateLaunchCampaignHuntAccess(OutError) || !Launch.ValidateAbilities(OutError)
         || !Launch.ValidateWeapons(OutError))
     {
@@ -450,7 +540,49 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
     OriginWorld.Reset();
     UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Launch committed RunId=%s Map=%s"),
         *RunId.ToString(), *GirlSavior::ExpeditionTravel::MapPackage(World));
+    if (Launch.AssemblyRecord.IsValid())
+    {
+        GirlSavior::ExpeditionAssembly::ExportDevelopmentLayoutRecord(*Launch.AssemblyRecord);
+    }
     return true;
+}
+
+bool UGirlSaviorExpeditionSessionSubsystem::IsGeneratedLayoutPending(const UWorld& World, FGuid RunId) const
+{
+    return Phase == EPhase::LaunchPending && !bTravelFailed && ExpeditionWorld.Get() == &World
+        && OwnsWorld(World) && Launch.IsGeneratedLayout() && RunId.IsValid() && Launch.RunId == RunId
+        && (AcknowledgementDeadlineSeconds == 0.0 || FPlatformTime::Seconds() < AcknowledgementDeadlineSeconds);
+}
+
+bool UGirlSaviorExpeditionSessionSubsystem::AcknowledgeGeneratedLayout(const UWorld& World, FGuid RunId,
+    const AGirlSaviorExpeditionRoute* Route, FText* OutError)
+{
+    if (!IsGeneratedLayoutPending(World, RunId) || bGeneratedLayoutReady || !Route || Route->GetWorld() != &World
+        || !Route->GeneratedRescueLayout)
+    {
+        return false;
+    }
+    auto RecordedLayout = MakeShared<FGirlSaviorExpeditionLayoutRecord>(*Launch.AssemblyRecord);
+    FString Reason;
+    if (!GirlSavior::ExpeditionAssembly::TryCaptureGeneratedLayoutSources(*Route, *Route->GeneratedRescueLayout, *RecordedLayout, Reason)
+        || !IsGeneratedLayoutPending(World, RunId))
+    {
+        UE_LOG(LogGirlSaviorExpeditionSession, Warning, TEXT("Generated source acknowledgement failed run=%s: %s"),
+            *RunId.ToString(), *Reason);
+        if (OutError)
+        {
+            *OutError = LOCTEXT("AssemblySourceUnavailable", "Игровые объекты собранной вылазки недоступны.");
+        }
+        return false;
+    }
+    Launch.AssemblyRecord = MoveTemp(RecordedLayout);
+    bGeneratedLayoutReady = true;
+    return true;
+}
+
+bool UGirlSaviorExpeditionSessionSubsystem::ShouldHoldGeneratedInput(const UWorld& World) const
+{
+    return GirlSavior::ExpeditionAssembly::IsGeneratedExpeditionShell(World) && !IsExpeditionActive(World, Launch.RunId);
 }
 
 bool UGirlSaviorExpeditionSessionSubsystem::ValidateLaunchCampaignHuntAccess(FText& OutError) const
@@ -723,6 +855,7 @@ void UGirlSaviorExpeditionSessionSubsystem::ClearRun()
     ExpeditionWorld.Reset();
     bTravelFailed = false;
     bTerminalWriteBlocksReturn = false;
+    bGeneratedLayoutReady = false;
 }
 
 void UGirlSaviorExpeditionSessionSubsystem::RestorePhaseAfterFailedReturn()
@@ -802,6 +935,7 @@ void UGirlSaviorExpeditionSessionSubsystem::CancelLoadedWorldAcknowledgement()
         AcknowledgementTicker.Reset();
     }
     AwaitingAcknowledgementWorld.Reset();
+    AcknowledgementDeadlineSeconds = 0.0;
 }
 
 void UGirlSaviorExpeditionSessionSubsystem::AwaitLoadedWorldAcknowledgement(UWorld& World)
@@ -812,6 +946,7 @@ void UGirlSaviorExpeditionSessionSubsystem::AwaitLoadedWorldAcknowledgement(UWor
     }
     CancelLoadedWorldAcknowledgement();
     AwaitingAcknowledgementWorld = &World;
+    AcknowledgementDeadlineSeconds = FPlatformTime::Seconds() + GirlSavior::ExpeditionTravel::LoadedWorldAcknowledgementSeconds;
     // The core ticker continues while gameplay time is paused.
     AcknowledgementTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
         [this, ExpectedWorld = AwaitingAcknowledgementWorld, RunId = Launch.RunId, ExpectedPhase = Phase](float)

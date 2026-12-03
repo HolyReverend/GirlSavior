@@ -1,0 +1,764 @@
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+
+#include "Algo/AllOf.h"
+#include "Encounters/GirlSaviorWaveSettings.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
+
+namespace GirlSavior::ExpeditionAssembly
+{
+namespace
+{
+using namespace GirlSavior::ExpeditionSelection;
+using namespace GirlSavior::RoomConnection;
+using EFailure = EGirlSaviorExpeditionAssemblyFailure;
+using EInsert = EGirlSaviorRoomInsert;
+
+constexpr int32 MaxAttempts = 8;
+constexpr int32 MaxPlacementsPerAttempt = 256;
+
+struct FSlotEnd
+{
+    FName ConnectionId;
+    FName NeighborId;
+    FIntPoint Normal;
+    EInsert Kind;
+};
+
+struct FOpenEnd
+{
+    FName OpeningId;
+    FGirlSaviorRoomOpeningGeometry Geometry;
+};
+
+struct FCandidate
+{
+    FGirlSaviorResolvedExpeditionRoom Room;
+    FGirlSaviorExpeditionRoomVariant Content;
+    FIntPoint WorldFootprint;
+    TMap<FName, FOpenEnd> Ends;
+    TArray<FName> WallOpenings;
+    TArray<FName> PursuingThreatIds;
+};
+
+struct FSlotCandidates
+{
+    const FGirlSaviorExpeditionAssemblySlot* Slot;
+    TArray<FSlotEnd> Ends;
+    FGirlSaviorExpeditionRoomSlot Eligibility;
+    TArray<FCandidate> Candidates;
+};
+
+bool MatchesOpeningSet(TConstArrayView<FGirlSaviorRoomOpeningSet> Sets, TConstArrayView<FName> Active)
+{
+    return Sets.ContainsByPredicate([Active](const auto& Set)
+    {
+        return Set.OpeningIds.Num() == Active.Num()
+            && TSet<FName>(Set.OpeningIds).Num() == Active.Num()
+            && Algo::AllOf(Active, [&Set](FName Id) { return Set.OpeningIds.Contains(Id); });
+    });
+}
+
+bool TryReadSlotEnds(const FGirlSaviorExpeditionAssemblyShape& Shape, const FGirlSaviorExpeditionAssemblySlot& Slot,
+    bool bHasPocket, TArray<FSlotEnd>& OutEnds)
+{
+    TSet<FIntPoint> Directions;
+    for (const auto& Link : Shape.Links)
+    {
+        if (!bHasPocket && (Link.FirstSlotId == Shape.PocketSlotId || Link.SecondSlotId == Shape.PocketSlotId))
+        {
+            continue;
+        }
+        if (Slot.SlotId != Link.FirstSlotId && Slot.SlotId != Link.SecondSlotId)
+        {
+            continue;
+        }
+        const FName NeighborId = Slot.SlotId == Link.FirstSlotId ? Link.SecondSlotId : Link.FirstSlotId;
+        const auto* Neighbor = Shape.Slots.FindByPredicate([NeighborId](const auto& Other) { return Other.SlotId == NeighborId; });
+        if (!Neighbor)
+        {
+            return false;
+        }
+        const FIntPoint Normal(FMath::Sign(int64(Neighbor->GridCenter.X) - Slot.GridCenter.X),
+            FMath::Sign(int64(Neighbor->GridCenter.Y) - Slot.GridCenter.Y));
+        if (FMath::Abs(Normal.X) + FMath::Abs(Normal.Y) != 1 || Directions.Contains(Normal))
+        {
+            return false;
+        }
+        Directions.Add(Normal);
+        OutEnds.Add({ Link.ConnectionId, NeighborId, Normal, Link.InsertKind });
+    }
+    return !OutEnds.IsEmpty();
+}
+
+TSet<FName> ReadThreatsBeforeSlot(const FGirlSaviorExpeditionAssemblyShape& Shape, FName SlotId,
+    const FGirlSaviorExpeditionEligibilityFacts& Initial, const TArray<FSlotEnd>& Ends)
+{
+    if (SlotId == Shape.PocketSlotId && Ends.Num() == 1)
+    {
+        SlotId = Ends[0].NeighborId;
+    }
+    TArray<TSet<FName>> LessonsByPath;
+    for (const auto* Path : { &Shape.PrimaryPath, &Shape.AlternatePath })
+    {
+        const int32 SlotIndex = Path->IndexOfByKey(SlotId);
+        if (SlotIndex == INDEX_NONE)
+        {
+            continue;
+        }
+        auto& PathLessons = LessonsByPath.AddDefaulted_GetRef();
+        for (int32 Index = 0; Index < SlotIndex; ++Index)
+        {
+            const auto* Slot = Shape.Slots.FindByPredicate([&](const auto& Candidate) { return Candidate.SlotId == (*Path)[Index]; });
+            if (Slot && !Slot->TeachingThreatId.IsNone())
+            {
+                PathLessons.Add(Slot->TeachingThreatId);
+            }
+        }
+    }
+    return ResolveGuaranteedExpeditionThreats(Initial.KnownThreatIds, LessonsByPath);
+}
+
+FGirlSaviorExpeditionRoomVariant ProjectVariant(FName TemplateId, const FGirlSaviorExpeditionAssemblyVariant& Variant)
+{
+    FGirlSaviorExpeditionRoomVariant Content;
+    Content.TemplateId = TemplateId;
+    Content.VariantId = Variant.VariantId;
+    Content.FamilyId = Variant.FamilyId;
+    Content.Type = Variant.Type;
+    Content.Tier = Variant.Tier;
+    Content.AllowedSlotRoles = TSet<FName>(Variant.AllowedSlotRoles);
+    Content.RequiredKnownThreatIds = TSet<FName>(Variant.RequiredKnownThreatIds);
+    Content.RequiredUnlockIds = TSet<FName>(Variant.RequiredUnlockIds);
+    if (Variant.bLimitsIncomingPursuit)
+    {
+        Content.AllowedPursuitThreatIds = TSet<FName>(Variant.AllowedIncomingPursuitIds);
+    }
+    Content.UsableApproachCount = Variant.UsableApproaches;
+    Content.MinimumUsableApproaches = Variant.MinimumUsableApproaches;
+    Content.bHeavy = Variant.bHeavy;
+    Content.bMissionTarget = Variant.bMissionTarget;
+    Content.bBoss = Variant.bBoss;
+    Content.bContainsExtraElite = Variant.bContainsExtraElite;
+    Content.PuzzleRole = Variant.PuzzleRole;
+    Content.bContainsTrap = Variant.bContainsTrap;
+    Content.bHasSafeTrapBypass = Variant.bHasSafeTrapBypass;
+    Content.ActiveTrapAreaCount = Variant.ActiveTrapAreaCount;
+    return Content;
+}
+
+bool UsesOnlyPursuerAnd(const UGirlSaviorWaveProfile& Profile, EGirlSaviorEnemyRole Other)
+{
+    return Algo::AllOf(Profile.Recipes, [Other](const auto& Recipe)
+    {
+        return Algo::AllOf(Recipe.Roles, [Other](EGirlSaviorEnemyRole Enemy)
+        {
+            return Enemy == EGirlSaviorEnemyRole::Pursuer || Enemy == Other;
+        });
+    });
+}
+
+void AddProfilePursuitRoles(const UGirlSaviorWaveProfile& Profile, TArray<FName>& OutRoles)
+{
+    const auto AddEnemy = [&OutRoles](EGirlSaviorEnemyRole Enemy)
+    {
+        OutRoles.AddUnique(FName(StaticEnum<EGirlSaviorEnemyRole>()->GetNameStringByValue(static_cast<int64>(Enemy))));
+    };
+    for (const auto& Recipe : Profile.Recipes)
+    {
+        for (auto Enemy : Recipe.Roles)
+        {
+            AddEnemy(Enemy);
+        }
+    }
+    if (Profile.bHasIntroduction)
+    {
+        AddEnemy(Profile.IntroductionRole);
+    }
+}
+
+bool ResolveCandidateWave(const FGirlSaviorExpeditionAssemblyRequest& Request, const FGirlSaviorExpeditionAssemblySlot& Slot,
+    const FGirlSaviorExpeditionAssemblyVariant& Variant, FCandidate& Out)
+{
+    using EEnemy = EGirlSaviorEnemyRole;
+    using EWaveMode = EGirlSaviorExpeditionWaveMode;
+    FGirlSaviorExpeditionWaveLimits Limits;
+    Limits.Mode = Variant.WaveMode;
+    Limits.RoomCapacity = Variant.RoomCapacity;
+    Limits.ApproachCapacity = Variant.ApproachCapacity;
+    const auto* Profile = Variant.WaveProfile.LoadSynchronous();
+    const auto* ActiveRescueProfile = Variant.ActiveRescueWaveProfile.LoadSynchronous();
+    if ((!Variant.ActiveRescueWaveProfile.IsNull() && (!ActiveRescueProfile || !ActiveRescueProfile->IsConfigurationValid()))
+        || (!Variant.WaveProfile.IsNull() && (!Profile || !Profile->IsConfigurationValid()))
+        || (!Profile && (Limits.Mode != EWaveMode::Authored || Variant.Type == EGirlSaviorExpeditionRoomContentType::Ordinary)))
+    {
+        return false;
+    }
+
+    if (Request.Budget.Profile == EGirlSaviorExpeditionSelectionProfile::Rescue)
+    {
+        struct FLesson
+        {
+            FName RoleId;
+            FName ThreatId;
+            EEnemy Enemy;
+        };
+        static const FLesson Lessons[] = {
+            { TEXT("TeachPursuer"), TEXT("Pursuer"), EEnemy::Pursuer },
+            { TEXT("TeachShooter"), TEXT("Shooter"), EEnemy::Shooter },
+            { TEXT("TeachCharger"), TEXT("Charger"), EEnemy::Charger },
+        };
+        for (const auto& Lesson : Lessons)
+        {
+            if (Slot.RoleId == Lesson.RoleId && (!Profile || !Profile->bHasIntroduction
+                || Profile->IntroductionRole != Lesson.Enemy || Slot.TeachingThreatId != Lesson.ThreatId
+                || Limits.Mode != EWaveMode::Authored || Variant.UsableApproaches < 2 || !UsesOnlyPursuerAnd(*Profile, Lesson.Enemy)))
+            {
+                return false;
+            }
+        }
+        if (Slot.RoleId == TEXT("RepeatShooter") || Slot.RoleId == TEXT("RepeatCharger"))
+        {
+            const EEnemy Required = Slot.RoleId == TEXT("RepeatShooter") ? EEnemy::Shooter : EEnemy::Charger;
+            if (!Profile || Profile->bHasIntroduction || Limits.Mode != EWaveMode::Ordinary || Variant.UsableApproaches < 2
+                || !Profile->Recipes.ContainsByPredicate([Required](const auto& Recipe) { return Recipe.Roles.Contains(Required); })
+                || !UsesOnlyPursuerAnd(*Profile, Required))
+            {
+                return false;
+            }
+        }
+        if (Slot.RoleId == TEXT("QuietApproach") && Limits.Mode != EWaveMode::Quiet)
+        {
+            return false;
+        }
+        if (Slot.RoleId == TEXT("Start") || Slot.RoleId == TEXT("EarlyExit") || Slot.RoleId == TEXT("Fork")
+            || Slot.RoleId == TEXT("QuietApproach") || Slot.RoleId == TEXT("FinalExit"))
+        {
+            if (Variant.Type != EGirlSaviorExpeditionRoomContentType::Quiet || (Slot.RoleId == TEXT("Start") && Profile))
+            {
+                return false;
+            }
+        }
+        if (Slot.RoleId == TEXT("RescueArena") && (!Profile || !ActiveRescueProfile || ActiveRescueProfile->bHasIntroduction
+            || Variant.ClosedGateApproaches < 1))
+        {
+            return false;
+        }
+    }
+
+    Out.PursuingThreatIds = Variant.PursuingThreatIds;
+    if (ActiveRescueProfile)
+    {
+        AddProfilePursuitRoles(*ActiveRescueProfile, Out.PursuingThreatIds);
+    }
+    if (Profile)
+    {
+        AddProfilePursuitRoles(*Profile, Out.PursuingThreatIds);
+        Limits.BaseTargetCount = Profile->TargetCount;
+        Limits.BaseIntervalSeconds = Profile->Interval;
+        Limits.BaseRefillThreshold = Profile->RefillThreshold;
+    }
+    else
+    {
+        Out.Room.WaveSettings = {};
+        return true;
+    }
+    if (Limits.Mode == EGirlSaviorExpeditionWaveMode::Ordinary)
+    {
+        Limits.BaseTargetCount = Slot.bLateStage ? 6 : 5;
+        Limits.BaseIntervalSeconds = Slot.bLateStage ? 5.0 : 6.0;
+    }
+    Out.Room.WaveSettings = ResolveExpeditionWaveSettings(Request.Budget, Slot.bRiskBranch, Limits);
+    return true;
+}
+
+bool TryFitOpeningSet(const UGirlSaviorRoomConnectionStandard& Standard, const FSlotCandidates& Focus,
+    const FGirlSaviorExpeditionAssemblyTemplate& Template, int32 Yaw, FCandidate& Out)
+{
+    const auto& Slot = *Focus.Slot;
+    Out.WorldFootprint = RotateFootprint(Template.FootprintInGridSteps, Yaw);
+    if (Out.WorldFootprint.X > Slot.MaximumFootprint.X || Out.WorldFootprint.Y > Slot.MaximumFootprint.Y)
+    {
+        return false;
+    }
+    for (const auto& Opening : Template.Openings)
+    {
+        FGirlSaviorRoomOpeningGeometry Geometry;
+        if (!TryResolveOpeningGeometry(Template.FootprintInGridSteps, Slot.GridCenter, Yaw, Opening, Standard, Geometry))
+        {
+            return false;
+        }
+        const auto* Active = Focus.Ends.FindByPredicate([&](const auto& End) { return End.Normal == Geometry.Normal; });
+        if (!Active)
+        {
+            if (!Opening.AllowedInserts.Contains(EInsert::Wall))
+            {
+                return false;
+            }
+            Out.WallOpenings.Add(Opening.OpeningId);
+            continue;
+        }
+        // The shared live-room manifest requires reciprocal passage at every admitted join.
+        if (!Opening.bAllowsEntry || !Opening.bAllowsExit || !Opening.AllowedInserts.Contains(Active->Kind))
+        {
+            return false;
+        }
+        Out.Ends.Add(Active->ConnectionId, { Opening.OpeningId, Geometry });
+        Out.Room.ActiveOpeningIds.Add(Opening.OpeningId);
+    }
+    Out.Room.ActiveOpeningIds.Sort(FNameLexicalLess());
+    Out.WallOpenings.Sort(FNameLexicalLess());
+    return Out.Ends.Num() == Focus.Ends.Num() && MatchesOpeningSet(Template.AllowedActiveOpeningSets, Out.Room.ActiveOpeningIds);
+}
+
+bool PrepareSlots(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGirlSaviorExpeditionAssemblyShape& Shape,
+    const FGirlSaviorExpeditionAssemblyRequest& Request, bool bHasPocket, TArray<FSlotCandidates>& OutSlots, FName& OutFailedSlot)
+{
+    for (const auto& Slot : Shape.Slots)
+    {
+        if (bHasPocket || Slot.SlotId != Shape.PocketSlotId)
+        {
+            auto& Focus = OutSlots.AddDefaulted_GetRef();
+            Focus.Slot = &Slot;
+        }
+    }
+    OutSlots.Sort([](const auto& A, const auto& B) { return A.Slot->SlotId.LexicalLess(B.Slot->SlotId); });
+    for (auto& Focus : OutSlots)
+    {
+        const auto& Slot = *Focus.Slot;
+        if (!TryReadSlotEnds(Shape, Slot, bHasPocket, Focus.Ends))
+        {
+            OutFailedSlot = Slot.SlotId;
+            return false;
+        }
+        Focus.Eligibility.RoleId = Slot.RoleId;
+        Focus.Eligibility.RequiredVariantId = Slot.RequiredVariantId;
+        Focus.Eligibility.MaximumTier = ResolveExpeditionContentTier(Request.Budget, Slot.bRiskBranch);
+        Focus.Eligibility.bAllowsHeavyContent = Slot.bAllowsHeavyContent;
+        Focus.Eligibility.bAllowsBlockingPuzzle = Slot.bAllowsBlockingPuzzle;
+        Focus.Eligibility.bAllowsSidePuzzle = Slot.bAllowsSidePuzzle;
+        Focus.Eligibility.Eligibility.UnlockIds = Request.Eligibility.UnlockIds;
+        Focus.Eligibility.Eligibility.KnownThreatIds = ReadThreatsBeforeSlot(Shape, Slot.SlotId, Request.Eligibility, Focus.Ends);
+        for (const auto& Template : Catalog.Templates)
+        {
+            if (Template.RegionId != Catalog.RegionId)
+            {
+                continue;
+            }
+            for (int32 Yaw : TSet<int32>(Template.AllowedYawQuarterTurns))
+            {
+                FCandidate Base;
+                Base.Room.SlotId = Slot.SlotId;
+                Base.Room.TemplateId = Template.TemplateId;
+                Base.Room.RoleId = Slot.RoleId;
+                Base.Room.ObjectiveId = Slot.ObjectiveId;
+                Base.Room.GridCenter = Slot.GridCenter;
+                Base.Room.YawQuarterTurns = Yaw;
+                Base.Room.bRiskBranch = Slot.bRiskBranch;
+                if (!TryFitOpeningSet(*Catalog.Standard, Focus, Template, Yaw, Base))
+                {
+                    continue;
+                }
+                for (const auto& Variant : Catalog.Variants)
+                {
+                    if (!Variant.TemplateIds.Contains(Template.TemplateId)
+                        || (!Variant.AllowedYawQuarterTurns.IsEmpty() && !Variant.AllowedYawQuarterTurns.Contains(Yaw))
+                        || (!Variant.ActiveOpeningSets.IsEmpty() && !MatchesOpeningSet(Variant.ActiveOpeningSets, Base.Room.ActiveOpeningIds)))
+                    {
+                        continue;
+                    }
+                    const auto Content = ProjectVariant(Template.TemplateId, Variant);
+                    if (CollectEligibleExpeditionRoomVariants(MakeArrayView(&Content, 1), Focus.Eligibility).IsEmpty())
+                    {
+                        continue;
+                    }
+                    auto Candidate = Base;
+                    if (ResolveCandidateWave(Request, Slot, Variant, Candidate))
+                    {
+                        Candidate.Content = Content;
+                        Candidate.Room.VariantId = Variant.VariantId;
+                        Candidate.Room.WaveProfile = Variant.WaveProfile.ToSoftObjectPath();
+                        Candidate.Room.ActiveRescueWaveProfile = Variant.ActiveRescueWaveProfile.ToSoftObjectPath();
+                        Candidate.Room.ClosedGateApproaches = Variant.ClosedGateApproaches;
+                        Focus.Candidates.Add(MoveTemp(Candidate));
+                    }
+                }
+            }
+        }
+        Focus.Candidates.Sort([](const auto& A, const auto& B)
+        {
+            if (A.Room.TemplateId != B.Room.TemplateId) { return A.Room.TemplateId.LexicalLess(B.Room.TemplateId); }
+            if (A.Room.VariantId != B.Room.VariantId) { return A.Room.VariantId.LexicalLess(B.Room.VariantId); }
+            return A.Room.YawQuarterTurns < B.Room.YawQuarterTurns;
+        });
+        if (Focus.Candidates.IsEmpty())
+        {
+            OutFailedSlot = Slot.SlotId;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool CanAcceptPursuit(const FCandidate& Destination, const FCandidate& Source)
+{
+    const auto& Allowed = Destination.Content.AllowedPursuitThreatIds;
+    return !Allowed.IsSet() || Algo::AllOf(Source.PursuingThreatIds, [&Allowed](FName Id) { return Allowed->Contains(Id); });
+}
+
+bool FitsAssigned(const FSlotCandidates& Focus, const FCandidate& Candidate, const TMap<FName, const FCandidate*>& Assigned)
+{
+    for (const auto& [SlotId, Other] : Assigned)
+    {
+        if (SlotId != Focus.Slot->SlotId && FootprintsOverlap(Candidate.Room.GridCenter, Candidate.WorldFootprint,
+            Other->Room.GridCenter, Other->WorldFootprint))
+        {
+            return false;
+        }
+    }
+    for (const auto& End : Focus.Ends)
+    {
+        const auto* Other = Assigned.FindRef(End.NeighborId);
+        if (!Other)
+        {
+            continue;
+        }
+        const auto& First = Candidate.Ends.FindChecked(End.ConnectionId).Geometry;
+        const auto& Second = Other->Ends.FindChecked(End.ConnectionId).Geometry;
+        if (First.Normal != Second.Normal * -1 || First.Threshold != Second.Threshold
+            || (Candidate.Content.bHeavy && Other->Content.bHeavy)
+            || !CanAcceptPursuit(Candidate, *Other) || !CanAcceptPursuit(*Other, Candidate))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void AddContent(const FCandidate& Candidate, FGirlSaviorExpeditionRoomSlot& Slot, TSet<FName>& Used)
+{
+    const auto Cost = GetExpeditionContentCost(Candidate.Content);
+    Slot.UsedContent.ExtraElites += Cost.ExtraElites;
+    Slot.UsedContent.Puzzles += Cost.Puzzles;
+    Slot.UsedContent.Traps += Cost.Traps;
+    Slot.UsedContent.Mixed += Cost.Mixed;
+    Used.Add(Candidate.Room.TemplateId);
+}
+
+bool IsAdmittedWithFinalNeighbors(const FSlotCandidates& Focus, const FCandidate& Selected,
+    const TMap<FName, const FCandidate*>& Assigned)
+{
+    auto Eligibility = Focus.Eligibility;
+    TSet<FName> UsedTemplates;
+    for (const auto& [SlotId, Candidate] : Assigned)
+    {
+        if (SlotId != Focus.Slot->SlotId)
+        {
+            AddContent(*Candidate, Eligibility, UsedTemplates);
+        }
+    }
+    TArray<FGirlSaviorExpeditionRoomVariant> Options;
+    int32 SelectedIndex = INDEX_NONE;
+    for (const auto& Candidate : Focus.Candidates)
+    {
+        if (FitsAssigned(Focus, Candidate, Assigned))
+        {
+            const int32 Index = Options.Add(Candidate.Content);
+            if (&Candidate == &Selected)
+            {
+                SelectedIndex = Index;
+            }
+        }
+    }
+    return CollectEligibleExpeditionRoomVariants(Options, Eligibility).Contains(SelectedIndex);
+}
+
+struct FSearch
+{
+    const TArray<FSlotCandidates>& Slots;
+    const FGirlSaviorExpeditionLaunchBudget& Budget;
+    FRandomStream Random;
+    FGirlSaviorExpeditionAssemblyDiagnostics& Diagnostics;
+    TMap<FName, const FCandidate*> Assigned;
+    int32 Examined = 0;
+
+    bool FindLayout()
+    {
+        if (Assigned.Num() == Slots.Num())
+        {
+            return Algo::AllOf(Slots, [this](const auto& Focus)
+            {
+                return IsAdmittedWithFinalNeighbors(Focus, *Assigned.FindChecked(Focus.Slot->SlotId), Assigned);
+            });
+        }
+
+        const FSlotCandidates* Best = nullptr;
+        TArray<const FCandidate*> Available;
+        for (const auto& Focus : Slots)
+        {
+            if (Assigned.Contains(Focus.Slot->SlotId))
+            {
+                continue;
+            }
+            TArray<const FCandidate*> Compatible;
+            for (const auto& Candidate : Focus.Candidates)
+            {
+                if (FitsAssigned(Focus, Candidate, Assigned))
+                {
+                    Compatible.Add(&Candidate);
+                }
+            }
+            if (!Best || Compatible.Num() < Available.Num())
+            {
+                Best = &Focus;
+                Available = MoveTemp(Compatible);
+            }
+        }
+
+        FGirlSaviorExpeditionRoomSlot Eligibility = Best->Eligibility;
+        TSet<FName> UsedTemplates;
+        for (const auto& Entry : Assigned)
+        {
+            AddContent(*Entry.Value, Eligibility, UsedTemplates);
+        }
+        while (!Available.IsEmpty() && Examined < MaxPlacementsPerAttempt)
+        {
+            TArray<FGirlSaviorExpeditionRoomVariant> Options;
+            Options.Reserve(Available.Num());
+            for (const auto* Candidate : Available)
+            {
+                Options.Add(Candidate->Content);
+            }
+            const auto Choice = SelectExpeditionRoom(Budget, Options, Eligibility, UsedTemplates, Random);
+            if (!Choice.IsSet())
+            {
+                break;
+            }
+            TArray<int32, TInlineAllocator<4>> Poses;
+            for (int32 Index = 0; Index < Available.Num(); ++Index)
+            {
+                const FCandidate& Candidate = *Available[Index];
+                if (Candidate.Room.TemplateId == Choice->TemplateId && Candidate.Room.VariantId == Choice->VariantId)
+                {
+                    Poses.Add(Index);
+                }
+            }
+            const int32 Index = Poses[Random.RandHelper(Poses.Num())];
+            Assigned.Add(Best->Slot->SlotId, Available[Index]);
+            Available.RemoveAt(Index);
+            ++Examined;
+            ++Diagnostics.ExaminedPlacements;
+            if (FindLayout())
+            {
+                return true;
+            }
+            Assigned.Remove(Best->Slot->SlotId);
+            ++Diagnostics.Backtracks;
+        }
+        if (Diagnostics.SlotId.IsNone())
+        {
+            Diagnostics.SlotId = Best->Slot->SlotId;
+        }
+        return false;
+    }
+};
+
+void RecordPlacements(const FGirlSaviorExpeditionAssemblyShape& Shape, const TArray<FSlotCandidates>& Slots,
+    const TMap<FName, const FCandidate*>& Assigned, FGirlSaviorResolvedExpeditionLayout& Out)
+{
+    for (const auto& Focus : Slots)
+    {
+        const auto& Candidate = *Assigned.FindChecked(Focus.Slot->SlotId);
+        Out.Rooms.Add(Candidate.Room);
+        for (FName OpeningId : Candidate.WallOpenings)
+        {
+            Out.WallCaps.Add({ Candidate.Room.SlotId, OpeningId });
+        }
+    }
+    for (const auto& Link : Shape.Links)
+    {
+        const auto* First = Assigned.FindRef(Link.FirstSlotId);
+        const auto* Second = Assigned.FindRef(Link.SecondSlotId);
+        if (First && Second)
+        {
+            Out.Connections.Add({ Link.ConnectionId, { Link.FirstSlotId, First->Ends.FindChecked(Link.ConnectionId).OpeningId },
+                { Link.SecondSlotId, Second->Ends.FindChecked(Link.ConnectionId).OpeningId }, Link.InsertKind });
+        }
+    }
+    Out.Connections.Sort([](const auto& A, const auto& B) { return A.ConnectionId.LexicalLess(B.ConnectionId); });
+}
+
+bool MatchesCatalog(const FGirlSaviorExpeditionAssemblyRequest& Request, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    FGirlSaviorExpeditionAssemblyDiagnostics& Out)
+{
+    if (Request.MissionId != Catalog.MissionId || Request.ObjectiveId != Catalog.ObjectiveId || Request.Budget.Profile != Catalog.Profile)
+    {
+        Out.Failure = EFailure::Catalog;
+        Out.Reason = TEXT("Request does not match the catalog mission, objective and profile.");
+        return false;
+    }
+    const auto Errors = Catalog.GetAssemblyMetadataErrors();
+    if (!Errors.IsEmpty())
+    {
+        Out.Failure = EFailure::Catalog;
+        Out.Reason = FString::Join(Errors, TEXT("\n"));
+        return false;
+    }
+    return true;
+}
+
+template<typename T>
+bool ContainsExactRecords(const TArray<T>& Actual, const TArray<T>& Expected)
+{
+    return Actual.Num() == Expected.Num() && Algo::AllOf(Expected, [&Actual](const T& Item) { return Actual.Contains(Item); });
+}
+}
+
+bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Request, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    FGirlSaviorResolvedExpeditionLayout& OutLayout, FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics)
+{
+    OutLayout = {};
+    OutDiagnostics = {};
+    if (!MatchesCatalog(Request, Catalog, OutDiagnostics))
+    {
+        return false;
+    }
+
+    int32 MinimumPathLength = 12;
+    for (const auto& Shape : Catalog.Shapes)
+    {
+        MinimumPathLength = FMath::Min(MinimumPathLength, Shape.PathLength);
+    }
+    const auto LengthRandom = MakeExpeditionSelectionStream(Request.Seed, EGirlSaviorExpeditionRandomPurpose::Length);
+    const int32 PathLength = ResolveExpeditionPathLength(Request.Budget, MinimumPathLength, ResolveExpeditionLengthDelta(LengthRandom.GetFraction()));
+    OutDiagnostics.RequestedPathLength = PathLength;
+    TArray<const FGirlSaviorExpeditionAssemblyShape*> Shapes;
+    for (const auto& Shape : Catalog.Shapes)
+    {
+        if (Shape.PathLength == PathLength)
+        {
+            Shapes.Add(&Shape);
+        }
+    }
+    if (Shapes.IsEmpty())
+    {
+        OutDiagnostics.Failure = EFailure::NoShapeForLength;
+        OutDiagnostics.Reason = TEXT("No verified shape for the requested path length.");
+        return false;
+    }
+    Shapes.Sort([](const auto& A, const auto& B) { return A.ShapeId.LexicalLess(B.ShapeId); });
+    const auto PocketRandom = MakeExpeditionSelectionStream(Request.Seed, EGirlSaviorExpeditionRandomPurpose::Pocket);
+    const bool bPocketRequested = Shapes.ContainsByPredicate([](const auto* Shape) { return !Shape->PocketSlotId.IsNone(); })
+        && PocketRandom.GetFraction() < ResolveExpeditionPocketChance(Request.Budget);
+    for (int32 Attempt = 0; Attempt < MaxAttempts; ++Attempt)
+    {
+        const auto& Shape = *Shapes[Attempt % Shapes.Num()];
+        const bool bHasPocket = bPocketRequested && !Shape.PocketSlotId.IsNone() && Attempt < MaxAttempts / 2;
+        ++OutDiagnostics.Attempts;
+        OutDiagnostics.ShapeId = Shape.ShapeId;
+        OutDiagnostics.SlotId = NAME_None;
+        TArray<FSlotCandidates> Slots;
+        if (!PrepareSlots(Catalog, Shape, Request, bHasPocket, Slots, OutDiagnostics.SlotId))
+        {
+            continue;
+        }
+        FSearch Search{ Slots, Request.Budget,
+            MakeExpeditionSelectionStream(Request.Seed, EGirlSaviorExpeditionRandomPurpose::Layout, Attempt), OutDiagnostics };
+        if (Search.FindLayout())
+        {
+            OutLayout.CatalogRevision = Catalog.Revision;
+            OutLayout.Request = Request;
+            OutLayout.ShapeId = Shape.ShapeId;
+            OutLayout.GridStepCm = Catalog.Standard->GridStepCm;
+            OutLayout.PathLength = PathLength;
+            OutLayout.SecondBranchRoomCount = Slots.Num() - PathLength - int32(bHasPocket);
+            OutLayout.bPocketRequested = bPocketRequested;
+            OutLayout.bHasPocket = bHasPocket;
+            RecordPlacements(Shape, Slots, Search.Assigned, OutLayout);
+            FGirlSaviorExpeditionAssemblyDiagnostics RecordDiagnostics;
+            if (ValidateResolvedExpeditionLayout(OutLayout, Catalog, RecordDiagnostics))
+            {
+                OutDiagnostics.Failure = EFailure::None;
+                OutDiagnostics.SlotId = NAME_None;
+                OutDiagnostics.Reason.Reset();
+                return true;
+            }
+            OutLayout = {};
+            OutDiagnostics.Failure = RecordDiagnostics.Failure;
+            OutDiagnostics.SlotId = RecordDiagnostics.SlotId;
+            OutDiagnostics.Reason = MoveTemp(RecordDiagnostics.Reason);
+            return false;
+        }
+        if (Search.Examined >= MaxPlacementsPerAttempt)
+        {
+            OutDiagnostics.Failure = EFailure::AttemptLimit;
+        }
+    }
+    if (OutDiagnostics.Failure == EFailure::None)
+    {
+        OutDiagnostics.Failure = EFailure::NoCompatiblePlacement;
+    }
+    OutDiagnostics.Reason = TEXT("No complete legal layout within the attempt and placement limits.");
+    return false;
+}
+
+bool ValidateResolvedExpeditionLayout(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics)
+{
+    OutDiagnostics = {};
+    OutDiagnostics.ShapeId = Layout.ShapeId;
+    if (!MatchesCatalog(Layout.Request, Catalog, OutDiagnostics))
+    {
+        return false;
+    }
+    const auto* Shape = Catalog.Shapes.FindByPredicate([&](const auto& Candidate) { return Candidate.ShapeId == Layout.ShapeId; });
+    const auto Reject = [&OutDiagnostics](FString Reason, FName SlotId = NAME_None)
+    {
+        OutDiagnostics.Failure = EFailure::ResolvedRecord;
+        OutDiagnostics.Reason = MoveTemp(Reason);
+        OutDiagnostics.SlotId = SlotId;
+        return false;
+    };
+    if (!Shape || Layout.CatalogRevision != Catalog.Revision || Layout.AlgorithmRevision != 1
+        || Layout.GridStepCm != Catalog.Standard->GridStepCm || Shape->PathLength != Layout.PathLength
+        || (Layout.bHasPocket && (Shape->PocketSlotId.IsNone() || !Layout.bPocketRequested)))
+    {
+        return Reject(TEXT("Layout shape, revision or grid is incompatible with the current catalog."));
+    }
+    TArray<FSlotCandidates> Slots;
+    FName FailedSlot;
+    if (!PrepareSlots(Catalog, *Shape, Layout.Request, Layout.bHasPocket, Slots, FailedSlot)
+        || Layout.Rooms.Num() != Slots.Num() || Layout.SecondBranchRoomCount != Slots.Num() - Layout.PathLength - int32(Layout.bHasPocket))
+    {
+        return Reject(TEXT("Resolved layout has an invalid placement count or unavailable slot."), FailedSlot);
+    }
+
+    TMap<FName, const FCandidate*> Assigned;
+    for (const auto& Focus : Slots)
+    {
+        const FName SlotId = Focus.Slot->SlotId;
+        const auto* Room = Layout.Rooms.FindByPredicate([SlotId](const auto& Row) { return Row.SlotId == SlotId; });
+        const auto* Candidate = Room ? Focus.Candidates.FindByPredicate([Room](const auto& Option) { return Option.Room == *Room; }) : nullptr;
+        if (!Candidate || !FitsAssigned(Focus, *Candidate, Assigned))
+        {
+            return Reject(TEXT("Resolved module, variant, transform, settings or neighbor is incompatible."), SlotId);
+        }
+        Assigned.Add(SlotId, Candidate);
+    }
+    for (const auto& Focus : Slots)
+    {
+        const FName SlotId = Focus.Slot->SlotId;
+        if (!IsAdmittedWithFinalNeighbors(Focus, *Assigned.FindChecked(SlotId), Assigned))
+        {
+            return Reject(TEXT("Resolved room exceeds a cap or no longer has the applicable eligible tier."), SlotId);
+        }
+    }
+    FGirlSaviorResolvedExpeditionLayout Expected;
+    RecordPlacements(*Shape, Slots, Assigned, Expected);
+    if (!ContainsExactRecords(Layout.Connections, Expected.Connections) || !ContainsExactRecords(Layout.WallCaps, Expected.WallCaps))
+    {
+        return Reject(TEXT("Connection pairs, shared gate or wall caps do not match the admitted placements."));
+    }
+    return true;
+}
+}

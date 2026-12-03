@@ -87,10 +87,9 @@ struct FPlacedRoom
     FIntPoint Center = FIntPoint::ZeroValue;
     int32 Yaw = 0;
 
-    FIntPoint HalfExtent() const
+    FIntPoint WorldFootprint() const
     {
-        const FIntPoint Footprint = Module->FootprintInGridSteps;
-        return Yaw % 2 == 0 ? Footprint / 2 : FIntPoint(Footprint.Y, Footprint.X) / 2;
+        return GirlSavior::RoomConnection::RotateFootprint(Module->FootprintInGridSteps, Yaw);
     }
 };
 
@@ -221,9 +220,7 @@ void FLayoutValidator::AddRoom(const AGirlSaviorExpeditionRoomModule* Module)
     }
     for (const FPlacedRoom& Other : PlacedRooms)
     {
-        const FIntPoint Delta = Placed.Center - Other.Center;
-        const FIntPoint CombinedExtent = Placed.HalfExtent() + Other.HalfExtent();
-        if (FMath::Abs(Delta.X) < CombinedExtent.X && FMath::Abs(Delta.Y) < CombinedExtent.Y)
+        if (GirlSavior::RoomConnection::FootprintsOverlap(Placed.Center, Placed.WorldFootprint(), Other.Center, Other.WorldFootprint()))
         {
             Errors.Add(FString::Printf(TEXT("RoomOverlap: %s intersects %s"), *Id.ToString(), *Other.Module->RoomInstanceId.ToString()));
         }
@@ -234,19 +231,19 @@ void FLayoutValidator::AddRoom(const AGirlSaviorExpeditionRoomModule* Module)
     for (const FGirlSaviorRoomOpening& Opening : Module->Openings)
     {
         const FGirlSaviorRoomOpeningRef Ref{Id, Opening.OpeningId};
-        const FIntPoint* Normal = FindSideNormal(Opening.Side);
-        if (Opening.OpeningId.IsNone() || Openings.Contains(Ref) || !Normal || UsedSides.Contains(Opening.Side)
-            || Opening.FormatId != Standard.FormatId || Opening.AllowedInserts.IsEmpty()
+        FGirlSaviorRoomOpeningGeometry Geometry;
+        if (Opening.OpeningId.IsNone() || Openings.Contains(Ref) || UsedSides.Contains(Opening.Side)
+            || Opening.AllowedInserts.IsEmpty()
             || Opening.AllowedInserts.ContainsByPredicate([](EInsert Kind) { return !IsInsertTypeValid(Kind); })
-            || !HasRoomForOpening(Module->FootprintInGridSteps, *Normal, Standard))
+            || !GirlSavior::RoomConnection::TryResolveOpeningGeometry(Module->FootprintInGridSteps, Placed.Center,
+                Placed.Yaw, Opening, Standard, Geometry))
         {
             Errors.Add(FString::Printf(TEXT("OpeningMetadata: %s needs a unique ID and side, a compatible format, valid inserts and room for the landing"), *OpeningLabel(Ref)));
             continue;
         }
         UsedSides.Add(Opening.Side);
-        Openings.Add(Ref, {&Opening,
-            Placed.Center + Rotate(GetLocalThreshold(Module->FootprintInGridSteps, *Normal), Placed.Yaw), Rotate(*Normal, Placed.Yaw)});
-        if (Opening.bAllowsEntry && !IsEntryMarkerValid(Opening, Module->FootprintInGridSteps, *Normal, Standard))
+        Openings.Add(Ref, {&Opening, Geometry.Threshold, Geometry.Normal});
+        if (Opening.bAllowsEntry && !GirlSavior::RoomConnection::IsEntryMarkerValid(Opening, Module->FootprintInGridSteps, Standard))
         {
             Errors.Add(FString::Printf(TEXT("EntryMarker: %s must face inward on its landing outside the insert reserve"), *OpeningLabel(Ref)));
         }
@@ -427,6 +424,44 @@ void FLayoutValidator::Validate()
 }
 }
 
+namespace GirlSavior::RoomConnection
+{
+bool TryResolveOpeningGeometry(FIntPoint Footprint, FIntPoint GridCenter, int32 YawQuarterTurns,
+    const FGirlSaviorRoomOpening& Opening, const UGirlSaviorRoomConnectionStandard& Standard,
+    FGirlSaviorRoomOpeningGeometry& OutGeometry)
+{
+    const FIntPoint* Normal = FindSideNormal(Opening.Side);
+    if (!Normal || !HasValidFootprint(Footprint) || YawQuarterTurns < 0 || YawQuarterTurns > 3
+        || GridCenter.X < -MaxGridMagnitude || GridCenter.X > MaxGridMagnitude
+        || GridCenter.Y < -MaxGridMagnitude || GridCenter.Y > MaxGridMagnitude
+        || Opening.FormatId != Standard.FormatId || !HasRoomForOpening(Footprint, *Normal, Standard))
+    {
+        return false;
+    }
+    OutGeometry = { GridCenter + Rotate(GetLocalThreshold(Footprint, *Normal), YawQuarterTurns), Rotate(*Normal, YawQuarterTurns) };
+    return true;
+}
+
+bool IsEntryMarkerValid(const FGirlSaviorRoomOpening& Opening, FIntPoint Footprint, const UGirlSaviorRoomConnectionStandard& Standard)
+{
+    const FIntPoint* Normal = FindSideNormal(Opening.Side);
+    return Normal && ::IsEntryMarkerValid(Opening, Footprint, *Normal, Standard);
+}
+
+FIntPoint RotateFootprint(FIntPoint Footprint, int32 YawQuarterTurns)
+{
+    return YawQuarterTurns % 2 == 0 ? Footprint : FIntPoint(Footprint.Y, Footprint.X);
+}
+
+bool FootprintsOverlap(FIntPoint FirstCenter, FIntPoint FirstWorldFootprint, FIntPoint SecondCenter, FIntPoint SecondWorldFootprint)
+{
+    const int64 DistanceX = FMath::Abs(static_cast<int64>(FirstCenter.X) - SecondCenter.X);
+    const int64 DistanceY = FMath::Abs(static_cast<int64>(FirstCenter.Y) - SecondCenter.Y);
+    return DistanceX < FirstWorldFootprint.X / 2 + SecondWorldFootprint.X / 2
+        && DistanceY < FirstWorldFootprint.Y / 2 + SecondWorldFootprint.Y / 2;
+}
+}
+
 bool UGirlSaviorRoomConnectionStandard::IsConfigurationValid() const
 {
     return !FormatId.IsNone() && FMath::IsFinite(GridStepCm) && GridStepCm >= 1.0
@@ -453,17 +488,19 @@ bool TryCalculateJoinedRoomTransform(const AGirlSaviorExpeditionRoomModule& Fixe
     }
     const auto* FixedOpening = FindOpening(FixedRoom, FixedOpeningId);
     const auto* CandidateOpening = FindOpening(CandidateRoom, CandidateOpeningId);
-    const FIntPoint* FixedNormal = FixedOpening ? FindSideNormal(FixedOpening->Side) : nullptr;
-    const FIntPoint* CandidateNormal = CandidateOpening ? FindSideNormal(CandidateOpening->Side) : nullptr;
-    if (!FixedNormal || !CandidateNormal || FixedOpening->FormatId != Standard.FormatId || CandidateOpening->FormatId != Standard.FormatId
-        || Rotate(*FixedNormal, FixedYawQuarterTurns) != Rotate(*CandidateNormal, CandidateYawQuarterTurns) * -1
-        || !HasRoomForOpening(FixedRoom.FootprintInGridSteps, *FixedNormal, Standard)
-        || !HasRoomForOpening(CandidateRoom.FootprintInGridSteps, *CandidateNormal, Standard))
+    using namespace GirlSavior::RoomConnection;
+    FGirlSaviorRoomOpeningGeometry FixedGeometry;
+    FGirlSaviorRoomOpeningGeometry CandidateGeometry;
+    if (!FixedOpening || !CandidateOpening
+        || !TryResolveOpeningGeometry(FixedRoom.FootprintInGridSteps, FIntPoint::ZeroValue, FixedYawQuarterTurns,
+            *FixedOpening, Standard, FixedGeometry)
+        || !TryResolveOpeningGeometry(CandidateRoom.FootprintInGridSteps, FIntPoint::ZeroValue, CandidateYawQuarterTurns,
+            *CandidateOpening, Standard, CandidateGeometry)
+        || FixedGeometry.Normal != CandidateGeometry.Normal * -1)
     {
         return false;
     }
-    const FIntPoint Offset = Rotate(GetLocalThreshold(FixedRoom.FootprintInGridSteps, *FixedNormal), FixedYawQuarterTurns)
-        - Rotate(GetLocalThreshold(CandidateRoom.FootprintInGridSteps, *CandidateNormal), CandidateYawQuarterTurns);
+    const FIntPoint Offset = FixedGeometry.Threshold - CandidateGeometry.Threshold;
     const FVector Position = FixedRoom.GetActorLocation() + FVector(Offset.X * Standard.GridStepCm, Offset.Y * Standard.GridStepCm, 0.0);
     if (Position.ContainsNaN())
     {

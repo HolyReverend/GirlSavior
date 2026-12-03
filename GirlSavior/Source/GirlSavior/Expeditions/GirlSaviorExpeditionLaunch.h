@@ -9,6 +9,16 @@
 class UGirlSaviorSupportAbilityDefinition;
 class UDataTable;
 class UWorld;
+class UGirlSaviorExpeditionAssemblyCatalog;
+struct FGirlSaviorExpeditionLayoutRecord;
+
+enum class EGirlSaviorAssemblyReadinessTest : uint8
+{
+    None,
+    Fail,
+    RemainPending,
+    RemoveGeneratedGate
+};
 
 // Committed selections cross travel in a snapshot while the URL carries only the run ID.
 USTRUCT()
@@ -24,6 +34,17 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
 
     UPROPERTY(Transient)
     FGirlSaviorExpeditionSpec MissionSpec;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> AssemblyCatalog;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UObject>> AssemblyDependencies;
+
+    TSharedPtr<const FGirlSaviorExpeditionLayoutRecord> AssemblyRecord;
+    EGirlSaviorAssemblyReadinessTest AssemblyReadinessTest = EGirlSaviorAssemblyReadinessTest::None;
+
+    bool IsGeneratedLayout() const;
 
     UPROPERTY(Transient)
     bool bReplayForResources = false;

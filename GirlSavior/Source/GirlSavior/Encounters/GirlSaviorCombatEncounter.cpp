@@ -1,6 +1,7 @@
 #include "Encounters/GirlSaviorCombatEncounter.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Characters/GirlSaviorTorchSettings.h"
 #include "Combat/GirlSaviorCombatChannels.h"
@@ -25,6 +26,8 @@
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutMaterializer.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Engine/DataTable.h"
@@ -107,7 +110,100 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
         return false;
     }
 
-    if (Claim == EGirlSaviorExpeditionClaim::Claimed)
+    if (Launch.IsGeneratedLayout())
+    {
+        LayoutMaterializer = MakeShared<FGirlSaviorExpeditionLayoutMaterializer>();
+        GeneratedReadinessDeadlineSeconds = FPlatformTime::Seconds() + 10.0;
+        if (!IsValid(ExpeditionRoute) || ExpeditionRoute->GeneratedAssemblyCatalog != Launch.AssemblyCatalog
+            || !LayoutMaterializer->Begin(Launch.AssemblyRecord->Layout, *Launch.AssemblyCatalog, *this, *ExpeditionRoute, Error))
+        {
+            EnterCampRecovery(Pawn.GetController(), Error.IsEmpty()
+                ? LOCTEXT("AssemblyShellBinding", "На карте не удалось подготовить сборку вылазки.") : Error);
+            return false;
+        }
+        if (Launch.AssemblyReadinessTest == EGirlSaviorAssemblyReadinessTest::RemoveGeneratedGate && ExpeditionRoute->GeneratedRescueGate)
+        {
+            ExpeditionRoute->GeneratedRescueGate->Destroy();
+        }
+        PendingGeneratedLaunch = MoveTemp(Launch);
+        return false;
+    }
+
+    return FinishRunInitialization(Pawn, MoveTemp(Launch));
+}
+
+void AGirlSaviorCombatEncounter::PollGeneratedAssembly()
+{
+    const auto* Session = GetExpeditionSession();
+    auto* Controller = UGameplayStatics::GetPlayerController(this, 0);
+    auto* Pawn = Controller ? Cast<AGirlSaviorCharacter>(Controller->GetPawn()) : nullptr;
+    if (!Session || !Session->IsGeneratedLayoutPending(*GetWorld(), CampRunId)
+        || FPlatformTime::Seconds() >= GeneratedReadinessDeadlineSeconds)
+    {
+        UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Generated layout acknowledgement expired run=%s: %s"),
+            *CampRunId.ToString(), *LastGeneratedWaitReason.ToString());
+        EnterCampRecovery(Controller, LOCTEXT("AssemblyReadyTimeout", "Маршрут не успел подготовиться. Можно вернуться в лагерь."));
+        return;
+    }
+    if (!Pawn)
+    {
+        return;
+    }
+
+    FText Error;
+    if (PendingGeneratedLaunch.AssemblyReadinessTest == EGirlSaviorAssemblyReadinessTest::RemainPending)
+    {
+        LastGeneratedWaitReason = LOCTEXT("AssemblyTestPending", "Тест удерживает сборку в ожидании готовности.");
+        return;
+    }
+    EGirlSaviorExpeditionLayoutReadiness Readiness;
+    if (PendingGeneratedLaunch.AssemblyReadinessTest == EGirlSaviorAssemblyReadinessTest::Fail)
+    {
+        Error = LOCTEXT("AssemblyTestFailure", "Тест остановил проверку готовности маршрута.");
+        Readiness = EGirlSaviorExpeditionLayoutReadiness::Failed;
+    }
+    else
+    {
+        Readiness = LayoutMaterializer->Poll(*Pawn, Error);
+    }
+    if (Readiness == EGirlSaviorExpeditionLayoutReadiness::Pending)
+    {
+        LastGeneratedWaitReason = Error;
+        return;
+    }
+    if (Readiness == EGirlSaviorExpeditionLayoutReadiness::Failed)
+    {
+        UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Generated layout failed readiness run=%s: %s"),
+            *CampRunId.ToString(), *Error.ToString());
+        EnterCampRecovery(Controller, Error);
+        return;
+    }
+
+    const auto Entry = LayoutMaterializer->GetEntryTransform();
+    auto* ActiveSession = GetExpeditionSession();
+    if (FPlatformTime::Seconds() >= GeneratedReadinessDeadlineSeconds || !ActiveSession
+        || !ActiveSession->AcknowledgeGeneratedLayout(*GetWorld(), CampRunId, ExpeditionRoute, &Error)
+        || !LayoutMaterializer->MovePlayerStartToEntry()
+        || !Pawn->SetActorLocationAndRotation(Entry.GetLocation(), Entry.Rotator(), false, nullptr, ETeleportType::TeleportPhysics))
+    {
+        EnterCampRecovery(Controller, Error.IsEmpty() ? LOCTEXT("AssemblyEntryUnavailable", "Не удалось разместить героя у начала маршрута.") : Error);
+        return;
+    }
+    Controller->SetControlRotation(Entry.Rotator());
+    if (auto* Camera = Cast<AGirlSaviorPlayerCameraManager>(Controller->PlayerCameraManager))
+    {
+        Camera->RequestFollowSnap();
+    }
+    auto Launch = MoveTemp(PendingGeneratedLaunch);
+    PendingGeneratedLaunch = {};
+    bInitialized = FinishRunInitialization(*Pawn, MoveTemp(Launch));
+}
+
+bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSaviorExpeditionLaunch Launch)
+{
+    auto* Session = GetExpeditionSession();
+    FText Error;
+    if (bCampOrigin)
     {
         const bool bWeaponSearch = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
         const bool bRescue = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
@@ -118,7 +214,8 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
             ? Launch.WeaponTable->FindRow<FGirlSaviorWeaponRow>(Launch.MissionSpec.RewardWeaponId, TEXT("ExpeditionRoute"), false)
             : nullptr;
         if ((bSettlementRoute && (!IsValid(ExpeditionRoute)
-                || !ExpeditionRoute->BindRoute(*this, Launch.MissionSpec, RewardRow, Launch.bReplayForResources, Error)))
+                || !ExpeditionRoute->BindRoute(*this, Launch.MissionSpec, RewardRow, Launch.bReplayForResources, Error,
+                    Launch.IsGeneratedLayout() ? &Launch.AssemblyRecord->Layout : nullptr)))
             || (!bSettlementRoute && ExpeditionRoute))
         {
             UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Invalid expedition scene for %s: %s"),
@@ -188,7 +285,8 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
 
     auto* CombatPawn = Cast<AGirlSaviorCharacter>(&Pawn);
     if (!CombatPawn || !InitializeCombat(*CombatPawn) || !ValidateInitialExpeditionUpgradeBuild(Error)
-        || (bCampOrigin && !Session->CommitLaunch(*GetWorld(), CampRunId, Error)))
+        || (Launch.IsGeneratedLayout() && FPlatformTime::Seconds() >= GeneratedReadinessDeadlineSeconds)
+        || (bCampOrigin && (!Session || !Session->CommitLaunch(*GetWorld(), CampRunId, Error))))
     {
         if (bCampOrigin)
         {
@@ -205,6 +303,15 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
     {
         UE_LOG(LogGirlSaviorEncounter, Display, TEXT("Camp support attached: run=%s mission=%s count=%d map=%s"),
             *CampRunId.ToString(), *Launch.MissionId.ToString(), Launch.SupportSlots.Num(), *GetWorld()->GetPackage()->GetName());
+    }
+    if (Launch.IsGeneratedLayout())
+    {
+        if (auto* Controller = Cast<AGirlSaviorPlayerController>(Pawn.GetController()))
+        {
+            Controller->SetGameplayInputAvailable(true);
+        }
+        UE_LOG(LogGirlSaviorEncounter, Display, TEXT("Generated layout active run=%s rooms=%d"),
+            *CampRunId.ToString(), Rooms.Num());
     }
     return true;
 }
@@ -541,6 +648,10 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
         {
             bInitialized = InitializeRun(*Pawn);
         }
+    }
+    if (PendingGeneratedLaunch.RunId.IsValid())
+    {
+        PollGeneratedAssembly();
     }
     if (!bInitialized)
     {
@@ -1652,6 +1763,8 @@ void AGirlSaviorCombatEncounter::EnterCampRecovery(AController* LocalController,
     }
     StopCampfire();
     UnbindHero();
+    PendingGeneratedLaunch = {};
+    LayoutMaterializer.Reset();
     CloseRun(EGirlSaviorRunState::Recovery);
 }
 
@@ -1727,6 +1840,8 @@ void AGirlSaviorCombatEncounter::EndPlay(const EEndPlayReason::Type EndPlayReaso
     LastCommittedGroupTime.Reset();
     DangerousAttackId = 0;
     DangerousAttackHolder.Reset();
+    PendingGeneratedLaunch = {};
+    LayoutMaterializer.Reset();
     Super::EndPlay(EndPlayReason);
 }
 

@@ -106,6 +106,10 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Combat Room")
     TObjectPtr<UGirlSaviorWaveProfile> Profile;
 
+    int32 GeneratedMaximumGroupSize = 0;
+    double GeneratedEnemyHealthScale = 1.0;
+    double GeneratedEnemyDamageScale = 1.0;
+
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Combat Room")
     TArray<FGirlSaviorRoomLink> Neighbors;
 

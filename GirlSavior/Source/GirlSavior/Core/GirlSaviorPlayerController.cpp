@@ -13,6 +13,7 @@
 #include "EnhancedPlayerInput.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "InputAction.h"
@@ -248,6 +249,11 @@ void AGirlSaviorPlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
 	++PossessionRevision;
+	if (const auto* Session = UGameInstance::GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>(GetGameInstance());
+		Session && Session->ShouldHoldGeneratedInput(*GetWorld()))
+	{
+		SetGameplayInputAvailable(false);
+	}
 	if (auto* Hero = Cast<AGirlSaviorCharacter>(GetPawn()); IsLocalController() && Hero)
 	{
 		RegisterGameplayInput();

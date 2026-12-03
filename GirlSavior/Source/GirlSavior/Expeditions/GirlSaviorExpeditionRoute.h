@@ -13,6 +13,8 @@ class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
 class AGirlSaviorExpeditionCampfire;
 class AGirlSaviorRoomConnectionLayout;
+class UGirlSaviorExpeditionAssemblyCatalog;
+struct FGirlSaviorResolvedExpeditionLayout;
 class UGirlSaviorExpeditionUpgradeCatalog;
 class AGirlSaviorLootCache;
 class UGirlSaviorExpeditionLootComponent;
@@ -119,6 +121,16 @@ public:
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Rescue")
     FGirlSaviorFixedRescueRouteBindings FixedRescueRoute;
 
+    // Каталог, из которого создаются комнаты этой карты.
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Rescue")
+    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedAssemblyCatalog;
+
+    UPROPERTY(Transient)
+    TObjectPtr<AGirlSaviorRoomConnectionLayout> GeneratedRescueLayout;
+
+    UPROPERTY(Transient)
+    TObjectPtr<AGirlSaviorCombatDoor> GeneratedRescueGate;
+
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionInteractionPoint> WeaponPickup;
 
@@ -155,7 +167,8 @@ public:
     TArray<TObjectPtr<AGirlSaviorLootCache>> LootCaches;
 
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
-        const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError);
+        const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError,
+        const FGirlSaviorResolvedExpeditionLayout* GeneratedLayout = nullptr);
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
         const FGirlSaviorWeaponRow& RewardRow, bool bInResourceReplay, FText& OutError)
     {

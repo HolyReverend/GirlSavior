@@ -74,6 +74,7 @@ public:
     // The view remains valid until the next successful commit or deinitialization.
     const FGirlSaviorCampaignState* GetCommittedCampaignState() const;
     FGuid GetCampaignId() const;
+    bool UsesIsolatedCampaignStorage() const;
     EGirlSaviorCampaignCommitResult TryCommitRescueObjective(const UDataTable& WeaponTable, FGuid CampaignId,
         const FGirlSaviorRescueObjectiveReceipt& Expected, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
     EGirlSaviorCampaignCommitResult TryResolveRescueObjective(FGuid CampaignId,

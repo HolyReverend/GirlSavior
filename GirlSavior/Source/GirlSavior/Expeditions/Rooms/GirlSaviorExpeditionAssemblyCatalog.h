@@ -1,0 +1,341 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionRoomModule.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionSelectionTypes.h"
+#include "GirlSaviorExpeditionAssemblyCatalog.generated.h"
+
+class UGirlSaviorExpeditionDefinition;
+class UGirlSaviorRoomConnectionStandard;
+class UGirlSaviorWaveProfile;
+
+USTRUCT(BlueprintType)
+struct FGirlSaviorExpeditionAssemblySlot
+{
+    GENERATED_BODY()
+
+    // Постоянный ID места, который становится ID поставленной комнаты.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName SlotId;
+
+    // Роль места в маршруте и ограничение допустимых вариантов.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName RoleId;
+
+    // Постоянный ID обязательной цели в этом месте.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName ObjectiveId;
+
+    // Центр комнаты в шагах общей сетки относительно начала карты.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FIntPoint GridCenter = FIntPoint::ZeroValue;
+
+    // Максимальные габариты места с учётом уже применённого поворота.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FIntPoint MaximumFootprint = FIntPoint(12, 12);
+
+    // Вариант, обязательный для этого места. Пустое значение разрешает выбор по роли.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName RequiredVariantId;
+
+    // Угроза, урок которой становится доступен для следующих мест маршрута.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName TeachingThreatId;
+
+    // Рискованная ветка получает прибавку к параметру давления.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bRiskBranch = false;
+
+    // Поздний обычный бой начинает с большего числа врагов и меньшей паузы.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bLateStage = false;
+
+    // Тяжёлая встреча разрешена, если рядом есть достаточно места для передышки.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bAllowsHeavyContent = false;
+
+    // Боковая загадка оставляет проход и путь отхода свободными.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bAllowsSidePuzzle = false;
+
+    // Этот общий участок поддерживает ворота блокирующей загадки.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bAllowsBlockingPuzzle = false;
+};
+
+USTRUCT(BlueprintType)
+struct FGirlSaviorExpeditionAssemblyLink
+{
+    GENERATED_BODY()
+
+    // Постоянный ID общего прохода или ворот.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName ConnectionId;
+
+    // Первый конец связи ссылается на ID места.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName FirstSlotId;
+
+    // Второй конец связи ссылается на другое место.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName SecondSlotId;
+
+    // Вставка обычного прохода или общих ворот цели.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    EGirlSaviorRoomInsert InsertKind = EGirlSaviorRoomInsert::Arch;
+};
+
+USTRUCT(BlueprintType)
+struct FGirlSaviorExpeditionAssemblyShape
+{
+    GENERATED_BODY()
+
+    // Стабильный ID авторской схемы.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName ShapeId;
+
+    // Число комнат на одном пути, включая старт и финал.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    int32 PathLength = 9;
+
+    // Все места схемы, включая обе ветки и возможный карман.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FGirlSaviorExpeditionAssemblySlot> Slots;
+
+    // Допустимые связи между местами. Проходы вне списка запрещены.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FGirlSaviorExpeditionAssemblyLink> Links;
+
+    // Порядок мест на первом полном пути от старта до финала.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FName> PrimaryPath;
+
+    // Порядок мест на втором пути. Пустой список означает линейную схему.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FName> AlternatePath;
+
+    // ID необязательного тупика с одним входом.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName PocketSlotId;
+};
+
+USTRUCT(BlueprintType)
+struct FGirlSaviorExpeditionAssemblyTemplate
+{
+    GENERATED_BODY()
+
+    // Должен совпадать с постоянным ID модуля в Blueprint.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName TemplateId;
+
+    // Модуль подходит только к каталогу своего региона.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName RegionId;
+
+    // Сохранённый класс физического модуля.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TSoftClassPtr<AGirlSaviorExpeditionRoomModule> ModuleClass;
+
+    // Снимок размера модуля в шагах сетки для проверки без мира.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FIntPoint FootprintInGridSteps = FIntPoint::ZeroValue;
+
+    // Допустимые углы как число четвертей оборота.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<int32> AllowedYawQuarterTurns;
+
+    // Подготовленные проёмы с локальными ID и маркерами.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FGirlSaviorRoomOpening> Openings;
+
+    // Проверенные наборы одновременно открытых проёмов.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FGirlSaviorRoomOpeningSet> AllowedActiveOpeningSets;
+};
+
+USTRUCT(BlueprintType)
+struct FGirlSaviorExpeditionAssemblyVariant
+{
+    GENERATED_BODY()
+
+    // Стабильный ID готового варианта наполнения.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName VariantId;
+
+    // Семейство, внутри которого сравниваются совместимые ступени.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName FamilyId;
+
+    // Основной тип комнаты для взвешенного выбора.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    EGirlSaviorExpeditionRoomContentType Type = EGirlSaviorExpeditionRoomContentType::Quiet;
+
+    // Ступень варианта от I до III.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    int32 Tier = 1;
+
+    // Модули, где наполнение проверено.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FName> TemplateIds;
+
+    // Допустимые роли места. Пустой список разрешает любую роль.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FName> AllowedSlotRoles;
+
+    // Допустимые наборы активных проёмов. Без списка подходят все наборы модуля.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FGirlSaviorRoomOpeningSet> ActiveOpeningSets;
+
+    // Проверенные повороты наполнения. Пустой список использует все повороты модуля.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<int32> AllowedYawQuarterTurns;
+
+    // Требуемые флаги открытия и знакомые угрозы.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FName> RequiredUnlockIds;
+
+    // Угрозы, с которыми игрок должен быть знаком до входа.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FName> RequiredKnownThreatIds;
+
+    // Враги варианта, способные преследовать героя в соседнюю комнату.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FName> PursuingThreatIds;
+
+    // Если установлено, принимаем только перечисленные виды преследующих врагов.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bLimitsIncomingPursuit = false;
+
+    // Виды преследующих врагов, допустимые в этой комнате.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TArray<FName> AllowedIncomingPursuitIds;
+
+    // Число проверенных подходов, пригодных с выбранными проёмами.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    int32 UsableApproaches = 0;
+
+    // Минимум подходов, нужный для работы наполнения.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    int32 MinimumUsableApproaches = 0;
+
+    // Проверенные подходы, доступные в арене при закрытых воротах цели.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    int32 ClosedGateApproaches = 0;
+
+    // Вместимость комнаты для численности обычных волн.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    int32 RoomCapacity = 8;
+
+    // Вместимость одного разрешённого подхода.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    int32 ApproachCapacity = 4;
+
+    // Сохранённый источник состава и исходных настроек подкреплений.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TSoftObjectPtr<UGirlSaviorWaveProfile> WaveProfile;
+
+    // Отдельный профиль подкреплений при зарядке портала и ожидании подтверждения.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TSoftObjectPtr<UGirlSaviorWaveProfile> ActiveRescueWaveProfile;
+
+    // Правило давления для обычной, тихой или авторской комнаты.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    EGirlSaviorExpeditionWaveMode WaveMode = EGirlSaviorExpeditionWaveMode::Authored;
+
+    // Тяжёлая встреча требует предусмотренной схемой передышки.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bHeavy = false;
+
+    // Целевой противник выбирается только в назначенном месте.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bMissionTarget = false;
+
+    // Босс допустим только в обязательной авторской цели.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bBoss = false;
+
+    // Вариант расходует лимит дополнительной элиты.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bContainsExtraElite = false;
+
+    // Роль загадки определяет допуск и расход общего лимита.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    EGirlSaviorExpeditionPuzzleRole PuzzleRole = EGirlSaviorExpeditionPuzzleRole::None;
+
+    // Вариант содержит ловушку и расходует её лимит.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bContainsTrap = false;
+
+    // Оставлен проверенный безопасный обход при активной ловушке.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bHasSafeTrapBypass = false;
+
+    // Число одновременно активных опасных областей.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    int32 ActiveTrapAreaCount = 1;
+};
+
+UCLASS(BlueprintType)
+class GIRLSAVIOR_API UGirlSaviorExpeditionAssemblyCatalog : public UDataAsset
+{
+    GENERATED_BODY()
+
+public:
+    // ID карточки миссии, которой разрешена сборка.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    FName MissionId;
+
+    // ID основной цели, например спасаемой героини.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    FName ObjectiveId;
+
+    // Профиль задаёт множитель и обязательные роли.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    EGirlSaviorExpeditionSelectionProfile Profile = EGirlSaviorExpeditionSelectionProfile::Rescue;
+
+    // Регион, в котором разрешено применять перечисленные модули.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    FName RegionId;
+
+    // Упорядоченные ID обязательных боёв оружейной карточки для всех её схем.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    TArray<FName> RequiredWeaponEncounterIds;
+
+    // Увеличивается при несовместимой правке схемы, модулей или вариантов.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    int32 Revision = 1;
+
+    // Общий формат проёмов и шаг сетки.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    TObjectPtr<UGirlSaviorRoomConnectionStandard> Standard;
+
+    // Карта, которая принимает выбранную сборку.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    TSoftObjectPtr<UWorld> DestinationMap;
+
+    // Проверенная авторская карточка той же миссии для резерва.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    TSoftObjectPtr<UGirlSaviorExpeditionDefinition> FallbackDefinition;
+
+    // Авторские схемы по длинам, допустимым при запуске.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    TArray<FGirlSaviorExpeditionAssemblyShape> Shapes;
+
+    // Геометрия и классы модулей для подбора.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    TArray<FGirlSaviorExpeditionAssemblyTemplate> Templates;
+
+    // Подготовленные варианты наполнения, допустимые для этой миссии.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    TArray<FGirlSaviorExpeditionAssemblyVariant> Variants;
+
+#if WITH_EDITOR
+    virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+
+    UFUNCTION(BlueprintCallable, Category="Assembly")
+    TArray<FString> GetAssemblyValidationErrors() const;
+
+    TArray<FString> GetAssemblyMetadataErrors() const;
+};

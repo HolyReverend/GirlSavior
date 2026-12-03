@@ -540,7 +540,11 @@ bool AGirlSaviorCombatEncounter::CheckSpawnSlot(const AGirlSaviorCombatRoom& Roo
 void AGirlSaviorCombatEncounter::TryReserveGroup(double Now, AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile)
 {
     const auto Live = GetLivePopulation();
-    const int32 Budget = GirlSaviorWavePolicy::GetBudget(*WaveSettings, Profile, Live.Total);
+    int32 Budget = GirlSaviorWavePolicy::GetBudget(*WaveSettings, Profile, Live.Total);
+    if (&Profile == Room.Profile && Room.GeneratedMaximumGroupSize > 0)
+    {
+        Budget = FMath::Min(Budget, Room.GeneratedMaximumGroupSize);
+    }
     if (Budget <= 0 || !WaveTimingAllows(Profile, Now))
     {
         return;
@@ -681,7 +685,9 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
         ? Roles.Num() == 1 && Roles[0] == Profile->IntroductionRole
         : Roles.Contains(ERole::Pursuer) && Profile->Recipes.ContainsByPredicate(
             [&](const auto& Recipe) { return ContainsOrderedRoles(Recipe.Roles, Roles); });
+    const bool bUseGeneratedRoomSettings = Profile == Room->Profile && Room->GeneratedMaximumGroupSize > 0;
     if (bIntro != Pending.bIntroduction || !bRecipeAllowed
+        || (bUseGeneratedRoomSettings && Roles.Num() > Room->GeneratedMaximumGroupSize)
         || !GirlSaviorWavePolicy::CanAddGroup(*WaveSettings, *Profile, GetLivePopulation(), Roles))
     {
         CancelReservation(TEXT("occupancy-or-recipe"));
@@ -716,6 +722,17 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
         if (Enemy)
         {
             Enemy->Encounter = this;
+            if (bUseGeneratedRoomSettings && Enemy->Definition
+                && (Room->GeneratedEnemyHealthScale != 1.0 || Room->GeneratedEnemyDamageScale != 1.0))
+            {
+                auto* Definition = DuplicateObject<UGirlSaviorEnemyDefinition>(Enemy->Definition, Enemy);
+                Definition->Vitals.MaxHealth *= static_cast<float>(Room->GeneratedEnemyHealthScale);
+                const float DamageScale = static_cast<float>(Room->GeneratedEnemyDamageScale);
+                Definition->Pursuer.PhysicalDamage *= DamageScale;
+                Definition->Shooter.PhysicalDamage *= DamageScale;
+                Definition->Charger.PhysicalDamage *= DamageScale;
+                Enemy->Definition = Definition;
+            }
             Enemy->FinishSpawning(Member.Transform);
         }
         bool bRegistered = false;

@@ -18,6 +18,8 @@
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Rooms/GirlSaviorFixedRescueRouteValidation.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionRoute"
@@ -123,7 +125,8 @@ AGirlSaviorExpeditionRoute::AGirlSaviorExpeditionRoute()
 }
 
 bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
-    const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError)
+    const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError,
+    const FGirlSaviorResolvedExpeditionLayout* GeneratedLayout)
 {
     const UWorld* World = GetWorld();
     const bool bInRescue = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
@@ -138,6 +141,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         || (bInHunt && (!IsValid(MarkedHuntTarget) || MarkedHuntTarget->GetWorld() != World
             || RescuePortal || ActiveRescueWaveProfile || Campfire || !IsValid(UpgradeCatalog)))
         || (!bInHunt && MarkedHuntTarget)
+        || (GeneratedLayout && (!bInFixedRescue || !bInRescue))
         || (bInRescue && (Spec.RescuedHeroineId.IsNone() || !FMath::IsFinite(Spec.RescueChargeDurationSeconds)
             || Spec.RescueChargeDurationSeconds <= 0.f
             || !IsAuthoredPoint(RescuePortal, World, EGirlSaviorExpeditionInteractionKind::RescuePortal)
@@ -146,9 +150,12 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         OutError = LOCTEXT("RouteIdentity", "Маршрут не соответствует выбранной вылазке.");
         return false;
     }
-    if ((!bInFixedRescue
+    if ((!bInFixedRescue || GeneratedLayout)
             && !GirlSavior::ExpeditionValidation::ValidateRoomRules(Spec.Mode, Spec.RouteTopology, Spec.Rooms, OutError))
-        || !Spec.ValidateHunt(OutError))
+    {
+        return false;
+    }
+    if (!Spec.ValidateHunt(OutError))
     {
         return false;
     }
@@ -185,7 +192,31 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     }
 
     FGirlSaviorResolvedFixedRescueRoute FixedRoute;
-    if (bInFixedRescue && !TryResolveFixedRescueRoute(Spec, FixedRescueRoute, InEncounter, FixedRoute, OutError))
+    if (GeneratedLayout)
+    {
+        const auto FindRoleRoom = [GeneratedLayout, &RoomsInSpecOrder](FName RoleId) -> AGirlSaviorCombatRoom*
+        {
+            const auto* Row = GeneratedLayout->Rooms.FindByPredicate([RoleId](const auto& Entry) { return Entry.RoleId == RoleId; });
+            auto* const* Match = Row ? RoomsInSpecOrder.FindByPredicate([Row](const auto* Room) { return Room->RoomId == Row->SlotId; }) : nullptr;
+            return Match ? *Match : nullptr;
+        };
+        FixedRoute.EntryRoom = FindRoleRoom(TEXT("Start"));
+        FixedRoute.EarlyExitRoom = FindRoleRoom(TEXT("EarlyExit"));
+        FixedRoute.RescueRoom = FindRoleRoom(TEXT("RescueArena"));
+        FixedRoute.FinalRoom = FindRoleRoom(TEXT("FinalExit"));
+        FixedRoute.FinalGate = GeneratedRescueGate.Get();
+        TArray<FString> Errors;
+        if (!GeneratedRescueLayout || !ValidateRoomConnectionLayout(*GeneratedRescueLayout, Errors)
+            || !FixedRoute.EntryRoom || !FixedRoute.EarlyExitRoom || !FixedRoute.RescueRoom || !FixedRoute.FinalRoom
+            || !FixedRoute.FinalGate || FixedRoute.FinalGate->IsOpen() || !ActiveRescueWaveProfile
+            || !FixedRoute.RescueRoom->Neighbors.ContainsByPredicate([&FixedRoute](const auto& Link)
+                { return Link.Room == FixedRoute.FinalRoom && Link.Door == FixedRoute.FinalGate; }))
+        {
+            OutError = LOCTEXT("InvalidGeneratedRescue", "Не удалось связать комнаты собранного маршрута.");
+            return false;
+        }
+    }
+    else if (bInFixedRescue && !TryResolveFixedRescueRoute(Spec, FixedRescueRoute, InEncounter, FixedRoute, OutError))
     {
         return false;
     }

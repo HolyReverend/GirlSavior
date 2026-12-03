@@ -1,0 +1,87 @@
+#pragma once
+
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
+
+struct FGirlSaviorExpeditionAssemblyRequest
+{
+    FName MissionId;
+    FName ObjectiveId;
+    int32 Seed = 0;
+    FGirlSaviorExpeditionLaunchBudget Budget;
+    FGirlSaviorExpeditionEligibilityFacts Eligibility;
+};
+
+struct FGirlSaviorResolvedExpeditionRoom
+{
+    FName SlotId;
+    FName TemplateId;
+    FName VariantId;
+    FName RoleId;
+    FName ObjectiveId;
+    FIntPoint GridCenter = FIntPoint::ZeroValue;
+    int32 YawQuarterTurns = 0;
+    bool bRiskBranch = false;
+    TArray<FName> ActiveOpeningIds;
+    FSoftObjectPath WaveProfile;
+    FSoftObjectPath ActiveRescueWaveProfile;
+    int32 ClosedGateApproaches = 0;
+    FGirlSaviorResolvedWaveSettings WaveSettings;
+    bool operator==(const FGirlSaviorResolvedExpeditionRoom&) const = default;
+};
+
+struct FGirlSaviorResolvedExpeditionConnection
+{
+    FName ConnectionId;
+    FGirlSaviorRoomOpeningRef First;
+    FGirlSaviorRoomOpeningRef Second;
+    EGirlSaviorRoomInsert InsertKind = EGirlSaviorRoomInsert::Arch;
+    bool operator==(const FGirlSaviorResolvedExpeditionConnection&) const = default;
+};
+
+struct FGirlSaviorResolvedExpeditionLayout
+{
+    int32 CatalogRevision = 0;
+    int32 AlgorithmRevision = 1;
+    FGirlSaviorExpeditionAssemblyRequest Request;
+    FName ShapeId;
+    double GridStepCm = 0.0;
+    int32 PathLength = 0;
+    int32 SecondBranchRoomCount = 0;
+    bool bPocketRequested = false;
+    bool bHasPocket = false;
+    TArray<FGirlSaviorResolvedExpeditionRoom> Rooms;
+    TArray<FGirlSaviorResolvedExpeditionConnection> Connections;
+    TArray<FGirlSaviorRoomOpeningRef> WallCaps;
+};
+
+enum class EGirlSaviorExpeditionAssemblyFailure : uint8
+{
+    None,
+    Catalog,
+    NoShapeForLength,
+    NoCompatiblePlacement,
+    AttemptLimit,
+    ResolvedRecord,
+};
+
+struct FGirlSaviorExpeditionAssemblyDiagnostics
+{
+    EGirlSaviorExpeditionAssemblyFailure Failure = EGirlSaviorExpeditionAssemblyFailure::None;
+    FName ShapeId;
+    FName SlotId;
+    FString Reason;
+    int32 RequestedPathLength = 0;
+    int32 Attempts = 0;
+    int32 ExaminedPlacements = 0;
+    int32 Backtracks = 0;
+};
+
+namespace GirlSavior::ExpeditionAssembly
+{
+GIRLSAVIOR_API bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Request,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorResolvedExpeditionLayout& OutLayout,
+    FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics);
+GIRLSAVIOR_API bool ValidateResolvedExpeditionLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics);
+}

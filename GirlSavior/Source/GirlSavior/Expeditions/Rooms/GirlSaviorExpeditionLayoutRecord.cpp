@@ -1,0 +1,653 @@
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+
+#include "Dom/JsonObject.h"
+#include "Misc/PackageName.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+
+#if !UE_BUILD_SHIPPING
+#include "HAL/FileManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#endif
+
+namespace GirlSavior::ExpeditionAssembly
+{
+namespace
+{
+constexpr int32 LayoutRecordSchemaVersion = 1;
+
+// Keep the field names, types and bounds shared between reading and writing.
+template<bool bReading>
+class TLayoutRecordJson
+{
+    using FJsonArray = TArray<TSharedPtr<FJsonValue>>;
+
+public:
+    TLayoutRecordJson(FJsonObject& InObject, FString& InError, FString InLocation)
+        : Object(InObject), Error(InError), Location(MoveTemp(InLocation))
+    {
+    }
+
+    void String(const TCHAR* Field, FString& Value)
+    {
+        if constexpr (bReading)
+        {
+            const auto Node = ReadField(Field, EJson::String);
+            if (Node)
+            {
+                Value = Node->AsString();
+            }
+        }
+        else
+        {
+            Object.SetStringField(Field, Value);
+        }
+    }
+
+    void Id(const TCHAR* Field, FName& Value, bool bAllowEmpty = false)
+    {
+        FString Spelling = Value.IsNone() ? FString() : Value.ToString();
+        String(Field, Spelling);
+        DecodeId(Field, Spelling, Value, bAllowEmpty);
+    }
+
+    void AssetPath(const TCHAR* Field, FSoftObjectPath& Path, bool bAllowEmpty = false)
+    {
+        FString Spelling = Path.ToString();
+        String(Field, Spelling);
+        if (!Error.IsEmpty())
+        {
+            return;
+        }
+        if (Spelling.IsEmpty())
+        {
+            if (!bAllowEmpty)
+            {
+                Reject(Field, TEXT("expected a nonempty asset path"));
+            }
+            return;
+        }
+        // Check syntax without resolving assets or requiring their mount points to be installed.
+        const FStringView PathText(Spelling);
+        int32 ObjectSeparator = INDEX_NONE;
+        int32 NullIndex = INDEX_NONE;
+        if (PathText.Len() >= NAME_SIZE || PathText.FindChar(TCHAR(0), NullIndex)
+            || !PathText.FindChar(TEXT('.'), ObjectSeparator)
+            || !FPackageName::IsValidTextForLongPackageName(PathText.Left(ObjectSeparator)))
+        {
+            Reject(Field, TEXT("expected an absolute asset path"));
+            return;
+        }
+        const FStringView AssetName = PathText.Mid(ObjectSeparator + 1);
+        if (AssetName.IsEmpty() || !FName::IsValidXName(AssetName, INVALID_OBJECTNAME_CHARACTERS))
+        {
+            Reject(Field, TEXT("expected an asset name"));
+            return;
+        }
+        if constexpr (bReading)
+        {
+            Path = FSoftObjectPath(Spelling);
+        }
+        if (!Path.IsValid() || !Path.ToString().Equals(Spelling, ESearchCase::IgnoreCase))
+        {
+            Reject(Field, TEXT("expected a canonical asset path"));
+        }
+    }
+
+    void Boolean(const TCHAR* Field, bool& Value)
+    {
+        if constexpr (bReading)
+        {
+            const auto Node = ReadField(Field, EJson::Boolean);
+            if (Node)
+            {
+                Value = Node->AsBool();
+            }
+        }
+        else
+        {
+            Object.SetBoolField(Field, Value);
+        }
+    }
+
+    void Number(const TCHAR* Field, double& Value, double Minimum, double Maximum = TNumericLimits<double>::Max())
+    {
+        if constexpr (bReading)
+        {
+            const auto Node = ReadField(Field, EJson::Number);
+            if (Node)
+            {
+                Value = Node->AsNumber();
+            }
+        }
+        if (!FMath::IsFinite(Value) || Value < Minimum || Value > Maximum)
+        {
+            Reject(Field, TEXT("number outside its allowed range"));
+        }
+        else if constexpr (!bReading)
+        {
+            Object.SetNumberField(Field, Value);
+        }
+    }
+
+    void Integer(const TCHAR* Field, int32& Value, int32 Minimum = MIN_int32, int32 Maximum = MAX_int32)
+    {
+        double NumberValue = Value;
+        Number(Field, NumberValue, Minimum, Maximum);
+        if (Error.IsEmpty() && NumberValue != FMath::TruncToDouble(NumberValue))
+        {
+            Reject(Field, TEXT("expected an integer"));
+        }
+        if constexpr (bReading)
+        {
+            if (Error.IsEmpty())
+            {
+                Value = static_cast<int32>(NumberValue);
+            }
+        }
+    }
+
+    template<typename TEnum>
+    void Enum(const TCHAR* Field, TEnum& Value, TEnum LastValue)
+    {
+        int32 Ordinal = static_cast<int32>(Value);
+        Integer(Field, Ordinal, 0, static_cast<int32>(LastValue));
+        if constexpr (bReading)
+        {
+            Value = static_cast<TEnum>(Ordinal);
+        }
+    }
+
+    void Ids(const TCHAR* Field, TArray<FName>& Ids)
+    {
+        if constexpr (bReading)
+        {
+            const auto Node = ReadField(Field, EJson::Array);
+            if (!Node)
+            {
+                return;
+            }
+            for (const auto& Item : Node->AsArray())
+            {
+                if (!Item || Item->Type != EJson::String)
+                {
+                    Reject(Field, TEXT("expected an array of IDs"));
+                    return;
+                }
+                DecodeId(Field, Item->AsString(), Ids.AddDefaulted_GetRef(), false);
+            }
+        }
+        Ids.Sort(FNameLexicalLess());
+        for (int32 Index = 1; Index < Ids.Num(); ++Index)
+        {
+            if (Ids[Index - 1] == Ids[Index])
+            {
+                Reject(Field, TEXT("duplicate ID"));
+                return;
+            }
+        }
+        if constexpr (!bReading)
+        {
+            FJsonArray Array;
+            for (FName Id : Ids)
+            {
+                const FString Spelling = Id.ToString();
+                DecodeId(Field, Spelling, Id, false);
+                Array.Add(MakeShared<FJsonValueString>(Spelling));
+            }
+            Object.SetArrayField(Field, Array);
+        }
+    }
+
+    void IdSet(const TCHAR* Field, TSet<FName>& Set)
+    {
+        TArray<FName> SortedIds = Set.Array();
+        Ids(Field, SortedIds);
+        if constexpr (bReading)
+        {
+            Set.Append(SortedIds);
+        }
+    }
+
+    template<typename RowType, typename Transfer>
+    void Row(const TCHAR* Field, RowType& Data, Transfer TransferFields)
+    {
+        TSharedPtr<FJsonObject> RowObject;
+        if constexpr (bReading)
+        {
+            const auto Node = ReadField(Field, EJson::Object);
+            if (!Node)
+            {
+                return;
+            }
+            RowObject = Node->AsObject();
+        }
+        else
+        {
+            RowObject = MakeShared<FJsonObject>();
+            Object.SetObjectField(Field, RowObject);
+        }
+        TLayoutRecordJson RowJson(*RowObject, Error, Location + Field + TEXT("."));
+        TransferFields(RowJson, Data);
+    }
+
+    template<typename RowType, typename Transfer>
+    void Rows(const TCHAR* Field, TArray<RowType>& Data, Transfer TransferFields)
+    {
+        if constexpr (bReading)
+        {
+            const auto Node = ReadField(Field, EJson::Array);
+            if (!Node)
+            {
+                return;
+            }
+            int32 Index = 0;
+            for (const auto& Item : Node->AsArray())
+            {
+                if (!Item || Item->Type != EJson::Object)
+                {
+                    Reject(Field, TEXT("expected an array of objects"));
+                    return;
+                }
+                TLayoutRecordJson RowJson(*Item->AsObject(), Error, RowLocation(Field, Index++));
+                TransferFields(RowJson, Data.AddDefaulted_GetRef());
+                if (!Error.IsEmpty())
+                {
+                    return;
+                }
+            }
+        }
+        else
+        {
+            FJsonArray Array;
+            Array.Reserve(Data.Num());
+            for (int32 Index = 0; Index < Data.Num(); ++Index)
+            {
+                const auto RowObject = MakeShared<FJsonObject>();
+                TLayoutRecordJson RowJson(*RowObject, Error, RowLocation(Field, Index));
+                TransferFields(RowJson, Data[Index]);
+                Array.Add(MakeShared<FJsonValueObject>(RowObject));
+            }
+            Object.SetArrayField(Field, Array);
+        }
+    }
+
+    void Reject(const TCHAR* Field, const TCHAR* Reason)
+    {
+        if (Error.IsEmpty())
+        {
+            Error = FString::Printf(TEXT("%s%s: %s"), *Location, Field, Reason);
+        }
+    }
+
+    bool HasError() const
+    {
+        return !Error.IsEmpty();
+    }
+
+private:
+    TSharedPtr<FJsonValue> ReadField(const TCHAR* Field, EJson ExpectedType)
+    {
+        const auto Node = Object.TryGetField(Field);
+        if (!Node || Node->Type != ExpectedType)
+        {
+            Reject(Field, TEXT("missing field or incorrect JSON type"));
+            return nullptr;
+        }
+        return Node;
+    }
+
+    void DecodeId(const TCHAR* Field, const FString& Spelling, FName& Value, bool bAllowEmpty)
+    {
+        if (Spelling.IsEmpty() && bAllowEmpty)
+        {
+            Value = NAME_None;
+            return;
+        }
+        int32 NullIndex = INDEX_NONE;
+        if (Spelling.IsEmpty() || Spelling.Len() >= NAME_SIZE || Spelling.Equals(TEXT("None"), ESearchCase::IgnoreCase)
+            || FStringView(Spelling).FindChar(TCHAR(0), NullIndex))
+        {
+            Reject(Field, TEXT("expected a nonempty ID"));
+            return;
+        }
+        if constexpr (bReading)
+        {
+            Value = FName(*Spelling);
+        }
+    }
+
+    FString RowLocation(const TCHAR* Field, int32 Index) const
+    {
+        return Location + FString::Printf(TEXT("%s[%d]."), Field, Index);
+    }
+
+    FJsonObject& Object;
+    FString& Error;
+    FString Location;
+};
+
+template<typename TJson>
+void TransferOpening(TJson& Json, FGirlSaviorRoomOpeningRef& Opening, bool bAllowEmpty = false)
+{
+    Json.Id(TEXT("roomInstanceId"), Opening.RoomInstanceId, bAllowEmpty);
+    Json.Id(TEXT("openingId"), Opening.OpeningId, bAllowEmpty);
+}
+
+template<typename TJson>
+void TransferConnection(TJson& Json, FGirlSaviorResolvedExpeditionConnection& Connection)
+{
+    Json.Id(TEXT("connectionId"), Connection.ConnectionId);
+    Json.Row(TEXT("first"), Connection.First,
+        [](TJson& Row, auto& Opening) { TransferOpening(Row, Opening); });
+    Json.Row(TEXT("second"), Connection.Second,
+        [](TJson& Row, auto& Opening) { TransferOpening(Row, Opening); });
+    Json.Enum(TEXT("insertKind"), Connection.InsertKind, EGirlSaviorRoomInsert::Gate);
+}
+
+template<typename TJson>
+void TransferRoom(TJson& Json, FGirlSaviorResolvedExpeditionRoom& Room)
+{
+    Json.Id(TEXT("slotId"), Room.SlotId);
+    Json.Id(TEXT("templateId"), Room.TemplateId);
+    Json.Id(TEXT("variantId"), Room.VariantId);
+    Json.Id(TEXT("roleId"), Room.RoleId);
+    Json.Id(TEXT("objectiveId"), Room.ObjectiveId, true);
+    Json.Integer(TEXT("gridX"), Room.GridCenter.X);
+    Json.Integer(TEXT("gridY"), Room.GridCenter.Y);
+    Json.Integer(TEXT("yawQuarterTurns"), Room.YawQuarterTurns, 0, 3);
+    Json.Boolean(TEXT("riskBranch"), Room.bRiskBranch);
+    Json.Ids(TEXT("activeOpeningIds"), Room.ActiveOpeningIds);
+    Json.AssetPath(TEXT("waveProfile"), Room.WaveProfile, true);
+    Json.AssetPath(TEXT("activeRescueWaveProfile"), Room.ActiveRescueWaveProfile, true);
+    Json.Integer(TEXT("closedGateApproaches"), Room.ClosedGateApproaches, 0);
+    Json.Row(TEXT("waveSettings"), Room.WaveSettings, [](TJson& Row, FGirlSaviorResolvedWaveSettings& Settings)
+    {
+        Row.Integer(TEXT("targetCount"), Settings.TargetCount, 0);
+        Row.Integer(TEXT("refillThreshold"), Settings.RefillThreshold, 0);
+        Row.Number(TEXT("intervalSeconds"), Settings.IntervalSeconds, 0.0);
+        Row.Integer(TEXT("maximumGroupSize"), Settings.MaximumGroupSize, 0);
+        Row.Integer(TEXT("contentTier"), Settings.ContentTier, 1, 3);
+        Row.Number(TEXT("enemyHealthScale"), Settings.EnemyHealthScale, 0.0);
+        Row.Number(TEXT("enemyDamageScale"), Settings.EnemyDamageScale, 0.0);
+    });
+}
+
+template<typename TJson>
+void TransferRequest(TJson& Json, FGirlSaviorExpeditionAssemblyRequest& Request)
+{
+    Json.Id(TEXT("missionId"), Request.MissionId);
+    Json.Id(TEXT("objectiveId"), Request.ObjectiveId, true);
+    Json.Integer(TEXT("seed"), Request.Seed);
+    Json.Row(TEXT("budget"), Request.Budget, [](TJson& Row, FGirlSaviorExpeditionLaunchBudget& Budget)
+    {
+        Row.Enum(TEXT("profile"), Budget.Profile, EGirlSaviorExpeditionSelectionProfile::Rescue);
+        Row.Number(TEXT("missionMultiplier"), Budget.MissionMultiplier, 1.0, 2.0);
+        Row.Number(TEXT("progressFraction"), Budget.ProgressFraction, 0.0, 1.0);
+        Row.Number(TEXT("difficultyBudget"), Budget.DifficultyBudget, 1.0, 2.7);
+        Row.Number(TEXT("normalizedDifficulty"), Budget.NormalizedDifficulty, 0.0, 1.0);
+        Row.Integer(TEXT("basePathLength"), Budget.BasePathLength, 9, 12);
+        Row.Row(TEXT("rawProgress"), Budget.Progress, [](TJson& ProgressJson, FGirlSaviorExpeditionProgressInputs& Progress)
+        {
+            ProgressJson.Integer(TEXT("heroLevel"), Progress.HeroLevel);
+            ProgressJson.Integer(TEXT("unlockedWeaponCount"), Progress.UnlockedWeaponCount);
+            ProgressJson.Integer(TEXT("rescuedHeroineCount"), Progress.RescuedHeroineCount);
+            ProgressJson.Integer(TEXT("weaponRankSum"), Progress.WeaponRankSum);
+            ProgressJson.Integer(TEXT("supportRankSum"), Progress.SupportRankSum);
+            ProgressJson.Integer(TEXT("passiveRankSum"), Progress.PassiveRankSum);
+        });
+    });
+    Json.Row(TEXT("eligibility"), Request.Eligibility, [](TJson& Row, FGirlSaviorExpeditionEligibilityFacts& Eligibility)
+    {
+        Row.IdSet(TEXT("unlockIds"), Eligibility.UnlockIds);
+        Row.IdSet(TEXT("knownThreatIds"), Eligibility.KnownThreatIds);
+    });
+}
+
+template<bool bReading>
+void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayoutRecord& Record)
+{
+    using TJson = TLayoutRecordJson<bReading>;
+
+    int32 Version = LayoutRecordSchemaVersion;
+    Json.Integer(TEXT("schemaVersion"), Version, LayoutRecordSchemaVersion, LayoutRecordSchemaVersion);
+    if (Json.HasError())
+    {
+        return;
+    }
+    FString RunId = Record.RunId.ToString(EGuidFormats::Digits);
+    Json.String(TEXT("runId"), RunId);
+    if constexpr (bReading)
+    {
+        if (!FGuid::ParseExact(RunId, EGuidFormats::Digits, Record.RunId))
+        {
+            Json.Reject(TEXT("runId"), TEXT("expected a 32-digit GUID"));
+        }
+    }
+    if (!Record.RunId.IsValid())
+    {
+        Json.Reject(TEXT("runId"), TEXT("expected a nonzero GUID"));
+    }
+    Json.AssetPath(TEXT("destination"), Record.Destination);
+    Json.AssetPath(TEXT("catalog"), Record.Catalog);
+    Json.Boolean(TEXT("authoredFallback"), Record.bAuthoredFallback);
+    Json.String(TEXT("fallbackReason"), Record.FallbackReason);
+    Json.Integer(TEXT("requestedPathLength"), Record.RequestedPathLength, 0);
+    Json.Id(TEXT("entryRoomId"), Record.EntryRoomId, true);
+    Json.Id(TEXT("entryMarkerId"), Record.EntryMarkerId, true);
+    Json.Id(TEXT("entryConnectionId"), Record.EntryConnectionId, true);
+    Json.Row(TEXT("entryOpening"), Record.EntryOpening,
+        [](TJson& Row, auto& Opening) { TransferOpening(Row, Opening, true); });
+    Json.Rows(TEXT("sources"), Record.Sources, [](TJson& Row, auto& Source)
+    {
+        Row.Id(TEXT("roomId"), Source.RoomId);
+        Row.Id(TEXT("kind"), Source.Kind);
+        Row.Id(TEXT("sourceId"), Source.SourceId);
+    });
+    Json.Row(TEXT("layout"), Record.Layout, [](TJson& Row, FGirlSaviorResolvedExpeditionLayout& Layout)
+    {
+        Row.Integer(TEXT("catalogRevision"), Layout.CatalogRevision, 1);
+        Row.Integer(TEXT("algorithmRevision"), Layout.AlgorithmRevision, 1);
+        Row.Row(TEXT("request"), Layout.Request, TransferRequest<TJson>);
+        Row.Id(TEXT("shapeId"), Layout.ShapeId);
+        Row.Number(TEXT("gridStepCm"), Layout.GridStepCm, 0.0);
+        Row.Integer(TEXT("pathLength"), Layout.PathLength, 1);
+        Row.Integer(TEXT("secondBranchRoomCount"), Layout.SecondBranchRoomCount, 0);
+        Row.Boolean(TEXT("pocketRequested"), Layout.bPocketRequested);
+        Row.Boolean(TEXT("hasPocket"), Layout.bHasPocket);
+        Row.Rows(TEXT("rooms"), Layout.Rooms, TransferRoom<TJson>);
+        Row.Rows(TEXT("connections"), Layout.Connections, TransferConnection<TJson>);
+        Row.Rows(TEXT("wallCaps"), Layout.WallCaps,
+            [](TJson& CapJson, auto& Opening) { TransferOpening(CapJson, Opening); });
+    });
+}
+
+void SortLayoutRecords(FGirlSaviorExpeditionLayoutRecord& Record)
+{
+    auto& Layout = Record.Layout;
+    Layout.Rooms.Sort([](const auto& A, const auto& B) { return A.SlotId.LexicalLess(B.SlotId); });
+    Layout.Connections.Sort([](const auto& A, const auto& B) { return A.ConnectionId.LexicalLess(B.ConnectionId); });
+    Layout.WallCaps.Sort([](const auto& A, const auto& B)
+    {
+        return A.RoomInstanceId == B.RoomInstanceId
+            ? A.OpeningId.LexicalLess(B.OpeningId) : A.RoomInstanceId.LexicalLess(B.RoomInstanceId);
+    });
+    Record.Sources.Sort([](const auto& A, const auto& B)
+    {
+        if (A.RoomId != B.RoomId) { return A.RoomId.LexicalLess(B.RoomId); }
+        if (A.Kind != B.Kind) { return A.Kind.LexicalLess(B.Kind); }
+        return A.SourceId.LexicalLess(B.SourceId);
+    });
+}
+
+bool ValidateLayoutRecordStructure(const FGirlSaviorExpeditionLayoutRecord& Record, FString& OutError)
+{
+    const auto& Layout = Record.Layout;
+    const bool bHasFallbackReason = !Record.FallbackReason.TrimStartAndEnd().IsEmpty();
+    if (Record.bAuthoredFallback != bHasFallbackReason)
+    {
+        OutError = TEXT("fallbackReason: a failure reason is required exactly when the record uses authored fallback");
+        return false;
+    }
+    if (Layout.GridStepCm <= 0.0 || (Layout.bHasPocket && !Layout.bPocketRequested)
+        || Layout.Rooms.Num() != int64(Layout.PathLength) + Layout.SecondBranchRoomCount + int32(Layout.bHasPocket))
+    {
+        OutError = TEXT("layout: invalid grid step, pocket decision or placement count");
+        return false;
+    }
+    TSet<FName> RoomIds;
+    TSet<FGirlSaviorRoomOpeningRef> ActiveOpenings;
+    for (const auto& Room : Layout.Rooms)
+    {
+        if (RoomIds.Contains(Room.SlotId))
+        {
+            OutError = FString::Printf(TEXT("layout.rooms: duplicate room ID %s"), *Room.SlotId.ToString());
+            return false;
+        }
+        RoomIds.Add(Room.SlotId);
+        for (FName OpeningId : Room.ActiveOpeningIds)
+        {
+            ActiveOpenings.Add({ Room.SlotId, OpeningId });
+        }
+    }
+    TSet<FName> ConnectionIds;
+    for (int32 Index = 0; Index < Record.Sources.Num(); ++Index)
+    {
+        const auto& Source = Record.Sources[Index];
+        if (!RoomIds.Contains(Source.RoomId) || (Index > 0 && Source == Record.Sources[Index - 1]))
+        {
+            OutError = TEXT("sources: duplicate identity or unknown room");
+            return false;
+        }
+    }
+    TSet<FGirlSaviorRoomOpeningRef> LinkedOpenings;
+    bool bEntryOpeningMatchesConnection = Record.EntryConnectionId.IsNone();
+    for (const auto& Link : Layout.Connections)
+    {
+        if (ConnectionIds.Contains(Link.ConnectionId) || Link.First.RoomInstanceId == Link.Second.RoomInstanceId
+            || !ActiveOpenings.Contains(Link.First) || !ActiveOpenings.Contains(Link.Second)
+            || LinkedOpenings.Contains(Link.First) || LinkedOpenings.Contains(Link.Second))
+        {
+            OutError = FString::Printf(TEXT("layout.connections: duplicate ID or invalid endpoints for %s"), *Link.ConnectionId.ToString());
+            return false;
+        }
+        ConnectionIds.Add(Link.ConnectionId);
+        LinkedOpenings.Add(Link.First);
+        LinkedOpenings.Add(Link.Second);
+        if (Link.ConnectionId == Record.EntryConnectionId)
+        {
+            bEntryOpeningMatchesConnection = Record.EntryOpening == Link.First || Record.EntryOpening == Link.Second;
+        }
+    }
+    TSet<FGirlSaviorRoomOpeningRef> CappedOpenings;
+    for (const auto& Cap : Layout.WallCaps)
+    {
+        if (!RoomIds.Contains(Cap.RoomInstanceId) || ActiveOpenings.Contains(Cap) || CappedOpenings.Contains(Cap))
+        {
+            OutError = FString::Printf(TEXT("layout.wallCaps: duplicate or invalid cap at %s/%s"),
+                *Cap.RoomInstanceId.ToString(), *Cap.OpeningId.ToString());
+            return false;
+        }
+        CappedOpenings.Add(Cap);
+    }
+    const auto& Entry = Record.EntryOpening;
+    if ((!Record.EntryRoomId.IsNone() && !RoomIds.Contains(Record.EntryRoomId))
+        || (!Record.EntryMarkerId.IsNone() && Record.EntryRoomId.IsNone())
+        || (Entry.RoomInstanceId.IsNone() != Entry.OpeningId.IsNone())
+        || (!Entry.RoomInstanceId.IsNone() && (Entry.RoomInstanceId != Record.EntryRoomId || !ActiveOpenings.Contains(Entry)))
+        || !bEntryOpeningMatchesConnection)
+    {
+        OutError = TEXT("entryOpening: invalid room, marker or connection identity");
+        return false;
+    }
+    return true;
+}
+
+#if !UE_BUILD_SHIPPING
+DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorExpeditionLayoutRecord, Log, All);
+#endif
+}
+
+bool TrySerializeLayoutRecord(const FGirlSaviorExpeditionLayoutRecord& Record, FString& OutJson, FString& OutError)
+{
+    OutError.Reset();
+    auto Canonical = Record;
+    SortLayoutRecords(Canonical);
+    const auto Object = MakeShared<FJsonObject>();
+    TLayoutRecordJson<false> Json(*Object, OutError, FString());
+    TransferRecord(Json, Canonical);
+    if (!OutError.IsEmpty() || !ValidateLayoutRecordStructure(Canonical, OutError))
+    {
+        return false;
+    }
+    FString Encoded;
+    const auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Encoded);
+    if (!FJsonSerializer::Serialize(Object, Writer))
+    {
+        OutError = TEXT("Could not write expedition layout JSON");
+        return false;
+    }
+    OutJson = MoveTemp(Encoded);
+    return true;
+}
+
+bool TryDeserializeLayoutRecord(const FString& Json, FGirlSaviorExpeditionLayoutRecord& OutRecord, FString& OutError)
+{
+    OutError.Reset();
+    TSharedPtr<FJsonObject> Object;
+    const auto Reader = TJsonReaderFactory<>::Create(Json);
+    if (!FJsonSerializer::Deserialize(Reader, Object) || !Object)
+    {
+        OutError = FString::Printf(TEXT("Invalid expedition layout JSON: %s"), *Reader->GetErrorMessage());
+        return false;
+    }
+    FGirlSaviorExpeditionLayoutRecord Decoded;
+    TLayoutRecordJson<true> RecordJson(*Object, OutError, FString());
+    TransferRecord(RecordJson, Decoded);
+    SortLayoutRecords(Decoded);
+    if (!OutError.IsEmpty() || !ValidateLayoutRecordStructure(Decoded, OutError))
+    {
+        return false;
+    }
+    OutRecord = MoveTemp(Decoded);
+    return true;
+}
+
+#if !UE_BUILD_SHIPPING
+FString GetDevelopmentLayoutRecordPath(FGuid RunId)
+{
+    return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("ExpeditionRoomSelection"), TEXT("14C"),
+        RunId.ToString(EGuidFormats::Digits) + TEXT(".json"));
+}
+#endif
+
+void ExportDevelopmentLayoutRecord(const FGirlSaviorExpeditionLayoutRecord& Record)
+{
+#if !UE_BUILD_SHIPPING
+    if (!FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue")))
+    {
+        return;
+    }
+    FString Json;
+    FString Error;
+    if (TrySerializeLayoutRecord(Record, Json, Error))
+    {
+        const FString Path = GetDevelopmentLayoutRecordPath(Record.RunId);
+        const FString Directory = FPaths::GetPath(Path);
+        IFileManager& FileManager = IFileManager::Get();
+        if ((FileManager.DirectoryExists(*Directory) || FileManager.MakeDirectory(*Directory, true))
+            && FFileHelper::SaveStringToFile(Json, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+        {
+            return;
+        }
+        Error = FString::Printf(TEXT("Could not write %s"), *Path);
+    }
+    UE_LOG(LogGirlSaviorExpeditionLayoutRecord, Warning, TEXT("Layout record export failed for run %s: %s"),
+        *Record.RunId.ToString(EGuidFormats::Digits), *Error);
+#endif
+}
+}

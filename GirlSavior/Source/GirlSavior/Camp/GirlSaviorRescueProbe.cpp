@@ -3,6 +3,7 @@
 #if !UE_BUILD_SHIPPING
 
 #include "Algo/AllOf.h"
+#include "Algo/Reverse.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Camp/GirlSaviorCampHeroine.h"
@@ -41,6 +42,8 @@
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/PlatformMisc.h"
@@ -48,6 +51,7 @@
 #include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationData.h"
@@ -77,8 +81,8 @@ enum class EFixedRescueBranch : uint8 { None, Quiet, Risk, Loop };
 class FRescueProbe
 {
 public:
-    explicit FRescueProbe(ERescueProbeMode InMode, EFixedRescueBranch InFixedBranch)
-        : Mode(InMode), FixedBranch(InFixedBranch), Deadline(FPlatformTime::Seconds()
+    explicit FRescueProbe(ERescueProbeMode InMode, EFixedRescueBranch InFixedBranch, int32 InGeneratedPathLength)
+        : Mode(InMode), FixedBranch(InFixedBranch), ExpectedGeneratedPathLength(InGeneratedPathLength), Deadline(FPlatformTime::Seconds()
             + (bLiveAttacks ? 1200.0 : InFixedBranch != EFixedRescueBranch::None ? 240.0
                 : InMode == ERescueProbeMode::FixedBranches ? 180.0 : 90.0))
     {
@@ -102,6 +106,7 @@ public:
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
         FTSTicker::RemoveTicker(CampfireUpgradeTicker);
         UnbindLiveShots();
+        UnbindGeneratedDamage();
 #if WITH_DEV_AUTOMATION_TESTS
         FTSTicker::RemoveTicker(CampfireSavePauseTicker);
         UnbindObjectiveAwards();
@@ -128,6 +133,7 @@ private:
         TickHandle.Reset();
         FTSTicker::RemoveTicker(CampfireUpgradeTicker);
         UnbindLiveShots();
+        UnbindGeneratedDamage();
 #if WITH_DEV_AUTOMATION_TESTS
         FTSTicker::RemoveTicker(CampfireSavePauseTicker);
         UnbindObjectiveAwards();
@@ -241,6 +247,17 @@ private:
                             return;
                         }
                         UE_LOG(LogRescueProbe, Display, TEXT("12D LIORA Camp result once completed=%d"), ExpectsRescue());
+                        if (ExpectedGeneratedPathLength != 0)
+                        {
+                            int64 TotalMaterials = 0;
+                            for (const auto& [MaterialId, Count] : Result->ResourceCredits)
+                            {
+                                TotalMaterials += Count;
+                            }
+                            const double Minutes = (GeneratedExtractionTime - GeneratedStartTime) / 60.0;
+                            UE_LOG(LogRescueProbe, Display, TEXT("14D GENERATED settled run=%s materials=%lld materials_per_minute=%.2f"),
+                                *Result->RunId.ToString(), TotalMaterials, Minutes > 0.0 ? TotalMaterials / Minutes : 0.0);
+                        }
                     }
                     Capture(TEXT("RescueResults.png"));
                     bCapturedResults = true;
@@ -1446,8 +1463,176 @@ private:
         return true;
     }
 
+    TArray<FName> FindGeneratedPath(FName Start, FName End, EFixedRescueBranch Branch) const
+    {
+        const auto& Layout = GeneratedRecord.Layout;
+        TArray<FName> Queue{Start};
+        TMap<FName, FName> Previous{{Start, NAME_None}};
+        for (int32 Index = 0; Index < Queue.Num() && !Previous.Contains(End); ++Index)
+        {
+            const FName Current = Queue[Index];
+            for (const auto& Link : Layout.Connections)
+            {
+                if (Link.InsertKind == EGirlSaviorRoomInsert::Gate)
+                {
+                    continue;
+                }
+                const FName Next = Link.First.RoomInstanceId == Current ? Link.Second.RoomInstanceId
+                    : (Link.Second.RoomInstanceId == Current ? Link.First.RoomInstanceId : NAME_None);
+                if (Next.IsNone() || Previous.Contains(Next))
+                {
+                    continue;
+                }
+                const auto* Room = Layout.Rooms.FindByPredicate([Next](const auto& Row) { return Row.SlotId == Next; });
+                if (!Room || (Branch == EFixedRescueBranch::Quiet && Room->bRiskBranch)
+                    || (Branch == EFixedRescueBranch::Risk && !Room->bRiskBranch
+                        && (Room->RoleId == TEXT("RepeatShooter") || Room->RoleId == TEXT("RepeatCharger"))))
+                {
+                    continue;
+                }
+                Previous.Add(Next, Current);
+                Queue.Add(Next);
+            }
+        }
+        TArray<FName> Path;
+        if (Previous.Contains(End))
+        {
+            for (FName Id = End; !Id.IsNone(); Id = Previous.FindChecked(Id))
+            {
+                Path.Add(Id);
+            }
+            Algo::Reverse(Path);
+        }
+        return Path;
+    }
+
+    bool PrepareGeneratedJourney(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorExpeditionRoute& Route,
+        AGirlSaviorCharacter& Hero)
+    {
+        const FGuid RunId = Encounter.GetCampRunId();
+        FString Json;
+        FString Error;
+        if (!RunId.IsValid() || !Route.GeneratedRescueLayout || !Route.GeneratedAssemblyCatalog || !Route.GetRescueRoom()
+            || !FFileHelper::LoadFileToString(Json, *GirlSavior::ExpeditionAssembly::GetDevelopmentLayoutRecordPath(RunId))
+            || !GirlSavior::ExpeditionAssembly::TryDeserializeLayoutRecord(Json, GeneratedRecord, Error)
+            || GeneratedRecord.RunId != RunId || GeneratedRecord.bAuthoredFallback
+            || GeneratedRecord.Layout.PathLength != ExpectedGeneratedPathLength
+            || GeneratedRecord.Layout.Rooms.Num() != Encounter.Rooms.Num())
+        {
+            Finish(false, *FString::Printf(TEXT("14D expected an admitted generated layout: %s"), *Error));
+            return false;
+        }
+        const auto& Rooms = GeneratedRecord.Layout.Rooms;
+        for (const auto& Row : Rooms)
+        {
+            const auto* Variant = Route.GeneratedAssemblyCatalog->Variants.FindByPredicate(
+                [&Row](const auto& Candidate) { return Candidate.VariantId == Row.VariantId; });
+            if (Variant && Variant->Type == EGirlSaviorExpeditionRoomContentType::Ordinary)
+            {
+                GeneratedOrdinaryRoomIds.Add(Row.SlotId);
+                if (Row.RoleId == TEXT("Variable"))
+                {
+                    GeneratedSharedOrdinaryRoomId = Row.SlotId;
+                }
+            }
+        }
+        if (bRequireGeneratedOrdinarySample && (!bLiveAttacks || GeneratedSharedOrdinaryRoomId.IsNone()))
+        {
+            Finish(false, TEXT("14D shared-wave observation requires enabled attacks and a recorded Ordinary variant."));
+            return false;
+        }
+        const auto* Approach = Rooms.FindByPredicate([](const auto& Row) { return Row.RoleId == TEXT("QuietApproach"); });
+        const auto* Risk = Rooms.FindByPredicate([](const auto& Row) { return Row.RoleId == TEXT("RepeatCharger") && Row.bRiskBranch; });
+        const auto* Early = Rooms.FindByPredicate([](const auto& Row) { return Row.RoleId == TEXT("EarlyExit"); });
+        if (!Approach || !Risk || !Early)
+        {
+            Finish(false, TEXT("14D generated record is missing the expected approach, risk or early exit identity."));
+            return false;
+        }
+        GeneratedApproachRoomId = Approach->SlotId;
+        GeneratedRiskCacheRoomId = Risk->SlotId;
+        GeneratedEarlyRoomId = Early->SlotId;
+        const EFixedRescueBranch FirstBranch = FixedBranch == EFixedRescueBranch::Risk ? EFixedRescueBranch::Risk : EFixedRescueBranch::Quiet;
+        const FName Arena = Route.GetRescueRoom()->RoomId;
+        const FName FirstEnd = Mode == ERescueProbeMode::EarlyExit ? GeneratedEarlyRoomId
+            : (Mode == ERescueProbeMode::BranchAbort ? GeneratedRiskCacheRoomId : GeneratedApproachRoomId);
+        GeneratedApproachPath = FindGeneratedPath(GeneratedRecord.EntryRoomId, FirstEnd,
+            Mode == ERescueProbeMode::BranchAbort ? EFixedRescueBranch::Risk : FirstBranch);
+        if (const auto* Pocket = Rooms.FindByPredicate([](const auto& Row) { return Row.RoleId == TEXT("Pocket"); });
+            Pocket && FixedBranch == EFixedRescueBranch::Loop)
+        {
+            const auto ToPocket = FindGeneratedPath(GeneratedRecord.EntryRoomId, Pocket->SlotId, FirstBranch);
+            if (ToPocket.Num() >= 2)
+            {
+                const FName Parent = ToPocket[ToPocket.Num() - 2];
+                const int32 ParentIndex = GeneratedApproachPath.IndexOfByKey(Parent);
+                if (ParentIndex != INDEX_NONE)
+                {
+                    GeneratedApproachPath.Insert(Pocket->SlotId, ParentIndex + 1);
+                    GeneratedApproachPath.Insert(Parent, ParentIndex + 2);
+                }
+            }
+        }
+        if (FixedBranch == EFixedRescueBranch::Loop)
+        {
+            const auto RiskReturn = FindGeneratedPath(GeneratedApproachRoomId, FixedForkRoom, EFixedRescueBranch::Risk);
+            if (RiskReturn.Num() < 2)
+            {
+                Finish(false, TEXT("14D generated loop is missing its risk leg."));
+                return false;
+            }
+            GeneratedApproachPath.Append(RiskReturn.GetData() + 1, RiskReturn.Num() - 1);
+            for (int32 Index = RiskReturn.Num() - 2; Index >= 0; --Index)
+            {
+                GeneratedApproachPath.Add(RiskReturn[Index]);
+            }
+        }
+        if (Mode != ERescueProbeMode::EarlyExit && Mode != ERescueProbeMode::BranchAbort)
+        {
+            GeneratedApproachPath.Add(Arena);
+        }
+        GeneratedRetreatPath = FindGeneratedPath(Mode == ERescueProbeMode::BranchAbort ? FirstEnd : Arena,
+            GeneratedEarlyRoomId, FixedBranch == EFixedRescueBranch::Quiet && Mode != ERescueProbeMode::BranchAbort
+                ? EFixedRescueBranch::Quiet : EFixedRescueBranch::Risk);
+        if (GeneratedApproachPath.Num() < 2 || GeneratedRetreatPath.Num() < 2)
+        {
+            Finish(false, TEXT("14D could not derive both traversal legs from the admitted openings."));
+            return false;
+        }
+        GeneratedRetreatPath.RemoveAt(0);
+        GeneratedStartTime = Hero.GetWorld()->GetTimeSeconds();
+        ObservedGeneratedDamage = Hero.GetDamageReceiver();
+        GeneratedDamageHandle = Hero.GetDamageReceiver()->OnDamagePresentation.AddLambda(
+            [this](AActor&, const FGirlSaviorDamageResult& Hit)
+            {
+                if (Hit.HealthLost > 0.0 || Hit.BarrierLost > 0.0 || Hit.SupportBarrierLost > 0.0)
+                {
+                    ++GeneratedHits;
+                    GeneratedHealthLost += Hit.HealthLost;
+                }
+            });
+        UE_LOG(LogRescueProbe, Display, TEXT("14D GENERATED admitted run=%s seed=%d path=%d placements=%d branch=%d attacks=%d pocket=%d"),
+            *RunId.ToString(), GeneratedRecord.Layout.Request.Seed, ExpectedGeneratedPathLength, Rooms.Num(),
+            int32(FixedBranch), bLiveAttacks, GeneratedRecord.Layout.bHasPocket);
+        return true;
+    }
+
+    void UnbindGeneratedDamage()
+    {
+        if (auto* Receiver = ObservedGeneratedDamage.Get())
+        {
+            Receiver->OnDamagePresentation.Remove(GeneratedDamageHandle);
+        }
+        ObservedGeneratedDamage.Reset();
+        GeneratedDamageHandle.Reset();
+    }
+
     TArray<FName> MakeFixedPath() const
     {
+        if (ExpectedGeneratedPathLength != 0)
+        {
+            return GeneratedApproachPath;
+        }
         TArray<FName> Path = {TEXT("Supply.Entry"), TEXT("Rescue.Liora.IntroPursuer"),
             TEXT("Rescue.Liora.IntroShooter"), TEXT("Rescue.Liora.IntroCharger"), FixedEarlyExitRoom};
         if (Mode == ERescueProbeMode::EarlyExit)
@@ -1470,6 +1655,10 @@ private:
 
     TArray<FName> MakeFixedRetreatPath(bool bFromArena) const
     {
+        if (ExpectedGeneratedPathLength != 0)
+        {
+            return GeneratedRetreatPath;
+        }
         TArray<FName> Path;
         if (bFromArena)
         {
@@ -1557,13 +1746,30 @@ private:
         if (!bFixedWaypointReached)
         {
             const FVector Center = Room->Volume->GetComponentLocation();
-            if (bWaitForLiveIntroductions && Room->Profile && Room->Profile->bHasIntroduction
-                && Encounter.GetPhysicalHeroRoom() == Room && !ObservedLiveIntroRooms.Contains(RoomId)
-                && !TimedOutLiveIntroRooms.Contains(RoomId) && FixedWalkIndex > 0)
+            const bool bObserveOrdinary = bRequireGeneratedOrdinarySample && RoomId == GeneratedSharedOrdinaryRoomId
+                && !bObservedGeneratedOrdinary;
+            const bool bObserveIntro = bWaitForLiveIntroductions && Room->Profile && Room->Profile->bHasIntroduction
+                && !ObservedLiveIntroRooms.Contains(RoomId) && !TimedOutLiveIntroRooms.Contains(RoomId);
+            if ((bObserveIntro || bObserveOrdinary) && Encounter.GetPhysicalHeroRoom() == Room && FixedWalkIndex > 0)
             {
                 const double Now = Hero.GetWorld()->GetTimeSeconds();
                 double& WaitBegan = LiveIntroWaitStarts.FindOrAdd(RoomId, Now);
-                if (Now - WaitBegan < 25.0)
+                if (bObserveOrdinary && Encounter.GetCurrentRoom() == Room && Encounter.GetLastCommittedGroupTime() >= WaitBegan)
+                {
+                    const auto* Row = GeneratedRecord.Layout.Rooms.FindByPredicate(
+                        [RoomId](const auto& Placement) { return Placement.SlotId == RoomId; });
+                    if (!Row)
+                    {
+                        Finish(false, TEXT("14D shared Ordinary room is absent from the source record."));
+                        return false;
+                    }
+                    bObservedGeneratedOrdinary = true;
+                    UE_LOG(LogRescueProbe, Display, TEXT("14D GENERATED ordinary room=%s profile=%s group_max=%d target=%d threshold=%d interval=%.3f hp_scale=%.3f damage_scale=%.3f group_t=%.3f"),
+                        *RoomId.ToString(), *GetNameSafe(Room->Profile), Row->WaveSettings.MaximumGroupSize, Row->WaveSettings.TargetCount,
+                        Row->WaveSettings.RefillThreshold, Row->WaveSettings.IntervalSeconds, Row->WaveSettings.EnemyHealthScale,
+                        Row->WaveSettings.EnemyDamageScale, Encounter.GetLastCommittedGroupTime());
+                }
+                else if (Now - WaitBegan < 25.0)
                 {
                     const auto* PreviousRoom = FindFixedRoom(Encounter, FixedWalkPath[FixedWalkIndex - 1]);
                     const FVector TowardOpening = PreviousRoom
@@ -1579,8 +1785,16 @@ private:
                     }
                     return false;
                 }
-                TimedOutLiveIntroRooms.Add(RoomId);
-                UE_LOG(LogRescueProbe, Display, TEXT("13D LIORA introduction timed out room=%s t=%.3f"), *RoomId.ToString(), Now);
+                else if (ExpectedGeneratedPathLength != 0)
+                {
+                    Finish(false, *FString::Printf(TEXT("14D generated room did not produce its expected live wave: %s"), *RoomId.ToString()));
+                    return false;
+                }
+                else
+                {
+                    TimedOutLiveIntroRooms.Add(RoomId);
+                    UE_LOG(LogRescueProbe, Display, TEXT("13D LIORA introduction timed out room=%s t=%.3f"), *RoomId.ToString(), Now);
+                }
             }
             if (Encounter.GetPhysicalHeroRoom() != Room || !Hero.GetCharacterMovement()->IsMovingOnGround()
                 || FVector::DistSquared2D(Hero.GetActorLocation(), Center) > FMath::Square(85.0))
@@ -1619,7 +1833,8 @@ private:
             bFixedWaypointReached = false;
             return false;
         }
-        if (bVisitCaches && RoomId == FixedRiskRoom && FixedBranch == EFixedRescueBranch::Loop
+        if (bVisitCaches && RoomId == (ExpectedGeneratedPathLength != 0 ? GeneratedRiskCacheRoomId : FixedRiskRoom)
+            && FixedBranch == EFixedRescueBranch::Loop
             && FixedRiskCacheCheckedAt != FixedWalkIndex)
         {
             if (!CheckFixedCache(Encounter, Route, Hero, TEXT("Rescue.Liora.RiskCache"), bOpenedFixedRiskCache,
@@ -1662,6 +1877,15 @@ private:
         UE_LOG(LogRescueProbe, Display, TEXT("13D LIORA exit=%s room=%s objective=%d charge=%.4f t=%.3f run=%s"),
             *Point.SourceId.ToString(), Room ? *Room->RoomId.ToString() : TEXT("none"), Route.IsObjectiveComplete(),
             Route.GetRescueChargeFraction(), Hero.GetWorld()->GetTimeSeconds(), *Encounter.GetCampRunId().ToString());
+        if (ExpectedGeneratedPathLength != 0)
+        {
+            const double Now = Hero.GetWorld()->GetTimeSeconds();
+            GeneratedExtractionTime = Now;
+            UE_LOG(LogRescueProbe, Display, TEXT("14D GENERATED extraction run=%s gameplay_s=%.3f rooms=%d charge_s=%.3f ordinary_pressure_s=%.3f retreat_s=%.3f retreat_cm=%.1f health_lost=%.2f hits=%d"),
+                *Encounter.GetCampRunId().ToString(), Now - GeneratedStartTime, GeneratedVisitedRooms.Num(),
+                GeneratedChargeSeconds, GeneratedOrdinaryPressureSeconds, GeneratedRetreatSeconds,
+                GeneratedRetreatDistanceCm, GeneratedHealthLost, GeneratedHits);
+        }
     }
 
     void WalkFixedRetreat(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
@@ -1674,11 +1898,17 @@ private:
             if (bFromArena)
             {
                 auto* Movement = Cast<UGirlSaviorCharacterMovementComponent>(Hero.GetCharacterMovement());
-                const auto* Approach = FindFixedRoom(Encounter, Route.FixedRescueRoute.ApproachRoomId);
+                const auto* Approach = FindFixedRoom(Encounter, ExpectedGeneratedPathLength != 0
+                    ? GeneratedApproachRoomId : Route.FixedRescueRoute.ApproachRoomId);
                 if (Movement && Approach && Movement->TryStartDash(
                     (Approach->GetActorLocation() - Hero.GetActorLocation()).GetSafeNormal2D()))
                 {
                     bAwaitingGroundedRetreat = true;
+                    return;
+                }
+                if (ExpectedGeneratedPathLength != 0 && (!Movement || Movement->GetDashCooldownRemaining() <= 0.0))
+                {
+                    Finish(false, TEXT("14D retreat requires a measured dash cooldown before walking."));
                     return;
                 }
             }
@@ -1692,7 +1922,25 @@ private:
             }
             UE_LOG(LogRescueProbe, Display, TEXT("13D LIORA retreat walking after dash cooldown=%.3f"),
                 Movement->GetDashCooldownRemaining());
+            if (ExpectedGeneratedPathLength != 0 && Movement->GetDashCooldownRemaining() <= 0.0)
+            {
+                Finish(false, TEXT("14D retreat entered its walking leg without a dash cooldown."));
+                return;
+            }
             bAwaitingGroundedRetreat = false;
+        }
+        if (ExpectedGeneratedPathLength != 0 && GeneratedRetreatSeconds == 0.0)
+        {
+            const FVector Location = Hero.GetActorLocation();
+            if (GeneratedRetreatStartTime == 0.0)
+            {
+                GeneratedRetreatStartTime = Hero.GetWorld()->GetTimeSeconds();
+            }
+            else
+            {
+                GeneratedRetreatDistanceCm += FVector::Dist2D(Location, GeneratedRetreatPreviousLocation);
+            }
+            GeneratedRetreatPreviousLocation = Location;
         }
         if (bFromArena && !Route.IsHeroInRescueZone(Hero))
         {
@@ -1713,6 +1961,10 @@ private:
         if (!WalkFixedWaypoints(Encounter, Route, Hero, TEXT("retreat"), false))
         {
             return;
+        }
+        if (ExpectedGeneratedPathLength != 0 && GeneratedRetreatSeconds == 0.0)
+        {
+            GeneratedRetreatSeconds = Hero.GetWorld()->GetTimeSeconds() - GeneratedRetreatStartTime;
         }
         if (Mode != ERescueProbeMode::Success)
         {
@@ -1859,6 +2111,10 @@ private:
             return;
         }
         bRanRescue = true;
+        if (ExpectedGeneratedPathLength != 0 && !GeneratedRecord.RunId.IsValid() && !PrepareGeneratedJourney(Encounter, Route, Hero))
+        {
+            return;
+        }
         const auto* ForwardLink = FindForwardRescueLink(Route);
         if (!bRescueLaunched || !Encounter.GetCampRunId().IsValid() || !Encounter.bWavesEnabled
             || !ForwardLink || !IsValid(ForwardLink->Door) || !Route.EarlyExtraction || !Route.RescuePortal
@@ -1888,6 +2144,11 @@ private:
                 return;
             }
             bFixedApproachWalked = true;
+            if (bRequireGeneratedOrdinarySample && !bObservedGeneratedOrdinary)
+            {
+                Finish(false, TEXT("14D ordinary wave case did not observe a committed ordinary group on the shared slot."));
+                return;
+            }
         }
         if (Mode == ERescueProbeMode::EarlyExit)
         {
@@ -2387,7 +2648,30 @@ private:
         bExitRequested = Route.TryInteract(Hero, Error);
     }
 
-    void Tick(UWorld* World, ELevelTick, float)
+    void TrackGeneratedJourney(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorExpeditionRoute& Route,
+        const AGirlSaviorCharacter& Hero, float DeltaSeconds)
+    {
+        if (!GeneratedRecord.RunId.IsValid() || GeneratedRecord.RunId != Encounter.GetCampRunId()
+            || Encounter.GetRunState() != EGirlSaviorRunState::Active)
+        {
+            return;
+        }
+        if (Route.GetRescuePhase() == EGirlSaviorRescuePhase::Charging && Route.IsHeroInRescueZone(Hero))
+        {
+            GeneratedChargeSeconds += DeltaSeconds;
+        }
+        if (const auto* Room = Encounter.GetPhysicalHeroRoom())
+        {
+            GeneratedVisitedRooms.Add(Room->RoomId);
+            if (GeneratedOrdinaryRoomIds.Contains(Room->RoomId) && Room->Profile && !Room->Profile->bHasIntroduction
+                && !Encounter.GetLivingEnemies().IsEmpty())
+            {
+                GeneratedOrdinaryPressureSeconds += DeltaSeconds;
+            }
+        }
+    }
+
+    void Tick(UWorld* World, ELevelTick, float DeltaSeconds)
     {
         if (!World || !World->IsGameWorld() || (Instance.IsValid() && World->GetGameInstance() != Instance.Get()))
         {
@@ -2426,6 +2710,7 @@ private:
                 }
 #endif
                 TraceWalking(**It, *Route, *It->GetHero());
+                TrackGeneratedJourney(**It, *Route, *It->GetHero(), DeltaSeconds);
                 if (bLiveAttacks)
                 {
                     ObserveFixedCombat(**It, *It->GetHero());
@@ -2604,6 +2889,30 @@ private:
 
     ERescueProbeMode Mode;
     const EFixedRescueBranch FixedBranch;
+    const int32 ExpectedGeneratedPathLength;
+    FGirlSaviorExpeditionLayoutRecord GeneratedRecord;
+    TArray<FName> GeneratedApproachPath;
+    TArray<FName> GeneratedRetreatPath;
+    FName GeneratedApproachRoomId;
+    FName GeneratedEarlyRoomId;
+    FName GeneratedRiskCacheRoomId;
+    TSet<FName> GeneratedOrdinaryRoomIds;
+    FName GeneratedSharedOrdinaryRoomId;
+    const bool bRequireGeneratedOrdinarySample = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueObserveOrdinaryRoom"));
+    bool bObservedGeneratedOrdinary = false;
+    double GeneratedStartTime = 0.0;
+    double GeneratedExtractionTime = 0.0;
+    TSet<FName> GeneratedVisitedRooms;
+    double GeneratedChargeSeconds = 0.0;
+    double GeneratedOrdinaryPressureSeconds = 0.0;
+    double GeneratedRetreatStartTime = 0.0;
+    double GeneratedRetreatSeconds = 0.0;
+    double GeneratedRetreatDistanceCm = 0.0;
+    FVector GeneratedRetreatPreviousLocation = FVector::ZeroVector;
+    TWeakObjectPtr<UGirlSaviorDamageReceiverComponent> ObservedGeneratedDamage;
+    FDelegateHandle GeneratedDamageHandle;
+    double GeneratedHealthLost = 0.0;
+    int32 GeneratedHits = 0;
     FDelegateHandle TickHandle;
     TWeakObjectPtr<UGameInstance> Instance;
     TWeakObjectPtr<UInputAction> RescueWalkAction;
@@ -2761,7 +3070,16 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
         {
             Branch = EFixedRescueBranch::Quiet;
         }
-        RescueProbe = MakeUnique<FRescueProbe>(*RunMode, Branch);
+        int32 GeneratedPathLength = 0;
+        if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRescueGeneratedPath="), GeneratedPathLength)
+            && ((GeneratedPathLength != 11 && GeneratedPathLength != 12) || Branch == EFixedRescueBranch::None
+                || !FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"))))
+        {
+            UE_LOG(LogRescueProbe, Error, TEXT("LIORA RESCUE RESULT FAIL generated traversal requires an opted-in fixed probe mode and path 11 or 12"));
+            FPlatformMisc::RequestExitWithStatus(false, 1);
+            return;
+        }
+        RescueProbe = MakeUnique<FRescueProbe>(*RunMode, Branch, GeneratedPathLength);
     }
     else
     {

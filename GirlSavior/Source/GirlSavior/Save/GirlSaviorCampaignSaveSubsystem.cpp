@@ -853,6 +853,11 @@ const FGirlSaviorCampaignRecoveryOffer* UGirlSaviorCampaignSaveSubsystem::GetRec
     return StorageState && StorageState->Recovery.IsSet() ? &StorageState->Recovery->Offer : nullptr;
 }
 
+bool UGirlSaviorCampaignSaveSubsystem::UsesIsolatedCampaignStorage() const
+{
+    return StorageState && StorageState->bIsolatedNamespace;
+}
+
 const FGirlSaviorCampaignState* UGirlSaviorCampaignSaveSubsystem::GetCommittedCampaignState() const
 {
     return StorageState && StorageState->Committed.IsSet() ? &StorageState->Committed->State : nullptr;

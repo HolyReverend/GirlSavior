@@ -5,6 +5,7 @@
 #include "Encounters/GirlSaviorWavePolicy.h"
 #include "Progression/GirlSaviorExpeditionSettlementTypes.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
+#include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "GameFramework/Actor.h"
 #include "SceneView.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -12,6 +13,7 @@
 #include "GirlSaviorCombatEncounter.generated.h"
 
 class AGirlSaviorCharacter;
+class FGirlSaviorExpeditionLayoutMaterializer;
 class AGirlSaviorCombatTarget;
 class AGirlSaviorCombatDoor;
 class AGirlSaviorCombatHUD;
@@ -213,6 +215,7 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    friend class FGirlSaviorExpeditionLayoutMaterializer;
     friend class FGirlSaviorOffensiveSupportTest;
     friend class FGirlSaviorCampSupportMechanicsTest;
     friend struct FGirlSaviorOffensiveSupportPIEProbe;
@@ -267,6 +270,8 @@ private:
     };
 
     bool InitializeRun(APawn& Pawn);
+    bool FinishRunInitialization(APawn& Pawn, FGirlSaviorExpeditionLaunch Launch);
+    void PollGeneratedAssembly();
     bool InitializeCombat(AGirlSaviorCharacter& Pawn);
     bool BindHero(AGirlSaviorCharacter& Pawn);
     void UnbindHero(bool bPreserveWeapons = false);
@@ -408,6 +413,11 @@ private:
     int64 LastGroupId = 0;
     bool bInitialized = false;
     bool bInitializationAttempted = false;
+    TSharedPtr<FGirlSaviorExpeditionLayoutMaterializer> LayoutMaterializer;
+    UPROPERTY(Transient)
+    FGirlSaviorExpeditionLaunch PendingGeneratedLaunch;
+    double GeneratedReadinessDeadlineSeconds = 0.0;
+    FText LastGeneratedWaitReason;
     bool bViewValid = false;
     bool bCleanupPending = false;
     bool bRetryRequested = false;

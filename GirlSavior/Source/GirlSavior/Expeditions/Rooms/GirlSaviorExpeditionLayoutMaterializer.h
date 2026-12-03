@@ -1,0 +1,86 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class AActor;
+class AGirlSaviorCameraRoomBounds;
+class AGirlSaviorCharacter;
+class AGirlSaviorCombatDoor;
+class AGirlSaviorCombatEncounter;
+class AGirlSaviorCombatRoom;
+class AGirlSaviorExpeditionRoute;
+class AGirlSaviorLootCache;
+class UGirlSaviorExpeditionAssemblyCatalog;
+class UGirlSaviorWaveProfile;
+struct FGirlSaviorResolvedExpeditionLayout;
+
+enum class EGirlSaviorExpeditionLayoutReadiness : uint8
+{
+    Pending,
+    Ready,
+    Failed,
+};
+
+class FGirlSaviorExpeditionLayoutMaterializer final
+{
+public:
+    FGirlSaviorExpeditionLayoutMaterializer() = default;
+    ~FGirlSaviorExpeditionLayoutMaterializer();
+    FGirlSaviorExpeditionLayoutMaterializer(const FGirlSaviorExpeditionLayoutMaterializer&) = delete;
+    FGirlSaviorExpeditionLayoutMaterializer& operator=(const FGirlSaviorExpeditionLayoutMaterializer&) = delete;
+
+    bool Begin(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+        AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, FText& OutError);
+    EGirlSaviorExpeditionLayoutReadiness Poll(const AGirlSaviorCharacter& Pawn, FText& OutError) const;
+    FTransform GetEntryTransform() const { return EntryTransform; }
+    bool MovePlayerStartToEntry();
+    void Reset();
+
+private:
+    struct FSeam
+    {
+        FName Id;
+        FVector Threshold;
+        FVector FirstFloor;
+        FVector SecondFloor;
+        TWeakObjectPtr<AGirlSaviorCombatDoor> Gate;
+        TWeakObjectPtr<AActor> WallCap;
+        bool bGated = false;
+        bool bSealed = false;
+    };
+
+    struct FRoomReadiness
+    {
+        TWeakObjectPtr<AGirlSaviorCombatRoom> CombatRoom;
+        TWeakObjectPtr<AGirlSaviorCameraRoomBounds> CameraBounds;
+        TArray<FVector> OpenLandingFloors;
+        int32 RequiredClosedGateApproaches = 0;
+    };
+
+    struct FMovedActor
+    {
+        TWeakObjectPtr<AActor> Actor;
+        FTransform OriginalTransform;
+    };
+
+    bool Build(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+        AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, FText& OutError);
+    bool PlaceRescuePayloads(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        const AGirlSaviorCombatRoom& Start, const AGirlSaviorCombatRoom& Early, const AGirlSaviorCombatRoom& Arena,
+        const AGirlSaviorCombatRoom& Final, const AGirlSaviorCombatRoom& Risk, FText& OutError);
+    bool MoveGroup(AActor& Anchor, TConstArrayView<AActor*> Companions, const FVector& Position);
+
+    TWeakObjectPtr<AGirlSaviorCombatEncounter> BoundEncounter;
+    TWeakObjectPtr<AGirlSaviorExpeditionRoute> BoundRoute;
+    TWeakObjectPtr<UGirlSaviorWaveProfile> OriginalActiveRescueProfile;
+    TWeakObjectPtr<AActor> HoldingPlayerStart;
+    TArray<TWeakObjectPtr<AActor>> SpawnedActors;
+    TArray<FMovedActor> MovedActors;
+    TMap<TWeakObjectPtr<AGirlSaviorLootCache>, FName> OriginalCacheRoomIds;
+    TArray<FSeam> Seams;
+    TArray<FRoomReadiness> Rooms;
+    FTransform EntryTransform = FTransform::Identity;
+    FVector EntryLandingFloor = FVector::ZeroVector;
+    FVector OriginalFirstRoomVolumeLocation = FVector::ZeroVector;
+    FVector OriginalExitVolumeLocation = FVector::ZeroVector;
+};

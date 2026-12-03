@@ -10,6 +10,7 @@
 class UGirlSaviorHeroineDefinition;
 class UDataTable;
 class UGirlSaviorWeaponProfileSubsystem;
+class AGirlSaviorExpeditionRoute;
 enum class EGirlSaviorCampaignCommitResult : uint8;
 struct FGirlSaviorExpeditionSettlementRequest;
 struct FGirlSaviorExpeditionReceipt;
@@ -23,6 +24,19 @@ enum class EGirlSaviorExpeditionClaim : uint8
     Claimed,
     Rejected,
     Duplicate
+};
+
+enum class EGirlSaviorGeneratedLaunchFault : uint8
+{
+    None,
+    UseFallback,
+    RejectPreflight,
+    FailReadiness,
+    TimeoutReadiness,
+    ImpossibleGeometry,
+    ImpossibleGeometryWithoutFallback,
+    MissingShellPackage,
+    MissingGateRegistration
 };
 
 struct FGirlSaviorExpeditionSelection
@@ -46,6 +60,10 @@ public:
     EGirlSaviorExpeditionClaim ClaimLaunch(UWorld& World, const FString& Options,
         FGirlSaviorExpeditionLaunch& OutLaunch, FText& OutError);
     bool CommitLaunch(UWorld& World, FGuid RunId, FText& OutError);
+    bool IsGeneratedLayoutPending(const UWorld& World, FGuid RunId) const;
+    bool AcknowledgeGeneratedLayout(const UWorld& World, FGuid RunId, const AGirlSaviorExpeditionRoute* Route = nullptr,
+        FText* OutError = nullptr);
+    bool ShouldHoldGeneratedInput(const UWorld& World) const;
     bool IsExpeditionActive(const UWorld& World, FGuid RunId) const;
     bool EnterRecovery(UWorld& World, FGuid RunId, const FText& Error);
     EGirlSaviorCampaignCommitResult TryCommitHeroineRescue(UWorld& World, FGuid RunId, FName HeroineId,
@@ -76,6 +94,7 @@ public:
     void SetNextDispatchForTest(FDispatchForTest Dispatch) { NextDispatchForTest = MoveTemp(Dispatch); }
     void SetWeaponProfileForTest(UGirlSaviorWeaponProfileSubsystem* Profile);
     void InjectSurvivingOriginTravelFailureForTest(UWorld& World);
+    void SetGeneratedLaunchForTest(int32 Seed, EGirlSaviorGeneratedLaunchFault Fault);
 #endif
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     void SetNextHuntRunIdForTest(FGuid RunId) { NextHuntRunIdForTest = RunId; }
@@ -125,13 +144,17 @@ private:
     FTSTicker::FDelegateHandle TravelFailureTicker;
     FTSTicker::FDelegateHandle AcknowledgementTicker;
     TWeakObjectPtr<UWorld> AwaitingAcknowledgementWorld;
+    double AcknowledgementDeadlineSeconds = 0.0;
     bool bReturningFromMissingReceiver = false;
     bool bTravelFailed = false;
     bool bTerminalWriteBlocksReturn = false;
+    bool bGeneratedLayoutReady = false;
 
 #if WITH_EDITOR
     FDispatchForTest NextDispatchForTest;
     TWeakObjectPtr<UGirlSaviorWeaponProfileSubsystem> WeaponProfileForTest;
+    TOptional<int32> GeneratedSeedForTest;
+    EGirlSaviorGeneratedLaunchFault GeneratedFaultForTest = EGirlSaviorGeneratedLaunchFault::None;
 #endif
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     FGuid NextHuntRunIdForTest;
