@@ -20,4 +20,8 @@ Keep one owner for each kind of information.
 
 Use links for dependencies between topics and short summaries when needed to understand the rule. Update the owning document when a decision changes. Label proposals and tuning targets, and date historical observations. Use the [open-item workflow](OpenItems.md) to record unresolved decisions and verification gaps that matter to future work.
 
+When a rule appears in several documents, keep its numbers and conditions with the owner. Link to that section from summaries and examples. When moving a section, check incoming links and their heading anchors, including links from technical records and open items. Preserve any table format required by a project checker and rerun it at the new location.
+
+When revising a dated implementation summary, verify later acceptance records for the affected mechanics. State the tested scope, and keep prototype evidence distinct from the full design and pending playtests.
+
 Keep general task routes in `AGENTS.md` and subject-specific document selection in the documentation index.

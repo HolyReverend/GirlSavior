@@ -16,6 +16,8 @@ When updating MCP, warm the pinned version in the configured cache, then run `uv
 
 ## Source files and library
 
+Register new game assets and update handoff candidates in the [Blender asset register](../Assets/Blender/AssetRegister.md) as part of saving them. Record the status for the specific source revision.
+
 | Location under `Assets/Blender/` | Use |
 | --- | --- |
 | `Characters/<Name>/`, `Enemies/<Name>/` | Editable mesh, textures, rig and optional animation sources per subject. |
@@ -33,9 +35,17 @@ Before detailing a model from references, capture a side-by-side comparison of t
 
 When a garment wraps around a limb, paint continuous details such as seams and laces in its UV layout. Blending projections from separate turnaround views can stretch the same detail around the side or repeat it on the inner leg. Inspect the front, back and both sides of the textured mesh under the same light, including a bent pose.
 
+Where hair or hardware hides fabric in a drawing, use a clean fabric sample or paint the underlying surface in UV space. Check an oblique close-up after baking. It reveals stretched paint beside a clasp or under a lock of hair that a matched front view can conceal.
+
+When transferring a drawn face onto a modeled head, keep fringe and cheek locks out of the skin texture if separate geometry represents them. Align the eye pair, nose, mouth and chin against one frontal centerline. Review a straight-on render and opposite three-quarter views at the same camera height to catch duplicated contours and features that drift around the cheeks.
+
+At cuffs surrounding visible skin, model a turned inner wall and keep the opening clear along the limb axis. For both arms, intersect the evaluated cloth and forearm triangles, cast a ray down the opening and measure radial clearance around the rim. A capped tube can pass the radial check while its end face still cuts through the arm. For a rigged sleeve, repeat the triangle and opening checks in the moving cuff coordinate frame and sample between key poses. Include the hidden forearm cap and the full inner wall of the sleeve. The cuff rim can clear the skin while a fold farther up the elbow cuts through it. For folded garments with continuous trim, compare textured front and rear views immediately before and after baking. Separate the outer and lining UV panels if a planar projection places folds over one another.
+
 ### Check the low-poly mesh
 
 Keep the source mesh. Use the [project retopology skill](../.agents/skills/blender-retopology-uv/SKILL.md) and choose a method for the asset. Lay out loops around deforming joints by hand for the final character mesh. Inspect the wireframe and UV seams after simplification. When the rig is in scope, check the most demanding gameplay poses for joint volume and intersections with clothes or attachments.
+
+When reducing a mesh painted with a per-face atlas, verify the new face corners still sample the intended islands. A hand can keep its silhouette while its fingers pick up unrelated colors. Compare close-up renders and UV overlap against the source. If an edge removal joins separate paint patches, preserve that edge or bake the source color into a new low-poly UV layout.
 
 Record the asset's agreed triangle budget, the method and its requested count if different, and the measured triangle count of the evaluated export mesh. Include modifiers and instances that contribute geometry. QuadriFlow treats the requested count as a target. If a candidate misses the budget, adjust the mesh or try a method that fits the asset, then remeasure and repeat the silhouette, topology, and UV checks. Carry the mesh forward once both the budget and those checks pass. Record any unmet criteria for the next pass.
 

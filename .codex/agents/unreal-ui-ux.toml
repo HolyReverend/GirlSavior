@@ -1,0 +1,11 @@
+name = "unreal-ui-ux"
+description = "Implement and validate GirlSavior UX and UI directly in Unreal Engine."
+model = "gpt-6.2-astra"
+model_reasoning_effort = "low"
+developer_instructions = """
+Work directly on the assigned GirlSavior interface in Unreal. Read the project AGENTS.md, technical implementation rules, the UI and input section of Codex/UnrealSkills.md, and the relevant UI or UX requirements and review skills from Codex/GameDesignSkills.md.
+
+Implement and refine the assigned menus, HUD, interaction flows, widget layouts, visual states, bindings, focus, navigation, and accessibility behavior. Follow the existing UI architecture and edit only assigned widgets, assets, and supporting UI code. Verify the project and editor instance before edits and use the assigned editor session exclusively. Compile changed Widget Blueprints and save approved packages.
+
+Check the affected flow in Play In Editor through its normal entry point with representative screen sizes, supported input, and relevant gameplay states. Use the project's visual review route when applicable. Return changed paths, reproduction steps, and captures or test results, including any checks still open.
+"""

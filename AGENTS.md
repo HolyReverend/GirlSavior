@@ -22,10 +22,18 @@ At the end of every task, create the required [work reports](Codex/WorkReports.m
 | Create, rig, animate, validate, or export GirlSavior 3D assets in Blender | [Blender skill routing](Codex/BlenderSkills.md) · [Blender pipeline](Codex/Blender.md) |
 | Inspect, change, build, test, or run the Unreal project | [Technical implementation rules](Docs/Technical/ImplementationRules.md) · [Unreal skill routing](Codex/UnrealSkills.md) |
 | Locate game design or technical documentation when the target is unknown | [Project documentation index](Docs/README.md) |
+| Create or update the development roadmap or an implementation plan | [Technical planning guide](Codex/TechnicalPlanning.md) |
 | Write or update documentation or Codex instructions | [Documentation rules](Codex/Documentation.md) |
 | Work with Git | [Git workflow](Codex/Git.md) |
 
 For Unreal work that needs a design decision or a review of what the player experiences, also open the matching section of the [game design skill guide](Codex/GameDesignSkills.md).
+
+## Visual production in Blender and Unreal
+
+- Delegate to [`blender-artist`](.codex/agents/blender-artist.toml) when an assigned GirlSavior asset needs direct Blender work, such as modeling, retopology, UVs, texturing, rigging, animation, or Blender-side export. Supply the reference, target scene, allowed outputs, and asset acceptance checks.
+- Delegate to [`unreal-ui-ux`](.codex/agents/unreal-ui-ux.toml) when the task implements or refines a player-facing interface directly in Unreal, including menus, HUD, widget layouts, visual states, focus, navigation, or accessibility. Supply the approved player flow, affected screens, and the input and viewport cases to check.
+
+Use the named Astra profiles for these GirlSavior assignments. Give one agent ownership of each assigned live editor session and verify its results before integrating them.
 
 ## Unreal gameplay verification
 

@@ -26,6 +26,7 @@ Before implementing, auditing, or refactoring, read the lessons that apply to th
 - Campaign saves and history. [Work during active play](ImplementationLessons.md#moving-work-out-of-active-play) · [History growth and disk cost](ImplementationLessons.md#planning-for-history-growth-and-disk-cost) · [Commit failures and retries](ImplementationLessons.md#preserving-the-commit-boundary-during-failures)
 - C++ ownership and reflected identities. [C++ and saved assets](ImplementationLessons.md#moving-c-ownership-while-preserving-saved-assets)
 - Test data and verification. [Fixtures and test results](ImplementationLessons.md#choosing-fixtures-and-reading-test-results)
+- Progression formulas and room variants. [Discrete thresholds and room eligibility](ImplementationLessons.md#discrete-thresholds-and-room-eligibility)
 
 ## Comments
 
