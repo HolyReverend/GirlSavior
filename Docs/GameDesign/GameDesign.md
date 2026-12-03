@@ -56,19 +56,20 @@
 - [Безопасные комнаты](Mechanics/Expeditions/SafeRooms.md) — розжиг малого костра и временная защита.
 - [Рост сложности](Mechanics/Expeditions/ExpeditionDifficulty.md) — знакомство с врагами и профили давления.
 - [Левел-дизайн экспедиций](Mechanics/Expeditions/ExpeditionLevelDesign.md) — планировки, подходы и требования к игровым пространствам.
-- [Структура и генерация экспедиций](Mechanics/Expeditions/ExpeditionRouteVision.md) — схема маршрута, сцепка готовых комнат, варианты наполнения и проверки сборки.
+- [Структура и генерация экспедиций](Mechanics/Expeditions/ExpeditionRouteVision.md) — схема маршрута, сцепка готовых комнат, варианты наполнения и проверки сборки. [Пример спасения с двумя ветками](Mechanics/Expeditions/ExpeditionRescueRouteExample.md).
+- [Навигация в процедурных экспедициях](Mechanics/Expeditions/ExpeditionNavigation.md) — язык окружения и выбор пути. [Сборка маршрутов и ориентиры](Mechanics/Expeditions/ExpeditionNavigationLayout.md) · [Отклики окружения](Mechanics/Expeditions/ExpeditionNavigationFeedback.md).
 - [Стандарт сцепки комнат](Mechanics/Expeditions/ExpeditionRoomConnections.md) — форма и разметка проёмов, совмещение модулей, двери и стеновые вставки.
-- [Подбор комнат и настроек](Mechanics/Expeditions/ExpeditionRoomSelection.md) — формулы длины, веса наполнения, сложность по типу миссии и постоянному прогрессу.
+- [Подбор комнат](Mechanics/Expeditions/ExpeditionRoomSelection.md) — длина маршрута, бюджет сложности и веса вариантов. [Настройки наполнения](Mechanics/Expeditions/ExpeditionRoomTuning.md) — параметры волн и ступени испытаний.
 - [Головоломки](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) — шесть вариантов, обязательные и боковые загадки, автоматический подбор и расчёт сундуков.
 - [Ловушки](Mechanics/Expeditions/Traps/ExpeditionTraps.md) — пять вариантов, правила обхода, смешанные встречи и призовые испытания.
 - [Комнаты Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) — облик, атмосфера, отсылки к мирам героинь и сборка декораций.
-- [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md) — темы, зоны размещения, ограничения, Seed и критерии приёмки. [Примеры для одного зала](Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md).
+- [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md) — темы, зоны размещения и воспроизведение оформления. [Примеры для одного зала](Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md) · [Настройка и приёмка](Mechanics/Expeditions/ExpeditionRoomInteriorValidation.md).
 - [Спасение героинь](Mechanics/Expeditions/HeroineRescue.md) — зарядка портала, эвакуация и исход испытания.
 - [Возвращение из экспедиции](Mechanics/Expeditions/ExpeditionReturn.md) — выходы, перенос добычи и последствия гибели.
 
 ## Боевые встречи
 
-- [Расхождения боевого ГД с UE](CombatDesignUEDelta.md) — текущий срез реализации и изменения для следующих боевых проверок.
+- [Расхождения боевого ГД с UE](CombatDesignUEDelta.md) — срез на 1 декабря 2026 года. [Чек-лист реализации](MechanicsChecklist.md) отмечает более поздние изменения.
 - [Боевые комнаты](Mechanics/Encounters/CombatEncounters.md) — пространство боя и условия продвижения.
 - [Враги](Mechanics/Ememies/README.md) — поведение, отдельные умения и визуальные референсы врагов экспедиций.
 - [Типы противников](Mechanics/Encounters/EnemyTypes.md) — боевые роли, атаки и поведение.
@@ -81,10 +82,9 @@
 
 ## Прогрессия
 
-- [Система сохранений](Mechanics/Progression/SaveProgress.md) — запись прогресса лагеря, вылазки и ВН, выход и продолжение.
-
+- [Система сохранений](Mechanics/Progression/SaveProgress.md) — запись прогресса лагеря, вылазки и визуальной новеллы, выход и продолжение.
 - [Прокачка героя](Mechanics/Progression/HeroProgression.md) — уровень, пассивки, ранги оружия и предел собственной силы.
-- [Ресурсы для прокачки](Mechanics/Progression/UpgradeResources.md) — источники материалов и стоимость рангов.
+- [Ресурсы для прокачки](Mechanics/Progression/UpgradeResources.md) — стоимость рангов и каталог материалов. [Источники добычи](Mechanics/Progression/UpgradeLoot.md) · [Расчёт баланса добычи](Mechanics/Progression/UpgradeLootBalance.md).
 - [Усиления в экспедиции](Mechanics/Progression/ExpeditionUpgrades.md) — обязательный выбор на паузе, предпросмотр характеристик и действующие карты.
 - [Стартовые карточки усилений](Mechanics/Progression/ExpeditionUpgradeCards.md) — десять карт, значения эффектов и сочетания.
 

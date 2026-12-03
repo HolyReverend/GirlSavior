@@ -27,6 +27,8 @@ GirlSavior — трёхмерный twin-stick shooter и экшен-рогла�
 
 [Состав первой версии](../OpenItems/GS-008-FirstVersionScope.md)
 
-## Источник
+## Источники и обзор для команды
+
+[Карта синхронизации концепта с Google Docs](ConceptDocumentSync.md) показывает, из каких локальных правил собирается обзор для команды.
 
 В основу концепта легла [сводка обсуждения игры](https://chatgpt.com/s/t_6aedc88262d8819183374d884d47894f) из чата [«Идея игры Unity»](chatgpt-conversation://6ae6186f-07ec-83eb-9736-5c4d8a6d81cf). GirlSavior разрабатывается на Unreal Engine.

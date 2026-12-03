@@ -14,4 +14,4 @@
 - Подтвердить проходимость и обзор в бою, неизменность наград и выполнение бюджетов в Win64 Development. Записать базовый результат и измеренную добавку.
 - После интеграции с соответствующими механиками подтвердить оформление боковой загадки и восстановление выбранного интерьера из чекпоинта.
 
-[Критерии приёмки интерьера](../GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriors.md#критерии-приёмки) · [Пайплайн ассетов](../GameDesign/Mechanics/Expeditions/ExpeditionInteriorAssetPipeline.md) · [Примеры](../GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md) · [Подбор комнат](GS-036-ExpeditionRoomSelection.md) · [Головоломки](GS-037-ExpeditionPuzzlesPlaytest.md)
+[Критерии приёмки интерьера](../GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriorValidation.md#критерии-приёмки) · [Пайплайн ассетов](../GameDesign/Mechanics/Expeditions/ExpeditionInteriorAssetPipeline.md) · [Примеры](../GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md) · [Подбор комнат](GS-036-ExpeditionRoomSelection.md) · [Головоломки](GS-037-ExpeditionPuzzlesPlaytest.md)

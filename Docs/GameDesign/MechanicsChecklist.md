@@ -1,6 +1,6 @@
 # Чек-лист реализации механик
 
-Состояние на 1 декабря 2026 года. Статусы сверены с ГД-описаниями, текущим проектом и записями приёмки.
+Сводка по записям приёмки до 3 декабря 2026 года включительно. Указанные проверки относятся к конкретным картам и настройкам. Подробности игрового дизайна и проверок хранятся по ссылкам.
 
 ## Готово
 
@@ -47,7 +47,7 @@
 - [Главное меню, пауза и настройки](Mechanics/Interface/GameMenus.md)
 - [Сохранение и продолжение в лагере, вылазке и визуальной новелле](Mechanics/Progression/SaveProgress.md)
 
-Сохранение кампании восстанавливает открытое оружие, порядок слотов и записи об оружейных вылазках после перезапуска. Записываются вынос оружия, пустой выход и гибель. Продолжение с чекпоинта или с реплики новеллы ещё предстоит реализовать. Непросмотренные итоги оружейной вылазки открываются после перезапуска. [Проверки сохранения](../Technical/SaveSystem/ImplementationPlan.md#persistent-sessions-and-deferred-reset--2026-11-29)
+В проверенных вылазках после перезапуска восстанавливаются состояние кампании и непоказанные итоги уже завершённой вылазки. Возобновление активной вылазки с чекпоинта запланировано на шаг 17, продолжение с реплики относится к сохранениям визуальной новеллы. [Проверки сохранения](../Technical/SaveSystem/ImplementationPlan.md#persistent-sessions-and-deferred-reset--2026-11-29)
 
 ### Спасение и поддержка
 
@@ -59,7 +59,20 @@
 
 ### Факел и малые костры
 
-На маршруте Лиоры приняты волны при спасении, сигналы пробития барьера и реакция героя на ранение. Факел освещает путь с двумя тестовыми радиусами. Малый костёр можно зажечь один раз за вылазку. Он защищает в обе стороны, а после угасания враги возвращаются и волны продолжаются. Покупка улучшений Факела, награда за розжиг и восстановление очага из чекпоинта ещё предстоят. [Приёмка боя](../Technical/ExpeditionCombat/Acceptance.md#user-acceptance--2026-12-01) · [Приёмка Факела и костров](../Technical/TorchAndCampfires/Acceptance.md)
+На маршруте Лиоры проверены оба тестовых радиуса Факела, однократный розжиг малого костра, защита и возобновление угрозы при угасании. Покупка постоянных улучшений Факела и восстановление очага из чекпоинта остаются в плане. Целевой художественный свет ждёт собственной приёмки. [Приёмка Факела и костров](../Technical/TorchAndCampfires/Acceptance.md) · [Сцены проверки света](Mechanics/Lighting/LightingAcceptance.md)
+
+### Временные усиления
+
+На шаге 10 приняты выбор усиления за первый розжиг очага, пауза до применения карты, активные карты в HUD и окно по U. Новая вылазка начинается без карт предыдущей. На «Складе снабжения» проверили прибавку «Сильного разряда» к удару Лиоры. Общий баланс и оставшиеся карточки проверяются по GS-032. [Приёмка шага 10](../Technical/ExpeditionUpgrades/Acceptance.md#manual-player-acceptance) · [GS-032](../OpenItems/GS-032-ExpeditionUpgradesPlaytest.md)
+
+- [Правила временных усилений](Mechanics/Progression/ExpeditionUpgrades.md) · [Каталог карт](Mechanics/Progression/ExpeditionUpgradeCards.md)
+- [Выбор усиления](Mechanics/Interface/ExpeditionUpgradeChoice.md) · [Активные усиления](Mechanics/Interface/ExpeditionActiveUpgrades.md) · [Эффекты усилений](Mechanics/Encounters/UpgradeCombatFeedback.md)
+
+### Маршруты и сцепка комнат
+
+Шаги 12–14 проверили общие стыки, авторский маршрут спасения с двумя ветками и запуск короткой и длинной сборок Лиоры со Стола. В 14D воспроизвели готовые раскладки по записи запуска. Продолжение активной вылазки остаётся задачей шага 17. Ручная приёмка 14D выявила, что неясны указатели отхода на развилке и при слиянии. Расширение каталога, темп обычного прохождения и новый дизайн навигации требуют проверок. [Сцепка 12D](../Technical/ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02) · [Маршрут 13D](../Technical/FixedTwoBranchRescue/Acceptance.md#13d-execution-record--2026-12-02) · [Сборка 14D](../Technical/ExpeditionRoomSelection/Acceptance.md#14d-execution-record) · [GS-006](../OpenItems/GS-006-ExpeditionPacing.md) · [GS-036](../OpenItems/GS-036-ExpeditionRoomSelection.md)
+
+- [Структура маршрута](Mechanics/Expeditions/ExpeditionRouteVision.md) · [Стандарт сцепки](Mechanics/Expeditions/ExpeditionRoomConnections.md) · [Подбор комнат](Mechanics/Expeditions/ExpeditionRoomSelection.md)
 
 ### Добыча
 
@@ -74,15 +87,16 @@
 - [Прицельный выстрел Стрелка](Mechanics/Ememies/Shooter/StraightShot.md)
 - [Таран Таранщика](Mechanics/Ememies/Charger/Charge.md)
 
+### Элиты и Охота
+
+На шаге 11 приняли первую повторяемую Охоту на Камнелома, включая его атаки, открытие финального выхода и вынос награды. Ткач разломов остаётся в разделе «Не реализовано». [Приёмка шага 11](../Technical/EliteHunt/Acceptance.md#player-acceptance--2026-12-02) · [GS-033](../OpenItems/GS-033-EliteEnemiesPlaytest.md)
+
+- [Правила элитных встреч](Mechanics/Encounters/EliteEnemies.md) · [Облик и сигналы элит](Mechanics/Encounters/EliteEnemyPresentation.md)
+- [Поведение Камнелома](Mechanics/Ememies/Stonebreaker/Behavior.md) · [Удар плитой](Mechanics/Ememies/Stonebreaker/SlabStrike.md) · [Каменная волна](Mechanics/Ememies/Stonebreaker/StoneWave.md)
+
 ## Не реализовано
 
 В игровом проекте пока нет реализации.
-
-### Герой, оружие и бой
-
-- [Элитные враги](Mechanics/Encounters/EliteEnemies.md)
-- [Облик и сигналы элитных врагов](Mechanics/Encounters/EliteEnemyPresentation.md)
-- [Эффекты усилений в бою](Mechanics/Encounters/UpgradeCombatFeedback.md)
 
 ### Способности и поведение противников
 
@@ -91,19 +105,15 @@
 - [Защита щитом](Mechanics/Ememies/Shieldbearer/FrontGuard.md)
 - [Ближний удар Подкопника](Mechanics/Ememies/Burrower/MeleeSwipe.md)
 - [Выход из-под земли](Mechanics/Ememies/Burrower/Emergence.md)
-- [Поведение Камнелома](Mechanics/Ememies/Stonebreaker/Behavior.md)
-- [Удар плитой](Mechanics/Ememies/Stonebreaker/SlabStrike.md)
-- [Каменная волна](Mechanics/Ememies/Stonebreaker/StoneWave.md)
 - [Поведение Ткача разломов](Mechanics/Ememies/RiftWeaver/Behavior.md)
 - [Шов Бездны](Mechanics/Ememies/RiftWeaver/AbyssSeam.md)
 - [Шаг через разлом](Mechanics/Ememies/RiftWeaver/RiftStep.md)
 
 ### Вылазки
 
-- [Комнаты Бездны и их сборка](Mechanics/Expeditions/AbyssRoomDesign.md)
-- [Структура и генерация экспедиций](Mechanics/Expeditions/ExpeditionRouteVision.md)
-- [Стандарт сцепки комнат экспедиции](Mechanics/Expeditions/ExpeditionRoomConnections.md)
-- [Подбор комнат и настроек экспедиции](Mechanics/Expeditions/ExpeditionRoomSelection.md)
+- [Художественное оформление комнат Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) · [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md)
+- [Новый дизайн навигации в процедурных экспедициях](Mechanics/Expeditions/ExpeditionNavigation.md)
+- [Ловушки в экспедициях](Mechanics/Expeditions/Traps/ExpeditionTraps.md)
 
 ### Головоломки
 
@@ -131,8 +141,4 @@
 ### Прокачка, интерфейс и сохранения
 
 - [Уровень, пассивки героя и ранги оружия](Mechanics/Progression/HeroProgression.md)
-- [Временные усиления в экспедиции](Mechanics/Progression/ExpeditionUpgrades.md)
-- [Стартовые карточки временных усилений](Mechanics/Progression/ExpeditionUpgradeCards.md)
 - [Показ опыта и повышения уровня в вылазке](Mechanics/Interface/ExpeditionExperience.md)
-- [Окно выбора усиления](Mechanics/Interface/ExpeditionUpgradeChoice.md)
-- [Показ действующих усилений в вылазке](Mechanics/Interface/ExpeditionActiveUpgrades.md)
