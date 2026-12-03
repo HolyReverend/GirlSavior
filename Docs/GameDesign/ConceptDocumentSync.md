@@ -4,8 +4,8 @@
 | --- | --- |
 | Документ | [GirlSavior — концепт-документ игры](https://docs.google.com/document/d/1eO7P0L6828onhKyVb6qJarMx9Pw2O9ZKUXCh-60LSKw/edit) |
 | Google Docs ID | `1eO7P0L6828onhKyVb6qJarMx9Pw2O9ZKUXCh-60LSKw` |
-| Последняя синхронизация | 2 декабря 2026 года, Europe/Moscow |
-| Базовый Git-коммит | `0cfc7edca415e9d32712295aae3689f2b2e8c74f` |
+| Последняя синхронизация | 3 декабря 2026 года, Europe/Moscow |
+| Базовый Git-коммит | `b26e4a09272a8c7b20bf96d45452c7039b023fcf` |
 | Рабочие материалы сверх коммита | Для этой редакции использованы зафиксированные в Git источники. Рабочие Blender-материалы и архивные файлы в срез не входят. |
 
 Google Docs знакомит команду и внешнего читателя с GirlSavior на русском языке. В нём собраны замысел, опыт игрока, связи систем, первые персонажи и содержание игрового среза. Единственный источник истины — локальная документация проекта. Подробные правила, числовые настройки и записи приёмки хранятся у своих владельцев.
@@ -15,7 +15,7 @@ Google Docs знакомит команду и внешнего читателя
 | Раздел Google Docs | Что сверять в проекте |
 | --- | --- |
 | Титул, 01. Концепция и столпы | [Концепт](ConceptDesign.md), [указатель геймдизайна](GameDesign.md), [главный герой](Hero.md), [визуальное направление](VisualDirection.md). Столпы и портрет аудитории по игровым интересам сформулированы для документа на основе этих правил. |
-| 02. Один круг приключения | [Интерактивная схема пути](PlayerFlow.html), [спасение](Mechanics/Expeditions/HeroineRescue.md), [возврат](Mechanics/Expeditions/ExpeditionReturn.md), [сумка](Mechanics/Interface/ExpeditionInventory.md), [итоги](Mechanics/Interface/ExpeditionResults.md), [учёт эвакуации](../Technical/HeroineRescue/PersistenceAndLoot.md). |
+| 02. Один круг приключения | [Интерактивная схема пути](PlayerFlow.html), [Жертвенники и спасение](Mechanics/Expeditions/HeroineRescue.md), [возврат](Mechanics/Expeditions/ExpeditionReturn.md), [сумка](Mechanics/Interface/ExpeditionInventory.md), [итоги](Mechanics/Interface/ExpeditionResults.md), [учёт эвакуации](../Technical/HeroineRescue/PersistenceAndLoot.md). |
 | 03. Маршруты и комнаты | [Типы вылазок](Mechanics/Expeditions/Expeditions.md), [структура](Mechanics/Expeditions/ExpeditionRouteVision.md), [уровни](Mechanics/Expeditions/ExpeditionLevelDesign.md), [сложность](Mechanics/Expeditions/ExpeditionDifficulty.md), [подбор](Mechanics/Expeditions/ExpeditionRoomSelection.md), [стыки](Mechanics/Expeditions/ExpeditionRoomConnections.md), [комнаты](Mechanics/Expeditions/AbyssRoomDesign.md), [Факел](Mechanics/Expeditions/Torch.md), [костры](Mechanics/Expeditions/SafeRooms.md), [каталог и шесть правил загадок](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md). |
 | 04. Бой и противники | [Указатель управления, оружия и боевых встреч](GameDesign.md), [каталог врагов и их действий](Mechanics/Ememies/README.md), [обычные роли](Mechanics/Encounters/EnemyTypes.md), [элиты](Mechanics/Encounters/EliteEnemies.md), [волны](Mechanics/Encounters/EnemyWaves.md), [сверка игры с дизайном](CombatDesignUEDelta.md). |
 | 05. Лагерь и отношения | [Лагерь](Mechanics/Camp/CampHub.md), [взаимодействия](Mechanics/Camp/CampInteraction.md), [Стол](Mechanics/Camp/ExpeditionBoard.md), [постройки](Mechanics/Camp/ShelterDevelopment.md), [отношения](Mechanics/Heroines/HeroineRelationships.md), [личные просьбы](Mechanics/Heroines/SupportRequests.md). |
@@ -34,6 +34,12 @@ Google Docs знакомит команду и внешнего читателя
 3. Обновить разделы по существующему ID. При изменении добычи сверить сумку, возврат, закупки и итоги. При изменении спасения сверить сохранения, роли в Лагере, поддержку и отношения. При изменении маршрута проверить типы миссий, доступность выхода, экономику наград и чекпоинты. Удалить утратившие актуальность формулировки и заменить устаревшие иллюстрации.
 4. Сохранить титул, кликабельное оглавление, имена разделов, нативные заголовки и таблицы. Контраст Бездны и Костра поддерживают тёмно-синие заголовки, янтарные акценты и светлый бумажный фон таблиц. Основной шрифт — Arial. Использовать пропорциональные иллюстрации с короткими подписями. Макеты подписывать как макеты. Держать спойлер финала в помеченном подразделе.
 5. Проверить содержание и ссылки оглавления чтением документа по API. При изменении вёрстки проверить экспорт в PDF и каждую затронутую страницу. После проверки обновить дату, базовый коммит и перечень учтённых материалов рабочего дерева здесь и дату редакции на титуле.
+
+## Срез от 3 декабря 2026 года
+
+- Разделы 03 и 10 сверены с [приёмкой авторского спасения Лиоры](../Technical/FixedTwoBranchRescue/Acceptance.md) и [приёмкой генерируемого варианта](../Technical/ExpeditionRoomSelection/Acceptance.md). Обычная карточка запускает авторский маршрут. Короткую и длинную сборки проверили в отдельном режиме, включая повтор зафиксированной раскладки. Продолжение активной вылазки из чекпоинта остаётся в плане.
+- В разделах 03, 08 и 09 отражены [ловушки](Mechanics/Expeditions/Traps/ExpeditionTraps.md), [навигация](Mechanics/Expeditions/ExpeditionNavigation.md) и [подсказки по пути назад](Mechanics/Expeditions/ExpeditionNavigationFeedback.md). Это проектные правила. На ручной проверке 14D игрок различил ветки, а указатели на обратном пути остались неоднозначными. Разделы 07 и 10 уточняют цель баланса ×2 по [прокачке](Mechanics/Progression/HeroProgression.md) и перспективу героя по [сюжету](Hero.md).
+- Вводный абзац [дорожной карты](../Technical/DevelopmentRoadmap.md) и формулировка шага 14 отстают от записей приёмки. Статус в Google Docs взят из 13D и 14D. Правки производственных документов и [новые модели Blender](../../Assets/Blender/AssetRegister.md) учтены как материалы производства.
 
 ## Срез от 2 декабря 2026 года
 

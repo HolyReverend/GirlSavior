@@ -5,7 +5,10 @@ Use this index when you need to find a document. Start with the file and section
 | Need | Read |
 | --- | --- |
 | Overall game concept | [Concept](GameDesign/ConceptDesign.md) |
+| Heroine rescue design, authored altars, and evacuation rules | [Sacrifice Altars](GameDesign/Mechanics/Expeditions/HeroineRescue.md) |
 | A specific gameplay mechanic | Choose it in the [game design index](GameDesign/GameDesign.md). |
+| Art direction, asset and scene budgets, graphics presets, and performance acceptance | [Art direction and performance budget](GameDesign/ArtAndPerformance/README.md) |
+| Gameplay audio, dungeon acoustics, Camp ambience, music, and playtest criteria | [Audio design](GameDesign/Mechanics/Audio/AudioDesign.md) |
 | Visual novel reading, dialogue choices, scene progress, saves, and portrait staging | [Visual novel design](GameDesign/Mechanics/VisualNovel/VisualNovel.md) |
 | Current implementation status of gameplay mechanics | [Mechanics checklist](GameDesign/MechanicsChecklist.md) |
 | Open decisions, risks, and checks by topic | [Open-item index](OpenItems/Index.md) |

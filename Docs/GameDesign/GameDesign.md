@@ -8,7 +8,10 @@
 - [Карта пути игрока](PlayerFlow.html) — наглядный маршрут от главного меню через вылазку обратно в Лагерь.
 - [Главный герой](Hero.md) — жизнь на Земле, попадание в Бездну и происхождение оружия.
 - [Визуальное направление](VisualDirection.md) — графика, читаемость и оформление диалогов.
+- [Графические нормативы и бюджет производительности](ArtAndPerformance/README.md) — игровой кадр, ассеты, сцены, пресеты и приёмка.
+- [Звуковой дизайн](Mechanics/Audio/AudioDesign.md) — геймплейные сигналы, акустика Бездны, напряжение, Лагерь, музыка и приёмка.
 - [Свет Факела и костров](Mechanics/Lighting/Lighting.md) — художественная светотень, границы видимости и сцены приёмки для Бездны и Лагеря.
+- [Туман Бездны](ArtAndPerformance/AbyssFog.md) — приземный слой, реакция на движение и свет, дымка в Лагере и визуальные референсы.
 
 ## Управление
 
@@ -64,7 +67,7 @@
 - [Ловушки](Mechanics/Expeditions/Traps/ExpeditionTraps.md) — пять вариантов, правила обхода, смешанные встречи и призовые испытания.
 - [Комнаты Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) — облик, атмосфера, отсылки к мирам героинь и сборка декораций.
 - [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md) — темы, зоны размещения и воспроизведение оформления. [Примеры для одного зала](Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md) · [Настройка и приёмка](Mechanics/Expeditions/ExpeditionRoomInteriorValidation.md).
-- [Спасение героинь](Mechanics/Expeditions/HeroineRescue.md) — зарядка портала, эвакуация и исход испытания.
+- [Жертвенники и спасение героинь](Mechanics/Expeditions/HeroineRescue.md) — выбор авторской комнаты, освобождение, настройка волн и эвакуация. [Лиора](Mechanics/Expeditions/SacrificeAltars/LioraStormShackles.md) · [Ида](Mechanics/Expeditions/SacrificeAltars/IdaRuneMachine.md) · [Сайра](Mechanics/Expeditions/SacrificeAltars/SairaSanctuarySeal.md)
 - [Возвращение из экспедиции](Mechanics/Expeditions/ExpeditionReturn.md) — выходы, перенос добычи и последствия гибели.
 
 ## Боевые встречи
