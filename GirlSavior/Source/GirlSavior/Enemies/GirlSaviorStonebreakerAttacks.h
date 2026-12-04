@@ -29,6 +29,9 @@ public:
     static FClippedFan Build(const FVector& Origin, const FVector& Heading, float HalfAngleDegrees, float MaxRangeCm,
         FClearRangeTrace TraceClearRange, const FClippedFan* LockedFan = nullptr);
 
+    TArray<float> CaptureWedgeReachCm() const;
+    bool TryApplyWedgeReachCm(TConstArrayView<float> ReachByWedgeCm);
+
     TArray<FLineSegment> GetArcSegments(float RadiusCm, float MinReachCm = 0.f) const;
     TArray<FLineSegment> GetRadialSegments(float InnerRadiusCm, float OuterRadiusCm) const;
     TArray<FLineSegment> GetOuterBoundarySegments(float InnerRadiusCm = 0.f, float MaxOuterRadiusCm = TNumericLimits<float>::Max()) const;

@@ -1,5 +1,7 @@
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
+
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorCombatChannels.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
@@ -103,6 +105,30 @@ void UGirlSaviorEnemyAttackComponent::RefreshStonebreakerShape(bool bLockShape)
         UpdateStonebreakerWarning(bWave ? Stonebreaker.WaveInnerRadius : 0.f,
             bWave ? Stonebreaker.WaveOuterRadius : Stonebreaker.SlabReach);
     }
+}
+
+bool UGirlSaviorEnemyAttackComponent::TryRestoreStonebreakerShapes(const FGirlSaviorExpeditionCheckpointAttack& Saved)
+{
+    if (Saved.EliteAttack == EGirlSaviorEliteAttackKind::None || !Saved.bLocked)
+    {
+        return false;
+    }
+    const bool bWave = Saved.EliteAttack == EGirlSaviorEliteAttackKind::StoneWave;
+    const auto Unclipped = [](const FVector&, const FVector&, float LimitCm) { return LimitCm; };
+    LockedStonebreakerShape = GirlSavior::Stonebreaker::FClippedFan::Build(Saved.FloorStart, Saved.Direction,
+        bWave ? 180.f : Stonebreaker.SlabHalfAngleDegrees,
+        bWave ? Stonebreaker.WaveOuterRadius : Stonebreaker.SlabReach, Unclipped);
+    if (!LockedStonebreakerShape.TryApplyWedgeReachCm(Saved.LockedStonebreakerReachCm))
+    {
+        return false;
+    }
+    CurrentStonebreakerShape = LockedStonebreakerShape;
+    if (!CurrentStonebreakerShape.TryApplyWedgeReachCm(Saved.CurrentStonebreakerReachCm))
+    {
+        return false;
+    }
+    Recovery = bWave ? Stonebreaker.WaveRecovery : Stonebreaker.SlabRecovery;
+    return true;
 }
 
 void UGirlSaviorEnemyAttackComponent::UpdateStonebreakerWarning(float InnerRadiusCm, float OuterRadiusCm)
@@ -249,19 +275,14 @@ void UGirlSaviorEnemyAttackComponent::AdvanceStonebreakerWave(AGirlSaviorCharact
         RefreshStonebreakerShape(false);
         NextStonebreakerShapeRefreshSeconds = Now + ShapeRefreshIntervalSeconds;
     }
-    const auto InnerRadiusAt = [this](double GameTimeSeconds)
-    {
-        const double Fraction = FMath::Clamp((GameTimeSeconds - Cue.PhaseStart) / Stonebreaker.WaveDuration, 0.0, 1.0);
-        return FMath::Lerp(Stonebreaker.WaveInnerRadius, Stonebreaker.WaveOuterRadius - Stonebreaker.WaveThickness, Fraction);
-    };
     const double SampleTime = FMath::Min(Now, Cue.PhaseEnd);
     const auto* HeroCapsule = Hero.GetCapsuleComponent();
     const FVector CurrentHeroCenter = HeroCapsule->GetComponentLocation();
     const FVector ContactEnd = SampleTime < Now
         ? FMath::Lerp(PreviousWaveHeroCenter, CurrentHeroCenter,
             (SampleTime - PreviousWaveSampleSeconds) / (Now - PreviousWaveSampleSeconds)) : CurrentHeroCenter;
-    const float PreviousInner = InnerRadiusAt(PreviousWaveSampleSeconds);
-    const float CurrentInner = InnerRadiusAt(SampleTime);
+    const float PreviousInner = GetStonebreakerCrestInnerRadiusCm(PreviousWaveSampleSeconds);
+    const float CurrentInner = GetStonebreakerCrestInnerRadiusCm(SampleTime);
     FVector HitPoint;
     if (!bWaveContactAttempted && CurrentStonebreakerShape.SweepCrestAgainstCapsule(PreviousWaveHeroCenter, ContactEnd,
         HeroCapsule->GetScaledCapsuleRadius(), PreviousInner, CurrentInner, Stonebreaker.WaveThickness,
@@ -290,6 +311,12 @@ void UGirlSaviorEnemyAttackComponent::AdvanceStonebreakerWave(AGirlSaviorCharact
     PreviousWaveSampleSeconds = SampleTime;
     ShowShape(true);
     PublishCue();
+}
+
+float UGirlSaviorEnemyAttackComponent::GetStonebreakerCrestInnerRadiusCm(double GameTimeSeconds) const
+{
+    const double Fraction = FMath::Clamp((GameTimeSeconds - Cue.PhaseStart) / Stonebreaker.WaveDuration, 0.0, 1.0);
+    return FMath::Lerp(Stonebreaker.WaveInnerRadius, Stonebreaker.WaveOuterRadius - Stonebreaker.WaveThickness, Fraction);
 }
 
 void UGirlSaviorEnemyAttackComponent::ApplyStonebreakerDamage(AGirlSaviorCharacter& Hero, const FVector& Contact)

@@ -2,6 +2,8 @@
 
 #include "Progression/GirlSaviorProgressionRules.h"
 
+struct FGirlSaviorExpeditionExperienceReceipt;
+
 enum class EGirlSaviorExperienceSource : uint8
 {
     Enemy,
@@ -22,6 +24,7 @@ class FGirlSaviorRunExperience
 {
 public:
     bool Initialize(FGuid InRunId, int64 InStartingExperience, const FGirlSaviorExperienceRules& InRules);
+    bool TryRestore(FGuid InRunId, const FGirlSaviorExpeditionExperienceReceipt& Receipt);
     bool IsActive() const { return RunId.IsValid(); }
     int64 GetStartingExperience() const { return StartingExperience; }
     const FGirlSaviorExperienceRules& GetRules() const { return Rules; }

@@ -20,6 +20,7 @@
 #include "Math/ScaleMatrix.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "Support/GirlSaviorSupportActiveEffects.h"
 #include "Support/GirlSaviorSupportTypes.h"
@@ -374,6 +375,7 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     Lightning.PassiveAbility = LoadAbility(TEXT("StaticTrace"));
     FGirlSaviorResolvedSupportSlot Turret;
     Turret.SlotIndex = 1;
+    Turret.HeroineId = TEXT("Ida");
     Turret.ActiveAbility = LoadAbility(TEXT("RuneTurret"));
     Turret.PassiveAbility = LoadAbility(TEXT("MechanismOverdrive"));
     FText Error;
@@ -677,10 +679,47 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     {
         return false;
     }
-    Run->Advance(*Encounter, 3.0);
+    const auto OriginalFloor = Run->GetAbilities()[0].TurretOrigin;
+    TArray<FGirlSaviorExpeditionCheckpointSupportSlot> CheckpointSlots;
+    if (!TestTrue(TEXT("Capture the running turret after its missed second shot"), Run->CaptureCheckpoint(
+            CheckpointSlots, 2.25, [](const AGirlSaviorEnemyCharacter&) -> FName { return NAME_None; }))
+        || !TestEqual(TEXT("Checkpoint keeps both support positions"), CheckpointSlots.Num(), 2))
+    {
+        return false;
+    }
+    const auto& Deployment = CheckpointSlots[1].Turret;
+    TestEqual(TEXT("The missed shot remains spent in the checkpoint"), Deployment.NextShotIndex, 3);
+    TestEqual(TEXT("The third check is three quarters of a second away"), Deployment.NextShotDelaySeconds, 0.75);
+    TestEqual(TEXT("The deployment belongs to the original physical room"), Deployment.RoomId, Room->RoomId);
+    TestTrue(TEXT("The checkpoint keeps the traced floor location"),
+        OriginalFloor.IsSet() && Deployment.FloorLocation == OriginalFloor.GetValue());
+
+    Run->OnCue.Clear();
+    Run->Detach();
+    Run = NewObject<UGirlSaviorSupportRun>(Encounter);
+    Encounter->SupportRun = Run;
+    Run->OnCue.AddLambda([&Cues](const FGirlSaviorSupportCue& Cue) { Cues.Add(Cue); });
+    const TArray<FGirlSaviorResolvedSupportSlot> TurretLoadout{Turret};
+    constexpr double RestoreTime = 20.0;
+    if (!TestTrue(TEXT("Restore an unfinished turret against a different game clock"),
+        Run->ConfigureSlots(TurretLoadout, Error) && Run->ApplyCheckpoint(*Hero, CheckpointSlots, RestoreTime,
+            [](FName) -> AGirlSaviorEnemyCharacter* { return nullptr; },
+            [Room](FName RoomId) -> AGirlSaviorCombatRoom* { return RoomId == Room->RoomId ? Room : nullptr; }, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("Restore projects the existing turret without deploying another"),
+        Run->GetAbilities()[0].TurretOrigin == OriginalFloor
+        && CueIndices(EGirlSaviorSupportCue::TurretStarted).Num() == 1);
+    TestFalse(TEXT("The deployment is held until support dispatch opens"), Run->IsDispatchOpen());
+    Run->SetSuspended(false);
+    Run->Advance(*Encounter, RestoreTime + 0.5);
+    TestEqual(TEXT("The restored turret does not fire early"), Health(*Closer), 100.0);
+    Run->Advance(*Encounter, RestoreTime + 0.75);
     TestEqual(TEXT("Check three independently selects the closer target"), Health(*Closer), 94.0);
     Move(*Closer, FVector(1100, 0, 45));
-    Run->Advance(*Encounter, 4.0);
+    Run->Advance(*Encounter, RestoreTime + 1.75);
     TestEqual(TEXT("Check four independently reacquires the remaining target"), Health(*Third), 88.0);
     TestTrue(TEXT("Missing check two is never made up"), CueIndices(EGirlSaviorSupportCue::TurretShot) == TArray<int32>({1, 3, 4}));
     TestTrue(TEXT("Fourth opportunity ends the deployment and clears its presentation origin"),

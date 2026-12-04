@@ -42,6 +42,9 @@ public:
 		double PermanentMaxHealthMultiplier = 1.0);
 	bool TrySetPermanentMaxHealthMultiplier(double Multiplier);
 	bool TryRestoreExpeditionHealth(double PreviouslyBoundHealth);
+	bool TryRestoreHeroExpeditionVitals(double SavedHealth, double SavedBarrier);
+	bool TryRestoreEnemyExpeditionVitals(double SavedHealth, double SavedBarrier);
+	double GetBaseBarrier() const { return Barrier; }
 	FGirlSaviorDamageResult ResolveDamage(const FGirlSaviorDamageSpec& Spec);
 
 	UFUNCTION(BlueprintPure, Category = "Prototype|Damage")
@@ -114,6 +117,7 @@ private:
 	FGirlSaviorDamageResult LastLethalResult;
 
 	EGirlSaviorFaction Faction = EGirlSaviorFaction::Neutral;
+	bool TryRestoreCheckpointVitals(double SavedHealth, double SavedBarrier, EGirlSaviorFaction ExpectedFaction);
 	double BaseMaxHealth = 0.0;
 	double PermanentMaxHealth = 0.0;
 	double Health = 0.0;

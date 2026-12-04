@@ -12,6 +12,7 @@ class UDataTable;
 class UWorld;
 class UGirlSaviorExpeditionAssemblyCatalog;
 struct FGirlSaviorExpeditionLayoutRecord;
+struct FGirlSaviorExpeditionCheckpoint;
 
 enum class EGirlSaviorAssemblyReadinessTest : uint8
 {
@@ -41,6 +42,11 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
 
     UPROPERTY(Transient)
     FName MissionId;
+
+    UPROPERTY(Transient)
+    FSoftObjectPath MissionDefinition;
+
+    TSharedPtr<const FGirlSaviorExpeditionCheckpoint> ResumeCheckpoint;
 
     UPROPERTY(Transient)
     FGirlSaviorExpeditionSpec MissionSpec;

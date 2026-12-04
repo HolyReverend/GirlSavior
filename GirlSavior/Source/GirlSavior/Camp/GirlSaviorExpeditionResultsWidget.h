@@ -212,6 +212,7 @@ class GIRLSAVIOR_API UGirlSaviorCampPauseMenuWidget : public UUserWidget
 public:
     void FocusPrimaryAction();
     void SetActions(const FText& Title, const FText& Status, const FText& PrimaryLabel);
+    void SetSecondaryActionLabel(const FText& Label);
     bool HasRequiredControls() const;
 
     FSimpleDelegate OnPrimary;
@@ -238,6 +239,9 @@ protected:
 
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UButton> QuitButton;
+
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UTextBlock> SecondaryLabel;
 
 private:
     UFUNCTION()

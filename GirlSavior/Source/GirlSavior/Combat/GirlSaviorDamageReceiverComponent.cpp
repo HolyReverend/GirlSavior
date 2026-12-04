@@ -70,6 +70,28 @@ bool UGirlSaviorDamageReceiverComponent::TrySetPermanentMaxHealthMultiplier(doub
 	return true;
 }
 
+bool UGirlSaviorDamageReceiverComponent::TryRestoreCheckpointVitals(double SavedHealth, double SavedBarrier, EGirlSaviorFaction ExpectedFaction)
+{
+	if (!HasVitals() || GetFaction() != ExpectedFaction || !FMath::IsFinite(SavedHealth) || SavedHealth <= 0.0
+		|| SavedHealth > GetMaxHealth() || !FMath::IsFinite(SavedBarrier) || SavedBarrier < 0.0 || SavedBarrier > InitialBarrier)
+	{
+		return false;
+	}
+	Health = SavedHealth;
+	Barrier = SavedBarrier;
+	return true;
+}
+
+bool UGirlSaviorDamageReceiverComponent::TryRestoreHeroExpeditionVitals(double SavedHealth, double SavedBarrier)
+{
+	return TryRestoreCheckpointVitals(SavedHealth, SavedBarrier, EGirlSaviorFaction::Hero);
+}
+
+bool UGirlSaviorDamageReceiverComponent::TryRestoreEnemyExpeditionVitals(double SavedHealth, double SavedBarrier)
+{
+	return TryRestoreCheckpointVitals(SavedHealth, SavedBarrier, EGirlSaviorFaction::Enemy);
+}
+
 bool UGirlSaviorDamageReceiverComponent::TryRestoreExpeditionHealth(double PreviouslyBoundHealth)
 {
 	if (!IsInGameThread() || bResolvingDamage || !IsAlive() || Faction != EGirlSaviorFaction::Hero

@@ -31,6 +31,7 @@ public:
 	bool GetGameplayInputAvailable() const { return bGameplayInputAvailable; }
 
 	void RestoreGameplayInputMode();
+	void SetCheckpointDashProtectedFromInputReset(bool bPreserve) { bProtectCheckpointDash = bPreserve; }
 
 	// Ordered physical button edges feed firing and dash requests.
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
@@ -114,6 +115,7 @@ private:
 
 	bool bFireAllowed = true;
 	bool bDashRequested = false;
+	bool bProtectCheckpointDash = false;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
 	bool bAllowBackgroundViewportInputForTest = false;
 #endif

@@ -13,6 +13,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/TriggerBox.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "UObject/ConstructorHelpers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorEnemy, Log, All);
@@ -117,9 +118,70 @@ bool AGirlSaviorEnemyCharacter::InitializeForEncounter(AGirlSaviorCombatEncounte
 void AGirlSaviorEnemyCharacter::ActivateForEncounter()
 {
     auto* AI = Cast<AGirlSaviorEnemyAIController>(GetController());
-    if (bEncounterInitialized && !bRetired && AI && IsValid(Encounter))
+    if (bEncounterInitialized && !bRetired && !bExpeditionCheckpointHeld && AI && IsValid(Encounter))
     {
         Attack->ActivateForEncounter(*Encounter, *Definition, *AttackVisual);
+        AI->ActivateForEncounter(*Encounter);
+    }
+}
+
+bool AGirlSaviorEnemyCharacter::TryCaptureExpeditionCheckpointState(FGirlSaviorExpeditionCheckpointEnemy& Out,
+    bool bHoldsDangerousAttackSlot) const
+{
+    if (!bEncounterInitialized || bRetired || !IsValid(Definition) || !DamageReceiver->IsAlive()
+        || !Attack->TryCaptureExpeditionCheckpoint(Out.Attack, bHoldsDangerousAttackSlot))
+    {
+        return false;
+    }
+    Out.Role = Definition->Role;
+    Out.Definition = GetExpeditionCheckpointDefinitionPath();
+    Out.Location = GetActorLocation();
+    Out.Rotation = GetActorRotation();
+    Out.Health = DamageReceiver->GetHealth();
+    Out.MaximumHealth = DamageReceiver->GetMaxHealth();
+    Out.Barrier = DamageReceiver->GetBarrier();
+    return !Out.Definition.IsNull();
+}
+
+FSoftObjectPath AGirlSaviorEnemyCharacter::GetExpeditionCheckpointDefinitionPath() const
+{
+    const UGirlSaviorEnemyDefinition* SourceDefinition = Definition.Get();
+    if (SourceDefinition && SourceDefinition->GetOuter() == this)
+    {
+        SourceDefinition = GetClass()->GetDefaultObject<AGirlSaviorEnemyCharacter>()->Definition.Get();
+    }
+    return FSoftObjectPath(SourceDefinition);
+}
+
+bool AGirlSaviorEnemyCharacter::TryApplyExpeditionCheckpointStateHeld(const FGirlSaviorExpeditionCheckpointEnemy& Saved)
+{
+    if (!bEncounterInitialized || bRetired || bExpeditionCheckpointHeld || !IsValid(Encounter) || !IsValid(Definition)
+        || Saved.Role != Definition->Role || Saved.Definition != GetExpeditionCheckpointDefinitionPath()
+        || Saved.MaximumHealth != DamageReceiver->GetMaxHealth() || Saved.Location.ContainsNaN()
+        || Saved.Rotation.ContainsNaN() || !DamageReceiver->TryRestoreEnemyExpeditionVitals(Saved.Health, Saved.Barrier)
+        || !Attack->TryApplyExpeditionCheckpointHeld(*Encounter, *Definition, *AttackVisual, Saved.Attack))
+    {
+        return false;
+    }
+    // Initialization records the authored Stonebreaker home before applying the saved combat pose.
+    GetCharacterMovement()->StopMovementImmediately();
+    GetCharacterMovement()->SetComponentTickEnabled(false);
+    SetActorLocationAndRotation(Saved.Location, Saved.Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+    bExpeditionCheckpointHeld = true;
+    return GetActorLocation().Equals(Saved.Location) && GetActorRotation().Equals(Saved.Rotation);
+}
+
+void AGirlSaviorEnemyCharacter::ReleaseExpeditionCheckpointState()
+{
+    if (!bExpeditionCheckpointHeld || bRetired || !IsValid(Encounter))
+    {
+        return;
+    }
+    bExpeditionCheckpointHeld = false;
+    GetCharacterMovement()->SetComponentTickEnabled(true);
+    Attack->ReleaseExpeditionCheckpointAttack();
+    if (auto* AI = Cast<AGirlSaviorEnemyAIController>(GetController()))
+    {
         AI->ActivateForEncounter(*Encounter);
     }
 }

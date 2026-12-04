@@ -14,6 +14,9 @@ class AGirlSaviorPuzzleInteractionPoint;
 class UGirlSaviorExpeditionLootComponent;
 class UGirlSaviorExpeditionPuzzleDefinition;
 class UInstancedStaticMeshComponent;
+struct FGirlSaviorExpeditionCheckpointPuzzle;
+struct FGirlSaviorMaterialAward;
+struct FGirlSaviorRunLootSnapshot;
 
 UCLASS(Blueprintable)
 class GIRLSAVIOR_API AGirlSaviorExpeditionPuzzle : public AActor
@@ -51,6 +54,12 @@ public:
     FText GetActionStatus(const AGirlSaviorExpeditionInteractionPoint& Point, const AGirlSaviorCharacter& Hero) const;
     bool TryUsePuzzleAction(FName SourceId, AGirlSaviorCharacter& Hero, UGirlSaviorExpeditionLootComponent& Loot, FText& OutStatus);
     void ApplySolvedState(bool bNewSolved);
+    bool TryCaptureCheckpoint(const FGirlSaviorRunLootSnapshot& Loot, FName FamilyId, FName VariantId,
+        TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, FGirlSaviorExpeditionCheckpointPuzzle& OutPuzzle) const;
+    bool CanRestoreCheckpoint(const FGirlSaviorExpeditionCheckpointPuzzle& SavedPuzzle, const FGirlSaviorRunLootSnapshot& SavedLoot,
+        FName FamilyId, FName VariantId, TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, bool bSavedGateOpen) const;
+    // Apply after validation and the route's loot projection on this bound puzzle.
+    void ApplyCheckpoint(const FGirlSaviorExpeditionCheckpointPuzzle& SavedPuzzle);
     static bool HasThreatAtPuzzle(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorCharacter& Hero);
 
     UFUNCTION(BlueprintPure, Category = "Puzzle")
@@ -61,6 +70,9 @@ protected:
     void OnPuzzleSolved();
 
 private:
+    bool TryBuildCheckpointAssignment(FName FamilyId, FName VariantId, TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards,
+        FGirlSaviorExpeditionCheckpointPuzzle& OutPuzzle) const;
+    void ProjectSolvedPresentation();
     bool CanUsePuzzle(const AGirlSaviorCharacter& Hero) const;
     FText GetRequestAndHint() const;
     void RefreshFloorGuide();

@@ -224,8 +224,19 @@ void AGirlSaviorCombatFeedbackPresenter::BindEnemy(AGirlSaviorEnemyCharacter* En
     BindBody(*Enemy, Enemy->BodyVisual, false, Enemy->Definition->Role);
     auto* Attack = Enemy->GetAttackComponent();
     Attack->OnNativeAttackCue.AddUObject(this, &ThisClass::HandleAttack);
+    Attack->OnCheckpointAttackProjection.AddUObject(this, &ThisClass::HandleCheckpointAttackProjection);
     Attack->OnChargeBlocked.AddUObject(this, &ThisClass::HandleChargeStop);
     Attack->OnAttackEnded.AddUniqueDynamic(this, &ThisClass::HandleAttackEnd);
+}
+
+void AGirlSaviorCombatFeedbackPresenter::BindExpeditionCheckpointEnemy(AGirlSaviorEnemyCharacter& Enemy)
+{
+    BindEnemy(&Enemy);
+}
+
+void AGirlSaviorCombatFeedbackPresenter::BindExpeditionCheckpointProjectile(AGirlSaviorTestProjectile& Projectile)
+{
+    BindProjectile(Projectile);
 }
 
 // Living registry removal may happen before the lethal presentation dispatch.
@@ -247,6 +258,7 @@ void AGirlSaviorCombatFeedbackPresenter::UnbindBody(AActor& Actor)
     {
         auto* Attack = Enemy->GetAttackComponent();
         Attack->OnNativeAttackCue.RemoveAll(this);
+        Attack->OnCheckpointAttackProjection.RemoveAll(this);
         Attack->OnChargeBlocked.RemoveAll(this);
         Attack->OnAttackEnded.RemoveDynamic(this, &ThisClass::HandleAttackEnd);
     }
@@ -442,12 +454,24 @@ void AGirlSaviorCombatFeedbackPresenter::HandleDamage(AActor& Target, const FGir
 
 void AGirlSaviorCombatFeedbackPresenter::HandleAttack(AGirlSaviorEnemyCharacter& Enemy, const FGirlSaviorAttackCue& Cue)
 {
+    UpdateAttackPresentation(Enemy, Cue, false);
+}
+
+void AGirlSaviorCombatFeedbackPresenter::HandleCheckpointAttackProjection(AGirlSaviorEnemyCharacter& Enemy,
+    const FGirlSaviorAttackCue& Cue)
+{
+    UpdateAttackPresentation(Enemy, Cue, true);
+}
+
+void AGirlSaviorCombatFeedbackPresenter::UpdateAttackPresentation(AGirlSaviorEnemyCharacter& Enemy,
+    const FGirlSaviorAttackCue& Cue, bool bCheckpointProjection)
+{
     if (auto* Pose = BodyPoses.Find(&Enemy))
     {
         Pose->Phase = Cue.Phase;
         Pose->AttackId = Cue.AttackId;
         Pose->EliteAttack = Cue.EliteAttack;
-        if ((Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike)
+        if (!bCheckpointProjection && (Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike)
             && Cue.Phase == EPhase::Active)
         {
             Pose->SwingUntil = GetWorld()->GetTimeSeconds() + 0.14;
@@ -459,7 +483,8 @@ void AGirlSaviorCombatFeedbackPresenter::HandleAttack(AGirlSaviorEnemyCharacter&
     }
 
     auto* Warning = Warnings.FindRef(Cue.AttackId).Get();
-    if (!Warning && Cue.Phase == EPhase::Preparation && HasWarningClass())
+    if (!Warning && (Cue.Phase == EPhase::Preparation || (bCheckpointProjection && Cue.Phase == EPhase::Active))
+        && HasWarningClass())
     {
         FActorSpawnParameters Params;
         Params.Owner = this;
@@ -467,6 +492,9 @@ void AGirlSaviorCombatFeedbackPresenter::HandleAttack(AGirlSaviorEnemyCharacter&
         if (Warning)
         {
             Warnings.Add(Cue.AttackId, Warning);
+        }
+        if (Warning && !bCheckpointProjection)
+        {
             USoundBase* Sound = Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike ? PursuerReady.Get()
                 : Cue.Role == ERole::Shooter ? ShooterReady.Get() : ChargerReady.Get();
             auto* Windup = PlayCue(ECue::Windup, Sound, Cue.Origin);
@@ -492,7 +520,8 @@ void AGirlSaviorCombatFeedbackPresenter::HandleAttack(AGirlSaviorEnemyCharacter&
     {
         StopEliteWindup(Cue.AttackId);
     }
-    if (Cue.Phase == EPhase::Active && (Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike))
+    if (!bCheckpointProjection && Cue.Phase == EPhase::Active
+        && (Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike))
     {
         PlayCue(ECue::Swing, PursuerSwing, Cue.Origin);
     }

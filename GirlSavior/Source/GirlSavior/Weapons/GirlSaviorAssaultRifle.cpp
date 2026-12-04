@@ -1,4 +1,24 @@
 #include "Weapons/GirlSaviorAssaultRifle.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
+
+void UGirlSaviorAssaultRifle::CaptureCheckpointBurst(FGirlSaviorExpeditionCheckpointWeapon& State, double Now) const
+{
+    State.RandomSeed = RandomStream.GetCurrentSeed();
+    State.SpreadResetRemainingSeconds = FMath::Max(0.0, LastShotTime + GetDefinition().SpreadResetSeconds - Now);
+    State.ShotsInBurst = State.SpreadResetRemainingSeconds > 0.0 ? TightShotsUsed : 0;
+}
+
+bool UGirlSaviorAssaultRifle::TryRestoreCheckpointBurst(const FGirlSaviorExpeditionCheckpointWeapon& State, double Now)
+{
+    if (State.ShotsInBurst > GetDefinition().TightShotCount || State.SpreadResetRemainingSeconds > GetDefinition().SpreadResetSeconds)
+    {
+        return false;
+    }
+    RandomStream.Initialize(State.RandomSeed);
+    TightShotsUsed = State.ShotsInBurst;
+    LastShotTime = Now + State.SpreadResetRemainingSeconds - GetDefinition().SpreadResetSeconds;
+    return true;
+}
 
 void UGirlSaviorAssaultRifle::Initialize(FName InWeaponId, const FGirlSaviorWeaponRow& InDefinition,
     TOptional<int32> RandomSeed)

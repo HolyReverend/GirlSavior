@@ -19,7 +19,8 @@ constexpr int32 HeaderWithoutCrcBytes = CampaignHeaderBytes - sizeof(uint32);
 constexpr uint32 HuntSchemaVersion = 7;
 constexpr uint32 ProgressionSchemaVersion = 8;
 constexpr uint32 ProgressionPurchaseSchemaVersion = 9;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == ProgressionPurchaseSchemaVersion,
+constexpr uint32 ExpeditionCheckpointSchemaVersion = 10;
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == ExpeditionCheckpointSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -253,7 +254,14 @@ bool HasValidProgressionPurchaseReceipts(const FGirlSaviorCampaignState& State, 
 
 bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid CampaignId, uint32 SchemaVersion)
 {
-    if (State.ResumeDestination != EGirlSaviorResumeDestination::Camp || !HasPositiveCounts(State.Warehouse))
+    const FGirlSaviorExpeditionCheckpoint* Checkpoint = State.GetActiveExpeditionCheckpoint();
+    if (!HasPositiveCounts(State.Warehouse)
+        || (Checkpoint && (SchemaVersion < ExpeditionCheckpointSchemaVersion
+            || State.ResumeDestination != EGirlSaviorResumeDestination::Expedition
+            || State.PendingExpeditionResultRunId.IsValid() || !Checkpoint->IsStructurallyValid()
+            || Checkpoint->Experience.StartingExperience != State.Progression.BankedExperience))
+        || (!Checkpoint && (State.ResumeDestination != EGirlSaviorResumeDestination::Camp
+            || !State.ActiveExpeditionCheckpoint.MatchesIntent(FGirlSaviorExpeditionCheckpoint{}))))
     {
         return false;
     }
@@ -280,6 +288,18 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
         }
         RescueReceiptHeroineIds.Add(Receipt.HeroineId);
         RescueByRun.Add(Receipt.RunId, &Receipt);
+    }
+    if (Checkpoint)
+    {
+        const auto* Rescue = RescueByRun.FindRef(Checkpoint->RunId);
+        const bool bCompletedRescue = Checkpoint->RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
+            && Checkpoint->Objective.bCompleted;
+        if (bCompletedRescue != (Rescue != nullptr) || (Rescue && !Checkpoint->MatchesRescueReceipt(*Rescue))
+            || (Checkpoint->RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
+                && !Checkpoint->Objective.bCompleted && Rescued.Contains(Checkpoint->Objective.ObjectiveId)))
+        {
+            return false;
+        }
     }
 
     TSet<FName> Owned;
@@ -384,7 +404,8 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
             PreviouslyDeliveredWeapons.Add(Receipt.ExtractedWeaponId);
         }
     }
-    return !State.PendingExpeditionResultRunId.IsValid() || State.PendingExpeditionResultRunId == LatestFullResultRunId;
+    return (!Checkpoint || !SettledRuns.Contains(Checkpoint->RunId))
+        && (!State.PendingExpeditionResultRunId.IsValid() || State.PendingExpeditionResultRunId == LatestFullResultRunId);
 }
 }
 
@@ -742,6 +763,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case HuntSchemaVersion:
     case ProgressionSchemaVersion:
     case ProgressionPurchaseSchemaVersion:
+    case ExpeditionCheckpointSchemaVersion:
         break;
     default:
         return Bank;

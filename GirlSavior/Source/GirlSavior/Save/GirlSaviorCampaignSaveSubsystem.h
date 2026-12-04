@@ -12,6 +12,7 @@ struct FGirlSaviorCampaignProgression;
 struct FGirlSaviorProgressionPurchaseRequest;
 struct FGirlSaviorCampaignState;
 struct FGirlSaviorCampaignStorageState;
+struct FGirlSaviorExpeditionCheckpoint;
 struct FGirlSaviorExpeditionReceipt;
 struct FGirlSaviorExpeditionSettlementRequest;
 struct FGirlSaviorRescueObjectiveReceipt;
@@ -85,8 +86,15 @@ public:
     EGirlSaviorCampaignCommitResult TryCommitProgressionPurchase(const UDataTable& WeaponTable,
         const UGirlSaviorProgressionRules& Rules, const FGirlSaviorProgressionPurchaseRequest& Request, FText& OutError);
     bool UsesIsolatedCampaignStorage() const;
+    EGirlSaviorCampaignCommitResult TryCommitExpeditionCheckpoint(const UDataTable& WeaponTable,
+        FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+        FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitRescueObjective(const UDataTable& WeaponTable, FGuid CampaignId,
         const FGirlSaviorRescueObjectiveReceipt& Expected, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitRescueObjective(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
+        int64 ExpectedGeneration, const FGirlSaviorRescueObjectiveReceipt& Expected,
+        const FGirlSaviorExpeditionCheckpoint& CompletedCheckpoint, FGirlSaviorRescueObjectiveReceipt& OutReceipt,
+        FText& OutError);
     EGirlSaviorCampaignCommitResult TryResolveRescueObjective(FGuid CampaignId,
         const FGirlSaviorRescueObjectiveReceipt& Expected, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitHeroineRescues(const UDataTable& WeaponTable, FGuid CampaignId,
@@ -125,6 +133,10 @@ public:
 #endif
 
 private:
+    EGirlSaviorCampaignCommitResult CommitExpeditionCheckpoint(const UDataTable& WeaponTable,
+        FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+        const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError);
+
 #if WITH_DEV_AUTOMATION_TESTS
     FGuid SupportFixtureCampaignId;
     TSet<FName> SupportFixtureHeroineIds;

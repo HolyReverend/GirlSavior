@@ -21,6 +21,7 @@
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Misc/FileHelper.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorGeneratedExpedition"
@@ -61,25 +62,25 @@ bool RequiresGateForLength(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, 
     });
 }
 
-bool MatchesRecordedLaunch(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGirlSaviorExpeditionLayoutRecord& Record)
+bool MatchesRecordedBudget(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGirlSaviorExpeditionAssemblyRequest& Request)
 {
-    const auto& Request = Record.Layout.Request;
     const auto& Budget = Request.Budget;
     const auto Canonical = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Catalog.Profile, Budget.Progress);
-    if (Request.MissionId != Catalog.MissionId || Request.ObjectiveId != Catalog.ObjectiveId || Budget.Profile != Catalog.Profile
-        || !FMath::IsNearlyEqual(Budget.MissionMultiplier, Canonical.MissionMultiplier)
-        || !FMath::IsNearlyEqual(Budget.DifficultyBudget, Canonical.DifficultyBudget)
-        || !FMath::IsNearlyEqual(Budget.ProgressFraction, Canonical.ProgressFraction)
-        || !FMath::IsNearlyEqual(Budget.NormalizedDifficulty, Canonical.NormalizedDifficulty)
-        || Budget.BasePathLength != Canonical.BasePathLength)
-    {
-        return false;
-    }
+    return Request.MissionId == Catalog.MissionId && Request.ObjectiveId == Catalog.ObjectiveId && Budget.Profile == Catalog.Profile
+        && FMath::IsNearlyEqual(Budget.MissionMultiplier, Canonical.MissionMultiplier)
+        && FMath::IsNearlyEqual(Budget.DifficultyBudget, Canonical.DifficultyBudget)
+        && FMath::IsNearlyEqual(Budget.ProgressFraction, Canonical.ProgressFraction)
+        && FMath::IsNearlyEqual(Budget.NormalizedDifficulty, Canonical.NormalizedDifficulty)
+        && Budget.BasePathLength == Canonical.BasePathLength;
+}
+
+bool MatchesRecordedPathChoice(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGirlSaviorExpeditionLayoutRecord& Record)
+{
     if (Record.bAuthoredFallback && Record.FallbackReason == FixedWitnessReason)
     {
-        return Record.Layout.Puzzle.IsSet() && Request.Seed == 0 && Record.RequestedPathLength == Record.Layout.PathLength;
+        return Record.Layout.Puzzle.IsSet() && Record.Layout.Request.Seed == 0 && Record.RequestedPathLength == Record.Layout.PathLength;
     }
-    if (Record.RequestedPathLength != ResolveRequestedPathLength(Catalog, Request))
+    if (!Catalog.Shapes.ContainsByPredicate([&Record](const auto& Shape) { return Shape.PathLength == Record.RequestedPathLength; }))
     {
         return false;
     }
@@ -499,11 +500,397 @@ bool PrepareGeneratedSpec(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
     Launch.ExpeditionMap = Catalog.DestinationMap;
     return true;
 }
+
+bool TryReadRecordedAuthoredFallback(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    const FGirlSaviorExpeditionLayoutRecord& Recorded, FGirlSaviorExpeditionLayoutRecord& Actual,
+    FGirlSaviorExpeditionLaunch& Launch, FString& OutReason)
+{
+    const UGirlSaviorExpeditionDefinition* Witness = nullptr;
+    const FGirlSaviorExpeditionAssemblyVariant* Variant = nullptr;
+    if (Recorded.Layout.Puzzle.IsSet())
+    {
+        Variant = Catalog.Variants.FindByPredicate([&Recorded](const auto& Row) { return Row.VariantId == Recorded.Layout.Puzzle->VariantId; });
+        if (Variant && Variant->VariantId == Catalog.BlockingPuzzleFallbackVariantId
+            && Variant->PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Blocking)
+        {
+            Witness = Catalog.BlockingPuzzleFallbackDefinition.LoadSynchronous();
+        }
+        else if (Variant && Variant->PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Side
+            && Recorded.FallbackReason == FixedWitnessReason)
+        {
+            Witness = LoadObject<UGirlSaviorExpeditionDefinition>(nullptr, SideWitnessPath);
+        }
+        if (!Witness)
+        {
+            OutReason = TEXT("The recorded authored puzzle witness is unavailable.");
+            return false;
+        }
+    }
+    Actual = Recorded;
+    if (!ReadVerifiedAuthoredFallback(Catalog, Launch.MissionSpec, Recorded.Layout.Request, Actual, OutReason, Witness, Variant)
+        || !PreparePuzzleSpec(Actual.Layout, Launch, false))
+    {
+        return false;
+    }
+    if (Witness)
+    {
+        Launch.MissionSpec.Rooms = Witness->Rooms;
+        Launch.MissionSpec.DestinationMap = Launch.ExpeditionMap = Witness->DestinationMap;
+    }
+    return true;
+}
+
+template<typename T>
+bool ContainsExactRecords(const TArray<T>& Actual, const TArray<T>& Expected)
+{
+    return Actual.Num() == Expected.Num()
+        && !Expected.ContainsByPredicate([&Actual](const T& Row) { return !Actual.Contains(Row); })
+        && !Actual.ContainsByPredicate([&Expected](const T& Row) { return !Expected.Contains(Row); });
+}
+
+bool MatchesAuthoredFallback(const FGirlSaviorExpeditionLayoutRecord& Actual, const FGirlSaviorExpeditionLayoutRecord& Recorded)
+{
+    const auto& Layout = Actual.Layout;
+    const auto& Expected = Recorded.Layout;
+    if (Actual.Destination != Recorded.Destination || Actual.EntryRoomId != Recorded.EntryRoomId
+        || Actual.EntryOpening != Recorded.EntryOpening || Actual.EntryMarkerId != Recorded.EntryMarkerId
+        || Actual.EntryConnectionId != Recorded.EntryConnectionId || !ContainsExactRecords(Actual.Sources, Recorded.Sources)
+        || Layout.CatalogRevision != Expected.CatalogRevision || Layout.AlgorithmRevision != Expected.AlgorithmRevision
+        || Layout.ShapeId != Expected.ShapeId || Layout.GridStepCm != Expected.GridStepCm
+        || Layout.PathLength != Expected.PathLength || Layout.SecondBranchRoomCount != Expected.SecondBranchRoomCount
+        || Layout.bPocketRequested != Expected.bPocketRequested || Layout.bHasPocket != Expected.bHasPocket
+        || !ContainsExactRecords(Layout.Rooms, Expected.Rooms) || !ContainsExactRecords(Layout.Connections, Expected.Connections)
+        || !ContainsExactRecords(Layout.WallCaps, Expected.WallCaps) || Layout.Puzzle.IsSet() != Expected.Puzzle.IsSet())
+    {
+        return false;
+    }
+    if (!Layout.Puzzle.IsSet())
+    {
+        return true;
+    }
+    auto Puzzle = Layout.Puzzle.GetValue();
+    if (!ContainsExactRecords(Puzzle.Awards, Expected.Puzzle->Awards))
+    {
+        return false;
+    }
+    Puzzle.Awards = Expected.Puzzle->Awards;
+    return Puzzle == Expected.Puzzle.GetValue();
+}
+
+bool HasRecordedLayoutSources(const FGirlSaviorExpeditionLayoutRecord& Record)
+{
+    const auto HasSource = [&Record](FName RoomId, FName Kind, FName SourceId = NAME_None)
+    {
+        return Record.Sources.ContainsByPredicate([RoomId, Kind, SourceId](const auto& Source)
+        {
+            return Source.RoomId == RoomId && Source.Kind == Kind && !Source.SourceId.IsNone()
+                && (SourceId.IsNone() || Source.SourceId == SourceId);
+        });
+    };
+    // Every admitted rescue has these bindings, including the authored fallback and puzzle witnesses.
+    for (const FName Kind : {FName(TEXT("EarlyExit")), FName(TEXT("FinalExit")), FName(TEXT("RescuePortal")), FName(TEXT("Campfire"))})
+    {
+        const FName Role = Kind == TEXT("Campfire") ? FName(TEXT("EarlyExit"))
+            : Kind == TEXT("RescuePortal") ? FName(TEXT("RescueArena")) : Kind;
+        const auto* Room = Record.Layout.Rooms.FindByPredicate([Role](const auto& Row) { return Row.RoleId == Role; });
+        if (!Room || !HasSource(Room->SlotId, Kind))
+        {
+            return false;
+        }
+    }
+    if (!Record.Layout.Puzzle.IsSet())
+    {
+        return true;
+    }
+
+    const auto& Puzzle = Record.Layout.Puzzle.GetValue();
+    return HasSource(Puzzle.RoomId, TEXT("Puzzle"), Puzzle.PuzzleId)
+        && HasSource(Puzzle.RoomId, TEXT("Cache"), Puzzle.CacheId);
+}
+
+FGirlSaviorExpeditionLayoutRecord ReadCheckpointLayout(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    const auto& Route = Checkpoint.Route;
+    const auto& Assembly = Route.Assembly;
+    FGirlSaviorExpeditionLayoutRecord Record;
+    Record.RunId = Checkpoint.RunId;
+    Record.Destination = Checkpoint.DestinationMap;
+    Record.Catalog = Assembly.Catalog;
+    Record.bAuthoredFallback = Assembly.bAuthoredFallback;
+    Record.FallbackReason = Assembly.FallbackReason;
+    Record.RequestedPathLength = Assembly.RequestedPathLength;
+    Record.EntryRoomId = Assembly.EntryOpening.RoomInstanceId;
+    Record.EntryMarkerId = Assembly.EntryMarkerId;
+    Record.EntryConnectionId = Assembly.EntryConnectionId;
+    Record.EntryOpening = Assembly.EntryOpening;
+
+    auto& Layout = Record.Layout;
+    Layout.CatalogRevision = Assembly.CatalogRevision;
+    Layout.AlgorithmRevision = Assembly.AlgorithmRevision;
+    Layout.ShapeId = Assembly.ShapeId;
+    Layout.GridStepCm = Assembly.GridStepCm;
+    Layout.PathLength = Assembly.PathLength;
+    Layout.SecondBranchRoomCount = Assembly.SecondBranchRoomCount;
+    Layout.bPocketRequested = Assembly.bPocketRequested;
+    Layout.bHasPocket = Assembly.bHasPocket;
+    Layout.WallCaps = Assembly.WallCaps;
+
+    auto& Request = Layout.Request;
+    Request.MissionId = Checkpoint.MissionId;
+    Request.ObjectiveId = Checkpoint.Objective.ObjectiveId;
+    Request.Seed = Assembly.Seed;
+    Request.Eligibility = {Assembly.UnlockIds, Assembly.KnownThreatIds};
+    auto& Budget = Request.Budget;
+    Budget.Profile = Assembly.Profile;
+    Budget.Progress = {Assembly.HeroLevel, Assembly.UnlockedWeaponCount, Assembly.RescuedHeroineCount,
+        Assembly.WeaponRankSum, Assembly.SupportRankSum, Assembly.PassiveRankSum};
+    Budget.MissionMultiplier = Assembly.MissionMultiplier;
+    Budget.ProgressFraction = Assembly.ProgressFraction;
+    Budget.DifficultyBudget = Assembly.DifficultyBudget;
+    Budget.NormalizedDifficulty = Assembly.NormalizedDifficulty;
+    Budget.BasePathLength = Assembly.BasePathLength;
+
+    Layout.Rooms.Reserve(Route.Rooms.Num());
+    for (const auto& Row : Route.Rooms)
+    {
+        auto& Room = Layout.Rooms.AddDefaulted_GetRef();
+        Room.SlotId = Row.RoomId;
+        Room.TemplateId = Row.TemplateId;
+        Room.VariantId = Row.VariantId;
+        Room.RoleId = Row.RoleId;
+        Room.ObjectiveId = Row.ObjectiveId;
+        Room.GridCenter = Row.GridCenter;
+        Room.YawQuarterTurns = Row.YawQuarterTurns;
+        Room.bRiskBranch = Row.bRiskBranch;
+        Room.ActiveOpeningIds = Row.ActiveOpeningIds;
+        Room.WaveProfile = Row.WaveProfile;
+        Room.ActiveRescueWaveProfile = Row.ActiveRescueWaveProfile;
+        const auto& Wave = Row.WaveSettings;
+        Room.ClosedGateApproaches = Wave.ClosedGateApproaches;
+        Room.WaveSettings = {Wave.TargetCount, Wave.RefillThreshold, Wave.IntervalSeconds, Wave.MaximumGroupSize,
+            Wave.ContentTier, Wave.EnemyHealthScale, Wave.EnemyDamageScale};
+    }
+    Layout.Connections.Reserve(Route.Connections.Num());
+    for (const auto& Link : Route.Connections)
+    {
+        Layout.Connections.Add({Link.ConnectionId, Link.First, Link.Second, Link.InsertKind, Link.GatePurpose});
+    }
+    Record.Sources.Reserve(Route.Sources.Num());
+    for (const auto& Source : Route.Sources)
+    {
+        Record.Sources.Add({Source.RoomId, Source.Kind, Source.SourceId});
+    }
+    const auto& Puzzle = Route.Puzzle;
+    if (!Puzzle.PuzzleId.IsNone())
+    {
+        Layout.Puzzle = FGirlSaviorResolvedExpeditionPuzzle{Puzzle.RoomId, Puzzle.PuzzleId, Puzzle.FamilyId, Puzzle.VariantId,
+            Puzzle.GateConnectionId, Puzzle.CacheId, Puzzle.Role, Puzzle.Tier, Puzzle.Definition, Puzzle.InputOrder, Puzzle.Awards};
+    }
+    return Record;
+}
 }
 
 bool IsGeneratedExpeditionShell(const UWorld& World)
 {
     return UWorld::RemovePIEPrefix(World.GetPackage()->GetName()) == ShellMap;
+}
+
+bool TryCaptureGeneratedCheckpointLayout(const FGirlSaviorExpeditionLaunch& Launch,
+    FGirlSaviorExpeditionCheckpoint& Checkpoint, FString& OutReason)
+{
+    const auto* Record = Launch.AssemblyRecord.Get();
+    if (!Record || !Launch.RunId.IsValid() || Record->RunId != Launch.RunId || Record->RunId != Checkpoint.RunId
+        || Record->Layout.Request.MissionId != Checkpoint.MissionId || Record->Layout.Request.ObjectiveId != Checkpoint.Objective.ObjectiveId
+        || Record->Destination != Checkpoint.DestinationMap || !IsValid(Launch.AssemblyCatalog)
+        || Record->Catalog != FSoftObjectPath(Launch.AssemblyCatalog) || !MatchesCanonicalEntry(*Record) || !HasRecordedLayoutSources(*Record))
+    {
+        OutReason = TEXT("The ready assembly record does not match the checkpoint run, destination or admitted sources.");
+        return false;
+    }
+
+    const auto& Layout = Record->Layout;
+    auto& Route = Checkpoint.Route;
+    auto& Assembly = Route.Assembly;
+    Assembly.Catalog = Record->Catalog;
+    Assembly.CatalogRevision = Layout.CatalogRevision;
+    Assembly.AlgorithmRevision = Layout.AlgorithmRevision;
+    Assembly.bAuthoredFallback = Record->bAuthoredFallback;
+    Assembly.FallbackReason = Record->FallbackReason;
+    Assembly.Seed = Layout.Request.Seed;
+    Assembly.ShapeId = Layout.ShapeId;
+    Assembly.GridStepCm = Layout.GridStepCm;
+    Assembly.RequestedPathLength = Record->RequestedPathLength;
+    Assembly.PathLength = Layout.PathLength;
+    Assembly.SecondBranchRoomCount = Layout.SecondBranchRoomCount;
+    Assembly.bPocketRequested = Layout.bPocketRequested;
+    Assembly.bHasPocket = Layout.bHasPocket;
+    Assembly.EntryMarkerId = Record->EntryMarkerId;
+    Assembly.EntryConnectionId = Record->EntryConnectionId;
+    Assembly.EntryOpening = Record->EntryOpening;
+    Assembly.WallCaps = Layout.WallCaps;
+    Assembly.UnlockIds = Layout.Request.Eligibility.UnlockIds;
+    Assembly.KnownThreatIds = Layout.Request.Eligibility.KnownThreatIds;
+    const auto& Budget = Layout.Request.Budget;
+    Assembly.Profile = Budget.Profile;
+    Assembly.HeroLevel = Budget.Progress.HeroLevel;
+    Assembly.UnlockedWeaponCount = Budget.Progress.UnlockedWeaponCount;
+    Assembly.RescuedHeroineCount = Budget.Progress.RescuedHeroineCount;
+    Assembly.WeaponRankSum = Budget.Progress.WeaponRankSum;
+    Assembly.SupportRankSum = Budget.Progress.SupportRankSum;
+    Assembly.PassiveRankSum = Budget.Progress.PassiveRankSum;
+    Assembly.MissionMultiplier = Budget.MissionMultiplier;
+    Assembly.ProgressFraction = Budget.ProgressFraction;
+    Assembly.DifficultyBudget = Budget.DifficultyBudget;
+    Assembly.NormalizedDifficulty = Budget.NormalizedDifficulty;
+    Assembly.BasePathLength = Budget.BasePathLength;
+
+    const auto PreviousRooms = MoveTemp(Route.Rooms);
+    Route.Rooms.Reset(Layout.Rooms.Num());
+    for (const auto& Room : Layout.Rooms)
+    {
+        const auto* Previous = PreviousRooms.FindByPredicate([&Room](const auto& Row) { return Row.RoomId == Room.SlotId; });
+        auto& Row = Route.Rooms.AddDefaulted_GetRef();
+        Row.RoomId = Room.SlotId;
+        Row.bVisited = Previous && Previous->bVisited;
+        Row.bEntryCheckpointHandled = Previous && Previous->bEntryCheckpointHandled;
+        Row.bEntryCheckpointSuppressed = Previous && Previous->bEntryCheckpointSuppressed;
+        Row.TemplateId = Room.TemplateId;
+        Row.VariantId = Room.VariantId;
+        Row.RoleId = Room.RoleId;
+        Row.ObjectiveId = Room.ObjectiveId;
+        Row.GridCenter = Room.GridCenter;
+        Row.YawQuarterTurns = Room.YawQuarterTurns;
+        Row.bRiskBranch = Room.bRiskBranch;
+        Row.ActiveOpeningIds = Room.ActiveOpeningIds;
+        Row.WaveProfile = Room.WaveProfile;
+        Row.ActiveRescueWaveProfile = Room.ActiveRescueWaveProfile;
+        const auto& Wave = Room.WaveSettings;
+        Row.WaveSettings.TargetCount = Wave.TargetCount;
+        Row.WaveSettings.RefillThreshold = Wave.RefillThreshold;
+        Row.WaveSettings.IntervalSeconds = Wave.IntervalSeconds;
+        Row.WaveSettings.MaximumGroupSize = Wave.MaximumGroupSize;
+        Row.WaveSettings.ContentTier = Wave.ContentTier;
+        Row.WaveSettings.EnemyHealthScale = Wave.EnemyHealthScale;
+        Row.WaveSettings.EnemyDamageScale = Wave.EnemyDamageScale;
+        Row.WaveSettings.ClosedGateApproaches = Room.ClosedGateApproaches;
+    }
+
+    const auto PreviousConnections = MoveTemp(Route.Connections);
+    Route.Connections.Reset(Layout.Connections.Num());
+    for (const auto& Link : Layout.Connections)
+    {
+        const auto* Previous = PreviousConnections.FindByPredicate([&Link](const auto& Row) { return Row.ConnectionId == Link.ConnectionId; });
+        auto& Row = Route.Connections.AddDefaulted_GetRef();
+        Row.ConnectionId = Link.ConnectionId;
+        Row.First = Link.First;
+        Row.Second = Link.Second;
+        Row.InsertKind = Link.InsertKind;
+        Row.GatePurpose = Link.GatePurpose;
+        Row.bGateOpen = Previous && Previous->bGateOpen;
+    }
+
+    Route.Sources.Reset(Record->Sources.Num());
+    for (const auto& Source : Record->Sources)
+    {
+        auto& Row = Route.Sources.AddDefaulted_GetRef();
+        Row.RoomId = Source.RoomId;
+        Row.Kind = Source.Kind;
+        Row.SourceId = Source.SourceId;
+    }
+    if (!Layout.Puzzle.IsSet())
+    {
+        Route.Puzzle = {};
+        return true;
+    }
+
+    const auto& Puzzle = Layout.Puzzle.GetValue();
+    auto& Row = Route.Puzzle;
+    if (Row.PuzzleId != Puzzle.PuzzleId)
+    {
+        Row = {};
+    }
+    Row.RoomId = Puzzle.RoomId;
+    Row.PuzzleId = Puzzle.PuzzleId;
+    Row.FamilyId = Puzzle.FamilyId;
+    Row.VariantId = Puzzle.VariantId;
+    Row.GateConnectionId = Puzzle.GateConnectionId;
+    Row.CacheId = Puzzle.CacheId;
+    Row.Role = Puzzle.Role;
+    Row.Tier = Puzzle.Tier;
+    Row.Definition = Puzzle.Definition;
+    Row.InputOrder = Puzzle.InputOrder;
+    Row.Awards = Puzzle.Awards;
+    return true;
+}
+
+bool TryPrepareGeneratedCheckpointLaunch(const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+    FGirlSaviorExpeditionLaunch& Launch, FText& OutError)
+{
+    const auto Reject = [&Checkpoint, &OutError](const FString& Reason)
+    {
+        UE_LOG(LogGirlSaviorGeneratedExpedition, Display, TEXT("Generated checkpoint rejected run=%s: %s"),
+            *Checkpoint.RunId.ToString(), *Reason);
+        OutError = LOCTEXT("CheckpointLayoutUnavailable", "Записанный маршрут вылазки недоступен или несовместим.");
+        return false;
+    };
+    if (!Checkpoint.RunId.IsValid() || Checkpoint.RunId != Launch.RunId || Checkpoint.MissionId != Launch.MissionId
+        || Checkpoint.RunType != EGirlSaviorExpeditionResultRunType::HeroineRescue
+        || Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::HeroineRescue || Launch.MissionSpec.MissionId != Launch.MissionId
+        || Checkpoint.Objective.ObjectiveId != Launch.MissionSpec.RescuedHeroineId)
+    {
+        return Reject(TEXT("The checkpoint does not match the trusted rescue run and objective."));
+    }
+    auto Record = ReadCheckpointLayout(Checkpoint);
+    if (Record.Catalog != FSoftObjectPath(CatalogPath) && Record.Catalog != FSoftObjectPath(PuzzleCatalogPath))
+    {
+        return Reject(TEXT("The assembly catalog is not registered for this mission."));
+    }
+    auto* Catalog = Cast<UGirlSaviorExpeditionAssemblyCatalog>(Record.Catalog.TryLoad());
+    const bool bHasFallbackReason = !Record.FallbackReason.TrimStartAndEnd().IsEmpty();
+    if (!Catalog || Record.Destination.IsNull() || Catalog->DestinationMap.ToSoftObjectPath().GetLongPackageName() != ShellMap
+        || Record.Layout.CatalogRevision != Catalog->Revision || !MatchesRecordedBudget(*Catalog, Record.Layout.Request)
+        || Record.bAuthoredFallback != bHasFallbackReason
+        || !MatchesRecordedPathChoice(*Catalog, Record) || !MatchesCanonicalEntry(Record) || !HasRecordedLayoutSources(Record))
+    {
+        return Reject(TEXT("The saved catalog revision, launch budget, path, entry or source bindings are incompatible."));
+    }
+
+    FGirlSaviorExpeditionLaunch Candidate = Launch;
+    Candidate.AssemblyDependencies.Reset();
+    Candidate.AssemblyReadinessTest = EGirlSaviorAssemblyReadinessTest::None;
+    if (Record.bAuthoredFallback)
+    {
+        FString Reason;
+        FGirlSaviorExpeditionLayoutRecord Actual;
+        if (!TryReadRecordedAuthoredFallback(*Catalog, Record, Actual, Candidate, Reason)
+            || !MatchesAuthoredFallback(Actual, Record))
+        {
+            return Reject(Reason.IsEmpty() ? TEXT("The saved authored fallback differs from its current layout or sources.") : Reason);
+        }
+        if (Record.Layout.Puzzle.IsSet())
+        {
+            Candidate.MissionSpec.FixedPuzzleAwards = Record.Layout.Puzzle->Awards;
+        }
+    }
+    else
+    {
+        FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
+        if (Record.Destination != Catalog->DestinationMap.ToSoftObjectPath()
+            || !ValidateResolvedExpeditionLayout(Record.Layout, *Catalog, Diagnostics)
+            || !PreparePuzzleSpec(Record.Layout, Candidate, true) || !PrepareGeneratedSpec(*Catalog, Record.Layout, Candidate))
+        {
+            return Reject(Diagnostics.Reason.IsEmpty() ? TEXT("The recorded generated layout or its assets are incompatible.")
+                : Diagnostics.Reason);
+        }
+    }
+    if (Candidate.ExpeditionMap.ToSoftObjectPath() != Record.Destination || Candidate.MissionSpec.DestinationMap != Candidate.ExpeditionMap)
+    {
+        return Reject(TEXT("The admitted destination does not match the saved world."));
+    }
+    Candidate.AssemblyCatalog = Catalog;
+    Candidate.AssemblyRecord = MakeShared<FGirlSaviorExpeditionLayoutRecord>(MoveTemp(Record));
+    Launch = MoveTemp(Candidate);
+    return true;
 }
 
 bool TryRecordFixedPuzzleWitness(const UGirlSaviorExpeditionDefinition& Definition, const FGirlSaviorExpeditionLaunchBudget& Budget,
@@ -647,8 +1034,7 @@ bool TryCaptureGeneratedLayoutSources(const AGirlSaviorExpeditionRoute& Route, c
         }
         Sources.Add({ Puzzle.RoomId, TEXT("Puzzle"), Puzzle.PuzzleId });
     }
-    if (!Record.Sources.IsEmpty() && (Record.Sources.Num() != Sources.Num()
-        || Sources.ContainsByPredicate([&](const auto& Source) { return !Record.Sources.Contains(Source); })))
+    if (!Record.Sources.IsEmpty() && !ContainsExactRecords(Sources, Record.Sources))
     {
         OutReason = TEXT("The replayed source identities no longer match the assembled route.");
         return false;
@@ -738,37 +1124,16 @@ bool TryPrepareGeneratedExpeditionLaunch(const FGirlSaviorCampaignState& Verifie
         bool bCanReplay = FFileHelper::LoadFileToString(Json, *GetDevelopmentLayoutRecordPath(ReplayRunId))
             && TryDeserializeLayoutRecord(Json, Replay, Reason) && Replay.RunId == ReplayRunId && Replay.Catalog == Record->Catalog
             && (!bUsePuzzleCatalog || Replay.SchemaVersion >= 2) && Replay.Layout.CatalogRevision == Catalog->Revision
-            && MatchesRecordedLaunch(*Catalog, Replay);
+            && MatchesRecordedBudget(*Catalog, Replay.Layout.Request) && MatchesRecordedPathChoice(*Catalog, Replay)
+            && (Replay.FallbackReason == FixedWitnessReason || Replay.RequestedPathLength == ResolveRequestedPathLength(*Catalog, Replay.Layout.Request));
         if (bCanReplay && Replay.bAuthoredFallback)
         {
-            auto Actual = Replay;
+            FGirlSaviorExpeditionLayoutRecord Actual;
             FString ExpectedJson;
             FString ActualJson;
-            const UGirlSaviorExpeditionDefinition* Witness = nullptr;
-            const FGirlSaviorExpeditionAssemblyVariant* Variant = nullptr;
-            if (Replay.Layout.Puzzle.IsSet())
-            {
-                Variant = Catalog->Variants.FindByPredicate([&Replay](const auto& Row) { return Row.VariantId == Replay.Layout.Puzzle->VariantId; });
-                if (Variant && Variant == GateFallbackVariant)
-                {
-                    Witness = Catalog->BlockingPuzzleFallbackDefinition.LoadSynchronous();
-                }
-                else if (Variant && Variant->PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Side
-                    && Replay.FallbackReason == FixedWitnessReason)
-                {
-                    Witness = LoadObject<UGirlSaviorExpeditionDefinition>(nullptr, SideWitnessPath);
-                }
-            }
-            bCanReplay = (!Replay.Layout.Puzzle.IsSet() || (Witness && Variant))
-                && ReadVerifiedAuthoredFallback(*Catalog, Launch.MissionSpec, Replay.Layout.Request, Actual, Reason, Witness, Variant)
-                && PreparePuzzleSpec(Actual.Layout, Launch, false)
+            bCanReplay = TryReadRecordedAuthoredFallback(*Catalog, Replay, Actual, Launch, Reason)
                 && TrySerializeLayoutRecord(Actual, ActualJson, Reason) && TrySerializeLayoutRecord(Replay, ExpectedJson, Reason)
                 && ActualJson == ExpectedJson;
-            if (bCanReplay && Witness)
-            {
-                Launch.MissionSpec.Rooms = Witness->Rooms;
-                Launch.MissionSpec.DestinationMap = Launch.ExpeditionMap = Witness->DestinationMap;
-            }
         }
         else if (bCanReplay)
         {

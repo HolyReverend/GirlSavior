@@ -221,6 +221,673 @@ FGirlSaviorExpeditionSettlementRequest MakeHuntResult()
 }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointSchemaTest, "GirlSavior.Save.Campaign.Checkpoints.Schema",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCheckpointSchemaTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    FBank Bank;
+    Bank.CampaignId = FGuid::NewGuid();
+    Bank.Generation = 1;
+    if (!TestTrue(TEXT("Encode a Camp bank"), EncodeCampaignBank(Bank)))
+    {
+        return false;
+    }
+
+    SetEnvelopeSchema(Bank.Bytes, 10);
+    const FBank Supported = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Bank.Bytes});
+    TestTrue(TEXT("Schema 10 can open a Camp bank without an active expedition"), Supported.Status == EBankStatus::Valid);
+    SetEnvelopeSchema(Bank.Bytes, 11);
+    TestTrue(TEXT("Schema 11 is still a future schema"),
+        DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, MoveTemp(Bank.Bytes)}).Status == EBankStatus::FutureSchema);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointV1ReadTest, "GirlSavior.Save.Campaign.Checkpoints.ReadEarlierV10Record",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCheckpointV1ReadTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    FString FixtureDirectory;
+    if (!FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorCheckpointV1FixtureDir="), FixtureDirectory))
+    {
+        AddInfo(TEXT("Supply the 17A physical witness directory to check the original v10 record."));
+        return true;
+    }
+
+    TArray<FString> BankNames;
+    IFileManager::Get().FindFiles(BankNames, *FPaths::Combine(FixtureDirectory, TEXT("CampaignTest_*_?.sav")), true, false);
+    if (!TestEqual(TEXT("Both 17A banks remain available"), BankNames.Num(), 2)) { return false; }
+    for (const FString& BankName : BankNames)
+    {
+        TArray<uint8> Bytes;
+        if (!TestTrue(TEXT("Read retained 17A bytes"), FFileHelper::LoadFileToArray(Bytes, *FPaths::Combine(FixtureDirectory, BankName))))
+        {
+            return false;
+        }
+        const auto Loaded = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, MoveTemp(Bytes)});
+        const auto* Checkpoint = Loaded.State.GetActiveExpeditionCheckpoint();
+        TestTrue(TEXT("The old active checkpoint decodes with safe defaults for the new fields"),
+            Loaded.Status == EBankStatus::Valid && Loaded.SchemaVersion == 10 && Checkpoint && Checkpoint->RecordVersion == 1
+            && Checkpoint->Route.Assembly.FallbackReason.IsEmpty() && !Checkpoint->Route.Puzzle.bHintRevealed
+            && Checkpoint->SupportSlots.Num() == 2 && Checkpoint->SupportSlots[1].Turret.NextShotIndex == 1);
+    }
+    return true;
+}
+
+namespace
+{
+FGirlSaviorExpeditionCheckpoint MakeRescueCheckpoint()
+{
+    FGirlSaviorExpeditionCheckpoint Checkpoint;
+    Checkpoint.RunId = FGuid::NewGuid();
+    Checkpoint.OperationId = FGuid::NewGuid();
+    Checkpoint.MissionId = TEXT("Rescue.Liora");
+    Checkpoint.DestinationMap = FSoftObjectPath(TEXT("/Game/Maps/TestMaps/RescueLiora.RescueLiora"));
+    Checkpoint.RunType = EGirlSaviorExpeditionResultRunType::HeroineRescue;
+    Checkpoint.Trigger = EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch;
+    Checkpoint.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
+    Checkpoint.Objective.ObjectiveId = TEXT("Liora");
+    Checkpoint.Experience.bHasExperience = true;
+    Checkpoint.Loot.RunId = Checkpoint.RunId;
+    Checkpoint.Loot.MissionId = Checkpoint.MissionId;
+    Checkpoint.Marker.RoomId = TEXT("Rescue.Entry");
+    Checkpoint.Marker.MarkerId = TEXT("Rescue.Entry.Shelter");
+    Checkpoint.Marker.DisplayLabelKey = TEXT("EntryShelter");
+    auto& Room = Checkpoint.Route.Rooms.AddDefaulted_GetRef();
+    Room.RoomId = Checkpoint.Marker.RoomId;
+    Room.bVisited = true;
+    Room.bEntryCheckpointHandled = true;
+    return Checkpoint;
+}
+
+FGirlSaviorExpeditionCheckpoint MakePreRescueCheckpoint(const FGirlSaviorExpeditionCheckpoint& Launch)
+{
+    auto Checkpoint = Launch;
+    Checkpoint.OperationId = FGuid::NewGuid();
+    Checkpoint.Trigger = EGirlSaviorExpeditionCheckpointTrigger::BeforeRescueActivation;
+    Checkpoint.Marker.MarkerId = TEXT("Rescue.Entry.Portal");
+    Checkpoint.Marker.DisplayLabelKey = TEXT("RescuePortal");
+    return Checkpoint;
+}
+
+const FGirlSaviorExpeditionCheckpoint* GetCommittedCheckpoint(const UGirlSaviorCampaignSaveSubsystem& Campaign)
+{
+    const auto* State = Campaign.GetCommittedCampaignState();
+    return State ? State->GetActiveExpeditionCheckpoint() : nullptr;
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointRoundTripTest, "GirlSavior.Save.Campaign.Checkpoints.RoundTrip",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCheckpointRoundTripTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Fresh campaign opens"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const auto Launch = MakeRescueCheckpoint();
+    auto Invalid = Launch;
+    Invalid.Loot.RunId = FGuid::NewGuid();
+    TestEqual(TEXT("The loot record cannot refer to a different run"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Invalid, Error), ECommit::Rejected);
+    Invalid = Launch;
+    Invalid.Route.Rooms[0].RoomId = TEXT("Rescue.Unrelated");
+    TestEqual(TEXT("The checkpoint marker must refer to a recorded room"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Invalid, Error), ECommit::Rejected);
+    TestEqual(TEXT("Malformed checkpoints do not write"), Fixture.Banks->WriteAttempts, 0);
+    if (!TestEqual(TEXT("Commit initial launch"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Launch, Error), ECommit::Applied))
+    {
+        return false;
+    }
+
+    const auto BeforeOpen = Fixture.Banks->BytesBySlot;
+    const int32 WritesBeforeOpen = Fixture.Banks->WriteAttempts;
+    auto* Reopened = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("A separate subsystem opens the verified bytes"),
+        Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const auto* Checkpoint = GetCommittedCheckpoint(*Reopened);
+    if (!TestNotNull(TEXT("The active checkpoint round-trips"), Checkpoint))
+    {
+        return false;
+    }
+    TestEqual(TEXT("The reopened campaign identity is preserved"), Reopened->GetCampaignId(), CampaignId);
+    TestEqual(TEXT("The launch used exactly one generation"), Reopened->GetGeneration(), int64{1});
+    TestEqual(TEXT("Resume points to the expedition"), Reopened->GetCommittedCampaignState()->ResumeDestination,
+        EGirlSaviorResumeDestination::Expedition);
+    TestEqual(TEXT("Run identity round-trips"), Checkpoint->RunId, Launch.RunId);
+    TestEqual(TEXT("Operation identity round-trips"), Checkpoint->OperationId, Launch.OperationId);
+    TestEqual(TEXT("Mission identity round-trips"), Checkpoint->MissionId, Launch.MissionId);
+    TestTrue(TEXT("Destination map round-trips"), Checkpoint->DestinationMap == Launch.DestinationMap);
+    TestEqual(TEXT("Marker identity round-trips"), Checkpoint->Marker.MarkerId, Launch.Marker.MarkerId);
+    TestEqual(TEXT("The display label round-trips independently"), Checkpoint->Marker.DisplayLabelKey, Launch.Marker.DisplayLabelKey);
+    TestTrue(TEXT("The initial room visit is recorded and handled"), Checkpoint->Route.Rooms.Num() == 1
+        && Checkpoint->Route.Rooms[0].RoomId == Launch.Marker.RoomId && Checkpoint->Route.Rooms[0].bVisited
+        && Checkpoint->Route.Rooms[0].bEntryCheckpointHandled);
+    TestTrue(TEXT("The frozen XP rules round-trip"), Checkpoint->Experience.bHasExperience
+        && Checkpoint->Experience.Rules == Launch.Experience.Rules);
+    TestTrue(TEXT("Reading preserves the bytes"), Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeOpen));
+    TestEqual(TEXT("Reading does not issue a write"), Fixture.Banks->WriteAttempts, WritesBeforeOpen);
+
+    TestEqual(TEXT("An exact launch retry returns its verified outcome"),
+        Reopened->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Launch, Error), ECommit::AlreadyApplied);
+    auto ConflictingLaunch = Launch;
+    ConflictingLaunch.Marker.DisplayLabelKey = TEXT("ConflictingLabel");
+    TestEqual(TEXT("The same operation ID cannot change the contents"),
+        Reopened->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, ConflictingLaunch, Error), ECommit::Rejected);
+    const auto Advance = MakePreRescueCheckpoint(Launch);
+    TestEqual(TEXT("A stale base cannot advance a checkpoint"),
+        Reopened->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Advance, Error), ECommit::Rejected);
+    auto WrongRun = Advance;
+    WrongRun.RunId = WrongRun.Loot.RunId = FGuid::NewGuid();
+    TestEqual(TEXT("A different run cannot replace the active checkpoint"),
+        Reopened->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, WrongRun, Error), ECommit::Rejected);
+    auto Retuned = Advance;
+    Retuned.Launch.MaximumHealthMultiplier = 2.0;
+    TestEqual(TEXT("A room or objective checkpoint cannot retune the frozen build"),
+        Reopened->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Retuned, Error), ECommit::Rejected);
+    TestEqual(TEXT("Rejected writes and exact retries leave the same generation"), Reopened->GetGeneration(), int64{1});
+    TestEqual(TEXT("Rejected writes and exact retries do not write"), Fixture.Banks->WriteAttempts, WritesBeforeOpen);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointMissingContentTest,
+    "GirlSavior.Save.Campaign.Checkpoints.MissingContent", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCheckpointMissingContentTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    FCampaignSaveFixture Fixture;
+    FBank Bank;
+    Bank.CampaignId = FGuid::NewGuid();
+    Bank.Generation = 1;
+    if (!TestTrue(TEXT("Encode the older usable Camp bank"), EncodeCampaignBank(Bank)))
+    {
+        return false;
+    }
+    Fixture.Banks->BytesBySlot.Add(Fixture.SlotName(false, TEXT('A')), Bank.Bytes);
+    Bank.Generation = 2;
+    Bank.State.ResumeDestination = EGirlSaviorResumeDestination::Expedition;
+    Bank.State.bHasActiveExpeditionCheckpoint = true;
+    Bank.State.ActiveExpeditionCheckpoint = MakeRescueCheckpoint();
+    Bank.State.ActiveExpeditionCheckpoint.DestinationMap = FSoftObjectPath(TEXT("/Game/CheckpointMissingMap.MissingMap"));
+    if (!TestTrue(TEXT("The newer bank is structurally valid with a missing destination"), EncodeCampaignBank(Bank)))
+    {
+        return false;
+    }
+    Fixture.Banks->BytesBySlot.Add(Fixture.SlotName(false, TEXT('B')), Bank.Bytes);
+    const auto BeforeLoad = Fixture.Banks->BytesBySlot;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    TestEqual(TEXT("Missing content on the newest bank blocks loading"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::ContentError);
+    TestTrue(TEXT("The content error preserves both original banks"), Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeLoad));
+    TestEqual(TEXT("No fallback or implicit repair writes to disk"), Fixture.Banks->WriteAttempts, 0);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointDiskReadbackTest,
+    "GirlSavior.Save.Campaign.Checkpoints.Win64DiskReadback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCheckpointDiskReadbackTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    using namespace GirlSavior::CampaignStorage;
+    const FCampaignSaveFixture Fixture;
+    const FString Prefix = TEXT("CampaignTest_") + Fixture.Namespace.ToString(EGuidFormats::Digits);
+    const FString SlotA = Fixture.SlotName(false, TEXT('A'));
+    const FString SlotB = Fixture.SlotName(false, TEXT('B'));
+    FText Error;
+    auto Storage = MakeGirlSaviorLocalCampaignSlotStorage(Prefix, Error);
+    if (!TestNotNull(TEXT("Acquire this test's physical namespace"), Storage.Get())
+        || !TestTrue(TEXT("Both physical slots start missing"), Storage->Read(SlotA).Status == EGirlSaviorSlotReadStatus::Missing
+            && Storage->Read(SlotB).Status == EGirlSaviorSlotReadStatus::Missing))
+    {
+        return false;
+    }
+
+    auto* Campaign = NewObject<UGirlSaviorCampaignSaveSubsystem>(NewObject<UGameInstance>());
+    auto* Reopened = NewObject<UGirlSaviorCampaignSaveSubsystem>(NewObject<UGameInstance>());
+    ON_SCOPE_EXIT
+    {
+        if (Campaign)
+        {
+            Campaign->Deinitialize();
+        }
+        Reopened->Deinitialize();
+        for (const auto& Slot : {SlotA, SlotB})
+        {
+            if (UGameplayStatics::DoesSaveGameExist(Slot, 0))
+            {
+                TestTrue(TEXT("Remove only the disposable disk fixture"), UGameplayStatics::DeleteGameInSlot(Slot, 0));
+            }
+        }
+    };
+    Campaign->SetStorageForTests(MoveTemp(Storage), Fixture.Namespace);
+    if (!TestEqual(TEXT("Open the physical profile"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+
+    auto Launch = MakeRescueCheckpoint();
+    Launch.SupportSlots.SetNum(2);
+    auto& SavedSupport = Launch.SupportSlots[1];
+    SavedSupport.HeroineId = TEXT("Ida");
+    SavedSupport.ActiveAbilityId = TEXT("RuneTurret");
+    SavedSupport.CooldownSeconds = 12.5;
+    SavedSupport.BarrierCapacity = 5.0;
+    SavedSupport.bBarrierRechargePending = true;
+    SavedSupport.BarrierRechargeRemainingSeconds = 3.25;
+    SavedSupport.Turret.RoomId = Launch.Marker.RoomId;
+    SavedSupport.Turret.NextShotIndex = 1;
+    SavedSupport.Turret.NextShotDelaySeconds = 0.75;
+    const auto Advance = MakePreRescueCheckpoint(Launch);
+    const double WriteStart = FPlatformTime::Seconds();
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    if (!TestEqual(TEXT("Write initial checkpoint through the Win64 backend"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Launch, Error), ECommit::Applied)
+        || !TestEqual(TEXT("Write and verify the replacement bank"),
+            Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Advance, Error), ECommit::Applied))
+    {
+        return false;
+    }
+    const double WritesMs = (FPlatformTime::Seconds() - WriteStart) * 1000;
+    Campaign->Deinitialize();
+    Campaign = nullptr;
+
+    const double OpenStart = FPlatformTime::Seconds();
+    auto ColdStorage = MakeGirlSaviorLocalCampaignSlotStorage(Prefix, Error);
+    if (!TestNotNull(TEXT("Acquire a fresh lease after shutdown"), ColdStorage.Get()))
+    {
+        return false;
+    }
+    const auto FileA = ColdStorage->Read(SlotA);
+    const auto FileB = ColdStorage->Read(SlotB);
+    Reopened->SetStorageForTests(MoveTemp(ColdStorage), Fixture.Namespace);
+    if (!TestEqual(TEXT("Open the physically written profile"), Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const double OpenMs = (FPlatformTime::Seconds() - OpenStart) * 1000;
+    const auto* Restored = GetCommittedCheckpoint(*Reopened);
+    if (!TestTrue(TEXT("The complete replacement, including an exhausted barrier and unfinished turret, reloads exactly"),
+        Restored && Restored->MatchesIntent(Advance) && Reopened->GetGeneration() == 2))
+    {
+        return false;
+    }
+    AddInfo(FString::Printf(TEXT("Checkpoint physical baseline A=%d B=%d bytes, two verified writes %.3f ms, reopen with raw bank reads %.3f ms"),
+        FileA.Bytes.Num(), FileB.Bytes.Num(), WritesMs, OpenMs));
+
+    FString ExportDirectory;
+    if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorCheckpointDiskEvidenceDir="), ExportDirectory))
+    {
+        TestTrue(TEXT("Export an independent A/B witness outside the disposable profile"),
+            IFileManager::Get().MakeDirectory(*ExportDirectory, true)
+            && FFileHelper::SaveArrayToFile(FileA.Bytes, *FPaths::Combine(ExportDirectory, SlotA + TEXT(".sav")))
+            && FFileHelper::SaveArrayToFile(FileB.Bytes, *FPaths::Combine(ExportDirectory, SlotB + TEXT(".sav"))));
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointWriteFaultTest, "GirlSavior.Save.Campaign.Checkpoints.WriteFaults",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCheckpointWriteFaultTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Fresh campaign opens"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const auto Launch = MakeRescueCheckpoint();
+    auto Advance = MakePreRescueCheckpoint(Launch);
+    const FName EchoThread(TEXT("EchoThread"));
+    const FName PracticeStone(TEXT("PracticeStone"));
+    Advance.Loot.Bag.MaterialCounts.Add(EchoThread, 2);
+    Advance.Loot.Bag.MaterialCounts.Add(PracticeStone, 3);
+    if (!TestEqual(TEXT("Persist the initial checkpoint"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Launch, Error), ECommit::Applied))
+    {
+        return false;
+    }
+
+    const FString ActiveSlot = Fixture.SlotName(false, TEXT('A'));
+    const FString TargetSlot = Fixture.SlotName(false, TEXT('B'));
+    const auto BeforeFaults = Fixture.Banks->BytesBySlot;
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("Failed write classifies as unchanged"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Advance, Error), ECommit::FailedUnchanged);
+    TestTrue(TEXT("Failed write preserves both banks"), Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeFaults));
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::WritePartialRecord;
+    TestEqual(TEXT("Torn retry classifies as unchanged"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Advance, Error), ECommit::FailedUnchanged);
+    TestEqual(TEXT("A torn candidate was written only to the inactive bank"),
+        Fixture.Banks->BytesBySlot.FindRef(TargetSlot).Num(), 1);
+    TestTrue(TEXT("Torn retry preserves the prior checkpoint bank"),
+        Fixture.Banks->BytesBySlot.FindRef(ActiveSlot) == BeforeFaults.FindRef(ActiveSlot));
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("A full write with unreadable readback is uncertain"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Advance, Error), ECommit::Uncertain);
+    const auto* Checkpoint = GetCommittedCheckpoint(*Campaign);
+    TestTrue(TEXT("The published marker stays on the prior checkpoint while uncertain"),
+        Checkpoint && Checkpoint->Marker.MarkerId == Launch.Marker.MarkerId && Campaign->GetGeneration() == 1);
+    const int32 WritesBeforeRecheck = Fixture.Banks->WriteAttempts;
+    auto Conflict = Advance;
+    Conflict.Marker.DisplayLabelKey = TEXT("ConflictingPendingLabel");
+    TestEqual(TEXT("Changing the uncertain operation's contents is rejected"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Conflict, Error), ECommit::Rejected);
+    TestTrue(TEXT("The original candidate stays uncertain"), Campaign->HasUncertainWrite());
+    Conflict.OperationId = FGuid::NewGuid();
+    TestEqual(TEXT("A different operation cannot replace the uncertain write"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Conflict, Error), ECommit::Uncertain);
+    TestEqual(TEXT("A conflicting pending request does not retry the disk write"),
+        Fixture.Banks->WriteAttempts, WritesBeforeRecheck);
+    Fixture.Banks->UnavailableSlots.Reset();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+
+    auto* Reopened = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("A restart before live publication finds the complete candidate"),
+        Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    Checkpoint = GetCommittedCheckpoint(*Reopened);
+    TestTrue(TEXT("Restart reloads the newer generation, marker and bag"),
+        Checkpoint && Checkpoint->OperationId == Advance.OperationId && Checkpoint->Marker.MarkerId == Advance.Marker.MarkerId
+        && Checkpoint->Loot.Bag.MaterialCounts.OrderIndependentCompareEqual(Advance.Loot.Bag.MaterialCounts)
+        && Reopened->GetGeneration() == 2);
+    auto Reordered = Advance;
+    Reordered.Loot.Bag.MaterialCounts.Reset();
+    Reordered.Loot.Bag.MaterialCounts.Add(PracticeStone, 3);
+    Reordered.Loot.Bag.MaterialCounts.Add(EchoThread, 2);
+    TestEqual(TEXT("Retry adopts the written candidate with equivalent bag insertion order"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Reordered, Error), ECommit::Applied);
+    TestEqual(TEXT("Verified retry publishes exactly one advance"), Campaign->GetGeneration(), int64{2});
+    TestEqual(TEXT("Restart and exact retry issue no replacement write"), Fixture.Banks->WriteAttempts, WritesBeforeRecheck);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointSettlementTest, "GirlSavior.Save.Campaign.Checkpoints.RescueAndSettlement",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCheckpointSettlementTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Fresh campaign opens"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const auto Launch = MakeRescueCheckpoint();
+    const FName AwardMaterial(TEXT("EchoThread"));
+    constexpr int32 PriorCount = 10;
+    constexpr int32 AwardCount = 4;
+    constexpr int32 CompleteBagCount = PriorCount + AwardCount;
+    auto PreRescue = MakePreRescueCheckpoint(Launch);
+    PreRescue.Loot.Bag.MaterialCounts.Add(AwardMaterial, PriorCount);
+    if (!TestEqual(TEXT("Persist the initial checkpoint"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Launch, Error), ECommit::Applied)
+        || !TestEqual(TEXT("Persist the portal checkpoint"),
+            Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, PreRescue, Error), ECommit::Applied))
+    {
+        return false;
+    }
+    FGirlSaviorRescueObjectiveReceipt Rescue;
+    Rescue.RunId = Launch.RunId;
+    Rescue.MissionId = Launch.MissionId;
+    Rescue.HeroineId = Launch.Objective.ObjectiveId;
+    Rescue.Awards.Add({AwardMaterial, AwardCount});
+
+    auto Completed = PreRescue;
+    Completed.OperationId = FGuid::NewGuid();
+    Completed.Trigger = EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted;
+    Completed.Objective.bCompleted = true;
+    Completed.Experience.EarnedExperience.ObjectiveExperience = Completed.Experience.Rules.ExperiencePerObjective;
+    Completed.Route.RescuePhase = EGirlSaviorExpeditionCheckpointRescuePhase::Evacuated;
+    Completed.RescueObjectiveAwards = Rescue.Awards;
+    Completed.Loot.AppliedRescueObjectiveId = Rescue.HeroineId;
+    Completed.Loot.Bag.MaterialCounts.Add(AwardMaterial, CompleteBagCount);
+    FGirlSaviorRescueObjectiveReceipt Verified;
+    auto ConflictingAward = Rescue;
+    ++ConflictingAward.Awards[0].Count;
+    const int32 WritesBeforeRescue = Fixture.Banks->WriteAttempts;
+    TestEqual(TEXT("Rescue receipt and frozen award batch must agree"),
+        Campaign->TryCommitRescueObjective(*Fixture.Table, CampaignId, 2, ConflictingAward, Completed, Verified, Error),
+        ECommit::Rejected);
+    auto MissingRescueReward = Completed;
+    MissingRescueReward.Loot.Bag.MaterialCounts.Add(AwardMaterial, PriorCount);
+    TestEqual(TEXT("An existing stack cannot be counted as the new rescue award"),
+        Campaign->TryCommitRescueObjective(*Fixture.Table, CampaignId, 2, Rescue, MissingRescueReward, Verified, Error),
+        ECommit::Rejected);
+    TestEqual(TEXT("An inconsistent rescue cannot write"), Fixture.Banks->WriteAttempts, WritesBeforeRescue);
+
+    const auto BeforeRescue = Fixture.Banks->BytesBySlot;
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("Failed rescue write retains the portal checkpoint"),
+        Campaign->TryCommitRescueObjective(*Fixture.Table, CampaignId, 2, Rescue, Completed, Verified, Error),
+        ECommit::FailedUnchanged);
+    const auto* Checkpoint = GetCommittedCheckpoint(*Campaign);
+    TestTrue(TEXT("No ownership, receipt, or completed checkpoint was published"),
+        Checkpoint && Checkpoint->OperationId == PreRescue.OperationId && Campaign->GetGeneration() == 2
+        && Campaign->GetCommittedCampaignState()->RescueObjectiveReceipts.IsEmpty()
+        && !Campaign->HasCommittedHeroineRescue(CampaignId, Rescue.HeroineId));
+    TestTrue(TEXT("The failed rescue preserves both banks"), Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeRescue));
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    if (!TestEqual(TEXT("The original rescue retries with one verified write"),
+        Campaign->TryCommitRescueObjective(*Fixture.Table, CampaignId, 2, Rescue, Completed, Verified, Error),
+        ECommit::Applied))
+    {
+        return false;
+    }
+    TestTrue(TEXT("The verified rescue returns the saved award batch"), Verified.Awards == Rescue.Awards);
+    auto* Reopened = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("A separate subsystem opens the completed rescue"),
+        Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    Checkpoint = GetCommittedCheckpoint(*Reopened);
+    TestTrue(TEXT("Completed checkpoint, award and ownership reopen together"),
+        Checkpoint && Checkpoint->OperationId == Completed.OperationId && Checkpoint->Objective.bCompleted
+        && Checkpoint->Loot.Bag.MaterialCounts.FindRef(AwardMaterial) == CompleteBagCount
+        && Reopened->HasCommittedHeroineRescue(CampaignId, Rescue.HeroineId)
+        && Reopened->GetCommittedCampaignState()->RescueObjectiveReceipts.Num() == 1 && Reopened->GetGeneration() == 3);
+    TestEqual(TEXT("Rescue awards stay in the run bag until settlement"),
+        Reopened->GetCommittedCampaignState()->Warehouse.FindRef(AwardMaterial), 0);
+    const int32 WritesAfterRescue = Fixture.Banks->WriteAttempts;
+    TestEqual(TEXT("Exact rescue retry confirms the same award once"),
+        Reopened->TryCommitRescueObjective(*Fixture.Table, CampaignId, 2, Rescue, Completed, Verified, Error),
+        ECommit::AlreadyApplied);
+    TestEqual(TEXT("Retrying the completed rescue does not write"), Fixture.Banks->WriteAttempts, WritesAfterRescue);
+
+    FGirlSaviorExpeditionSettlementRequest Terminal;
+    Terminal.RunId = Completed.RunId;
+    Terminal.MissionId = Completed.MissionId;
+    Terminal.MissionName = FText::AsCultureInvariant(TEXT("Rescue Liora"));
+    Terminal.RunType = Completed.RunType;
+    Terminal.Ending = EGirlSaviorExpeditionEnding::FinalExit;
+    Terminal.Objective = Completed.Objective;
+    Terminal.Experience = Completed.Experience;
+    auto& BagRow = Terminal.BagRows.AddDefaulted_GetRef();
+    BagRow.MaterialId = AwardMaterial;
+    BagRow.OriginalCount = CompleteBagCount;
+    BagRow.DisplayName = FText::AsCultureInvariant(TEXT("Echo Thread"));
+    const TSet<FName> Materials{AwardMaterial};
+    auto WrongRun = Terminal;
+    WrongRun.RunId = FGuid::NewGuid();
+    TestEqual(TEXT("A terminal result from another run is rejected"),
+        Reopened->TryCommitExpeditionResult(*Fixture.Table, CampaignId, WrongRun, Materials, Error), ECommit::Rejected);
+    auto MissingSavedLoot = Terminal;
+    MissingSavedLoot.BagRows.Reset();
+    TestEqual(TEXT("Settlement cannot discard loot already present in the checkpoint"),
+        Reopened->TryCommitExpeditionResult(*Fixture.Table, CampaignId, MissingSavedLoot, Materials, Error), ECommit::Rejected);
+    const auto BeforeSettlement = Fixture.Banks->BytesBySlot;
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("A failed terminal write leaves completed rescue active"),
+        Reopened->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Terminal, Materials, Error), ECommit::FailedUnchanged);
+    Checkpoint = GetCommittedCheckpoint(*Reopened);
+    TestTrue(TEXT("Incomplete settlement publishes no report or credit and keeps the verified checkpoint"),
+        Checkpoint && Checkpoint->OperationId == Completed.OperationId && !Reopened->GetPendingExpeditionResult()
+        && Reopened->GetCommittedCampaignState()->Warehouse.FindRef(AwardMaterial) == 0
+        && Reopened->GetCommittedCampaignState()->Progression.BankedExperience == 0 && Reopened->GetGeneration() == 3);
+    TestTrue(TEXT("The failed terminal write preserves both banks"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeSettlement));
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    if (!TestEqual(TEXT("The matching terminal result settles"),
+        Reopened->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Terminal, Materials, Error), ECommit::Applied))
+    {
+        return false;
+    }
+    auto* Camp = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("A separate subsystem opens the settled campaign"),
+        Camp->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const auto* Report = Camp->GetPendingExpeditionResult();
+    TestTrue(TEXT("Terminal result, removed checkpoint, Camp destination, loot and XP share one verified generation"),
+        Report && Report->RunId == Terminal.RunId && !GetCommittedCheckpoint(*Camp)
+        && Camp->GetCommittedCampaignState()->ResumeDestination == EGirlSaviorResumeDestination::Camp
+        && Camp->GetCommittedCampaignState()->Warehouse.FindRef(AwardMaterial) == CompleteBagCount
+        && Camp->GetCommittedCampaignState()->Progression.BankedExperience == Terminal.Experience.Rules.ExperiencePerObjective
+        && Camp->GetGeneration() == 4);
+    TestEqual(TEXT("Exact settlement retry does not credit again"),
+        Camp->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Terminal, Materials, Error), ECommit::AlreadyApplied);
+    if (!TestEqual(TEXT("Acknowledge the terminal report"),
+        Camp->TryAcknowledgeExpeditionResult(*Fixture.Table, CampaignId, Terminal.RunId, Error), ECommit::Applied))
+    {
+        return false;
+    }
+    const auto BanksAfterSettlement = Fixture.Banks->BytesBySlot;
+    TestEqual(TEXT("An old rescue receipt can still be confirmed after settlement"),
+        Camp->TryCommitRescueObjective(*Fixture.Table, CampaignId, 2, Rescue, Completed, Verified, Error), ECommit::AlreadyApplied);
+    TestEqual(TEXT("Even with the current generation, the old run cannot be launched again"),
+        Camp->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, Camp->GetGeneration(), Launch, Error), ECommit::Rejected);
+    TestNull(TEXT("The settled run stays cleared"), GetCommittedCheckpoint(*Camp));
+    TestTrue(TEXT("The stale checkpoint leaves both banks unchanged"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BanksAfterSettlement));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointGenuineV9MigrationTest,
+    "GirlSavior.Save.Campaign.Checkpoints.GenuineEditorV9Migration",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCheckpointGenuineV9MigrationTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    using namespace GirlSavior::CampaignStorage;
+    FString FixtureDirectory;
+    if (!FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorCampaignV9EditorFixtureDir="), FixtureDirectory))
+    {
+        AddInfo(TEXT("Genuine v9 fixture check not run. Supply -GirlSaviorCampaignV9EditorFixtureDir with EditorPIEUnread's SaveGames directory."));
+        return true;
+    }
+
+    FCampaignSaveFixture Fixture;
+    TArray<FString> BankNames;
+    IFileManager::Get().FindFiles(BankNames, *FPaths::Combine(FixtureDirectory, TEXT("CampaignTest_*_?.sav")), true, false);
+    if (!TestEqual(TEXT("The Editor fixture has two banks"), BankNames.Num(), 2))
+    {
+        return false;
+    }
+    for (const FString& BankName : BankNames)
+    {
+        const TCHAR Suffix = BankName.EndsWith(TEXT("_A.sav")) ? TEXT('A') : TEXT('B');
+        TArray<uint8> Bytes;
+        if (!TestTrue(TEXT("Read original Editor bank data"),
+            FFileHelper::LoadFileToArray(Bytes, *FPaths::Combine(FixtureDirectory, BankName))))
+        {
+            return false;
+        }
+        Fixture.Banks->BytesBySlot.Add(Fixture.SlotName(false, Suffix), MoveTemp(Bytes));
+    }
+    const auto Original = Fixture.Banks->BytesBySlot;
+    const FString SlotA = Fixture.SlotName(false, TEXT('A'));
+    const FString SlotB = Fixture.SlotName(false, TEXT('B'));
+    const auto Older = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Original.FindRef(SlotA)});
+    const auto Newer = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Original.FindRef(SlotB)});
+    if (!TestTrue(TEXT("Both Editor banks independently decode as v9 for one campaign"),
+        Older.Status == EBankStatus::Valid && Newer.Status == EBankStatus::Valid
+        && Older.SchemaVersion == 9 && Newer.SchemaVersion == 9 && Older.CampaignId == Newer.CampaignId
+        && Older.Generation == 3 && Newer.Generation == 4))
+    {
+        return false;
+    }
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Open genuine Editor v9 pair"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const auto* PendingReport = Campaign->GetPendingExpeditionResult();
+    if (!TestNotNull(TEXT("The existing unread v9 report survives loading"), PendingReport))
+    {
+        return false;
+    }
+    TestNull(TEXT("The older schema starts without a checkpoint"), GetCommittedCheckpoint(*Campaign));
+    TestEqual(TEXT("The newer bank supplies the existing experience"), Campaign->GetCommittedCampaignState()->Progression.BankedExperience,
+        int64{62});
+    TestTrue(TEXT("Loading preserves both previous banks"), Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(Original));
+    TestEqual(TEXT("Loading does not write"), Fixture.Banks->WriteAttempts, 0);
+    const FGuid RunId = PendingReport->RunId;
+    if (!TestEqual(TEXT("Acknowledge the old report in the first v10 write"),
+        Campaign->TryAcknowledgeExpeditionResult(*Fixture.Table, Campaign->GetCampaignId(), RunId, Error), ECommit::Applied))
+    {
+        return false;
+    }
+    const auto Migrated = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Fixture.Banks->BytesBySlot.FindRef(SlotA)});
+    TestTrue(TEXT("The first v10 write replaces only the older bank"),
+        Migrated.Status == EBankStatus::Valid && Migrated.SchemaVersion == 10 && Migrated.Generation == 5
+        && Fixture.Banks->BytesBySlot.FindRef(SlotB) == Original.FindRef(SlotB));
+    auto* Reopened = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Independently reopen the v10 bank"), Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Reopen selects the upgraded generation"), Reopened->GetGeneration(), int64{5});
+    TestEqual(TEXT("Reopen preserves campaign identity"), Reopened->GetCampaignId(), Newer.CampaignId);
+    const auto* State = Reopened->GetCommittedCampaignState();
+    TestTrue(TEXT("Existing warehouse, ownership, experience and terminal history survive"),
+        State && State->Warehouse.OrderIndependentCompareEqual(Newer.State.Warehouse)
+        && State->UnlockedWeaponIds == Newer.State.UnlockedWeaponIds && State->RescuedHeroineIds == Newer.State.RescuedHeroineIds
+        && State->Progression.BankedExperience == Newer.State.Progression.BankedExperience
+        && State->ExpeditionReceipts.Num() == Newer.State.ExpeditionReceipts.Num()
+        && State->RescueObjectiveReceipts.Num() == Newer.State.RescueObjectiveReceipts.Num());
+    TestNull(TEXT("The acknowledged report stays cleared"), Reopened->GetPendingExpeditionResult());
+    TestNull(TEXT("The first v10 mutation does not fabricate a checkpoint"), GetCommittedCheckpoint(*Reopened));
+    TestEqual(TEXT("Only acknowledgement wrote a bank"), Fixture.Banks->WriteAttempts, 1);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorHuntResultValidationTest, "GirlSavior.Save.Campaign.HuntResultValidation",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

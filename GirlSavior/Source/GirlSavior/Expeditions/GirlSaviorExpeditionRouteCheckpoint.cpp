@@ -1,0 +1,886 @@
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
+
+#include "Algo/Accumulate.h"
+#include "Characters/GirlSaviorCharacter.h"
+#include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Encounters/GirlSaviorCombatRoom.h"
+#include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "Engine/World.h"
+#include "Expeditions/GirlSaviorExpeditionCheckpointArrival.h"
+#include "Expeditions/GirlSaviorExpeditionLaunch.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Hash/Blake3.h"
+#include "Progression/GirlSaviorRescueObjectiveReceipt.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
+#include "Serialization/MemoryWriter.h"
+
+#define LOCTEXT_NAMESPACE "GirlSaviorRouteCheckpoint"
+
+namespace GirlSavior::ExpeditionCheckpoint
+{
+bool CrossesEntryThreshold(const FVector& Previous, const FVector& Current,
+    const FVector& Threshold, const FVector& Inward, double HalfWidthCm)
+{
+    const double Before = FVector::DotProduct(Previous - Threshold, Inward);
+    const double After = FVector::DotProduct(Current - Threshold, Inward);
+    if (Before > 0.0 || After <= 0.0)
+    {
+        return false;
+    }
+    const FVector Crossing = FMath::Lerp(Previous, Current, -Before / (After - Before));
+    const FVector Across = FVector::CrossProduct(FVector::UpVector, Inward);
+    return FMath::Abs(FVector::DotProduct(Crossing - Threshold, Across)) <= HalfWidthCm;
+}
+}
+
+namespace
+{
+using ETrigger = EGirlSaviorExpeditionCheckpointTrigger;
+using EStoredRescuePhase = EGirlSaviorExpeditionCheckpointRescuePhase;
+
+const FName StartKey(TEXT("Start"));
+const FName PortalKey(TEXT("BeforeRescue"));
+const FName ObjectiveKey(TEXT("ObjectiveComplete"));
+const FName RequiredEnemyKind(TEXT("RequiredEnemy"));
+
+FName LandmarkKey(ETrigger Trigger)
+{
+    switch (Trigger)
+    {
+    case ETrigger::InitialLaunch: return StartKey;
+    case ETrigger::BeforeRescueActivation: return PortalKey;
+    case ETrigger::ObjectiveCompleted: return ObjectiveKey;
+    default: return NAME_None;
+    }
+}
+
+struct FEntryMarkerBinding
+{
+    FGirlSaviorExpeditionCheckpointMarker Identity;
+    FTransform Transform;
+    FVector Inward = FVector::ZeroVector;
+    FVector Threshold = FVector::ZeroVector;
+    double HalfWidthCm = 0.0;
+};
+
+struct FLinkedCheckpointSeam
+{
+    FEntryMarkerBinding Entries[2];
+    TWeakObjectPtr<AGirlSaviorCombatDoor> Door;
+
+    const FEntryMarkerBinding* GetDestination(FName FromRoom) const
+    {
+        if (Entries[0].Identity.RoomId == FromRoom) { return &Entries[1]; }
+        if (Entries[1].Identity.RoomId == FromRoom) { return &Entries[0]; }
+        return nullptr;
+    }
+};
+
+struct FRequiredEnemyBinding
+{
+    TWeakObjectPtr<const AGirlSaviorEnemyCharacter> Enemy;
+    FGirlSaviorExpeditionCheckpointRoomSource Identity;
+    int32 GateIndex = INDEX_NONE;
+};
+
+bool SameSource(const FGirlSaviorExpeditionCheckpointRoomSource& A, const FGirlSaviorExpeditionCheckpointRoomSource& B)
+{
+    return A.RoomId == B.RoomId && A.Kind == B.Kind && A.SourceId == B.SourceId;
+}
+
+bool SameMarker(const FGirlSaviorExpeditionCheckpointMarker& A, const FGirlSaviorExpeditionCheckpointMarker& B)
+{
+    return A.RoomId == B.RoomId && A.MarkerId == B.MarkerId && A.OpeningId == B.OpeningId
+        && A.ConnectionId == B.ConnectionId && A.DisplayLabelKey == B.DisplayLabelKey;
+}
+
+FName MakeEntryId(FName RoomId, FName OpeningId)
+{
+    return FName(*FString::Printf(TEXT("%s.Entry.%s"), *RoomId.ToString(), *OpeningId.ToString()));
+}
+
+FEntryMarkerBinding MakeEntry(const FGirlSaviorRoomOpeningRef& Endpoint, FName ConnectionId, const FTransform& Transform,
+    const FVector& Threshold, const FVector& Inward, double HalfWidthCm)
+{
+    FEntryMarkerBinding Result;
+    Result.Identity.RoomId = Endpoint.RoomInstanceId;
+    Result.Identity.OpeningId = Endpoint.OpeningId;
+    Result.Identity.ConnectionId = ConnectionId;
+    Result.Identity.MarkerId = MakeEntryId(Endpoint.RoomInstanceId, Endpoint.OpeningId);
+    Result.Identity.DisplayLabelKey = Result.Identity.MarkerId;
+    Result.Transform = Transform;
+    Result.Threshold = Threshold;
+    Result.Inward = Inward;
+    Result.HalfWidthCm = HalfWidthCm;
+    return Result;
+}
+
+bool MarkerHasLocalRetreat(const UWorld& World, const AGirlSaviorCharacter& Pawn, const AGirlSaviorCombatRoom& Room,
+    const FTransform& Transform)
+{
+    const auto& Capsule = *Pawn.GetCapsuleComponent();
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(ExpeditionCheckpointMarker), false, &Pawn);
+    const FCollisionResponseParams Responses(Capsule.GetCollisionResponseToChannels());
+    const ECollisionChannel Channel = Capsule.GetCollisionObjectType();
+    const FCollisionShape Shape = FCollisionShape::MakeCapsule(Capsule.GetScaledCapsuleRadius(), Capsule.GetScaledCapsuleHalfHeight());
+    const FVector Location = Transform.GetLocation();
+    const FVector Lift(0, 0, 2.0);
+    const auto HasWalkableFloor = [&](const FVector& Center)
+    {
+        FHitResult Hit;
+        const FVector CapsuleBase = Center - FVector(0, 0, Capsule.GetScaledCapsuleHalfHeight());
+        return World.LineTraceSingleByChannel(Hit, CapsuleBase + FVector(0, 0, 10.0),
+            CapsuleBase - FVector(0, 0, 40.0), Channel, Query, Responses)
+            && Pawn.GetCharacterMovement()->IsWalkable(Hit);
+    };
+    if (!HasWalkableFloor(Location) || World.OverlapBlockingTestByChannel(Location + Lift,
+        Transform.GetRotation(), Channel, Shape, Query, Responses)) { return false; }
+
+    constexpr double RetreatDistanceCm = 150.0;
+    const FVector Forward = Transform.GetUnitAxis(EAxis::X).GetSafeNormal2D();
+    const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward);
+    for (const FVector& Direction : {Forward, Side, -Side, -Forward})
+    {
+        const FVector Nearby = Location + Direction * RetreatDistanceCm;
+        FHitResult Hit;
+        if (Room.ContainsPoint(Nearby) && HasWalkableFloor(Nearby)
+            && !World.SweepSingleByChannel(Hit, Location + Lift, Nearby + Lift,
+                Transform.GetRotation(), Channel, Shape, Query, Responses))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+}
+
+struct FGirlSaviorRouteCheckpointBindings
+{
+    FGuid RunId;
+    FSoftObjectPath DestinationMap;
+    FGirlSaviorExpeditionCheckpointRoute Route;
+    TArray<FLinkedCheckpointSeam> Seams;
+    TArray<FRequiredEnemyBinding> RequiredEnemies;
+    TMap<FName, FEntryMarkerBinding> Landmarks;
+    FName PuzzleFamily;
+    FName PuzzleVariant;
+    FName LastRoom;
+    TOptional<FVector> Previous;
+    TOptional<FGirlSaviorExpeditionCheckpointMarker> CrossedOpening;
+    TOptional<FGirlSaviorExpeditionCheckpointMarker> PendingArrival;
+
+    const FEntryMarkerBinding* FindMarker(const FGirlSaviorExpeditionCheckpointMarker& Identity) const
+    {
+        if (Identity.ConnectionId.IsNone())
+        {
+            for (const auto& Entry : Landmarks)
+            {
+                if (SameMarker(Entry.Value.Identity, Identity)) { return &Entry.Value; }
+            }
+        }
+        else
+        {
+            for (const auto& Seam : Seams)
+            {
+                for (const auto& Entry : Seam.Entries)
+                {
+                    if (SameMarker(Entry.Identity, Identity)) { return &Entry; }
+                }
+            }
+        }
+        return nullptr;
+    }
+};
+
+bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorExpeditionLaunch& Launch,
+    const FTransform& Spawn, FText& OutError)
+{
+    OutError = LOCTEXT("CheckpointBindings", "Не удалось связать контрольные точки маршрута.");
+    if (!Encounter.IsValid() || !EntryRoom.IsValid() || Launch.MissionId != MissionId || CheckpointBindings)
+    {
+        return false;
+    }
+    auto Binding = MakeShared<FGirlSaviorRouteCheckpointBindings>();
+    Binding->RunId = Launch.RunId;
+    Binding->DestinationMap = Launch.ExpeditionMap.ToSoftObjectPath();
+    auto& Route = Binding->Route;
+    TMap<FName, const AGirlSaviorCombatRoom*> Rooms;
+    for (const auto& Room : CheckpointRoomsInSpecOrder)
+    {
+        if (!Room.IsValid()) { return false; }
+        Route.Rooms.AddDefaulted_GetRef().RoomId = Room->RoomId;
+        Rooms.Add(Room->RoomId, Room.Get());
+    }
+
+    const auto FindRoom = [&Rooms](const FVector& Location) -> const AGirlSaviorCombatRoom*
+    {
+        const AGirlSaviorCombatRoom* Result = nullptr;
+        for (const auto& Entry : Rooms)
+        {
+            if (Entry.Value->ContainsPoint(Location))
+            {
+                if (Result) { return nullptr; }
+                Result = Entry.Value;
+            }
+        }
+        return Result;
+    };
+    TSet<FName> BoundConnections;
+    const auto AddSeam = [&](FLinkedCheckpointSeam Seam, EGirlSaviorRoomInsert InsertKind)
+    {
+        const FName ConnectionId = Seam.Entries[0].Identity.ConnectionId;
+        if (ConnectionId.IsNone() || BoundConnections.Contains(ConnectionId)) { return false; }
+        FGirlSaviorExpeditionCheckpointConnection Connection;
+        Connection.ConnectionId = ConnectionId;
+        Connection.InsertKind = InsertKind;
+        Connection.First = {Seam.Entries[0].Identity.RoomId, Seam.Entries[0].Identity.OpeningId};
+        Connection.Second = {Seam.Entries[1].Identity.RoomId, Seam.Entries[1].Identity.OpeningId};
+        for (const auto& Entry : Seam.Entries)
+        {
+            auto* Room = Route.Rooms.FindByPredicate([&](const auto& Row) { return Row.RoomId == Entry.Identity.RoomId; });
+            if (!Room || Entry.Identity.OpeningId.IsNone() || Entry.Transform.ContainsNaN()
+                || !Rooms.FindChecked(Room->RoomId)->ContainsPoint(Entry.Transform.GetLocation())
+                || Room->ActiveOpeningIds.Contains(Entry.Identity.OpeningId)) { return false; }
+            Room->ActiveOpeningIds.Add(Entry.Identity.OpeningId);
+        }
+        const auto* Door = Seam.Door.Get();
+        if (Door && (Door == GeneratedPuzzleGate.Get() || ConnectionId == FixedRescueRoute.PuzzleGateConnectionId))
+        {
+            Connection.GatePurpose = EGirlSaviorExpeditionGatePurpose::Puzzle;
+        }
+        else if (Door && (Door == RescueDoor.Get() || Door == HuntGate.Get()
+            || ProgressionGates.ContainsByPredicate([Door](const auto& Gate) { return Gate.Door.Get() == Door; })))
+        {
+            Connection.GatePurpose = EGirlSaviorExpeditionGatePurpose::Objective;
+        }
+        BoundConnections.Add(ConnectionId);
+        Route.Connections.Add(Connection);
+        Binding->Seams.Add(MoveTemp(Seam));
+        return true;
+    };
+
+    const auto* Manifest = GeneratedRescueLayout ? GeneratedRescueLayout.Get() : FixedRescueRoute.Layout.Get();
+    if (Manifest)
+    {
+        if (!Manifest->Standard) { return false; }
+        const double Step = Manifest->Standard->GridStepCm;
+        for (auto& Row : Route.Rooms)
+        {
+            const auto* Module = Manifest->Rooms.FindByPredicate([&Row](const auto& Actor)
+                { return Actor && Actor->RoomInstanceId == Row.RoomId; });
+            if (!Module) { return false; }
+            Row.TemplateId = (*Module)->TemplateId;
+            Row.GridCenter = FIntPoint(FMath::RoundToInt((*Module)->GetActorLocation().X / Step),
+                FMath::RoundToInt((*Module)->GetActorLocation().Y / Step));
+            Row.YawQuarterTurns = (FMath::RoundToInt((*Module)->GetActorRotation().Yaw / 90.0) + 4) % 4;
+        }
+        for (const auto& Connection : Manifest->Connections)
+        {
+            FLinkedCheckpointSeam Seam;
+            Seam.Door = Cast<AGirlSaviorCombatDoor>(Connection.InsertActor.Get());
+            const FGirlSaviorRoomOpeningRef Endpoints[] = {Connection.First, Connection.Second};
+            for (int32 Index = 0; Index < 2; ++Index)
+            {
+                const auto& Endpoint = Endpoints[Index];
+                const auto* ModulePtr = Manifest->Rooms.FindByPredicate([&](const auto& Module)
+                    { return Module && Module->RoomInstanceId == Endpoint.RoomInstanceId; });
+                if (!ModulePtr) { return false; }
+                const auto& Module = **ModulePtr;
+                const auto* Opening = Module.Openings.FindByPredicate([&](const auto& Candidate)
+                    { return Candidate.OpeningId == Endpoint.OpeningId; });
+                const auto* Row = Route.Rooms.FindByPredicate([&](const auto& Room) { return Room.RoomId == Endpoint.RoomInstanceId; });
+                FGirlSaviorRoomOpeningGeometry Geometry;
+                if (!Opening || !Opening->bAllowsEntry || !Row
+                    || !GirlSavior::RoomConnection::TryResolveOpeningGeometry(Module.FootprintInGridSteps,
+                        Row->GridCenter, Row->YawQuarterTurns, *Opening, *Manifest->Standard, Geometry)) { return false; }
+                const FVector Threshold(Geometry.Threshold.X * Step, Geometry.Threshold.Y * Step, Module.GetActorLocation().Z);
+                Seam.Entries[Index] = MakeEntry(Endpoint, Connection.ConnectionId,
+                    Opening->EntryTransformLocal * Module.GetActorTransform(), Threshold,
+                    FVector(-Geometry.Normal.X, -Geometry.Normal.Y, 0), Manifest->Standard->ClearWidthCm * 0.5);
+            }
+            if (!AddSeam(MoveTemp(Seam), Connection.InsertKind)) { return false; }
+        }
+    }
+    else
+    {
+        for (int32 Index = 1; Index < CheckpointRoomsInSpecOrder.Num(); ++Index)
+        {
+            const auto& First = *CheckpointRoomsInSpecOrder[Index - 1].Get();
+            const auto& Second = *CheckpointRoomsInSpecOrder[Index].Get();
+            const auto* A = First.Neighbors.FindByPredicate([&](const auto& Link) { return Link.Room == &Second; });
+            const auto* B = Second.Neighbors.FindByPredicate([&](const auto& Link) { return Link.Room == &First; });
+            if (!A || !B || A->CheckpointConnectionId.IsNone() || A->CheckpointConnectionId != B->CheckpointConnectionId)
+            {
+                return false;
+            }
+            const FVector Normal = (Second.Volume->GetComponentLocation() - First.Volume->GetComponentLocation()).GetSafeNormal2D();
+            const FVector Threshold = A->Door ? A->Door->GetActorLocation()
+                : (A->CheckpointEntryMarker.GetLocation() + B->CheckpointEntryMarker.GetLocation()) * 0.5;
+            FLinkedCheckpointSeam Seam;
+            Seam.Door = A->Door.Get();
+            Seam.Entries[0] = MakeEntry({First.RoomId, A->CheckpointOpeningId}, A->CheckpointConnectionId,
+                A->CheckpointEntryMarker, Threshold, -Normal, 170.0);
+            Seam.Entries[1] = MakeEntry({Second.RoomId, B->CheckpointOpeningId}, B->CheckpointConnectionId,
+                B->CheckpointEntryMarker, Threshold, Normal, 170.0);
+            if (Normal.IsNearlyZero() || !AddSeam(MoveTemp(Seam), A->Door ? EGirlSaviorRoomInsert::Gate : EGirlSaviorRoomInsert::Arch))
+            {
+                return false;
+            }
+        }
+    }
+
+    const auto AddLandmark = [&](FName Key, FName RoomId, const FTransform& Fallback)
+    {
+        auto& Entry = Binding->Landmarks.Add(Key);
+        Entry.Identity.RoomId = RoomId;
+        Entry.Identity.MarkerId = Key;
+        Entry.Identity.DisplayLabelKey = Key;
+        Entry.Transform = CheckpointLandmarks.Contains(Key) ? CheckpointLandmarks.FindChecked(Key) : Fallback;
+        return !Entry.Transform.ContainsNaN() && Rooms.FindChecked(RoomId)->ContainsPoint(Entry.Transform.GetLocation());
+    };
+    const auto* GoalPoint = RescuePortal ? RescuePortal.Get() : (WeaponPickup ? WeaponPickup.Get() : FinalExtraction.Get());
+    if (!IsValid(GoalPoint)) { return false; }
+    const FTransform* AuthoredGoal = CheckpointLandmarks.Find(ObjectiveKey);
+    const FVector GoalLocation = AuthoredGoal ? AuthoredGoal->GetLocation() : GoalPoint->GetActorLocation();
+    const auto* GoalRoom = FindRoom(GoalLocation);
+    if (!GoalRoom || !AddLandmark(StartKey, EntryRoom->RoomId, Spawn)
+        || !AddLandmark(ObjectiveKey, GoalRoom->RoomId, FTransform(GoalPoint->GetActorRotation(), GoalLocation))
+        || (RescuePortal && (!RescueRoom.IsValid() || !AddLandmark(PortalKey, RescueRoom->RoomId, RescuePortal->GetActorTransform()))))
+    {
+        return false;
+    }
+
+    if (Launch.AssemblyRecord)
+    {
+        FGirlSaviorExpeditionCheckpoint GeneratedCheckpoint;
+        GeneratedCheckpoint.RunId = Launch.RunId;
+        GeneratedCheckpoint.MissionId = MissionId;
+        GeneratedCheckpoint.DestinationMap = Launch.ExpeditionMap.ToSoftObjectPath();
+        GeneratedCheckpoint.Objective = DescribeObjective();
+        GeneratedCheckpoint.Route = Route;
+        FString Reason;
+        if (!GirlSavior::ExpeditionAssembly::TryCaptureGeneratedCheckpointLayout(Launch, GeneratedCheckpoint, Reason))
+        {
+            OutError = FText::FromString(Reason);
+            return false;
+        }
+        Route = MoveTemp(GeneratedCheckpoint.Route);
+        Binding->PuzzleFamily = Route.Puzzle.FamilyId;
+        Binding->PuzzleVariant = Route.Puzzle.VariantId;
+    }
+    else if (FixedPuzzle || FixedSidePuzzle)
+    {
+        Binding->PuzzleFamily = FixedPuzzle ? FName(TEXT("CapriciousDoor")) : FName(TEXT("MusicalPlates"));
+        Binding->PuzzleVariant = FixedPuzzle ? FixedPuzzle->PuzzleId : FixedSidePuzzle->PuzzleId;
+    }
+
+    if (!Launch.AssemblyRecord)
+    {
+        const auto AddPointSource = [&](const AGirlSaviorExpeditionInteractionPoint* Point, FName Kind)
+        {
+            if (!Point) { return true; }
+            const auto* Room = FindRoom(Point->GetActorLocation());
+            if (!Room) { return false; }
+            Route.Sources.Add({Room->RoomId, Kind, Point->SourceId.IsNone() ? Room->RoomId : Point->SourceId});
+            return true;
+        };
+        if (!AddPointSource(EarlyExtraction, TEXT("EarlyExit")) || !AddPointSource(FinalExtraction, TEXT("FinalExit"))
+            || !AddPointSource(RescuePortal, TEXT("RescuePortal")) || !AddPointSource(WeaponPickup, TEXT("WeaponPickup"))
+            || !AddPointSource(Campfire, TEXT("Campfire")))
+        {
+            return false;
+        }
+        for (const auto& Cache : LootCaches)
+        {
+            if (!IsValid(Cache) || !Rooms.Contains(Cache->RequiredRoomId)) { return false; }
+            Route.Sources.Add({Cache->RequiredRoomId, TEXT("Cache"), Cache->CacheId});
+        }
+        for (const auto& Room : CheckpointRoomsInSpecOrder)
+        {
+            for (const auto& Entrance : Room->Entrances)
+            {
+                if (Entrance.EntranceId.IsNone()) { return false; }
+                Route.Sources.Add({Room->RoomId, TEXT("WaveEntrance"), Entrance.EntranceId});
+            }
+        }
+    }
+
+    TSet<FName> BoundEnemyIds;
+    for (const auto& Placed : Encounter->PlacedEnemies)
+    {
+        const auto* Enemy = Placed.Get();
+        const int32* GateIndex = GateIndexByRequiredEnemy.Find(Enemy);
+        if (GateIndex)
+        {
+            const FName RoomId = ProgressionGates[*GateIndex].CombatRoom->RoomId;
+            const FName* SourceId = Enemy->Tags.FindByPredicate([](FName Tag)
+                { return Tag.ToString().StartsWith(TEXT("CheckpointEnemy.")); });
+            const FString Prefix = FString(TEXT("CheckpointEnemy.")) + RoomId.ToString() + TEXT(".");
+            if (!SourceId || !SourceId->ToString().StartsWith(Prefix) || BoundEnemyIds.Contains(*SourceId)
+                || Enemy->Tags.ContainsByPredicate([SourceId](const FName& Tag)
+                    { return &Tag != SourceId && Tag.ToString().StartsWith(TEXT("CheckpointEnemy.")); }))
+            {
+                return false;
+            }
+            BoundEnemyIds.Add(*SourceId);
+            Binding->RequiredEnemies.Add({Enemy, {RoomId, RequiredEnemyKind, *SourceId}, *GateIndex});
+            Route.Sources.Add(Binding->RequiredEnemies.Last().Identity);
+        }
+    }
+
+    TArray<uint8> SignatureBytes;
+    FMemoryWriter Writer(SignatureBytes, true);
+    const auto WriteId = [&Writer](FName Name) { FString Text = Name.ToString(); Writer << Text; };
+    WriteId(MissionId);
+    auto WriteTransform = [&Writer](FTransform Transform) { Writer << Transform; };
+    for (const auto& Room : Route.Rooms)
+    {
+        WriteId(Room.RoomId);
+        WriteId(Room.TemplateId);
+        WriteId(Room.VariantId);
+        const auto& Box = *Rooms.FindChecked(Room.RoomId)->Volume;
+        WriteTransform(Box.GetComponentTransform());
+        FVector Extent = Box.GetScaledBoxExtent();
+        Writer << Extent;
+    }
+    for (const auto& Seam : Binding->Seams)
+    {
+        WriteId(Seam.Entries[0].Identity.ConnectionId);
+        for (const auto& Entry : Seam.Entries)
+        {
+            WriteId(Entry.Identity.MarkerId);
+            WriteTransform(Entry.Transform);
+        }
+        if (const auto* Door = Seam.Door.Get())
+        {
+            WriteTransform(Door->Bounds->GetComponentTransform());
+            FVector Extent = Door->Bounds->GetScaledBoxExtent();
+            Writer << Extent;
+        }
+    }
+    for (const auto& Source : Route.Sources)
+    {
+        WriteId(Source.RoomId);
+        WriteId(Source.Kind);
+        WriteId(Source.SourceId);
+    }
+    for (const auto& Landmark : {StartKey, PortalKey, ObjectiveKey})
+    {
+        if (const auto* Entry = Binding->Landmarks.Find(Landmark))
+        {
+            WriteId(Entry->Identity.RoomId);
+            WriteTransform(Entry->Transform);
+        }
+    }
+    const auto Signature = FBlake3::HashBuffer(SignatureBytes.GetData(), SignatureBytes.Num());
+    FMemory::Memcpy(&Route.BindingSignature, Signature.GetBytes(), sizeof(Route.BindingSignature));
+    auto* StartRoom = Route.Rooms.FindByPredicate([this](const auto& Room) { return Room.RoomId == EntryRoom->RoomId; });
+    StartRoom->bVisited = StartRoom->bEntryCheckpointHandled = true;
+    CheckpointBindings = MoveTemp(Binding);
+    ResetCheckpointArrival(Spawn.GetLocation());
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+void AGirlSaviorExpeditionRoute::ResetCheckpointArrival(const FVector& Location)
+{
+    if (!CheckpointBindings) { return; }
+    auto& Binding = *CheckpointBindings;
+    Binding.Previous = Location;
+    Binding.LastRoom = NAME_None;
+    Binding.CrossedOpening.Reset();
+    Binding.PendingArrival.Reset();
+    for (const auto& Room : CheckpointRoomsInSpecOrder)
+    {
+        if (Room.IsValid() && Room->ContainsPoint(Location))
+        {
+            Binding.LastRoom = Room->RoomId;
+            break;
+        }
+    }
+}
+
+void AGirlSaviorExpeditionRoute::TrackCheckpointArrival(const FVector& Location)
+{
+    if (!CheckpointBindings || Location.ContainsNaN()) { return; }
+    auto& Binding = *CheckpointBindings;
+    if (!Binding.Previous)
+    {
+        ResetCheckpointArrival(Location);
+        return;
+    }
+    const FVector Previous = Binding.Previous.GetValue();
+    Binding.Previous = Location;
+    for (const auto& Seam : Binding.Seams)
+    {
+        const auto* Entry = Seam.GetDestination(Binding.LastRoom);
+        if (Entry && (Seam.Door.IsExplicitlyNull() || (Seam.Door.IsValid() && Seam.Door->IsOpen()))
+            && GirlSavior::ExpeditionCheckpoint::CrossesEntryThreshold(Previous, Location,
+                Entry->Threshold, Entry->Inward, Entry->HalfWidthCm))
+        {
+            Binding.CrossedOpening = Entry->Identity;
+            break;
+        }
+    }
+    for (const auto& Room : CheckpointRoomsInSpecOrder)
+    {
+        if (!Room.IsValid() || !Room->ContainsPoint(Location)) { continue; }
+        const FName RoomId = Room->RoomId;
+        if (RoomId != Binding.LastRoom && Binding.CrossedOpening && Binding.CrossedOpening->RoomId == RoomId)
+        {
+            auto* State = Binding.Route.Rooms.FindByPredicate([RoomId](const auto& Entry) { return Entry.RoomId == RoomId; });
+            const bool bFirstVisit = !State->bVisited;
+            State->bVisited = true;
+            const bool bRescueActive = RescuePhase == EGirlSaviorRescuePhase::Charging || RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit;
+            if (bFirstVisit && bRescueActive) { State->bEntryCheckpointSuppressed = true; }
+            if (!bRescueActive && !State->bEntryCheckpointHandled && !State->bEntryCheckpointSuppressed)
+            {
+                Binding.PendingArrival = Binding.CrossedOpening;
+            }
+            RefreshNavigationCues();
+        }
+        if (Binding.LastRoom != RoomId)
+        {
+            Binding.LastRoom = RoomId;
+            Binding.CrossedOpening.Reset();
+        }
+        return;
+    }
+}
+
+bool AGirlSaviorExpeditionRoute::GetPendingCheckpointEntry(FGirlSaviorExpeditionCheckpointMarker& OutMarker) const
+{
+    if (!CheckpointBindings || !CheckpointBindings->PendingArrival) { return false; }
+    OutMarker = CheckpointBindings->PendingArrival.GetValue();
+    return true;
+}
+
+void AGirlSaviorExpeditionRoute::MarkRouteCheckpointCommitted(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    if (!CheckpointBindings || !CheckpointBindings->PendingArrival
+        || Checkpoint.RunId != CheckpointBindings->RunId) { return; }
+    const FName RoomId = CheckpointBindings->PendingArrival->RoomId;
+    if (Checkpoint.Route.Rooms.ContainsByPredicate([RoomId](const auto& Room)
+        { return Room.RoomId == RoomId && Room.bEntryCheckpointHandled; }))
+    {
+        auto* State = CheckpointBindings->Route.Rooms.FindByPredicate([RoomId](const auto& Room) { return Room.RoomId == RoomId; });
+        State->bEntryCheckpointHandled = true;
+        CheckpointBindings->PendingArrival.Reset();
+    }
+}
+
+bool AGirlSaviorExpeditionRoute::WasCheckpointRoomVisited(FName RoomId) const
+{
+    return CheckpointBindings && CheckpointBindings->Route.Rooms.ContainsByPredicate([RoomId](const auto& Room)
+        { return Room.RoomId == RoomId && Room.bVisited; });
+}
+
+FGirlSaviorExpeditionObjectiveSnapshot AGirlSaviorExpeditionRoute::DescribeObjective() const
+{
+    using EKind = EGirlSaviorExpeditionObjectiveKind;
+    FGirlSaviorExpeditionObjectiveSnapshot Result;
+    Result.bCompleted = IsObjectiveComplete();
+    if (!HuntTargetInstanceId.IsNone())
+    {
+        Result.ObjectiveId = HuntTargetInstanceId;
+        Result.Kind = EKind::MarkedEliteDefeat;
+        Result.CurrentCount = Result.bCompleted ? 1 : 0;
+        Result.TargetCount = 1;
+    }
+    else if (!RescueHeroineId.IsNone())
+    {
+        Result.ObjectiveId = RescueHeroineId;
+        Result.Kind = EKind::HeroineRescue;
+    }
+    else if (bResourceReplay || bCombatClear)
+    {
+        Result.ObjectiveId = TEXT("ClearRequiredEnemies");
+        Result.Kind = EKind::CombatClear;
+        Result.CurrentCount = GetDefeatedRequiredEnemyCount();
+        Result.TargetCount = GetRequiredEnemyCount();
+    }
+    else
+    {
+        Result.ObjectiveId = TEXT("FindWeapon");
+        Result.Kind = EKind::WeaponPickup;
+    }
+    return Result;
+}
+
+bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
+    const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FGirlSaviorExpeditionCheckpoint& OutCheckpoint, FText& OutError) const
+{
+    const auto* BoundLoot = Loot.Get();
+    const bool bStageEvacuation = RescueReceipt && RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit
+        && Trigger == ETrigger::ObjectiveCompleted;
+    if (!CheckpointBindings || !BoundLoot || !BoundLoot->HasActiveRun() || bOutcomeFinalized
+        || (Trigger == ETrigger::BeforeRescueActivation && RescuePhase != EGirlSaviorRescuePhase::AwaitingActivation)
+        || (!bStageEvacuation && (RescuePhase == EGirlSaviorRescuePhase::Charging || RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit
+            || (RescueReceipt != nullptr) != (RescuePhase == EGirlSaviorRescuePhase::Evacuated))))
+    {
+        OutError = LOCTEXT("CheckpointStateUnavailable", "Состояние маршрута ещё не готово к записи.");
+        return false;
+    }
+
+    auto Candidate = OutCheckpoint;
+    Candidate.Trigger = Trigger;
+    Candidate.Objective = DescribeObjective();
+    const auto& Binding = *CheckpointBindings;
+    if (Trigger == ETrigger::FirstRoomEntry)
+    {
+        if (!GetPendingCheckpointEntry(Candidate.Marker))
+        {
+            OutError = LOCTEXT("CheckpointNoArrival", "Не найден вход в комнату для контрольной точки.");
+            return false;
+        }
+    }
+    else
+    {
+        const auto* Landmark = Binding.Landmarks.Find(LandmarkKey(Trigger));
+        if (!Landmark)
+        {
+            OutError = LOCTEXT("CheckpointNoLandmark", "Не найден маркер для контрольной точки.");
+            return false;
+        }
+        Candidate.Marker = Landmark->Identity;
+    }
+
+    Candidate.Route = Binding.Route;
+    auto& Route = Candidate.Route;
+    auto* SavedRoom = Route.Rooms.FindByPredicate([&](const auto& Room) { return Room.RoomId == Candidate.Marker.RoomId; });
+    SavedRoom->bVisited = true;
+    if (Trigger == ETrigger::InitialLaunch || Trigger == ETrigger::FirstRoomEntry)
+    {
+        SavedRoom->bEntryCheckpointHandled = true;
+    }
+    if ((Trigger == ETrigger::ObjectiveCompleted || Trigger == ETrigger::BeforeRescueActivation) && Binding.PendingArrival)
+    {
+        const FName ArrivalRoom = Binding.PendingArrival->RoomId;
+        auto* Arrival = Route.Rooms.FindByPredicate([ArrivalRoom](const auto& Room) { return Room.RoomId == ArrivalRoom; });
+        Arrival->bEntryCheckpointHandled = true;
+    }
+
+    Candidate.Loot = BoundLoot->CaptureRunLoot();
+    if (bStageEvacuation)
+    {
+        if (BoundLoot->TryProjectRescueAwards(*RescueReceipt, Candidate.Loot) != EGirlSaviorRescueAwardResult::Applied)
+        {
+            OutError = LOCTEXT("CheckpointRescueAward", "Не удалось подготовить награду за эвакуацию.");
+            return false;
+        }
+        Candidate.Objective.bCompleted = true;
+    }
+    if (RescueReceipt)
+    {
+        Candidate.RescueObjectiveAwards = RescueReceipt->Awards;
+        if (!Candidate.MatchesRescueReceipt(*RescueReceipt))
+        {
+            OutError = LOCTEXT("CheckpointRescueReceipt", "Квитанция спасения не совпадает с текущей вылазкой.");
+            return false;
+        }
+    }
+    if (Trigger == ETrigger::ObjectiveCompleted && !Candidate.Objective.bCompleted)
+    {
+        OutError = LOCTEXT("CheckpointObjectiveIncomplete", "Основная цель вылазки ещё не выполнена.");
+        return false;
+    }
+    Route.RescuePhase = (bStageEvacuation || RescuePhase == EGirlSaviorRescuePhase::Evacuated)
+        ? EStoredRescuePhase::Evacuated : EStoredRescuePhase::Inactive;
+
+    for (auto& Connection : Route.Connections)
+    {
+        const auto* Seam = Binding.Seams.FindByPredicate([&](const auto& Item)
+            { return Item.Entries[0].Identity.ConnectionId == Connection.ConnectionId; });
+        if (!Seam || (Connection.InsertKind == EGirlSaviorRoomInsert::Gate && !Seam->Door.IsValid()))
+        {
+            OutError = LOCTEXT("CheckpointDoorMissing", "Состояние прохода недоступно.");
+            return false;
+        }
+        const auto* Door = Seam->Door.Get();
+        Connection.bGateOpen = Door && (Door->IsOpen() || (bStageEvacuation && Door == RescueDoor.Get()));
+    }
+    for (const auto& Enemy : Binding.RequiredEnemies)
+    {
+        if (!GateIndexByRequiredEnemy.Contains(Enemy.Enemy))
+        {
+            Route.ConsumedSources.Add(Enemy.Identity);
+        }
+    }
+    const bool bPuzzleCaptured = FixedPuzzle
+        ? FixedPuzzle->TryCaptureCheckpoint(Candidate.Loot, Binding.PuzzleFamily, Binding.PuzzleVariant, FixedPuzzleAwards, Route.Puzzle)
+        : (!FixedSidePuzzle || FixedSidePuzzle->TryCaptureCheckpoint(Candidate.Loot, Binding.PuzzleFamily,
+            Binding.PuzzleVariant, FixedPuzzleAwards, Route.Puzzle));
+    if (!bPuzzleCaptured)
+    {
+        OutError = LOCTEXT("CheckpointPuzzleMissing", "Не удалось записать состояние загадки.");
+        return false;
+    }
+    OutCheckpoint = MoveTemp(Candidate);
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+    const FGirlSaviorRunLootInit& LootInit, UGirlSaviorExpeditionLootComponent& InLoot,
+    const FGirlSaviorRescueObjectiveReceipt* VerifiedRescue, const AGirlSaviorCharacter& Pawn, FTransform& OutSpawn, FText& OutError)
+{
+    OutError = LOCTEXT("CheckpointRouteChanged", "Сохранённые комнаты, цель или проходы не совпадают с маршрутом.");
+    if (!CheckpointBindings || !Checkpoint.IsStructurallyValid() || Checkpoint.MissionId != MissionId
+        || Checkpoint.RunId != LootInit.RunId || LootInit.MissionId != MissionId || Pawn.GetWorld() != GetWorld()
+        || (VerifiedRescue && !Checkpoint.MatchesRescueReceipt(*VerifiedRescue)))
+    {
+        return false;
+    }
+    auto& Binding = *CheckpointBindings;
+    const auto& SavedRoute = Checkpoint.Route;
+    const auto& BoundRoute = Binding.Route;
+    const bool bEvacuated = SavedRoute.RescuePhase == EStoredRescuePhase::Evacuated;
+    const auto* Marker = Checkpoint.Trigger == ETrigger::FirstRoomEntry
+        ? Binding.FindMarker(Checkpoint.Marker) : Binding.Landmarks.Find(LandmarkKey(Checkpoint.Trigger));
+    const auto Objective = DescribeObjective();
+    const auto* MarkerRoom = CheckpointRoomsInSpecOrder.FindByPredicate([&Checkpoint](const auto& Room)
+        { return Room.IsValid() && Room->RoomId == Checkpoint.Marker.RoomId; });
+    if (!Marker || !MarkerRoom || !SameMarker(Marker->Identity, Checkpoint.Marker) || Checkpoint.RunId != Binding.RunId
+        || Checkpoint.DestinationMap != Binding.DestinationMap
+        || Checkpoint.Objective.Kind != Objective.Kind || Checkpoint.Objective.ObjectiveId != Objective.ObjectiveId
+        || Checkpoint.Objective.TargetCount != Objective.TargetCount || (bEvacuated != (VerifiedRescue != nullptr))
+        || SavedRoute.BindingSignature != BoundRoute.BindingSignature || SavedRoute.Revision != BoundRoute.Revision
+        || SavedRoute.Rooms.Num() != BoundRoute.Rooms.Num() || SavedRoute.Connections.Num() != BoundRoute.Connections.Num()
+        || SavedRoute.Sources.Num() != BoundRoute.Sources.Num()
+        || !FGirlSaviorExpeditionCheckpointAssembly::StaticStruct()->CompareScriptStruct(&SavedRoute.Assembly, &BoundRoute.Assembly, 0)
+        || !MarkerHasLocalRetreat(*GetWorld(), Pawn, *MarkerRoom->Get(), Marker->Transform))
+    {
+        return false;
+    }
+
+    for (int32 Index = 0; Index < SavedRoute.Rooms.Num(); ++Index)
+    {
+        auto Room = SavedRoute.Rooms[Index];
+        const auto& Bound = BoundRoute.Rooms[Index];
+        Room.bVisited = Bound.bVisited;
+        Room.bEntryCheckpointHandled = Bound.bEntryCheckpointHandled;
+        Room.bEntryCheckpointSuppressed = Bound.bEntryCheckpointSuppressed;
+        if (!FGirlSaviorExpeditionCheckpointRoom::StaticStruct()->CompareScriptStruct(&Room, &Bound, 0)) { return false; }
+    }
+    for (int32 Index = 0; Index < SavedRoute.Sources.Num(); ++Index)
+    {
+        if (!SameSource(SavedRoute.Sources[Index], BoundRoute.Sources[Index])) { return false; }
+    }
+
+    TArray<int32> RemainingEnemies;
+    RemainingEnemies.Init(0, ProgressionGates.Num());
+    TMap<TWeakObjectPtr<const AGirlSaviorEnemyCharacter>, int32> RequiredEnemiesToDefeat;
+    int32 DefeatedEnemyCount = 0;
+    for (const auto& Enemy : Binding.RequiredEnemies)
+    {
+        if (SavedRoute.ConsumedSources.ContainsByPredicate([&](const auto& Source) { return SameSource(Enemy.Identity, Source); }))
+        {
+            ++DefeatedEnemyCount;
+        }
+        else
+        {
+            if (!Enemy.Enemy.IsValid()) { return false; }
+            ++RemainingEnemies[Enemy.GateIndex];
+            RequiredEnemiesToDefeat.Add(Enemy.Enemy, Enemy.GateIndex);
+        }
+    }
+    if (DefeatedEnemyCount != SavedRoute.ConsumedSources.Num()) { return false; }
+    if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::CombatClear
+        && (Checkpoint.Objective.CurrentCount != RequiredEnemyCount - Algo::Accumulate(RemainingEnemies, 0)
+            || Checkpoint.Objective.bCompleted != (Checkpoint.Objective.CurrentCount == RequiredEnemyCount)))
+    {
+        return false;
+    }
+    if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::WeaponPickup
+        && Checkpoint.Objective.bCompleted != !Checkpoint.Loot.Bag.IndividualFinds.IsEmpty())
+    {
+        return false;
+    }
+
+    bool bPuzzleGateOpen = false;
+    TArray<TPair<TWeakObjectPtr<AGirlSaviorCombatDoor>, bool>> GateChanges;
+    for (int32 Index = 0; Index < SavedRoute.Connections.Num(); ++Index)
+    {
+        auto Connection = SavedRoute.Connections[Index];
+        const bool bOpen = Connection.bGateOpen;
+        const auto& Bound = BoundRoute.Connections[Index];
+        Connection.bGateOpen = Bound.bGateOpen;
+        const auto* Seam = Binding.Seams.FindByPredicate([&](const auto& Item)
+            { return Item.Entries[0].Identity.ConnectionId == Connection.ConnectionId; });
+        if (!Seam || !FGirlSaviorExpeditionCheckpointConnection::StaticStruct()->CompareScriptStruct(&Connection, &Bound, 0))
+        {
+            return false;
+        }
+        if (Connection.InsertKind != EGirlSaviorRoomInsert::Gate) { continue; }
+        auto* Door = Seam->Door.Get();
+        if (!IsValid(Door) || (Door == RescueDoor.Get() && bOpen != bEvacuated)
+            || (Door == HuntGate.Get() && bOpen != Checkpoint.Objective.bCompleted)) { return false; }
+        if (!bOpen)
+        {
+            const auto* Capsule = Pawn.GetCapsuleComponent();
+            const FVector LocalPosition = Door->Bounds->GetComponentTransform().InverseTransformPositionNoScale(
+                Marker->Transform.GetLocation());
+            const double Radius = Capsule->GetScaledCapsuleRadius();
+            const FVector Extent = Door->Bounds->GetScaledBoxExtent()
+                + FVector(Radius, Radius, Capsule->GetScaledCapsuleHalfHeight());
+            if (FBox(-Extent, Extent).IsInsideOrOn(LocalPosition)) { return false; }
+        }
+        const int32 GateIndex = ProgressionGates.IndexOfByPredicate([Door](const auto& Gate) { return Gate.Door.Get() == Door; });
+        if (GateIndex != INDEX_NONE && bOpen != (RemainingEnemies[GateIndex] == 0)) { return false; }
+        if (Connection.GatePurpose == EGirlSaviorExpeditionGatePurpose::Puzzle) { bPuzzleGateOpen = bOpen; }
+        GateChanges.Emplace(Door, bOpen);
+    }
+
+    const auto& Puzzle = SavedRoute.Puzzle;
+    if ((FixedPuzzle && !FixedPuzzle->CanRestoreCheckpoint(Puzzle, Checkpoint.Loot, Binding.PuzzleFamily,
+            Binding.PuzzleVariant, FixedPuzzleAwards, bPuzzleGateOpen))
+        || (FixedSidePuzzle && !FixedSidePuzzle->CanRestoreCheckpoint(Puzzle, Checkpoint.Loot, Binding.PuzzleFamily,
+            Binding.PuzzleVariant, FixedPuzzleAwards, bPuzzleGateOpen))
+        || (!FixedPuzzle && !FixedSidePuzzle && !Puzzle.PuzzleId.IsNone()))
+    {
+        return false;
+    }
+
+    {
+        TGuardValue<bool> ApplyGuard(bApplyingRouteCheckpoint, true);
+        if (!InLoot.TryRestoreRunLoot(LootInit, Checkpoint.Loot, OutError, VerifiedRescue)) { return false; }
+        GateIndexByRequiredEnemy = MoveTemp(RequiredEnemiesToDefeat);
+        for (int32 Index = 0; Index < RemainingEnemies.Num(); ++Index) { ProgressionGates[Index].RemainingEnemies = RemainingEnemies[Index]; }
+        if (HuntGate.IsValid()) { bHuntObjectiveComplete = Checkpoint.Objective.bCompleted; }
+        if (RescuePortal)
+        {
+            RescuePhase = bEvacuated ? EGirlSaviorRescuePhase::Evacuated : EGirlSaviorRescuePhase::AwaitingActivation;
+            RescueChargeSeconds = bEvacuated ? RescueTargetSeconds : 0.f;
+            NextRescueSaveAttemptAt = 0.0;
+            RescueFullFrame = 0;
+            bRescueVisualHeroInChargeZone = false;
+            bPresentedVerifiedRescue = bEvacuated;
+            RescuePortal->SetRescueVisualState(RescuePhase, false);
+        }
+        Binding.Route.Rooms = SavedRoute.Rooms;
+        for (const auto& Gate : GateChanges) { Gate.Key->SetOpen(Gate.Value); }
+        BindLoot(InLoot);
+        if (FixedPuzzle) { FixedPuzzle->ApplyCheckpoint(Puzzle); }
+        if (FixedSidePuzzle) { FixedSidePuzzle->ApplyCheckpoint(Puzzle); }
+        CancelExtractionRequest();
+        InteractionStatus = FText::GetEmpty();
+        PuzzleSolveStatus = FText::GetEmpty();
+        PuzzleSolveStatusUntilSeconds = 0.0;
+    }
+    OutSpawn = Marker->Transform;
+    ResetCheckpointArrival(OutSpawn.GetLocation());
+    RefreshNavigationCues();
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -503,26 +503,52 @@ bool UGirlSaviorExpeditionLootComponent::TryCollectWeapon(FName SourceId, FName 
     return true;
 }
 
-EGirlSaviorRescueAwardResult UGirlSaviorExpeditionLootComponent::TryApplyVerifiedRescueAwards(
-    const FGirlSaviorRescueObjectiveReceipt& Receipt, FGirlSaviorLootCommit& OutCommit)
+EGirlSaviorRescueAwardResult UGirlSaviorExpeditionLootComponent::TryAddRescueAwardsToSnapshot(
+    const FGirlSaviorRescueObjectiveReceipt& Receipt, FGirlSaviorRunLootSnapshot& Snapshot) const
 {
-    OutCommit = {};
-    if (!HasActiveRun() || !MatchesRescueObjective(Receipt, State.RunId, State.MissionId, RescueObjectiveId, RescueObjectiveAwards))
+    if (!Snapshot.RunId.IsValid()
+        || !MatchesRescueObjective(Receipt, Snapshot.RunId, Snapshot.MissionId, RescueObjectiveId, RescueObjectiveAwards))
     {
         return EGirlSaviorRescueAwardResult::Rejected;
     }
-    if (State.AppliedRescueObjectiveId == RescueObjectiveId)
+    if (Snapshot.AppliedRescueObjectiveId == RescueObjectiveId)
     {
         return EGirlSaviorRescueAwardResult::AlreadyApplied;
     }
     if (!AreMaterialAwardRowsAvailable(MaterialTable, Receipt.Awards)
-        || !TryAddMaterialAwards(State.Bag.MaterialCounts, Receipt.Awards))
+        || !TryAddMaterialAwards(Snapshot.Bag.MaterialCounts, Receipt.Awards))
     {
         return EGirlSaviorRescueAwardResult::Rejected;
     }
 
+    Snapshot.AppliedRescueObjectiveId = RescueObjectiveId;
+    return EGirlSaviorRescueAwardResult::Applied;
+}
+
+EGirlSaviorRescueAwardResult UGirlSaviorExpeditionLootComponent::TryProjectRescueAwards(
+    const FGirlSaviorRescueObjectiveReceipt& Receipt, FGirlSaviorRunLootSnapshot& OutSnapshot) const
+{
+    OutSnapshot = {};
+    FGirlSaviorRunLootSnapshot Candidate = State;
+    const auto Result = TryAddRescueAwardsToSnapshot(Receipt, Candidate);
+    if (Result == EGirlSaviorRescueAwardResult::Applied)
+    {
+        OutSnapshot = MoveTemp(Candidate);
+    }
+    return Result;
+}
+
+EGirlSaviorRescueAwardResult UGirlSaviorExpeditionLootComponent::TryApplyVerifiedRescueAwards(
+    const FGirlSaviorRescueObjectiveReceipt& Receipt, FGirlSaviorLootCommit& OutCommit)
+{
+    OutCommit = {};
+    const auto Result = TryAddRescueAwardsToSnapshot(Receipt, State);
+    if (Result != EGirlSaviorRescueAwardResult::Applied)
+    {
+        return Result;
+    }
+
     // Publish only after the encounter has applied its own completion state.
-    State.AppliedRescueObjectiveId = RescueObjectiveId;
     OutCommit.RunId = State.RunId;
     OutCommit.SourceKind = EGirlSaviorLootSourceKind::Objective;
     OutCommit.MaterialAwards = Receipt.Awards;

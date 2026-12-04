@@ -16,6 +16,7 @@
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDisplay.h"
+#include "Expeditions/Puzzles/GirlSaviorPuzzleCheckpoint.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -132,6 +133,13 @@ void FGirlSaviorMusicalPlatesAttempt::ApplySolvedState(bool bSolved)
     {
         Phase = EGirlSaviorMusicalPlatesPhase::Solved;
     }
+}
+
+void FGirlSaviorMusicalPlatesAttempt::RestoreCheckpointProgress(int32 SavedErrorCount, bool bSavedHintRevealed, bool bSolved)
+{
+    ErrorCount = SavedErrorCount;
+    bHintRevealed = bSavedHintRevealed;
+    ApplySolvedState(bSolved);
 }
 
 AGirlSaviorMusicalPlates::AGirlSaviorMusicalPlates()
@@ -489,12 +497,83 @@ void AGirlSaviorMusicalPlates::ApplySolvedState(bool bSolved)
     {
         return;
     }
+    Attempt.ApplySolvedState(bSolved);
+    ProjectSolvedPresentation();
+}
+
+bool AGirlSaviorMusicalPlates::TryBuildCheckpointAssignment(FName FamilyId, FName VariantId,
+    TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, FGirlSaviorExpeditionCheckpointPuzzle& OutPuzzle) const
+{
+    if (!BoundEncounter.IsValid() || !BoundRoom.IsValid() || !HasBoundPresentation()
+        || FamilyId.IsNone() || VariantId.IsNone() || AdmittedAwards.IsEmpty())
+    {
+        return false;
+    }
+    OutPuzzle.RoomId = RoomId;
+    OutPuzzle.PuzzleId = PuzzleId;
+    OutPuzzle.FamilyId = FamilyId;
+    OutPuzzle.VariantId = VariantId;
+    OutPuzzle.CacheId = RewardCache->CacheId;
+    OutPuzzle.Role = EGirlSaviorExpeditionPuzzleRole::Side;
+    OutPuzzle.Tier = BoundDefinition->Tier;
+    OutPuzzle.Definition = FSoftObjectPath(BoundDefinition.Get());
+    for (const auto Symbol : BoundDefinition->Sequence)
+    {
+        OutPuzzle.InputOrder.Add(FName(*StaticEnum<EGirlSaviorMusicalPlateSymbol>()->GetNameStringByValue(int64(Symbol))));
+    }
+    OutPuzzle.Awards.Append(AdmittedAwards.GetData(), AdmittedAwards.Num());
+    return true;
+}
+
+bool AGirlSaviorMusicalPlates::TryCaptureCheckpoint(const FGirlSaviorRunLootSnapshot& Loot, FName FamilyId,
+    FName VariantId, TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, FGirlSaviorExpeditionCheckpointPuzzle& OutPuzzle) const
+{
+    OutPuzzle = {};
+    FGirlSaviorExpeditionCheckpointPuzzle Puzzle;
+    if (!TryBuildCheckpointAssignment(FamilyId, VariantId, AdmittedAwards, Puzzle))
+    {
+        return false;
+    }
+    Puzzle.bSolved = IsSolved();
+    Puzzle.ErrorCount = Attempt.GetErrorCount();
+    Puzzle.bHintUnlocked = Attempt.IsHintAvailable();
+    Puzzle.bHintRevealed = Attempt.IsHintRevealed();
+    if (!GirlSavior::Puzzles::MatchesCheckpointLoot(Puzzle, Loot))
+    {
+        return false;
+    }
+    OutPuzzle = MoveTemp(Puzzle);
+    return true;
+}
+
+bool AGirlSaviorMusicalPlates::CanRestoreCheckpoint(const FGirlSaviorExpeditionCheckpointPuzzle& SavedPuzzle,
+    const FGirlSaviorRunLootSnapshot& SavedLoot, FName FamilyId, FName VariantId,
+    TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, bool bSavedGateOpen) const
+{
+    FGirlSaviorExpeditionCheckpointPuzzle Admitted;
+    return TryBuildCheckpointAssignment(FamilyId, VariantId, AdmittedAwards, Admitted)
+        && GirlSavior::Puzzles::MatchesCheckpointAssignment(SavedPuzzle, Admitted)
+        && !bSavedGateOpen && !SavedPuzzle.bRequestRead && SavedPuzzle.ErrorCount >= 0
+        && SavedPuzzle.bHintUnlocked == (SavedPuzzle.ErrorCount >= FGirlSaviorMusicalPlatesAttempt::HintUnlockErrorCount)
+        && (!SavedPuzzle.bHintRevealed || SavedPuzzle.bHintUnlocked)
+        && GirlSavior::Puzzles::MatchesCheckpointLoot(SavedPuzzle, SavedLoot);
+}
+
+void AGirlSaviorMusicalPlates::ApplyCheckpoint(const FGirlSaviorExpeditionCheckpointPuzzle& SavedPuzzle)
+{
+    Attempt.RestoreCheckpointProgress(SavedPuzzle.ErrorCount, SavedPuzzle.bHintRevealed, SavedPuzzle.bSolved);
+    NextThreatCheckSeconds = 0.0;
+    bThreatAtPuzzle = false;
+    ProjectSolvedPresentation();
+}
+
+void AGirlSaviorMusicalPlates::ProjectSolvedPresentation()
+{
     StopShowSound();
     AttemptHero.Reset();
     SetActorTickEnabled(false);
-    Attempt.ApplySolvedState(bSolved);
     bCacheUnavailable = false;
-    RewardCache->SetActorHiddenInGame(!bSolved);
+    RewardCache->SetActorHiddenInGame(!IsSolved());
     RefreshPresentation();
     RefreshRewardGuide();
 }

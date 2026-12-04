@@ -11,7 +11,7 @@
 namespace GirlSavior::ExpeditionNavigation
 {
 TSet<FGirlSaviorRoomOpeningRef> ResolveDirections(TConstArrayView<FPassage> OpenPassages,
-    FName DestinationRoomId, FName ChoiceRoomId)
+    FName DestinationRoomId, FName ChoiceRoomId, const TSet<FName>& PreferredChoiceNeighbors)
 {
     TSet<FGirlSaviorRoomOpeningRef> Directions;
     if (DestinationRoomId.IsNone())
@@ -57,13 +57,18 @@ TSet<FGirlSaviorRoomOpeningRef> ResolveDirections(TConstArrayView<FPassage> Open
     {
         return Passage.From.RoomInstanceId == ChoiceRoomId && DirectDistances.Contains(Passage.ToRoomId);
     });
+    const bool bHasPreferredExit = bChoiceHasExit && OpenPassages.ContainsByPredicate([&](const FPassage& Passage)
+    {
+        return Passage.From.RoomInstanceId == ChoiceRoomId && DirectDistances.Contains(Passage.ToRoomId)
+            && PreferredChoiceNeighbors.Contains(Passage.ToRoomId);
+    });
     const TMap<FName, int32> ChoiceDistances = bChoiceHasExit ? FindDistances(ChoiceRoomId, NAME_None) : TMap<FName, int32>{};
     for (const FPassage& Passage : OpenPassages)
     {
         const FName FromRoomId = Passage.From.RoomInstanceId;
         if (bChoiceHasExit && FromRoomId == ChoiceRoomId)
         {
-            if (DirectDistances.Contains(Passage.ToRoomId))
+            if (DirectDistances.Contains(Passage.ToRoomId) && (!bHasPreferredExit || PreferredChoiceNeighbors.Contains(Passage.ToRoomId)))
             {
                 Directions.Add(Passage.From);
             }
@@ -213,7 +218,7 @@ void AGirlSaviorExpeditionRoute::InitializeNavigationCues(const AGirlSaviorRoomC
 
 void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
 {
-    if (NavigationOpenings.IsEmpty())
+    if (bApplyingRouteCheckpoint || NavigationOpenings.IsEmpty())
     {
         return;
     }
@@ -238,7 +243,15 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
     {
         ForwardRoomId = IsValid(FixedPuzzle) && !FixedPuzzle->IsSolved() ? FixedPuzzle->RoomId : RescueRoom->RoomId;
     }
-    const auto EarlyDirections = ResolveDirections(OpenPassages, NavigationEarlyRoomId, NavigationMergeRoomId);
+    TSet<FName> VisitedReturnNeighbors;
+    for (const auto& Passage : OpenPassages)
+    {
+        if (Passage.From.RoomInstanceId == NavigationMergeRoomId && WasCheckpointRoomVisited(Passage.ToRoomId))
+        {
+            VisitedReturnNeighbors.Add(Passage.ToRoomId);
+        }
+    }
+    const auto EarlyDirections = ResolveDirections(OpenPassages, NavigationEarlyRoomId, NavigationMergeRoomId, VisitedReturnNeighbors);
     const auto ForwardDirections = ResolveDirections(OpenPassages, ForwardRoomId, NavigationForkRoomId);
 
     const auto ShowCue = [this](TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue>& Slot, const FTransform& Transform,

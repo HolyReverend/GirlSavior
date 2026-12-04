@@ -21,7 +21,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorEnemyAttack, Log, All);
 
 namespace
 {
-constexpr int32 FanSegments = 16;
 constexpr double WarningFloorOffset = 3.0;
 constexpr double SwingDisplaySeconds = 0.14;
 constexpr double ChargeLegLength = 20.0;
@@ -67,6 +66,13 @@ UGirlSaviorEnemyAttackComponent::UGirlSaviorEnemyAttackComponent()
 void UGirlSaviorEnemyAttackComponent::ActivateForEncounter(AGirlSaviorCombatEncounter& Encounter,
     const UGirlSaviorEnemyDefinition& Definition, ULineBatchComponent& WarningVisual)
 {
+    BindEncounter(Encounter, Definition, WarningVisual);
+    SetComponentTickEnabled(true);
+}
+
+void UGirlSaviorEnemyAttackComponent::BindEncounter(AGirlSaviorCombatEncounter& Encounter,
+    const UGirlSaviorEnemyDefinition& Definition, ULineBatchComponent& WarningVisual)
+{
     Enemy = CastChecked<AGirlSaviorEnemyCharacter>(GetOwner());
     OwningEncounter = &Encounter;
     Visual = &WarningVisual;
@@ -99,7 +105,6 @@ void UGirlSaviorEnemyAttackComponent::ActivateForEncounter(AGirlSaviorCombatEnco
         break;
     }
     AddTickPrerequisiteActor(&Encounter);
-    SetComponentTickEnabled(true);
 }
 
 void UGirlSaviorEnemyAttackComponent::StopForEncounter()
@@ -111,6 +116,7 @@ void UGirlSaviorEnemyAttackComponent::StopForEncounter()
         RemoveTickPrerequisiteActor(Encounter);
     }
     OwningEncounter.Reset();
+    bCheckpointHeld = false;
 }
 
 void UGirlSaviorEnemyAttackComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -121,7 +127,8 @@ void UGirlSaviorEnemyAttackComponent::EndPlay(const EEndPlayReason::Type EndPlay
 
 void UGirlSaviorEnemyAttackComponent::CancelForTargetChange()
 {
-    if (Cue.Phase == EGirlSaviorEnemyAttackPhase::Preparation || Cue.Phase == EGirlSaviorEnemyAttackPhase::Active)
+    if (!bCheckpointHeld
+        && (Cue.Phase == EGirlSaviorEnemyAttackPhase::Preparation || Cue.Phase == EGirlSaviorEnemyAttackPhase::Active))
     {
         CancelAttack();
     }
@@ -469,19 +476,19 @@ void UGirlSaviorEnemyAttackComponent::UpdatePreparation(AGirlSaviorCharacter& He
 // Clip each body-height ray, then project the result onto the flat CP1 floor.
 void UGirlSaviorEnemyAttackComponent::BuildFloorPolygon(TConstArrayView<float> MaximumRanges, TArray<float>& OutRanges)
 {
-    check(MaximumRanges.IsEmpty() || MaximumRanges.Num() == FanSegments + 1);
+    check(MaximumRanges.IsEmpty() || MaximumRanges.Num() == PursuerFanSegments + 1);
     const float HalfHeight = Enemy->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     const double FloorZ = Cue.Origin.Z - HalfHeight + WarningFloorOffset;
-    Cue.FloorPolygon.Reset(FanSegments + 2);
+    Cue.FloorPolygon.Reset(PursuerFanSegments + 2);
     Cue.FloorPolygon.Emplace(Cue.Origin.X, Cue.Origin.Y, FloorZ);
-    OutRanges.Reset(FanSegments + 1);
+    OutRanges.Reset(PursuerFanSegments + 1);
 
     const AGirlSaviorCombatEncounter* Encounter = OwningEncounter.Get();
     FCollisionQueryParams Query(SCENE_QUERY_STAT(GirlSaviorPursuerFan), false, Enemy.Get());
-    for (int32 Index = 0; Index <= FanSegments; ++Index)
+    for (int32 Index = 0; Index <= PursuerFanSegments; ++Index)
     {
         const double Angle = FMath::Lerp(-double(Pursuer.HalfAngleDegrees),
-            double(Pursuer.HalfAngleDegrees), Index / double(FanSegments));
+            double(Pursuer.HalfAngleDegrees), Index / double(PursuerFanSegments));
         const FVector Ray = Cue.Direction.RotateAngleAxis(Angle, FVector::UpVector);
         float Reach = MaximumRanges.IsEmpty() ? Pursuer.Reach : MaximumRanges[Index];
         FHitResult Occluder;
@@ -788,9 +795,12 @@ void UGirlSaviorEnemyAttackComponent::CancelAttack()
         {
             Encounter->ReleaseDangerousAttack(AttackId, *this);
         }
-        OnAttackEnded.Broadcast(AttackId, EGirlSaviorAttackEndReason::Cancelled);
+        if (!bCheckpointHeld)
+        {
+            OnAttackEnded.Broadcast(AttackId, EGirlSaviorAttackEndReason::Cancelled);
+        }
     }
-    if (bResetElitePose)
+    if (bResetElitePose && !bCheckpointHeld)
     {
         PublishCue();
     }

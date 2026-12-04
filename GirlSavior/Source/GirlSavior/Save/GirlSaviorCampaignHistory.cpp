@@ -159,10 +159,12 @@ void MountCampaignHistory(FBank& Bank, IGirlSaviorCampaignSlotStorage& Storage, 
         }
     }
     const auto Overlaps = [&Bank](const auto& Entry) { return Bank.HistoryIndex.Contains(Entry.RunId); };
+    const auto* Checkpoint = Bank.State.GetActiveExpeditionCheckpoint();
     if (!Bank.State.ExpeditionReceipts.ContainsByPredicate(Overlaps)
         && !Bank.State.RescueObjectiveReceipts.ContainsByPredicate(Overlaps)
         && !Bank.State.ArchivedExpeditionIntentsV1.ContainsByPredicate(Overlaps)
-        && !Bank.State.ArchivedCreditIntentsV1.ContainsByPredicate(Overlaps))
+        && !Bank.State.ArchivedCreditIntentsV1.ContainsByPredicate(Overlaps)
+        && (!Checkpoint || !Overlaps(*Checkpoint)))
     {
         Bank.Status = EBankStatus::Valid;
     }

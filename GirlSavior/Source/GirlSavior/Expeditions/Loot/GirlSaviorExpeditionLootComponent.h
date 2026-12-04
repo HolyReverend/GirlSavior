@@ -23,6 +23,9 @@ public:
     bool TryUnlockPuzzleCache(FName CacheId);
     bool TryOpenCache(FName CacheId, FText& OutError);
     bool TryCollectWeapon(FName SourceId, FName WeaponId, FText& OutError);
+    // Returns a candidate only for a newly applicable receipt. The live bag stays at its current checkpoint.
+    EGirlSaviorRescueAwardResult TryProjectRescueAwards(const FGirlSaviorRescueObjectiveReceipt& Receipt,
+        FGirlSaviorRunLootSnapshot& OutSnapshot) const;
     EGirlSaviorRescueAwardResult TryApplyVerifiedRescueAwards(const FGirlSaviorRescueObjectiveReceipt& Receipt,
         FGirlSaviorLootCommit& OutCommit);
     void PublishVerifiedRescueAwards(const FGirlSaviorLootCommit& Commit) const;
@@ -53,6 +56,8 @@ protected:
 private:
     void AdoptRun(const FGirlSaviorRunLootInit& Init, FGirlSaviorRunLootSnapshot Snapshot,
         TArray<FGirlSaviorMaterialAward> HuntAwardTotal);
+    EGirlSaviorRescueAwardResult TryAddRescueAwardsToSnapshot(const FGirlSaviorRescueObjectiveReceipt& Receipt,
+        FGirlSaviorRunLootSnapshot& Snapshot) const;
     bool TryAddRunMaterialAwards(TConstArrayView<FGirlSaviorMaterialAward> Awards);
     void PublishLoot(FGirlSaviorLootCommit Commit) const;
 

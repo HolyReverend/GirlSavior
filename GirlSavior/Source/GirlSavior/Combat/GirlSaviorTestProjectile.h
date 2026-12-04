@@ -12,6 +12,7 @@ class UProjectileMovementComponent;
 class ULineBatchComponent;
 class AGirlSaviorCombatEncounter;
 class AGirlSaviorTestProjectile;
+struct FGirlSaviorExpeditionCheckpointProjectile;
 
 // Presentation remains tied to the shot, even after a weapon switch.
 struct FGirlSaviorProjectileTrail
@@ -108,6 +109,12 @@ public:
 		AGirlSaviorCombatEncounter& Encounter, UObject* SlotHolder = nullptr,
 		FGirlSaviorProjectileCompleted::FDelegate Completion = {});
 
+	bool TryCaptureExpeditionCheckpoint(FGirlSaviorExpeditionCheckpointProjectile& Out, int64 ProjectileId,
+		FName OwnerEnemyId, bool bHoldsDangerousAttackSlot) const;
+	static AGirlSaviorTestProjectile* SpawnExpeditionCheckpointProjectileHeld(UWorld& World,
+		const FGirlSaviorExpeditionCheckpointProjectile& Saved, AActor* Owner, AGirlSaviorCombatEncounter& Encounter);
+	void ReleaseExpeditionCheckpointProjectile();
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Prototype|Projectile")
 	TObjectPtr<USphereComponent> CollisionSphere;
 
@@ -150,6 +157,7 @@ protected:
 
 private:
 	void ConfigureCombatShot();
+	void UpdateFlightTrail();
 	void StopAtInitialBlocker();
 	bool TryResolveClippedEndContact();
 	void SweepRemainingHeroRange(const FVector& Endpoint);
@@ -166,6 +174,9 @@ private:
 	TWeakObjectPtr<AGirlSaviorCombatEncounter> CombatEncounter;
 	FVector TravelDirection = FVector::ZeroVector;
 	double DistanceTraveled = 0.0;
+	double CheckpointRemainingLifetimeSeconds = 0.0;
 	bool bCombatShot = false;
 	bool bCompleted = false;
+	bool bCheckpointHeld = false;
+	bool bCheckpointLifetimeDue = false;
 };

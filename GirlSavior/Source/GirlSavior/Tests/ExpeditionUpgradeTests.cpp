@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 #include "Engine/Texture2D.h"
 #include "Misc/AutomationTest.h"
@@ -299,6 +300,21 @@ bool FGirlSaviorEliteUpgradeOfferTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("There are three distinct eligible cards"), TSet<FName>(Offer.CardIds).Num(), 3);
     TestFalse(TEXT("Capped physical resistance removes Hard Skin"), Offer.CardIds.Contains(HardSkinId));
     TestFalse(TEXT("Missing Liora removes Strong Discharge"), Offer.CardIds.Contains(UpgradeTestStrongDischargeId));
+
+    FGirlSaviorExpeditionCheckpointUpgrades Saved;
+    Run.CaptureCheckpoint(Saved);
+    auto& Restored = *NewObject<UGirlSaviorExpeditionUpgradeRun>();
+    TestTrue(TEXT("Initialize the same catalog and run for restore"), Restored.TryInitialize(TestRunId, Catalog, Error));
+    const auto ResolveElite = [&](const FGirlSaviorUpgradeSourceKey& Source, FText& DisplayName)
+    {
+        DisplayName = TargetDisplayName;
+        return Source == Elite;
+    };
+    TestTrue(TEXT("Restore the pending offer without drawing cards"), Restored.TryRestoreCheckpoint(Saved, ResolveElite));
+    if (!TestNotNull(TEXT("The restored offer is pending"), Restored.GetPendingOffer())) { return false; }
+    TestTrue(TEXT("Keep the exact order, elite source and display text"), Restored.GetPendingOffer()->CardIds == Offer.CardIds
+        && Restored.GetPendingOffer()->Source == Elite && Restored.GetPendingOffer()->SourceDisplayName.EqualTo(TargetDisplayName));
+    TestFalse(TEXT("An admitted roll cannot be performed twice"), Restored.TryRollEliteReward(TestRunId, Elite.InstanceId));
 
     Catalog.EliteWeights.Silver = 0;
     auto& BronzeOnlyRun = *NewObject<UGirlSaviorExpeditionUpgradeRun>();

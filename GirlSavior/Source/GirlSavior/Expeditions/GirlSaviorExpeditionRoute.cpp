@@ -579,6 +579,11 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     SidePuzzleTier = bRequiresSide ? Spec.FixedPlatesDefinition->Tier : 0;
     RefreshSidePuzzlePreview();
     Encounter = &InEncounter;
+    CheckpointRoomsInSpecOrder.Reset(RoomsInSpecOrder.Num());
+    for (AGirlSaviorCombatRoom* Room : RoomsInSpecOrder)
+    {
+        CheckpointRoomsInSpecOrder.Add(Room);
+    }
     EntryRoom = bInFixedRescue ? FixedRoute.EntryRoom : RoomsInSpecOrder[0];
     ProgressionGates = MoveTemp(BoundGates);
     RequiredEnemyCount = BoundRequiredEnemies.Num();
@@ -1272,9 +1277,8 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     }
     else if (Point == RescuePortal)
     {
-        RescuePhase = EGirlSaviorRescuePhase::Charging;
-        bRescueVisualHeroInChargeZone = true;
-        RescuePortal->SetRescueVisualState(RescuePhase, bRescueVisualHeroInChargeZone);
+        return Encounter->UsesLiveExpeditionCheckpoints()
+            ? Encounter->QueueCheckpointRescueActivation(Hero) : BeginVerifiedRescueActivation(Hero);
     }
     else if (Point == WeaponPickup)
     {
@@ -1335,6 +1339,25 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     return true;
 }
 
+bool AGirlSaviorExpeditionRoute::CanStageCheckpointRescueActivation(const AGirlSaviorCharacter& Hero) const
+{
+    return CanHeroInteract(Hero) && !ExtractionRequest.IsSet() && IsValid(RescuePortal)
+        && FindNearestAvailablePoint(Hero) == RescuePortal;
+}
+
+bool AGirlSaviorExpeditionRoute::BeginVerifiedRescueActivation(const AGirlSaviorCharacter& Hero)
+{
+    if (RescuePhase != EGirlSaviorRescuePhase::AwaitingActivation || !Encounter.IsValid()
+        || Encounter->GetHero() != &Hero || !Hero.GetDamageReceiver()->IsAlive() || !HasValidRescueActors())
+    {
+        return false;
+    }
+    RescuePhase = EGirlSaviorRescuePhase::Charging;
+    bRescueVisualHeroInChargeZone = IsHeroInRescueZone(Hero);
+    RescuePortal->SetRescueVisualState(RescuePhase, bRescueVisualHeroInChargeZone);
+    return true;
+}
+
 void AGirlSaviorExpeditionRoute::StopCampfire()
 {
     if (IsValid(Campfire))
@@ -1350,6 +1373,8 @@ void AGirlSaviorExpeditionRoute::EndPlay(EEndPlayReason::Type EndPlayReason)
     {
         Loot->OnRunLootStateReplaced.RemoveAll(this);
     }
+    CheckpointBindings.Reset();
+    CheckpointRoomsInSpecOrder.Reset();
     ClearNavigationCues();
     StopCampfire();
     Super::EndPlay(EndPlayReason);

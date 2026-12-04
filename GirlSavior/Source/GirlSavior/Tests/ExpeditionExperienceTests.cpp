@@ -32,6 +32,15 @@ bool FGirlSaviorExpeditionExperienceTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("One enemy XP"), Run.GetEarnedExperience().EnemyExperience, int64(1));
     TestEqual(TEXT("Thirty objective XP"), Run.GetEarnedExperience().ObjectiveExperience, int64(30));
 
+    const FGuid ResumeRunId = FGuid::NewGuid();
+    const FGirlSaviorExpeditionExperienceReceipt Checkpoint{true, 238, Run.GetEarnedExperience(), Rules};
+    FGirlSaviorRunExperience Resumed;
+    TestTrue(TEXT("Restore the frozen starting XP, rules and source totals"), Resumed.TryRestore(ResumeRunId, Checkpoint));
+    TestEqual(TEXT("Restore projects the same level"), Resumed.GetLevelView().Level, Run.GetLevelView().Level);
+    TestFalse(TEXT("Restoring a credited objective cannot award it again"), Resumed.TryAwardObjective().IsSet());
+    TestTrue(TEXT("A subsequent kill credits XP"), Resumed.TryAwardEnemy().IsSet());
+    TestEqual(TEXT("Two enemy XP after one resumed kill"), Resumed.GetEarnedExperience().EnemyExperience, int64(2));
+
     FGirlSaviorRunExperience CapRun;
     TestTrue(TEXT("Initialize at cap"), CapRun.Initialize(FGuid::NewGuid(), 540, Rules));
     TestTrue(TEXT("The hero is at cap"), CapRun.GetLevelView().bIsMaxLevel);

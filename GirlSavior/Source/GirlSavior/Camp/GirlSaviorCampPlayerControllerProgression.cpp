@@ -57,6 +57,12 @@ void AGirlSaviorCampPlayerController::RefreshProgressionStation(const FText& Sta
         Widget->Refresh(View);
         return;
     }
+    if (State->GetActiveExpeditionCheckpoint())
+    {
+        View.Status = LOCTEXT("ActiveExpedition", "Улучшения будут доступны после завершения вылазки.");
+        Widget->Refresh(View);
+        return;
+    }
     const auto* Offer = Rules->FindPurchaseOffer(Upgrade, WeaponId);
 
     const auto CampaignId = Save->GetCampaignId();

@@ -11,6 +11,7 @@ class AGirlSaviorCombatEncounter;
 class AGirlSaviorEnemyCharacter;
 class AGirlSaviorTestProjectile;
 class ULineBatchComponent;
+struct FGirlSaviorExpeditionCheckpointAttack;
 enum class EGirlSaviorProjectileCompletion : uint8;
 
 UENUM(BlueprintType)
@@ -108,6 +109,12 @@ public:
     void CancelForTargetChange();
     bool ShouldHoldPosition(const AGirlSaviorCharacter& Hero) const;
     bool CanThreatenFrom(const FVector& Start, const AGirlSaviorCharacter& Hero) const;
+    bool TryCaptureExpeditionCheckpoint(FGirlSaviorExpeditionCheckpointAttack& Out, bool bHoldsDangerousAttackSlot) const;
+    bool TryApplyExpeditionCheckpointHeld(AGirlSaviorCombatEncounter& Encounter, const UGirlSaviorEnemyDefinition& Definition,
+        ULineBatchComponent& WarningVisual, const FGirlSaviorExpeditionCheckpointAttack& Saved);
+    void ProjectExpeditionCheckpointWarning();
+    void ReleaseExpeditionCheckpointAttack();
+    void BindExpeditionCheckpointProjectileCompletion(AGirlSaviorTestProjectile& Projectile);
 
     UFUNCTION(BlueprintPure, Category = "Combat|Attack")
     EGirlSaviorEnemyAttackPhase GetAttackPhase() const { return Cue.Phase; }
@@ -122,6 +129,7 @@ public:
     FGirlSaviorAttackEndEvent OnAttackEnded;
 
     FGirlSaviorNativeAttackCue OnNativeAttackCue;
+    FGirlSaviorNativeAttackCue OnCheckpointAttackProjection;
     FGirlSaviorChargeBlockedCue OnChargeBlocked;
 
 protected:
@@ -130,11 +138,15 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    static constexpr int32 PursuerFanSegments = 16;
+
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FGirlSaviorExpeditionCampfireProtectionTest;
     friend class FGirlSaviorOffensiveSupportAttackTest;
 #endif
 
+    void BindEncounter(AGirlSaviorCombatEncounter& Encounter, const UGirlSaviorEnemyDefinition& Definition,
+        ULineBatchComponent& WarningVisual);
     bool TryStartAttack(AGirlSaviorCharacter& Hero, double Now);
     void UpdatePreparation(AGirlSaviorCharacter& Hero, double Now);
     void CommitAttack(AGirlSaviorCharacter& Hero, double Now);
@@ -163,6 +175,8 @@ private:
     void UpdateStonebreakerWarning(float InnerRadiusCm, float OuterRadiusCm);
     void ReleaseStonebreakerAttack(AGirlSaviorCharacter& Hero, double Now);
     void AdvanceStonebreakerWave(AGirlSaviorCharacter& Hero, double Now);
+    float GetStonebreakerCrestInnerRadiusCm(double GameTimeSeconds) const;
+    bool TryRestoreStonebreakerShapes(const FGirlSaviorExpeditionCheckpointAttack& Saved);
     float TraceStonebreakerReach(const FVector& BodyStart, const FVector& FloorStart, const FVector& Direction,
         float LimitCm) const;
     bool CanStonebreakerContact(const AGirlSaviorCharacter& Hero, const FVector& FloorContact,
@@ -198,4 +212,5 @@ private:
     double ChargeRemaining = 0.0;
     double SwingClearAt = 0.0;
     bool bSuspendedWalking = false;
+    bool bCheckpointHeld = false;
 };

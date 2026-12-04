@@ -5,6 +5,7 @@
 
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCampPreparation"
@@ -148,6 +149,12 @@ bool FGirlSaviorCampPreparation::RequestExpeditionLaunch(UWorld& World, const UG
             if (!ResolveForLaunch(Catalog, First, Second, Error, &Selection.Mission))
             {
                 return false;
+            }
+            if (Catalog.ExpeditionCatalog)
+            {
+                const auto* Definition = Catalog.ExpeditionCatalog->FindUniqueExpedition(Selection.Mission.MissionId, Error);
+                if (!Definition) return false;
+                Selection.MissionDefinition = FSoftObjectPath(Definition);
             }
             Selection.SupportHeroines[0] = First.Heroine;
             Selection.SupportHeroines[1] = Second.Heroine;

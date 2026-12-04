@@ -4,11 +4,13 @@
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Engine/World.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDisplay.h"
 #include "Misc/AutomationTest.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 namespace
 {
@@ -218,6 +220,64 @@ bool FGirlSaviorMusicalPlatesBindingTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Unsolved side puzzle hides the cache"), Puzzle->RewardCache->IsHidden());
     TestTrue(TEXT("Resonator has a prompt"), !Puzzle->GetActionPrompt(*Puzzle->ShowPoint).IsEmpty());
     TestTrue(TEXT("Hint prompt remains locked"), Puzzle->GetActionPrompt(*Puzzle->HintPoint).IsEmpty());
+
+    const FName FamilyId(TEXT("MusicalPlates"));
+    const FName VariantId(TEXT("MusicalPlates.I"));
+    const FName CacheId = Puzzle->RewardCache->CacheId;
+    const TArray<FGirlSaviorMaterialAward> AdmittedAwards{{TEXT("EchoThread"), 4}};
+    FGirlSaviorRunLootSnapshot Loot;
+    Loot.Caches.Add(CacheId).ResolvedAwards = AdmittedAwards;
+    Puzzle->Attempt.StartShow(*Definition, 0.0);
+    FinishShow(Puzzle->Attempt, *Definition);
+    Puzzle->Attempt.EnterPlate(*Definition, ESymbol::Square);
+    Puzzle->Attempt.EnterPlate(*Definition, ESymbol::Star);
+    Puzzle->Attempt.TryRevealHint();
+    Puzzle->Attempt.EnterPlate(*Definition, ESymbol::Circle);
+    FGirlSaviorExpeditionCheckpointPuzzle Saved;
+    if (TestTrue(TEXT("Capture the exact admitted side puzzle"),
+        Puzzle->TryCaptureCheckpoint(Loot, FamilyId, VariantId, AdmittedAwards, Saved)))
+    {
+        TestTrue(TEXT("Capture retains error progress, unlocked hint and revealed hint"),
+            Saved.ErrorCount == 2 && Saved.bHintUnlocked && Saved.bHintRevealed);
+        auto Altered = Saved;
+        Altered.InputOrder.Swap(0, 1);
+        TestFalse(TEXT("Reject a changed sequence before resetting the current attempt"),
+            Puzzle->CanRestoreCheckpoint(Altered, Loot, FamilyId, VariantId, AdmittedAwards, false));
+        TestEqual(TEXT("Rejected validation leaves the live cursor intact"), Puzzle->GetEnteredCount(), 1);
+        if (TestTrue(TEXT("Validate the saved unsolved puzzle"),
+            Puzzle->CanRestoreCheckpoint(Saved, Loot, FamilyId, VariantId, AdmittedAwards, false)))
+        {
+            Puzzle->ApplyCheckpoint(Saved);
+            TestTrue(TEXT("Restore returns unfinished input to AwaitShow"), Puzzle->GetPhase() == EPhase::AwaitShow);
+            TestEqual(TEXT("Restore clears the live cursor"), Puzzle->GetEnteredCount(), 0);
+            TestTrue(TEXT("Restore keeps the two errors and the revealed hint"),
+                Puzzle->GetErrorCount() == 2 && Puzzle->IsHintAvailable() && Puzzle->IsHintRevealed());
+        }
+        for (const bool bOpened : {false, true})
+        {
+            Altered = Saved;
+            Altered.bSolved = true;
+            Loot.UnlockedPuzzleCacheId = CacheId;
+            Loot.Caches.FindChecked(CacheId).bOpened = bOpened;
+            if (TestTrue(TEXT("Validate solved puzzle with the matching chest state"),
+                Puzzle->CanRestoreCheckpoint(Altered, Loot, FamilyId, VariantId, AdmittedAwards, false)))
+            {
+                Puzzle->ApplyCheckpoint(Altered);
+                TestTrue(TEXT("Solved projection shows the cache"), Puzzle->IsSolved() && !Puzzle->RewardCache->IsHidden());
+            }
+        }
+        TestFalse(TEXT("Reject rollback to unsolved with a claimed cache"),
+            Puzzle->CanRestoreCheckpoint(Saved, Loot, FamilyId, VariantId, AdmittedAwards, false));
+        Loot.UnlockedPuzzleCacheId = NAME_None;
+        Loot.Caches.FindChecked(CacheId).bOpened = false;
+        if (TestTrue(TEXT("Restore older puzzle and cache state together"),
+            Puzzle->CanRestoreCheckpoint(Saved, Loot, FamilyId, VariantId, AdmittedAwards, false)))
+        {
+            Puzzle->ApplyCheckpoint(Saved);
+            TestTrue(TEXT("Rollback hides the chest and retains the revealed hint"),
+                !Puzzle->IsSolved() && Puzzle->RewardCache->IsHidden() && Puzzle->IsHintRevealed());
+        }
+    }
     TestFalse(TEXT("Reward cache is not an input"), Puzzle->OwnsPoint(*Puzzle->RewardCache));
 
     auto& Attempt = Puzzle->Attempt;

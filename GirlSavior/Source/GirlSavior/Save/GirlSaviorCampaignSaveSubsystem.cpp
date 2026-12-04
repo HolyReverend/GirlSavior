@@ -4,6 +4,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -42,8 +43,22 @@ enum class ECampaignWriteKind : uint8
     AcknowledgeExpeditionResult,
     HeroineRosterGrant,
     RescueObjective,
-    ProgressionPurchase
+    ProgressionPurchase,
+    ExpeditionCheckpoint
 };
+
+#if UE_BUILD_DEVELOPMENT
+bool ShouldMeasureCampaignIo()
+{
+    static const bool bEnabled = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorMeasureCheckpoint"));
+    return bEnabled;
+}
+
+double CampaignElapsedMs(double StartSeconds)
+{
+    return (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
+}
+#endif
 
 struct FPendingCampaignWrite
 {
@@ -79,6 +94,102 @@ const FGirlSaviorExpeditionReceipt* FindExpeditionReceipt(const FGirlSaviorCampa
 const FGirlSaviorRescueObjectiveReceipt* FindRescueObjective(const FGirlSaviorCampaignState& State, FGuid RunId)
 {
     return State.RescueObjectiveReceipts.FindByPredicate([RunId](const auto& Receipt) { return Receipt.RunId == RunId; });
+}
+
+bool MatchesActiveExpedition(const FGirlSaviorExpeditionCheckpoint& Checkpoint, FGuid RunId,
+    FName MissionId, EGirlSaviorExpeditionResultRunType RunType,
+    const FGirlSaviorExpeditionObjectiveSnapshot& Objective, const FGirlSaviorExpeditionExperienceReceipt& Experience)
+{
+    return Checkpoint.RunId == RunId && Checkpoint.MissionId == MissionId && Checkpoint.RunType == RunType
+        && Checkpoint.Objective.Kind == Objective.Kind && Checkpoint.Objective.ObjectiveId == Objective.ObjectiveId
+        && (!Checkpoint.Objective.bCompleted || Objective.bCompleted)
+        && Experience.bHasExperience && Experience.StartingExperience == Checkpoint.Experience.StartingExperience
+        && Experience.Rules == Checkpoint.Experience.Rules
+        && Experience.EarnedExperience.EnemyExperience >= Checkpoint.Experience.EarnedExperience.EnemyExperience
+        && Experience.EarnedExperience.ObjectiveExperience >= Checkpoint.Experience.EarnedExperience.ObjectiveExperience;
+}
+
+bool ContainsCheckpointBag(const FGirlSaviorRunBagState& Bag, const FGirlSaviorRunBagState& CheckpointBag)
+{
+    for (const auto& Entry : CheckpointBag.MaterialCounts)
+    {
+        if (Bag.MaterialCounts.FindRef(Entry.Key) < Entry.Value)
+        {
+            return false;
+        }
+    }
+    for (const auto& SavedFind : CheckpointBag.IndividualFinds)
+    {
+        if (!Bag.IndividualFinds.ContainsByPredicate([&SavedFind](const auto& Find)
+            {
+                return Find.FindInstanceId == SavedFind.FindInstanceId && Find.DefinitionId == SavedFind.DefinitionId
+                    && Find.SourceId == SavedFind.SourceId && Find.FindKind == SavedFind.FindKind;
+            }))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool PreservesCheckpointLoot(const FGirlSaviorRunLootSnapshot& Previous, const FGirlSaviorRunLootSnapshot& Next,
+    const FGirlSaviorRescueObjectiveReceipt* NewRescueReceipt)
+{
+    if (!ContainsCheckpointBag(Next.Bag, Previous.Bag) || Next.Caches.Num() != Previous.Caches.Num())
+    {
+        return false;
+    }
+
+    TMap<FName, int64> AddedRewards;
+    const auto AddRewards = [&AddedRewards](TConstArrayView<FGirlSaviorMaterialAward> Awards)
+    {
+        for (const auto& Award : Awards)
+        {
+            AddedRewards.FindOrAdd(Award.MaterialId) += Award.Count;
+        }
+    };
+    for (const auto& Entry : Previous.Caches)
+    {
+        const auto* Cache = Next.Caches.Find(Entry.Key);
+        if (!Cache || Cache->ResolvedAwards != Entry.Value.ResolvedAwards || (Entry.Value.bOpened && !Cache->bOpened))
+        {
+            return false;
+        }
+        if (Cache->bOpened && !Entry.Value.bOpened)
+        {
+            AddRewards(Cache->ResolvedAwards);
+        }
+    }
+    if (NewRescueReceipt)
+    {
+        AddRewards(NewRescueReceipt->Awards);
+    }
+    for (const auto& Entry : AddedRewards)
+    {
+        if (Next.Bag.MaterialCounts.FindRef(Entry.Key) < int64(Previous.Bag.MaterialCounts.FindRef(Entry.Key)) + Entry.Value)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool SettlementContainsCheckpointBag(const FGirlSaviorExpeditionSettlementRequest& Request,
+    const FGirlSaviorRunBagState& CheckpointBag)
+{
+    FGirlSaviorRunBagState OriginalBag;
+    for (const auto& Row : Request.BagRows)
+    {
+        if (Row.MaterialId.IsNone())
+        {
+            OriginalBag.IndividualFinds.Add(Row.Find);
+        }
+        else
+        {
+            OriginalBag.MaterialCounts.Add(Row.MaterialId, Row.OriginalCount);
+        }
+    }
+    return ContainsCheckpointBag(OriginalBag, CheckpointBag);
 }
 
 const FGirlSaviorExpeditionReceipt* FindLatestFullReceipt(const FGirlSaviorCampaignState& State)
@@ -193,7 +304,7 @@ bool ValidateExpeditionRewards(const UDataTable& WeaponTable, const FGirlSaviorE
     return true;
 }
 
-bool ValidateCampaignWeaponContent(const UDataTable& Table, const FGirlSaviorCampaignState& State, FText& OutError)
+bool ValidateCampaignContent(const UDataTable& Table, const FGirlSaviorCampaignState& State, FText& OutError)
 {
     if (!HasValidWeaponRow(Table, GirlSavior::Weapons::GetStarterWeaponId()))
     {
@@ -201,7 +312,33 @@ bool ValidateCampaignWeaponContent(const UDataTable& Table, const FGirlSaviorCam
         return false;
     }
     TArray<FGirlSaviorResolvedWeaponSlot> ResolvedSlots;
-    return ResolveWeaponLoadout(Table, State.ConfirmedLoadout, ResolvedSlots, OutError);
+    if (!ResolveWeaponLoadout(Table, State.ConfirmedLoadout, ResolvedSlots, OutError))
+    {
+        return false;
+    }
+    const auto* Checkpoint = State.GetActiveExpeditionCheckpoint();
+    if (!Checkpoint)
+    {
+        return true;
+    }
+
+    const auto HasPackage = [](const FSoftObjectPath& Path)
+    {
+        return Path.IsNull() || FPackageName::DoesPackageExist(Path.GetLongPackageName());
+    };
+    const auto MissingWeapon = [&Table](const auto& Weapon)
+    {
+        return !Weapon.WeaponId.IsNone() && !HasValidWeaponRow(Table, Weapon.WeaponId);
+    };
+    if (!HasPackage(Checkpoint->DestinationMap) || !HasPackage(Checkpoint->Launch.MissionDefinition)
+        || !HasPackage(Checkpoint->Launch.WeaponTable) || !HasPackage(Checkpoint->Route.Assembly.Catalog)
+        || Checkpoint->Hero.WeaponSlots.ContainsByPredicate(MissingWeapon)
+        || (!Checkpoint->Launch.RewardWeaponId.IsNone() && !HasValidWeaponRow(Table, Checkpoint->Launch.RewardWeaponId)))
+    {
+        OutError = LOCTEXT("CheckpointContentUnavailable", "Карта или снаряжение сохранённой вылазки недоступны.");
+        return false;
+    }
+    return true;
 }
 
 void NormalizeLegacyWeapons(const UDataTable& Table, FGirlSaviorCampaignState& State)
@@ -480,7 +617,7 @@ struct FGirlSaviorCampaignStorageState
                 return Reconciled;
             }
             check(RetryTable);
-            if (!ValidateCampaignWeaponContent(*RetryTable, Pending->Candidate.State, OutError))
+            if (!ValidateCampaignContent(*RetryTable, Pending->Candidate.State, OutError))
             {
                 return FCommitResult::Rejected;
             }
@@ -492,19 +629,37 @@ struct FGirlSaviorCampaignStorageState
             }
         }
         Pending->bWriteAttempted = true;
+#if UE_BUILD_DEVELOPMENT
+        const double HistoryStartSeconds = ShouldMeasureCampaignIo() ? FPlatformTime::Seconds() : 0.0;
+#endif
         if (!GirlSavior::CampaignStorage::VerifyHistoryPages(Pending->Candidate.NewPages, *Storage, CampaignPrefix, true))
         {
             OutError = LOCTEXT("HistoryWriteFailed", "Не удалось проверить запись истории кампании. Повторите попытку.");
             return FCommitResult::FailedUnchanged;
         }
         // Even a failed backend write may have installed the full record. The bytes decide the outcome.
+#if UE_BUILD_DEVELOPMENT
+        const double WriteStartSeconds = HistoryStartSeconds > 0.0 ? FPlatformTime::Seconds() : 0.0;
+        const int64 Generation = Pending->Candidate.Generation;
+#endif
 #if WITH_DEV_AUTOMATION_TESTS || UE_BUILD_DEVELOPMENT
         if (!bFailBankWriteForTest)
 #endif
         {
             Storage->Write(GetSlotName(false, Pending->TargetIndex), Pending->Candidate.Bytes);
         }
+#if UE_BUILD_DEVELOPMENT
+        const double ReadbackStartSeconds = WriteStartSeconds > 0.0 ? FPlatformTime::Seconds() : 0.0;
+#endif
         const FCommitResult Result = ReconcilePendingWrite();
+#if UE_BUILD_DEVELOPMENT
+        if (ReadbackStartSeconds > 0.0)
+        {
+            UE_LOG(LogGirlSaviorCampaignSave, Display, TEXT("CheckpointTiming generation=%lld historyMs=%.3f writeMs=%.3f readbackValidationMs=%.3f result=%d"),
+                Generation, (WriteStartSeconds - HistoryStartSeconds) * 1000.0,
+                (ReadbackStartSeconds - WriteStartSeconds) * 1000.0, CampaignElapsedMs(ReadbackStartSeconds), int32(Result));
+        }
+#endif
         OutError = Result == FCommitResult::Applied ? FText::GetEmpty() : DescribeCommitFailure(Result);
         return Result;
     }
@@ -559,6 +714,9 @@ struct FGirlSaviorCampaignStorageState
         Candidate.NewPages = PreparedLegacyPages;
         GirlSavior::CampaignStorage::CompactExpeditionHistory(Candidate.State);
         GirlSavior::CampaignStorage::SealHistoryPages(Candidate.CampaignId, Candidate.State, Candidate.NewPages);
+#if UE_BUILD_DEVELOPMENT
+        const double EncodeStartSeconds = ShouldMeasureCampaignIo() ? FPlatformTime::Seconds() : 0.0;
+#endif
         if (!GirlSavior::CampaignStorage::EncodeCampaignBank(Candidate))
         {
             if (Kind == ECampaignWriteKind::RescueObjective)
@@ -571,9 +729,22 @@ struct FGirlSaviorCampaignStorageState
                 OutError = LOCTEXT("ResultPayloadLimit", "Итоги вылазки не помещаются в сохранение кампании.");
                 return FCommitResult::Rejected;
             }
+            if (Kind == ECampaignWriteKind::ExpeditionCheckpoint)
+            {
+                OutError = LOCTEXT("CheckpointPayloadLimit", "Контрольная точка вылазки не помещается в сохранение кампании.");
+                return FCommitResult::Rejected;
+            }
             OutError = LOCTEXT("EncodeFailed", "Не удалось подготовить запись кампании.");
             return FCommitResult::FailedUnchanged;
         }
+#if UE_BUILD_DEVELOPMENT
+        if (EncodeStartSeconds > 0.0)
+        {
+            UE_LOG(LogGirlSaviorCampaignSave, Display, TEXT("CheckpointTiming generation=%lld encodeMs=%.3f bankBytes=%d active=%d"),
+                Candidate.Generation, CampaignElapsedMs(EncodeStartSeconds), Candidate.Bytes.Num(),
+                Candidate.State.GetActiveExpeditionCheckpoint() != nullptr);
+        }
+#endif
         Pending.Emplace(FPendingCampaignWrite{MoveTemp(Candidate), MoveTemp(Target), TargetIndex, Kind, AcknowledgedRunId});
         return WritePendingCandidate(nullptr, OutError);
     }
@@ -590,7 +761,7 @@ FLoadStatus FGirlSaviorCampaignStorageState::ApplySelection(const UDataTable& Ta
     {
         NormalizeLegacyWeapons(Table, Bank.State);
     }
-    if (!ValidateCampaignWeaponContent(Table, Bank.State, OutError))
+    if (!ValidateCampaignContent(Table, Bank.State, OutError))
     {
         Recovery.Reset();
         return FLoadStatus::ContentError;
@@ -645,7 +816,7 @@ FLoadStatus FGirlSaviorCampaignStorageState::Load(const UDataTable& Table, FText
     }
     if (Pending.IsSet())
     {
-        if (!ValidateCampaignWeaponContent(Table, Pending->Candidate.State, OutError))
+        if (!ValidateCampaignContent(Table, Pending->Candidate.State, OutError))
         {
             return FLoadStatus::ContentError;
         }
@@ -804,12 +975,24 @@ FLoadStatus UGirlSaviorCampaignSaveSubsystem::EnsureCampaignLoaded(const UDataTa
 FLoadStatus UGirlSaviorCampaignSaveSubsystem::EnsureCampaignLoaded(const UDataTable& WeaponTable, FText& OutError)
 {
     check(IsInGameThread());
+#if UE_BUILD_DEVELOPMENT
+    const double LoadStartSeconds = ShouldMeasureCampaignIo() && !GetCommittedCampaignState() ? FPlatformTime::Seconds() : 0.0;
+#endif
     if (!StorageState)
     {
         StorageState.Reset(new FGirlSaviorCampaignStorageState);
     }
-    return StorageState->EnsureStorage(GetGameInstance(), OutError)
+    const FLoadStatus LoadStatus = StorageState->EnsureStorage(GetGameInstance(), OutError)
         ? StorageState->Load(WeaponTable, OutError) : FLoadStatus::Unavailable;
+#if UE_BUILD_DEVELOPMENT
+    if (LoadStartSeconds > 0.0)
+    {
+        const auto* State = GetCommittedCampaignState();
+        UE_LOG(LogGirlSaviorCampaignSave, Display, TEXT("CheckpointTiming coldCampaignLoadMs=%.3f active=%d status=%d"),
+            CampaignElapsedMs(LoadStartSeconds), State && State->GetActiveExpeditionCheckpoint(), int32(LoadStatus));
+    }
+#endif
+    return LoadStatus;
 }
 
 bool UGirlSaviorCampaignSaveSubsystem::ConfirmCampaignRecovery(const UDataTable& WeaponTable,
@@ -1011,7 +1194,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitProgressionPurchase(con
         Candidate.State.Progression.WeaponRanks.FindOrAdd(Request.WeaponId).DamageRank = Request.ExpectedPriorRank + 1;
     }
     Candidate.State.ProgressionPurchaseReceipts.Add(Request);
-    return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
+    return ValidateCampaignContent(WeaponTable, Candidate.State, OutError)
         ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::ProgressionPurchase, OutError)
         : FCommitResult::Rejected;
 }
@@ -1071,6 +1254,11 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitWeaponLoadout(const UDa
         OutError = FText::GetEmpty();
         return FCommitResult::NoChange;
     }
+    if (StorageState->Committed->State.GetActiveExpeditionCheckpoint())
+    {
+        OutError = LOCTEXT("CheckpointBlocksLoadout", "Сначала завершите сохранённую вылазку.");
+        return FCommitResult::Rejected;
+    }
 
     FBank Candidate;
     Candidate.CampaignId = ExpectedCampaignId;
@@ -1084,8 +1272,111 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitWeaponLoadout(const UDa
             return FCommitResult::Rejected;
         }
     }
-    return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
+    return ValidateCampaignContent(WeaponTable, Candidate.State, OutError)
         ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::WeaponLoadout, OutError) : FCommitResult::Rejected;
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionCheckpoint(const UDataTable& WeaponTable,
+    FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+    FText& OutError)
+{
+    return CommitExpeditionCheckpoint(WeaponTable, ExpectedCampaignId, ExpectedGeneration, Checkpoint, nullptr, OutError);
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const UDataTable& WeaponTable,
+    FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+    const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError)
+{
+    check(IsInGameThread());
+    const auto* Committed = GetCommittedCampaignState();
+    if (!Committed || ExpectedCampaignId != GetCampaignId())
+    {
+        OutError = LOCTEXT("CampaignChanged", "Кампания не загружена или успела измениться.");
+        return FCommitResult::Rejected;
+    }
+
+    using FTrigger = EGirlSaviorExpeditionCheckpointTrigger;
+    const bool bRescue = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue;
+    const bool bCompletingRescue = bRescue && Checkpoint.Trigger == FTrigger::ObjectiveCompleted;
+    if (!Checkpoint.IsStructurallyValid() || bCompletingRescue != (RescueReceipt != nullptr)
+        || (RescueReceipt && !Checkpoint.MatchesRescueReceipt(*RescueReceipt)))
+    {
+        OutError = LOCTEXT("InvalidCheckpoint", "Не удалось подготовить контрольную точку вылазки.");
+        return FCommitResult::Rejected;
+    }
+
+    const auto* Current = Committed->GetActiveExpeditionCheckpoint();
+    if (Current && Current->OperationId == Checkpoint.OperationId)
+    {
+        if (Current->MatchesIntent(Checkpoint))
+        {
+            OutError = FText::GetEmpty();
+            return FCommitResult::AlreadyApplied;
+        }
+        OutError = LOCTEXT("ConflictingCheckpoint", "Для этой записи сохранена другая контрольная точка.");
+        return FCommitResult::Rejected;
+    }
+    const bool bStarting = Checkpoint.Trigger == FTrigger::InitialLaunch;
+    const bool bCanStart = !Current && Committed->ResumeDestination == EGirlSaviorResumeDestination::Camp
+        && !Committed->PendingExpeditionResultRunId.IsValid() && !FindExpeditionReceipt(*Committed, Checkpoint.RunId)
+        && !StorageState->FindArchivedIntent(Checkpoint.RunId).IsSet() && !FindRescueObjective(*Committed, Checkpoint.RunId)
+        && (!bRescue || !Committed->RescuedHeroineIds.Contains(Checkpoint.Objective.ObjectiveId));
+    FGirlSaviorExpeditionCheckpointLaunch CurrentLaunch = Current ? Current->Launch : FGirlSaviorExpeditionCheckpointLaunch{};
+    if (Current && Current->RecordVersion < 4 && Checkpoint.RecordVersion >= 4)
+    {
+        // Older checkpoints can supply missing launch identity from the admitted route on the first new capture.
+        CurrentLaunch.RewardWeaponId = Checkpoint.Launch.RewardWeaponId;
+        if (CurrentLaunch.MissionDefinition.IsNull()) { CurrentLaunch.MissionDefinition = Checkpoint.Launch.MissionDefinition; }
+        if (CurrentLaunch.WeaponTable.IsNull()) { CurrentLaunch.WeaponTable = Checkpoint.Launch.WeaponTable; }
+    }
+    const bool bCanAdvance = Current && Current->DestinationMap == Checkpoint.DestinationMap
+        && Current->Route.Revision == Checkpoint.Route.Revision
+        && Current->Route.BindingSignature == Checkpoint.Route.BindingSignature
+        && FGirlSaviorExpeditionCheckpointLaunch::StaticStruct()->CompareScriptStruct(&CurrentLaunch, &Checkpoint.Launch, 0)
+        && MatchesActiveExpedition(*Current, Checkpoint.RunId, Checkpoint.MissionId, Checkpoint.RunType,
+            Checkpoint.Objective, Checkpoint.Experience)
+        && PreservesCheckpointLoot(Current->Loot, Checkpoint.Loot, RescueReceipt)
+        && ((Checkpoint.Trigger == FTrigger::ObjectiveCompleted) == (!Current->Objective.bCompleted && Checkpoint.Objective.bCompleted))
+        && (!bCompletingRescue || Current->Trigger == FTrigger::BeforeRescueActivation);
+    if (ExpectedGeneration != GetGeneration() || Checkpoint.Experience.StartingExperience != Committed->Progression.BankedExperience
+        || (bStarting ? !bCanStart : !bCanAdvance))
+    {
+        OutError = LOCTEXT("CheckpointRunChanged", "Кампания или состояние этой вылазки успели измениться.");
+        return FCommitResult::Rejected;
+    }
+
+    const auto WriteKind = RescueReceipt ? ECampaignWriteKind::RescueObjective : ECampaignWriteKind::ExpeditionCheckpoint;
+    if (StorageState->Pending.IsSet())
+    {
+        const auto& Pending = *StorageState->Pending;
+        const auto* PendingCheckpoint = (Pending.Kind == ECampaignWriteKind::ExpeditionCheckpoint
+            || Pending.Kind == ECampaignWriteKind::RescueObjective)
+            ? Pending.Candidate.State.GetActiveExpeditionCheckpoint() : nullptr;
+        const bool bSameOperation = PendingCheckpoint && PendingCheckpoint->OperationId == Checkpoint.OperationId;
+        if (bSameOperation && (Pending.Kind != WriteKind || !PendingCheckpoint->MatchesIntent(Checkpoint)))
+        {
+            OutError = LOCTEXT("ConflictingPendingCheckpoint", "Для этой записи уже подготовлена другая контрольная точка.");
+            return FCommitResult::Rejected;
+        }
+        if (const auto Result = StorageState->ResolvePendingForCommand(WeaponTable, bSameOperation, OutError); Result.IsSet())
+        {
+            return *Result;
+        }
+    }
+
+    FBank Candidate;
+    Candidate.CampaignId = ExpectedCampaignId;
+    Candidate.State = StorageState->GetCommitBase();
+    Candidate.State.ResumeDestination = EGirlSaviorResumeDestination::Expedition;
+    Candidate.State.bHasActiveExpeditionCheckpoint = true;
+    Candidate.State.ActiveExpeditionCheckpoint = Checkpoint;
+    if (RescueReceipt)
+    {
+        Candidate.State.RescuedHeroineIds.Add(RescueReceipt->HeroineId);
+        Candidate.State.RescueObjectiveReceipts.Add(*RescueReceipt);
+    }
+    return ValidateCampaignContent(WeaponTable, Candidate.State, OutError)
+        ? StorageState->BeginCommit(MoveTemp(Candidate), WriteKind, OutError) : FCommitResult::Rejected;
 }
 
 FCommitResult UGirlSaviorCampaignSaveSubsystem::TryResolveRescueObjective(FGuid CampaignId,
@@ -1168,7 +1459,8 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitRescueObjective(const U
     }
 
     const auto* Committed = GetCommittedCampaignState();
-    if (Committed->RescuedHeroineIds.Contains(Expected.HeroineId) || FindExpeditionReceipt(*Committed, Expected.RunId)
+    if (Committed->GetActiveExpeditionCheckpoint() || Committed->RescuedHeroineIds.Contains(Expected.HeroineId)
+        || FindExpeditionReceipt(*Committed, Expected.RunId)
         || StorageState->FindArchivedIntent(Expected.RunId).IsSet())
     {
         OutError = LOCTEXT("RescueObjectiveUnavailable", "Эту героиню уже спасли или вылазка завершена.");
@@ -1180,7 +1472,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitRescueObjective(const U
     Candidate.State = StorageState->GetCommitBase();
     Candidate.State.RescuedHeroineIds.Add(Expected.HeroineId);
     Candidate.State.RescueObjectiveReceipts.Add(Expected);
-    if (!ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError))
+    if (!ValidateCampaignContent(WeaponTable, Candidate.State, OutError))
     {
         return FCommitResult::Rejected;
     }
@@ -1188,6 +1480,40 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitRescueObjective(const U
     if (Result == FCommitResult::Applied)
     {
         OutReceipt = GetCommittedCampaignState()->RescueObjectiveReceipts.Last();
+    }
+    return Result;
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitRescueObjective(const UDataTable& WeaponTable,
+    FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorRescueObjectiveReceipt& Expected,
+    const FGirlSaviorExpeditionCheckpoint& CompletedCheckpoint, FGirlSaviorRescueObjectiveReceipt& OutReceipt,
+    FText& OutError)
+{
+    OutReceipt = {};
+    if (const auto* State = GetCommittedCampaignState(); State && ExpectedCampaignId == GetCampaignId())
+    {
+        const auto* Active = State->GetActiveExpeditionCheckpoint();
+        const auto* Stored = FindRescueObjective(*State, Expected.RunId);
+        if (Stored && (!Active || Active->OperationId != CompletedCheckpoint.OperationId)
+            && CompletedCheckpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted
+            && CompletedCheckpoint.IsStructurallyValid() && CompletedCheckpoint.MatchesRescueReceipt(Expected))
+        {
+            // Confirm the permanent award without replaying the checkpoint that originally carried it.
+            if (*Stored == Expected)
+            {
+                OutReceipt = *Stored;
+                OutError = FText::GetEmpty();
+                return FCommitResult::AlreadyApplied;
+            }
+            OutError = LOCTEXT("ConflictingRescueObjective", "Для этой вылазки записано другое спасение.");
+            return FCommitResult::Rejected;
+        }
+    }
+    const auto Result = CommitExpeditionCheckpoint(WeaponTable, ExpectedCampaignId, ExpectedGeneration,
+        CompletedCheckpoint, &Expected, OutError);
+    if (Result == FCommitResult::Applied || Result == FCommitResult::AlreadyApplied)
+    {
+        OutReceipt = *FindRescueObjective(*GetCommittedCampaignState(), Expected.RunId);
     }
     return Result;
 }
@@ -1207,6 +1533,11 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitHeroineRescues(const UD
     for (const FName HeroineId : HeroineIds)
     {
         RescuedHeroineIds.AddUnique(HeroineId);
+    }
+    if (CampaignState->GetActiveExpeditionCheckpoint() && RescuedHeroineIds != CampaignState->RescuedHeroineIds)
+    {
+        OutError = LOCTEXT("CheckpointBlocksRoster", "Спасение должно быть записано вместе с контрольной точкой вылазки.");
+        return FCommitResult::Rejected;
     }
     if (StorageState->Pending)
     {
@@ -1301,7 +1632,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitLegacyExpeditionCredits
         }
     }
 
-    if (FindRescueObjective(*CommittedState, Settlement.RunId))
+    if (CommittedState->GetActiveExpeditionCheckpoint() || FindRescueObjective(*CommittedState, Settlement.RunId))
     {
         OutError = LOCTEXT("RescueRequiresFullReport", "Для вылазки со спасением героини нужен полный отчёт.");
         return FCommitResult::Rejected;
@@ -1333,7 +1664,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitLegacyExpeditionCredits
         Candidate.State.UnlockedWeaponIds.AddUnique(Settlement.ExtractedWeaponId);
     }
     Candidate.State.ExpeditionReceipts.Add(Settlement);
-    return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
+    return ValidateCampaignContent(WeaponTable, Candidate.State, OutError)
         ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::ExpeditionSettlement, OutError)
         : FCommitResult::Rejected;
 }
@@ -1394,6 +1725,13 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         }
     }
     CommittedState = GetCommittedCampaignState();
+    if (const auto* Checkpoint = CommittedState->GetActiveExpeditionCheckpoint();
+        Checkpoint && !MatchesActiveExpedition(*Checkpoint, Request.RunId, Request.MissionId, Request.RunType,
+            Request.Objective, Request.Experience))
+    {
+        OutError = LOCTEXT("CheckpointResultMismatch", "Итоги не совпадают с сохранённой вылазкой.");
+        return FCommitResult::Rejected;
+    }
     const bool bRescue = Request.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue;
     const auto* Rescue = FindRescueObjective(*CommittedState, Request.RunId);
     if ((Rescue && (!bRescue || Request.Objective.Kind != EGirlSaviorExpeditionObjectiveKind::HeroineRescue
@@ -1411,6 +1749,12 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
     if (!GirlSavior::CampaignStorage::IsValidExpeditionSettlementRequest(CanonicalRequest))
     {
         OutError = LOCTEXT("InvalidSettlement", "Не удалось определить вылазку или её исход.");
+        return FCommitResult::Rejected;
+    }
+    if (const auto* Checkpoint = CommittedState->GetActiveExpeditionCheckpoint();
+        Checkpoint && !SettlementContainsCheckpointBag(CanonicalRequest, Checkpoint->Loot.Bag))
+    {
+        OutError = LOCTEXT("CheckpointResultMissingLoot", "В итогах вылазки отсутствует сохранённая добыча.");
         return FCommitResult::Rejected;
     }
 
@@ -1481,8 +1825,10 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         }
     }
     Candidate.State.ResumeDestination = EGirlSaviorResumeDestination::Camp;
+    Candidate.State.bHasActiveExpeditionCheckpoint = false;
+    Candidate.State.ActiveExpeditionCheckpoint = {};
     Candidate.State.PendingExpeditionResultRunId = Request.RunId;
-    return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
+    return ValidateCampaignContent(WeaponTable, Candidate.State, OutError)
         ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::ExpeditionResult, OutError)
         : FCommitResult::Rejected;
 }
@@ -1522,7 +1868,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryAcknowledgeExpeditionResult(c
     Candidate.CampaignId = ExpectedCampaignId;
     Candidate.State = StorageState->GetCommitBase();
     Candidate.State.PendingExpeditionResultRunId.Invalidate();
-    return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
+    return ValidateCampaignContent(WeaponTable, Candidate.State, OutError)
         ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::AcknowledgeExpeditionResult, OutError, ExpectedRunId)
         : FCommitResult::Rejected;
 }

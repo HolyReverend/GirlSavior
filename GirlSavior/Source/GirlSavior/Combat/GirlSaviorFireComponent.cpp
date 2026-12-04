@@ -8,6 +8,96 @@
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Engine/World.h"
 #include "Weapons/GirlSaviorFirearm.h"
+#include "Weapons/GirlSaviorAssaultRifle.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
+
+bool UGirlSaviorFireComponent::CaptureCheckpointWeapons(FGirlSaviorExpeditionCheckpointHero& State, double Now) const
+{
+	if (!Firearms.IsValidIndex(ActiveSlotIndex) || !Firearms[ActiveSlotIndex])
+	{
+		return false;
+	}
+	State.ActiveWeaponSlot = ActiveSlotIndex;
+	State.WeaponSlots.Reset(Firearms.Num());
+	for (int32 Index = 0; Index < Firearms.Num(); ++Index)
+	{
+		auto& Saved = State.WeaponSlots.AddDefaulted_GetRef();
+		const auto* Firearm = Firearms[Index].Get();
+		if (!Firearm) { continue; }
+		const auto& Row = Firearm->GetDefinition();
+		Saved.WeaponId = Firearm->GetWeaponId();
+		Saved.FirearmClass = FSoftObjectPath(Firearm->GetClass());
+		Saved.ProjectileClass = FSoftObjectPath(Row.ProjectileClass.Get());
+		Saved.DamagePerProjectile = Row.DamagePerProjectile;
+		Saved.ShotsPerSecond = Row.ShotsPerSecond;
+		Saved.ProjectileRadiusCm = Row.ProjectileRadius;
+		Saved.ProjectileSpeedCmPerSecond = Row.ProjectileSpeed;
+		Saved.FullDamageDistanceCm = Row.FullDamageDistance;
+		Saved.MaxDistanceCm = Row.MaxDistance;
+		Saved.ProjectileCount = Row.ProjectileCount;
+		Saved.PelletStepDegrees = Row.PelletStepDegrees;
+		Saved.TightShotCount = Row.TightShotCount;
+		Saved.TightSpreadDegrees = Row.TightSpreadDegrees;
+		Saved.SustainedSpreadDegrees = Row.SustainedSpreadDegrees;
+		Saved.SpreadResetSeconds = Row.SpreadResetSeconds;
+		Saved.FireCooldownSeconds = Index == ActiveSlotIndex ? FMath::Max(0.0, GetNextShotGameTime() - Now) : 0.0;
+		if (const auto* Rifle = Cast<UGirlSaviorAssaultRifle>(Firearm)) { Rifle->CaptureCheckpointBurst(Saved, Now); }
+	}
+	return true;
+}
+
+bool UGirlSaviorFireComponent::TryRestoreCheckpointWeapons(const FGirlSaviorExpeditionCheckpointHero& State, double Now,
+	TArray<FGirlSaviorResolvedWeaponSlot>& OutSlots, FText& OutError)
+{
+	if (State.WeaponSlots.Num() != Firearms.Num() || !Firearms.IsValidIndex(State.ActiveWeaponSlot)
+		|| !Firearms[State.ActiveWeaponSlot])
+	{
+		return false;
+	}
+
+	TArray<FGirlSaviorResolvedWeaponSlot> Restored;
+	Restored.SetNum(Firearms.Num());
+	for (int32 Index = 0; Index < Firearms.Num(); ++Index)
+	{
+		const auto& Saved = State.WeaponSlots[Index];
+		const auto* Firearm = Firearms[Index].Get();
+		if (!Firearm)
+		{
+			if (!Saved.WeaponId.IsNone()) { return false; }
+			continue;
+		}
+		if (Firearm->GetWeaponId() != Saved.WeaponId) { return false; }
+		auto Row = Firearm->GetDefinition();
+		if (Saved.FirearmClass != FSoftObjectPath(Firearm->GetClass())
+			|| Saved.ProjectileClass != FSoftObjectPath(Row.ProjectileClass.Get())) { return false; }
+		Row.DamagePerProjectile = Saved.DamagePerProjectile;
+		Row.ShotsPerSecond = Saved.ShotsPerSecond;
+		Row.ProjectileRadius = Saved.ProjectileRadiusCm;
+		Row.ProjectileSpeed = Saved.ProjectileSpeedCmPerSecond;
+		Row.FullDamageDistance = Saved.FullDamageDistanceCm;
+		Row.MaxDistance = Saved.MaxDistanceCm;
+		Row.ProjectileCount = Saved.ProjectileCount;
+		Row.PelletStepDegrees = Saved.PelletStepDegrees;
+		Row.TightShotCount = Saved.TightShotCount;
+		Row.TightSpreadDegrees = Saved.TightSpreadDegrees;
+		Row.SustainedSpreadDegrees = Saved.SustainedSpreadDegrees;
+		Row.SpreadResetSeconds = Saved.SpreadResetSeconds;
+		Restored[Index] = {Saved.WeaponId, MoveTemp(Row)};
+	}
+	if (!ConfigureExpeditionWeapons(Restored, State.ActiveWeaponSlot, OutError)) { return false; }
+	for (int32 Index = 0; Index < Firearms.Num(); ++Index)
+	{
+		if (auto* Rifle = Cast<UGirlSaviorAssaultRifle>(Firearms[Index].Get());
+			Rifle && !Rifle->TryRestoreCheckpointBurst(State.WeaponSlots[Index], Now))
+		{
+			return false;
+		}
+	}
+	Schedule = {};
+	Schedule.PreserveDeadline(Now + State.WeaponSlots[State.ActiveWeaponSlot].FireCooldownSeconds);
+	OutSlots = MoveTemp(Restored);
+	return true;
+}
 
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorFire, Log, All);
 

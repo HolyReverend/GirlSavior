@@ -1,5 +1,6 @@
 #include "Combat/GirlSaviorTestProjectile.h"
 
+#include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorCombatChannels.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -8,11 +9,14 @@
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Enemies/GirlSaviorEnemyAttackComponent.h"
+#include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 #include <cmath>
 
@@ -86,7 +90,7 @@ void AGirlSaviorTestProjectile::BeginPlay()
 		// BeginPlay registers the component tick. Only the actor should drive it in combat.
 		ProjectileMovement->SetComponentTickEnabled(false);
 	}
-	SetActorTickEnabled(bCombatShot);
+	SetActorTickEnabled(bCombatShot && !bCheckpointHeld);
 }
 
 // Register before dispatching BeginPlay so damage and terminal cleanup share one owner.
@@ -155,6 +159,150 @@ AGirlSaviorTestProjectile* AGirlSaviorTestProjectile::SpawnCombatProjectile(UWor
 	return Projectile;
 }
 
+bool AGirlSaviorTestProjectile::TryCaptureExpeditionCheckpoint(FGirlSaviorExpeditionCheckpointProjectile& Out,
+	int64 ProjectileId, FName OwnerEnemyId, bool bHoldsDangerousAttackSlot) const
+{
+	if (!bCombatShot || bCompleted || !CombatEncounter.IsValid() || ProjectileId <= 0)
+	{
+		return false;
+	}
+
+	const auto& Damage = LaunchSnapshot.Damage;
+	Out = {};
+	Out.ProjectileId = ProjectileId;
+	Out.AttackId = Damage.AttackId;
+	Out.ShotGroupId = Damage.ShotGroupId;
+	Out.SourceId = Damage.SourceId;
+	Out.WeaponId = Damage.WeaponId;
+	Out.OwnerEnemyId = OwnerEnemyId;
+	Out.ProjectileClass = FSoftObjectPath(GetClass());
+	Out.Faction = Damage.SourceFaction;
+	Out.Delivery = Damage.Delivery;
+	Out.Location = GetActorLocation();
+	Out.Direction = TravelDirection;
+	Out.Origin = Damage.Origin;
+	Out.Cause = Damage.Cause.ToString();
+	Out.PhysicalDamage = Damage.Physical;
+	Out.MagicalDamage = Damage.Magical;
+	Out.RadiusCm = LaunchSnapshot.Radius;
+	Out.SpeedCmPerSecond = LaunchSnapshot.Speed;
+	Out.DistanceTraveledCm = DistanceTraveled;
+	Out.FullDamageDistanceCm = LaunchSnapshot.FullDamageDistance;
+	Out.MaxDistanceCm = LaunchSnapshot.MaxDistance;
+	Out.RemainingLifetimeSeconds = bCheckpointHeld ? CheckpointRemainingLifetimeSeconds : FMath::Max(0.f, GetLifeSpan());
+	Out.bApplyDamageFalloff = LaunchSnapshot.bApplyDamageFalloff;
+	Out.bResolveClippedEndContact = LaunchSnapshot.bResolveClippedEndContact;
+	Out.bHoldsDangerousAttackSlot = bHoldsDangerousAttackSlot;
+	if (const auto& Trail = LaunchSnapshot.Trail)
+	{
+		Out.bHasTrail = true;
+		Out.TrailLengthCm = Trail->Length;
+		Out.TrailWidth = Trail->Width;
+		Out.TrailFadeSeconds = Trail->FadeSeconds;
+		Out.TrailColor = Trail->Color;
+	}
+	return true;
+}
+
+AGirlSaviorTestProjectile* AGirlSaviorTestProjectile::SpawnExpeditionCheckpointProjectileHeld(UWorld& World,
+	const FGirlSaviorExpeditionCheckpointProjectile& Saved, AActor* Owner, AGirlSaviorCombatEncounter& Encounter)
+{
+	const bool bHeroShot = Saved.Faction == EGirlSaviorFaction::Hero;
+	AGirlSaviorEnemyCharacter* Shooter = Cast<AGirlSaviorEnemyCharacter>(Owner);
+	const auto IsFiniteFloat = [](double Value) { return Value >= 0.0 && Value <= TNumericLimits<float>::Max(); };
+	if (Encounter.GetWorld() != &World || (Owner && (!IsValid(Owner) || Owner->GetWorld() != &World))
+		|| (bHeroShot && (!Owner || Owner != Encounter.GetHero() || !Saved.OwnerEnemyId.IsNone()))
+		|| (!bHeroShot && (Saved.Faction != EGirlSaviorFaction::Enemy
+			|| (Saved.OwnerEnemyId.IsNone() ? Owner != nullptr : !Shooter || Shooter->Encounter != &Encounter)))
+		|| Saved.Delivery != EGirlSaviorDamageDelivery::DirectProjectile || !Saved.Direction.IsNormalized()
+		|| Saved.Origin.ContainsNaN() || Saved.Location.ContainsNaN()
+		|| !IsFiniteFloat(Saved.PhysicalDamage) || !IsFiniteFloat(Saved.MagicalDamage)
+		|| !IsFiniteFloat(Saved.RadiusCm) || static_cast<float>(Saved.RadiusCm) <= 0.f
+		|| !IsFiniteFloat(Saved.SpeedCmPerSecond) || static_cast<float>(Saved.SpeedCmPerSecond) <= 0.f
+		|| !IsFiniteFloat(Saved.MaxDistanceCm) || static_cast<float>(Saved.MaxDistanceCm) <= 0.f
+		|| !IsFiniteFloat(Saved.FullDamageDistanceCm) || Saved.FullDamageDistanceCm > Saved.MaxDistanceCm
+		|| !IsFiniteFloat(Saved.DistanceTraveledCm) || Saved.DistanceTraveledCm > Saved.MaxDistanceCm
+		|| !IsFiniteFloat(Saved.RemainingLifetimeSeconds))
+	{
+		return nullptr;
+	}
+
+	const auto* Capsule = Owner ? Owner->FindComponentByClass<UCapsuleComponent>() : nullptr;
+	if (Capsule && Saved.RadiusCm >= Capsule->GetScaledCapsuleRadius())
+	{
+		return nullptr;
+	}
+	UClass* Class = Cast<UClass>(Saved.ProjectileClass.TryLoad());
+	if (!Class || !Class->IsChildOf(StaticClass()) || Class->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return nullptr;
+	}
+
+	const FTransform Transform(Saved.Direction.Rotation(), Saved.Location);
+	auto* Projectile = World.SpawnActorDeferred<AGirlSaviorTestProjectile>(Class, Transform, Owner,
+		Cast<APawn>(Owner), ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Projectile)
+	{
+		return nullptr;
+	}
+	auto& Launch = Projectile->LaunchSnapshot;
+	Launch.Damage.Physical = static_cast<float>(Saved.PhysicalDamage);
+	Launch.Damage.Magical = static_cast<float>(Saved.MagicalDamage);
+	Launch.Damage.Delivery = Saved.Delivery;
+	Launch.Damage.SourceFaction = Saved.Faction;
+	Launch.Damage.SourceId = Saved.SourceId;
+	Launch.Damage.WeaponId = Saved.WeaponId;
+	Launch.Damage.ShotGroupId = Saved.ShotGroupId;
+	Launch.Damage.AttackId = Saved.AttackId;
+	Launch.Damage.Cause = FText::FromString(Saved.Cause);
+	Launch.Damage.Instigator = Owner;
+	Launch.Damage.Origin = Saved.Origin;
+	Launch.Radius = static_cast<float>(Saved.RadiusCm);
+	Launch.Speed = static_cast<float>(Saved.SpeedCmPerSecond);
+	Launch.MaxDistance = static_cast<float>(Saved.MaxDistanceCm);
+	Launch.FullDamageDistance = static_cast<float>(Saved.FullDamageDistanceCm);
+	Launch.bApplyDamageFalloff = Saved.bApplyDamageFalloff;
+	Launch.bResolveClippedEndContact = Saved.bResolveClippedEndContact;
+	if (Saved.bHasTrail)
+	{
+		Launch.Trail = FGirlSaviorProjectileTrail{Saved.TrailLengthCm, Saved.TrailWidth, Saved.TrailFadeSeconds, Saved.TrailColor};
+	}
+	Projectile->TravelDirection = Saved.Direction;
+	Projectile->DistanceTraveled = Saved.DistanceTraveledCm;
+	Projectile->CheckpointRemainingLifetimeSeconds = Saved.RemainingLifetimeSeconds;
+	Projectile->CombatEncounter = &Encounter;
+	Projectile->bCombatShot = true;
+	Projectile->bCheckpointHeld = true;
+	Projectile->FinishSpawning(Transform);
+	if (!IsValid(Projectile))
+	{
+		return nullptr;
+	}
+	if (Shooter)
+	{
+		Shooter->GetAttackComponent()->BindExpeditionCheckpointProjectileCompletion(*Projectile);
+	}
+	Projectile->UpdateFlightTrail();
+	return Projectile;
+}
+
+void AGirlSaviorTestProjectile::ReleaseExpeditionCheckpointProjectile()
+{
+	if (!bCheckpointHeld || bCompleted)
+	{
+		return;
+	}
+	bCheckpointHeld = false;
+	const float RemainingLifetime = static_cast<float>(CheckpointRemainingLifetimeSeconds);
+	bCheckpointLifetimeDue = RemainingLifetime <= 0.f;
+	if (!bCheckpointLifetimeDue)
+	{
+		SetLifeSpan(RemainingLifetime);
+	}
+	CollisionSphere->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	SetActorTickEnabled(true);
+}
+
 // Share the exact safety lifetime with listeners registered before BeginPlay.
 float AGirlSaviorTestProjectile::GetCombatLifetimeSeconds() const
 {
@@ -164,10 +312,10 @@ float AGirlSaviorTestProjectile::GetCombatLifetimeSeconds() const
 // Drive the stock sweep at a bounded timestep while preserving the legacy native subobject.
 void AGirlSaviorTestProjectile::ConfigureCombatShot()
 {
-	InitialLifeSpan = GetCombatLifetimeSeconds();
+	InitialLifeSpan = bCheckpointHeld ? 0.f : GetCombatLifetimeSeconds();
 	CollisionSphere->bReturnMaterialOnMove = true;
 	CollisionSphere->SetSphereRadius(LaunchSnapshot.Radius, false);
-	CollisionSphere->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	CollisionSphere->SetCollisionEnabled(bCheckpointHeld ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
 	CollisionSphere->SetCollisionObjectType(LaunchSnapshot.Damage.SourceFaction == EGirlSaviorFaction::Hero
 		? GirlSaviorCombatChannels::HeroProjectile : GirlSaviorCombatChannels::EnemyProjectile);
 	CollisionSphere->SetCollisionResponseToAllChannels(ECR_Ignore);
@@ -240,7 +388,7 @@ void AGirlSaviorTestProjectile::StopAtInitialBlocker()
 void AGirlSaviorTestProjectile::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!bCombatShot || bCompleted || DeltaSeconds <= 0.f)
+	if (!bCombatShot || bCompleted || bCheckpointHeld || DeltaSeconds <= 0.f)
 	{
 		return;
 	}
@@ -248,6 +396,11 @@ void AGirlSaviorTestProjectile::Tick(float DeltaSeconds)
 	if (!Encounter || Encounter->GetRunState() != EGirlSaviorRunState::Active)
 	{
 		Destroy();
+		return;
+	}
+	if (bCheckpointLifetimeDue)
+	{
+		Complete(EGirlSaviorProjectileCompletion::LifetimeExpired);
 		return;
 	}
 
@@ -300,6 +453,23 @@ void AGirlSaviorTestProjectile::Tick(float DeltaSeconds)
 		return;
 	}
 	DistanceTraveled += FVector::Dist(Start, GetActorLocation());
+	UpdateFlightTrail();
+	if (bBoundaryLimited)
+	{
+		FHitResult Hit;
+		Hit.bBlockingHit = true;
+		Hit.ImpactPoint = GetActorLocation() + TravelDirection * Radius;
+		Hit.ImpactNormal = -TravelDirection;
+		Complete(EGirlSaviorProjectileCompletion::Impact, &Hit);
+	}
+	else if (bRangeLimited && !TryResolveClippedEndContact())
+	{
+		Complete(EGirlSaviorProjectileCompletion::RangeExpired);
+	}
+}
+
+void AGirlSaviorTestProjectile::UpdateFlightTrail()
+{
 	if (FlightTrail)
 	{
 		FlightTrail->Flush();
@@ -314,19 +484,6 @@ void AGirlSaviorTestProjectile::Tick(float DeltaSeconds)
 		const FVector Middle = Head - TravelDirection * (Length * 0.4);
 		FlightTrail->DrawLine(Head - TravelDirection * Length, Middle, Color * 0.52f, SDPG_World, TailWidth, 0.f);
 		FlightTrail->DrawLine(Middle, Head, Color, SDPG_World, HeadWidth, 0.f);
-	}
-
-	if (bBoundaryLimited)
-	{
-		FHitResult Hit;
-		Hit.bBlockingHit = true;
-		Hit.ImpactPoint = GetActorLocation() + TravelDirection * Radius;
-		Hit.ImpactNormal = -TravelDirection;
-		Complete(EGirlSaviorProjectileCompletion::Impact, &Hit);
-	}
-	else if (bRangeLimited && !TryResolveClippedEndContact())
-	{
-		Complete(EGirlSaviorProjectileCompletion::RangeExpired);
 	}
 }
 
@@ -430,7 +587,10 @@ void AGirlSaviorTestProjectile::Complete(EGirlSaviorProjectileCompletion Reason,
 		UE_LOG(LogGirlSaviorProjectile, Log, TEXT("Projectile end attack=%lld reason=%u traveled=%.4fcm."),
 			GetAttackId(), static_cast<uint32>(Reason), DistanceTraveled);
 	}
-	OnCompleted.Broadcast(this, Reason);
+	if (!bCheckpointHeld)
+	{
+		OnCompleted.Broadcast(this, Reason);
+	}
 	if (Reason != EGirlSaviorProjectileCompletion::Removed && !IsActorBeingDestroyed())
 	{
 		Destroy();

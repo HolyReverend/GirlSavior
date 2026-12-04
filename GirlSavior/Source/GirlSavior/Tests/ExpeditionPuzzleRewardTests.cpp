@@ -5,6 +5,7 @@
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
 #include "Misc/AutomationTest.h"
+#include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 
 #include <limits>
 
@@ -227,6 +228,14 @@ bool FGirlSaviorPuzzleRewardClaimTest::RunTest(const FString& Parameters)
             Snapshot->UnlockedPuzzleCacheId);
         TestEqual(TEXT("Restore preserves the claim"), RestoredLoot->IsCacheOpened(PuzzleCacheId),
             Snapshot->Caches.FindChecked(PuzzleCacheId).bOpened);
+        TestTrue(TEXT("Restore preserves the saved bag"),
+            RestoredLoot->GetBagState().MaterialCounts.OrderIndependentCompareEqual(Snapshot->Bag.MaterialCounts));
+        if (Snapshot == &Claimed)
+        {
+            TestFalse(TEXT("Reusing a restored claimed chest awards nothing"), RestoredLoot->TryOpenCache(PuzzleCacheId, Error));
+            TestTrue(TEXT("Reusing the chest leaves the saved bag intact"),
+                RestoredLoot->GetBagState().MaterialCounts.OrderIndependentCompareEqual(Snapshot->Bag.MaterialCounts));
+        }
     }
 
     auto InvalidSnapshot = Claimed;
@@ -288,6 +297,65 @@ bool FGirlSaviorPuzzleRewardRejectedClaimTest::RunTest(const FString& Parameters
     TestEqual(TEXT("Rejected claim emits no loot commit"), CommitCount, 0);
     TestEqual(TEXT("Rejected claim preserves the solve"), Loot->CaptureRunLoot().UnlockedPuzzleCacheId, PuzzleCacheId);
     Loot->OnLootCommitted.Clear();
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorStagedRescueLootTest, "GirlSavior.Expeditions.Loot.StagedRescueAward",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorStagedRescueLootTest::RunTest(const FString& Parameters)
+{
+    auto Init = MakePuzzleLootRun();
+    Init.RescueObjectiveId = TEXT("Liora");
+    Init.RescueObjectiveAwards = {{SupportMaterialId, 2}};
+    auto* Loot = NewObject<UGirlSaviorExpeditionLootComponent>();
+    FText Error;
+    if (!TestTrue(TEXT("Admit a new rescue with a puzzle reward"), Loot->TryInitializeRun(Init, Error))
+        || !TestTrue(TEXT("Add material already in the rescue batch"), Loot->TryOpenCache(OrdinaryCacheId, Error)))
+    {
+        return false;
+    }
+
+    FGirlSaviorRescueObjectiveReceipt Receipt;
+    Receipt.RunId = Init.RunId;
+    Receipt.MissionId = Init.MissionId;
+    Receipt.HeroineId = Init.RescueObjectiveId;
+    Receipt.Awards = Init.RescueObjectiveAwards;
+    const auto Before = Loot->CaptureRunLoot();
+    int32 LootEvents = 0;
+    const FDelegateHandle Subscription = Loot->OnLootCommitted.AddLambda([&LootEvents](const FGirlSaviorLootCommit&) { ++LootEvents; });
+    FGirlSaviorRunLootSnapshot Projection;
+    TestEqual(TEXT("The exact new receipt projects a staged award"), Loot->TryProjectRescueAwards(Receipt, Projection),
+        EGirlSaviorRescueAwardResult::Applied);
+    TestEqual(TEXT("Projection adds the award to the existing stack"), Projection.Bag.MaterialCounts.FindRef(SupportMaterialId), 3);
+    TestEqual(TEXT("Projection records the rescue marker"), Projection.AppliedRescueObjectiveId, Init.RescueObjectiveId);
+    TestTrue(TEXT("Projection preserves earlier cache history"), Loot->IsCacheOpened(OrdinaryCacheId)
+        && Projection.Caches.FindRef(OrdinaryCacheId).bOpened);
+    TestTrue(TEXT("Before commit the live bag and rescue marker still match the old snapshot"),
+        Loot->GetBagState().MaterialCounts.OrderIndependentCompareEqual(Before.Bag.MaterialCounts)
+        && Loot->CaptureRunLoot().AppliedRescueObjectiveId.IsNone());
+    TestEqual(TEXT("Staging never broadcasts an award"), LootEvents, 0);
+
+    auto* Restored = NewObject<UGirlSaviorExpeditionLootComponent>();
+    TestTrue(TEXT("The staged projection is a valid checkpoint with its exact receipt"),
+        Restored->TryRestoreRunLoot(Init, Projection, Error, &Receipt));
+    auto ChangedReceipt = Receipt;
+    ++ChangedReceipt.Awards[0].Count;
+    auto RejectedProjection = Projection;
+    TestEqual(TEXT("A conflicting receipt is rejected"), Loot->TryProjectRescueAwards(ChangedReceipt, RejectedProjection),
+        EGirlSaviorRescueAwardResult::Rejected);
+    TestFalse(TEXT("Rejected staging clears the output"), RejectedProjection.RunId.IsValid());
+
+    FGirlSaviorLootCommit Commit;
+    TestEqual(TEXT("After verification the live bag can adopt the exact award"), Loot->TryApplyVerifiedRescueAwards(Receipt, Commit),
+        EGirlSaviorRescueAwardResult::Applied);
+    TestTrue(TEXT("The resulting live bag matches the projection"),
+        Loot->GetBagState().MaterialCounts.OrderIndependentCompareEqual(Projection.Bag.MaterialCounts));
+    TestEqual(TEXT("The exact duplicate yields no second projection"), Loot->TryProjectRescueAwards(Receipt, Projection),
+        EGirlSaviorRescueAwardResult::AlreadyApplied);
+    TestFalse(TEXT("A duplicate clears the staged output"), Projection.RunId.IsValid());
+    TestEqual(TEXT("No award is emitted without explicit publication"), LootEvents, 0);
+    Loot->OnLootCommitted.Remove(Subscription);
     return true;
 }
 

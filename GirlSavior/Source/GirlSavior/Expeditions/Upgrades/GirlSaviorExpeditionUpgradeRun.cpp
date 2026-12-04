@@ -1,6 +1,7 @@
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
 
 #include "Misc/Crc.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionUpgradeRun"
 
@@ -9,6 +10,21 @@ namespace
 constexpr EGirlSaviorUpgradeRarity UpgradeRarities[] = {
     EGirlSaviorUpgradeRarity::Bronze, EGirlSaviorUpgradeRarity::Silver, EGirlSaviorUpgradeRarity::Gold
 };
+
+FName EncodeCheckpointSource(const FGirlSaviorUpgradeSourceKey& Source)
+{
+    return FName((FString(Source.Kind == EGirlSaviorUpgradeSourceKind::Elite ? TEXT("Elite:") : TEXT("Campfire:"))
+        + Source.InstanceId.ToString()));
+}
+
+bool DecodeCheckpointSource(FName Encoded, FGirlSaviorUpgradeSourceKey& Out)
+{
+    FString Kind;
+    FString Id;
+    if (!Encoded.ToString().Split(TEXT(":"), &Kind, &Id) || (Kind != TEXT("Elite") && Kind != TEXT("Campfire"))) { return false; }
+    Out = {Kind == TEXT("Elite") ? EGirlSaviorUpgradeSourceKind::Elite : EGirlSaviorUpgradeSourceKind::Campfire, FName(Id)};
+    return GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Out.InstanceId);
+}
 
 int32 MakeUpgradeSourceSeed(const FGuid& RunId, const FGirlSaviorUpgradeSourceKey& Source, const FString& SeedDomain)
 {
@@ -51,11 +67,83 @@ bool UGirlSaviorExpeditionUpgradeRun::TryInitialize(const FGuid& InRunId,
 
     RunId = InRunId;
     CatalogRevision = Catalog.Revision;
+    CatalogPath = FSoftObjectPath(&Catalog);
     CampfireWeights = Catalog.CampfireWeights;
     EliteWeights = Catalog.EliteWeights;
     EliteDropChanceBasisPoints = Catalog.EliteDropChanceBasisPoints;
     OrderedCards = Catalog.Cards;
     OrderedCards.Sort([](const auto& Left, const auto& Right) { return Left.CardId.LexicalLess(Right.CardId); });
+    return true;
+}
+
+void UGirlSaviorExpeditionUpgradeRun::CaptureCheckpoint(FGirlSaviorExpeditionCheckpointUpgrades& Out) const
+{
+    Out = {};
+    Out.Catalog = CatalogPath;
+    Out.CatalogRevision = CatalogRevision;
+    Out.AcquiredCardIds = AcquiredCardIds;
+    for (const auto& Source : CheckedRewardSources) { Out.CheckedSourceIds.Add(EncodeCheckpointSource(Source)); }
+    for (const auto& Entry : QueuedRewards) { Out.QueuedSourceIds.Add(EncodeCheckpointSource(Entry.Source)); }
+    if (PendingOffer)
+    {
+        Out.PendingSourceId = EncodeCheckpointSource(PendingOffer->Source);
+        Out.PendingCardIds = PendingOffer->CardIds;
+    }
+}
+
+bool UGirlSaviorExpeditionUpgradeRun::TryRestoreCheckpoint(const FGirlSaviorExpeditionCheckpointUpgrades& Saved,
+    TFunctionRef<bool(const FGirlSaviorUpgradeSourceKey&, FText&)> ResolveSource)
+{
+    if (!RunId.IsValid() || bChangingState || Saved.Catalog != CatalogPath || Saved.CatalogRevision != CatalogRevision)
+    {
+        return false;
+    }
+    TSet<FName> CheckedCards;
+    for (const FName Card : Saved.AcquiredCardIds)
+    {
+        if (CheckedCards.Contains(Card) || !FindCard(Card)) { return false; }
+        CheckedCards.Add(Card);
+    }
+
+    TMap<FName, FQueuedReward> Sources;
+    TSet<FGirlSaviorUpgradeSourceKey> RestoredChecked;
+    for (const FName Id : Saved.CheckedSourceIds)
+    {
+        FQueuedReward Reward;
+        if (!DecodeCheckpointSource(Id, Reward.Source) || !ResolveSource(Reward.Source, Reward.SourceDisplayName))
+        {
+            return false;
+        }
+        RestoredChecked.Add(Reward.Source);
+        Sources.Add(Id, MoveTemp(Reward));
+    }
+
+    TOptional<FGirlSaviorUpgradeOffer> RestoredPending;
+    if (!Saved.PendingSourceId.IsNone())
+    {
+        auto* Source = Sources.Find(Saved.PendingSourceId);
+        if (!Source || Saved.PendingCardIds.Num() != FGirlSaviorUpgradeOffer::CardCount) { return false; }
+        for (const FName Card : Saved.PendingCardIds)
+        {
+            if (CheckedCards.Contains(Card) || !FindCard(Card)) { return false; }
+            CheckedCards.Add(Card);
+        }
+        RestoredPending = FGirlSaviorUpgradeOffer{RunId, Source->Source, Saved.PendingCardIds, Source->SourceDisplayName};
+        Sources.Remove(Saved.PendingSourceId);
+    }
+    else if (!Saved.PendingCardIds.IsEmpty()) { return false; }
+    TArray<FQueuedReward> RestoredQueue;
+    for (const FName Id : Saved.QueuedSourceIds)
+    {
+        auto* Reward = Sources.Find(Id);
+        if (!Reward) { return false; }
+        RestoredQueue.Add(MoveTemp(*Reward));
+        Sources.Remove(Id);
+    }
+    CheckedRewardSources = MoveTemp(RestoredChecked);
+    QueuedRewards = MoveTemp(RestoredQueue);
+    PendingOffer = MoveTemp(RestoredPending);
+    AcquiredCardIds = Saved.AcquiredCardIds;
     return true;
 }
 

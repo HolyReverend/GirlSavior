@@ -14,6 +14,9 @@ class AGirlSaviorMusicalPlatesDisplay;
 class UAudioComponent;
 class UGirlSaviorExpeditionLootComponent;
 class UInstancedStaticMeshComponent;
+struct FGirlSaviorExpeditionCheckpointPuzzle;
+struct FGirlSaviorMaterialAward;
+struct FGirlSaviorRunLootSnapshot;
 
 enum class EGirlSaviorMusicalPlatesPhase : uint8
 {
@@ -34,6 +37,8 @@ enum class EGirlSaviorMusicalPlatesStep : uint8
 class FGirlSaviorMusicalPlatesAttempt
 {
 public:
+    static constexpr int32 HintUnlockErrorCount = 2;
+
     void StartShow(const UGirlSaviorMusicalPlatesDefinition& Definition, double GameSeconds);
     bool AdvanceShow(const UGirlSaviorMusicalPlatesDefinition& Definition, double GameSeconds);
     bool SampleGroundedEntry(TOptional<EGirlSaviorMusicalPlateSymbol> OccupiedPlate, bool bGrounded);
@@ -41,13 +46,14 @@ public:
     bool TryRevealHint();
     void ResetAttempt();
     void ApplySolvedState(bool bSolved);
+    void RestoreCheckpointProgress(int32 SavedErrorCount, bool bSavedHintRevealed, bool bSolved);
 
     EGirlSaviorMusicalPlatesPhase GetPhase() const { return Phase; }
     int32 GetActiveShowIndex() const { return bShowingSignal ? ShowIndex : INDEX_NONE; }
     int32 GetEnteredCount() const { return EnteredCount; }
     int32 GetErrorStep() const { return ErrorStep; }
     int32 GetErrorCount() const { return ErrorCount; }
-    bool IsHintAvailable() const { return ErrorCount >= 2; }
+    bool IsHintAvailable() const { return ErrorCount >= HintUnlockErrorCount; }
     bool IsHintRevealed() const { return bHintRevealed; }
     TOptional<EGirlSaviorMusicalPlateSymbol> GetWrongSymbol() const { return WrongSymbol; }
 
@@ -102,6 +108,12 @@ public:
     FText GetRoomStatus(const AGirlSaviorCharacter& Hero) const;
     bool TryUsePuzzleAction(FName SourceId, AGirlSaviorCharacter& Hero, UGirlSaviorExpeditionLootComponent& Loot, FText& OutStatus);
     void ApplySolvedState(bool bSolved);
+    bool TryCaptureCheckpoint(const FGirlSaviorRunLootSnapshot& Loot, FName FamilyId, FName VariantId,
+        TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, FGirlSaviorExpeditionCheckpointPuzzle& OutPuzzle) const;
+    bool CanRestoreCheckpoint(const FGirlSaviorExpeditionCheckpointPuzzle& SavedPuzzle, const FGirlSaviorRunLootSnapshot& SavedLoot,
+        FName FamilyId, FName VariantId, TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, bool bSavedGateOpen) const;
+    // Apply after validation and the route's loot projection on this bound puzzle.
+    void ApplyCheckpoint(const FGirlSaviorExpeditionCheckpointPuzzle& SavedPuzzle);
 
     UFUNCTION(BlueprintPure, Category = "Musical Plates")
     bool IsSolved() const { return Attempt.GetPhase() == EGirlSaviorMusicalPlatesPhase::Solved; }
@@ -126,6 +138,9 @@ private:
     friend class FGirlSaviorMusicalPlatesBindingTest;
 #endif
 
+    bool TryBuildCheckpointAssignment(FName FamilyId, FName VariantId, TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards,
+        FGirlSaviorExpeditionCheckpointPuzzle& OutPuzzle) const;
+    void ProjectSolvedPresentation();
     bool IsActiveHeroInRoom(const AGirlSaviorCharacter& Hero) const;
     bool HasBoundPresentation() const;
     bool CheckThreat(const AGirlSaviorCharacter& Hero, bool bForceRefresh) const;

@@ -222,11 +222,11 @@ bool AGirlSaviorCombatEncounter::ValidateWaveRoute() const
 }
 
 bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room,
-    FName LootRoomId, bool bFixture, int64 GroupId)
+    FName LootRoomId, bool bFixture, int64 GroupId, int32 GroupMemberIndex)
 {
     if (LiveEnemies.Contains(&Enemy) || !IsValid(Enemy.Definition)
         || (!bFixture && Enemy.Definition->Role == ERole::Stonebreaker)
-        || (bFixture ? RunState != EGirlSaviorRunState::Waiting : RunState != EGirlSaviorRunState::Active))
+        || (!bCheckpointCombatHeld && (bFixture ? RunState != EGirlSaviorRunState::Waiting : RunState != EGirlSaviorRunState::Active)))
     {
         return false;
     }
@@ -238,7 +238,7 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
         return false;
     }
     const auto EnemyRole = Enemy.Definition->Role;
-    if (bWavesEnabled)
+    if (bWavesEnabled && !bCheckpointCombatHeld)
     {
         const auto Live = GetLivePopulation();
         if (Live.Total >= WaveSettings->GlobalCap || Live.Get(EnemyRole) >= WaveSettings->GetRoleCap(EnemyRole))
@@ -246,8 +246,12 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
             return false;
         }
     }
+    if (bCheckpointCombatHeld)
+    {
+        Enemy.SetActorEnableCollision(false);
+    }
     if (!Enemy.InitializeForEncounter(*this) || !IsValid(&Enemy) || !Enemy.GetDamageReceiver()->IsAlive()
-        || (!bFixture && RunState != EGirlSaviorRunState::Active))
+        || (!bFixture && !bCheckpointCombatHeld && RunState != EGirlSaviorRunState::Active))
     {
         return false;
     }
@@ -262,6 +266,14 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
     Record.bRetain = bFixture && (EnemyRole == ERole::Stonebreaker
         || Enemy.ActorHasTag(TEXT("CombatRetainFixture")) || (Route && Route->IsRequiredEnemy(Enemy)));
     Record.GroupId = GroupId;
+    Record.GroupMemberIndex = GroupMemberIndex;
+    if (bFixture && !LootRoomId.IsNone())
+    {
+        const FName* Tag = Enemy.Tags.FindByPredicate([](FName Id)
+            { return Id.ToString().StartsWith(TEXT("CheckpointEnemy.")); });
+        Record.AuthoredSourceId = Tag ? *Tag
+            : FName(*FString::Printf(TEXT("CheckpointEnemy.%s.%s"), *LootRoomId.ToString(), *Enemy.GetName()));
+    }
     return true;
 }
 
@@ -469,6 +481,11 @@ void AGirlSaviorCombatEncounter::UpdateEnemyRoomsAndRetire()
                 GetWorld()->GetTimeSeconds(), *Enemy->GetName());
             Enemy->StopForEncounter();
             Enemy->SetActorEnableCollision(false);
+            if (const auto* Record = LiveEnemies.Find(Enemy); Record && !Record->AuthoredSourceId.IsNone())
+            {
+                DefeatedCheckpointSources.Add(Record->AuthoredSourceId, Record->LootRoomId);
+            }
+            ++RetiredWaveMembers;
             UnregisterEnemy(Enemy);
             Enemy->Destroy();
         }
@@ -764,37 +781,20 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
     const FWaveReservation Group = Pending;
     NextWaveQuery = Now + QueryInterval;
     TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>> Spawned;
-    for (const auto& Member : Group.Members)
+    for (int32 MemberIndex = 0; MemberIndex < Group.Members.Num(); ++MemberIndex)
     {
+        const auto& Member = Group.Members[MemberIndex];
         if (RunState != EGirlSaviorRunState::Active || !Reservation.IsSet())
         {
             break;
         }
-        const auto Class = EnemyClasses.FindRef(Member.Role);
-        auto* Enemy = GetWorld()->SpawnActorDeferred<AGirlSaviorEnemyCharacter>(
-            Class, Member.Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
-        if (Enemy)
-        {
-            Enemy->Encounter = this;
-            if (bUseGeneratedRoomSettings && Enemy->Definition
-                && (Room->GeneratedEnemyHealthScale != 1.0 || Room->GeneratedEnemyDamageScale != 1.0))
-            {
-                auto* Definition = DuplicateObject<UGirlSaviorEnemyDefinition>(Enemy->Definition, Enemy);
-                Definition->Vitals.MaxHealth *= static_cast<float>(Room->GeneratedEnemyHealthScale);
-                const float DamageScale = static_cast<float>(Room->GeneratedEnemyDamageScale);
-                Definition->Pursuer.PhysicalDamage *= DamageScale;
-                Definition->Shooter.PhysicalDamage *= DamageScale;
-                Definition->Charger.PhysicalDamage *= DamageScale;
-                Enemy->Definition = Definition;
-            }
-            Enemy->FinishSpawning(Member.Transform);
-        }
+        auto* Enemy = SpawnWaveMember(Member, *Room, bUseGeneratedRoomSettings, ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
         bool bRegistered = false;
         if (IsValid(Enemy) && RunState == EGirlSaviorRunState::Active && Reservation.IsSet() && !IsHeroProtected()
             && Enemy->GetActorLocation().Equals(Member.Transform.GetLocation(), 1.0))
         {
             auto* SpawnRoom = FindRoomAt(Enemy->GetActorLocation());
-            bRegistered = RegisterEnemy(*Enemy, SpawnRoom ? SpawnRoom : Room, Room->RoomId, false, Group.Id);
+            bRegistered = RegisterEnemy(*Enemy, SpawnRoom ? SpawnRoom : Room, Room->RoomId, false, Group.Id, MemberIndex);
         }
         if (Reservation.IsSet())
         {
@@ -829,6 +829,7 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
         return;
     }
     LastCommittedGroupTime = Now;
+    ++CommittedWaveGroups;
     if (Group.bIntroduction)
     {
         ServedIntroductions.Add(Room->RoomId);
@@ -841,6 +842,30 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
             ActivateRegisteredEnemy(*Entry.Get());
         }
     }
+}
+
+AGirlSaviorEnemyCharacter* AGirlSaviorCombatEncounter::SpawnWaveMember(const FWaveMember& Member,
+    const AGirlSaviorCombatRoom& SourceRoom, bool bUseGeneratedRoomSettings, ESpawnActorCollisionHandlingMethod CollisionHandling)
+{
+    const auto Class = EnemyClasses.FindRef(Member.Role);
+    auto* Enemy = Class ? GetWorld()->SpawnActorDeferred<AGirlSaviorEnemyCharacter>(
+        Class, Member.Transform, nullptr, nullptr, CollisionHandling) : nullptr;
+    if (!Enemy) { return nullptr; }
+    Enemy->Encounter = this;
+    if (bCheckpointCombatHeld) { Enemy->SetActorEnableCollision(false); }
+    if (bUseGeneratedRoomSettings && Enemy->Definition
+        && (SourceRoom.GeneratedEnemyHealthScale != 1.0 || SourceRoom.GeneratedEnemyDamageScale != 1.0))
+    {
+        auto* Definition = DuplicateObject<UGirlSaviorEnemyDefinition>(Enemy->Definition, Enemy);
+        Definition->Vitals.MaxHealth *= static_cast<float>(SourceRoom.GeneratedEnemyHealthScale);
+        const float DamageScale = static_cast<float>(SourceRoom.GeneratedEnemyDamageScale);
+        Definition->Pursuer.PhysicalDamage *= DamageScale;
+        Definition->Shooter.PhysicalDamage *= DamageScale;
+        Definition->Charger.PhysicalDamage *= DamageScale;
+        Enemy->Definition = Definition;
+    }
+    Enemy->FinishSpawning(Member.Transform);
+    return Enemy;
 }
 
 void AGirlSaviorCombatEncounter::RevalidateReservationForCampfire()

@@ -5,6 +5,7 @@
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "GameFramework/SaveGame.h"
 #include "Hash/Blake3.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "Weapons/GirlSaviorWeaponLoadout.h"
 #include "GirlSaviorCampaignSaveGame.generated.h"
 
@@ -159,6 +160,17 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
 
     UPROPERTY()
     TArray<FGirlSaviorProgressionPurchaseRequest> ProgressionPurchaseReceipts;
+
+    UPROPERTY()
+    bool bHasActiveExpeditionCheckpoint = false;
+
+    UPROPERTY()
+    FGirlSaviorExpeditionCheckpoint ActiveExpeditionCheckpoint;
+
+    const FGirlSaviorExpeditionCheckpoint* GetActiveExpeditionCheckpoint() const
+    {
+        return bHasActiveExpeditionCheckpoint ? &ActiveExpeditionCheckpoint : nullptr;
+    }
 };
 
 UCLASS()
@@ -167,7 +179,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 9;
+    static constexpr int32 CurrentSchemaVersion = 10;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

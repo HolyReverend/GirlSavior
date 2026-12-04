@@ -168,6 +168,38 @@ FClippedFan FClippedFan::Build(const FVector& Origin, const FVector& Heading, fl
     return Fan;
 }
 
+TArray<float> FClippedFan::CaptureWedgeReachCm() const
+{
+    TArray<float> ReachByWedgeCm;
+    ReachByWedgeCm.Reserve(Wedges.Num());
+    for (const FWedge& Wedge : Wedges)
+    {
+        ReachByWedgeCm.Add(Wedge.ReachCm);
+    }
+    return ReachByWedgeCm;
+}
+
+bool FClippedFan::TryApplyWedgeReachCm(TConstArrayView<float> ReachByWedgeCm)
+{
+    if (ReachByWedgeCm.Num() != Wedges.Num())
+    {
+        return false;
+    }
+    for (int32 Index = 0; Index < Wedges.Num(); ++Index)
+    {
+        if (!FMath::IsFinite(ReachByWedgeCm[Index]) || ReachByWedgeCm[Index] < 0.f
+            || ReachByWedgeCm[Index] > Wedges[Index].ReachCm)
+        {
+            return false;
+        }
+    }
+    for (int32 Index = 0; Index < Wedges.Num(); ++Index)
+    {
+        Wedges[Index].ReachCm = ReachByWedgeCm[Index];
+    }
+    return true;
+}
+
 TArray<FLineSegment> FClippedFan::GetArcSegments(float RadiusCm, float MinReachCm) const
 {
     TArray<FLineSegment> Segments;

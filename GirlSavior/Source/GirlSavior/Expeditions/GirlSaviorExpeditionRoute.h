@@ -27,6 +27,13 @@ enum class EGirlSaviorEnemyRole : uint8;
 struct FGirlSaviorExpeditionSpec;
 struct FGirlSaviorRunLootInit;
 struct FGirlSaviorWeaponRow;
+struct FGirlSaviorExpeditionLaunch;
+struct FGirlSaviorExpeditionCheckpoint;
+struct FGirlSaviorExpeditionCheckpointMarker;
+struct FGirlSaviorExpeditionObjectiveSnapshot;
+struct FGirlSaviorRescueObjectiveReceipt;
+struct FGirlSaviorRouteCheckpointBindings;
+enum class EGirlSaviorExpeditionCheckpointTrigger : uint8;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorCampfireIgnited, FGuid, FName);
 
@@ -209,6 +216,9 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TArray<TObjectPtr<AGirlSaviorLootCache>> LootCaches;
 
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Checkpoints")
+    TMap<FName, FTransform> CheckpointLandmarks;
+
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
         const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError,
         const FGirlSaviorResolvedExpeditionLayout* GeneratedLayout = nullptr);
@@ -220,6 +230,21 @@ public:
     void PopulateLootSources(FGirlSaviorRunLootInit& Init) const;
     void BindLoot(UGirlSaviorExpeditionLootComponent& InLoot);
     void RefreshLootPresentation();
+    bool InitializeCheckpointBindings(const FGirlSaviorExpeditionLaunch& Launch, const FTransform& Spawn,
+        FText& OutError);
+    void TrackCheckpointArrival(const FVector& Location);
+    void ResetCheckpointArrival(const FVector& Location);
+    bool GetPendingCheckpointEntry(FGirlSaviorExpeditionCheckpointMarker& OutMarker) const;
+    void MarkRouteCheckpointCommitted(const FGirlSaviorExpeditionCheckpoint& Checkpoint);
+    bool WasCheckpointRoomVisited(FName RoomId) const;
+
+    FGirlSaviorExpeditionObjectiveSnapshot DescribeObjective() const;
+    bool CaptureRouteCheckpoint(EGirlSaviorExpeditionCheckpointTrigger Trigger,
+        const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FGirlSaviorExpeditionCheckpoint& OutCheckpoint,
+        FText& OutError) const;
+    bool RestoreRouteCheckpoint(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const FGirlSaviorRunLootInit& LootInit,
+        UGirlSaviorExpeditionLootComponent& InLoot, const FGirlSaviorRescueObjectiveReceipt* VerifiedRescue,
+        const AGirlSaviorCharacter& Pawn, FTransform& OutSpawn, FText& OutError);
     AGirlSaviorCombatRoom* GetEntryRoom() const { return EntryRoom.Get(); }
     bool IsRequiredEnemy(const AGirlSaviorEnemyCharacter& Enemy) const;
     void NotifyRequiredEnemyKilled(const AGirlSaviorEnemyCharacter& Enemy);
@@ -233,6 +258,8 @@ public:
     FGirlSaviorExpeditionInteractionView GetInteractionView(const AGirlSaviorCharacter& Hero) const;
     bool CanOpenLootBag(const AGirlSaviorCharacter& Hero) const;
     bool TryInteract(AGirlSaviorCharacter& Hero, FText& OutError);
+    bool CanStageCheckpointRescueActivation(const AGirlSaviorCharacter& Hero) const;
+    bool BeginVerifiedRescueActivation(const AGirlSaviorCharacter& Hero);
     void StopCampfire();
 
     bool TakeReadyExtractionRequest(const AGirlSaviorCharacter& Hero, EGirlSaviorExpeditionInteractionKind& OutKind);
@@ -266,6 +293,9 @@ protected:
     virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    TArray<TWeakObjectPtr<AGirlSaviorCombatRoom>> CheckpointRoomsInSpecOrder;
+    TSharedPtr<FGirlSaviorRouteCheckpointBindings> CheckpointBindings;
+    bool bApplyingRouteCheckpoint = false;
     TArray<AGirlSaviorExpeditionInteractionPoint*, TInlineAllocator<2>> GetFixedPuzzleActionPoints() const;
     const AGirlSaviorLootCache* GetFixedPuzzleRewardCache() const;
     void RefreshSidePuzzlePreview();

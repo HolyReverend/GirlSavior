@@ -5,6 +5,8 @@
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeEffects.h"
 #include "GirlSaviorExpeditionUpgradeRun.generated.h"
 
+struct FGirlSaviorExpeditionCheckpointUpgrades;
+
 enum class EGirlSaviorUpgradeSourceKind : uint8
 {
     Campfire = 0,
@@ -58,6 +60,9 @@ public:
     TConstArrayView<FName> GetAcquiredCardIds() const { return AcquiredCardIds; }
     const FGirlSaviorExpeditionUpgradeCardDefinition* FindCard(FName CardId) const;
     bool HasQueuedRewards() const { return !QueuedRewards.IsEmpty(); }
+    void CaptureCheckpoint(FGirlSaviorExpeditionCheckpointUpgrades& Out) const;
+    bool TryRestoreCheckpoint(const FGirlSaviorExpeditionCheckpointUpgrades& Saved,
+        TFunctionRef<bool(const FGirlSaviorUpgradeSourceKey&, FText&)> ResolveSource);
     bool CanOfferThreeCards(const FGirlSaviorUpgradeBuildSnapshot& Build,
         EGirlSaviorUpgradeSourceKind SourceKind = EGirlSaviorUpgradeSourceKind::Campfire) const;
 
@@ -78,6 +83,7 @@ private:
 
     FGuid RunId;
     int32 CatalogRevision = 0;
+    FSoftObjectPath CatalogPath;
 
     UPROPERTY(Transient)
     TArray<FGirlSaviorExpeditionUpgradeCardDefinition> OrderedCards;

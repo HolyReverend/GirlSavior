@@ -1,7 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorSafeArea.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
@@ -12,9 +14,12 @@
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Rooms/GirlSaviorFixedRescueRouteValidation.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Misc/AutomationTest.h"
+#include "Progression/GirlSaviorRescueObjectiveReceipt.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 namespace GirlSavior::FixedRescueRouteTests
 {
@@ -334,6 +339,272 @@ bool FGirlSaviorFixedRescueAdmitsDiamondTest::RunTest(const FString& Parameters)
     Fixture.FinalGate->SetOpen(true);
     TestTrue(TEXT("The final room becomes reachable through the shared gate"),
         CanReachThroughOpenLinks(*Resolved.RescueRoom, *Resolved.FinalRoom));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorFixedRescueDirectionalCheckpointTest,
+    "GirlSavior.ExpeditionCheckpoints.FixedRescue.DirectionalGateRestore",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorFixedRescueDirectionalCheckpointTest::RunTest(const FString& Parameters)
+{
+    using ETrigger = EGirlSaviorExpeditionCheckpointTrigger;
+    FFixedRescueFixture Fixture;
+    const auto* SavedRescue = LoadObject<UGirlSaviorExpeditionDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_Expedition_RescueLiora.DA_Expedition_RescueLiora"));
+    if (!TestNotNull(TEXT("Saved Liora loot settings"), SavedRescue)
+        || !ExpectValidBind(*this, TEXT("The directional checkpoint fixture"), Fixture))
+    {
+        return false;
+    }
+
+    auto* Floor = Fixture.World->SpawnActor<AActor>();
+    auto* FloorBounds = NewObject<UBoxComponent>(Floor);
+    Floor->SetRootComponent(FloorBounds);
+    FloorBounds->InitBoxExtent(FVector(3000, 2000, 20));
+    FloorBounds->SetCollisionObjectType(ECC_WorldStatic);
+    FloorBounds->SetCollisionResponseToAllChannels(ECR_Block);
+    FloorBounds->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+    FloorBounds->SetWorldLocation(FVector(0, 0, -20));
+    FloorBounds->RegisterComponent();
+
+    const FTransform Start(FRotator::ZeroRotator, Fixture.Entry->GetActorLocation() + FVector(0, 0, EntryHeightCm));
+    auto* Pawn = Fixture.World->SpawnActor<AGirlSaviorCharacter>(Start.GetLocation(), Start.Rotator());
+    if (!TestNotNull(TEXT("Checkpoint pawn with its authored capsule"), Pawn))
+    {
+        return false;
+    }
+
+    FGirlSaviorExpeditionLaunch Launch;
+    Launch.RunId = FGuid::NewGuid();
+    Launch.MissionId = Fixture.Spec.MissionId;
+    Launch.MissionSpec = Fixture.Spec;
+    Launch.ExpeditionMap = SavedRescue->DestinationMap;
+    FGirlSaviorRunLootInit LootInit;
+    LootInit.RunId = Launch.RunId;
+    LootInit.MissionId = Launch.MissionId;
+    LootInit.CombatLootProfile = SavedRescue->CombatLootProfile;
+    LootInit.RescueObjectiveId = Fixture.Spec.RescuedHeroineId;
+    LootInit.RescueObjectiveAwards = SavedRescue->RescueObjectiveAwards;
+    for (const auto& Room : Fixture.Spec.Rooms)
+    {
+        LootInit.RoomIds.Add(Room.RoomId);
+    }
+    Fixture.Route->PopulateLootSources(LootInit);
+    auto* Loot = NewObject<UGirlSaviorExpeditionLootComponent>(Fixture.Encounter);
+    FText Error;
+    if (!TestTrue(TEXT("Initialize the run's loot"), Loot->TryInitializeRun(LootInit, Error))
+        || !TestTrue(TEXT("Bind the directional checkpoint markers"), Fixture.Route->InitializeCheckpointBindings(Launch, Start, Error)))
+    {
+        AddInfo(Error.ToString());
+        return false;
+    }
+    Fixture.Route->BindLoot(*Loot);
+
+    const auto NewCheckpoint = [&Launch]()
+    {
+        FGirlSaviorExpeditionCheckpoint Checkpoint;
+        Checkpoint.RunId = Launch.RunId;
+        Checkpoint.OperationId = FGuid::NewGuid();
+        Checkpoint.MissionId = Launch.MissionId;
+        Checkpoint.DestinationMap = Launch.ExpeditionMap.ToSoftObjectPath();
+        Checkpoint.RunType = EGirlSaviorExpeditionResultRunType::HeroineRescue;
+        Checkpoint.Experience.bHasExperience = true;
+        return Checkpoint;
+    };
+    const auto Restore = [&](const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+        const FGirlSaviorRescueObjectiveReceipt* Receipt, FTransform& OutSpawn)
+    {
+        auto* RestoredLoot = NewObject<UGirlSaviorExpeditionLootComponent>(Fixture.Encounter);
+        if (!Fixture.Route->RestoreRouteCheckpoint(Checkpoint, LootInit, *RestoredLoot, Receipt, *Pawn, OutSpawn, Error))
+        {
+            return false;
+        }
+        Loot = RestoredLoot;
+        return true;
+    };
+    auto BeforePortal = NewCheckpoint();
+    if (!TestTrue(TEXT("Capture before portal activation"),
+        Fixture.Route->CaptureRouteCheckpoint(ETrigger::BeforeRescueActivation, nullptr, BeforePortal, Error)))
+    {
+        AddInfo(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("Before-portal capture is valid and keeps the rescue and its rewards pending"),
+        BeforePortal.IsStructurallyValid() && !BeforePortal.Objective.bCompleted
+        && BeforePortal.RescueObjectiveAwards.IsEmpty() && BeforePortal.Loot.AppliedRescueObjectiveId.IsNone()
+        && BeforePortal.Experience.EarnedExperience.ObjectiveExperience == 0);
+    auto Initial = NewCheckpoint();
+    if (!TestTrue(TEXT("Capture the separate start landmark"),
+        Fixture.Route->CaptureRouteCheckpoint(ETrigger::InitialLaunch, nullptr, Initial, Error)))
+    {
+        return false;
+    }
+    FTransform RejectedSpawn;
+    auto WrongLandmark = BeforePortal;
+    WrongLandmark.Marker = Initial.Marker;
+    TestFalse(TEXT("The valid start landmark cannot replace the portal marker"),
+        Restore(WrongLandmark, nullptr, RejectedSpawn));
+    auto WrongDestination = BeforePortal;
+    WrongDestination.DestinationMap = FSoftObjectPath(TEXT("/Game/Maps/TestMaps/SupplyVault.SupplyVault"));
+    TestFalse(TEXT("Another saved map cannot be restored into the admitted run"),
+        Restore(WrongDestination, nullptr, RejectedSpawn));
+    auto WrongRun = BeforePortal;
+    WrongRun.RunId = WrongRun.Loot.RunId = FGuid::NewGuid();
+    auto WrongRunInit = LootInit;
+    WrongRunInit.RunId = WrongRun.RunId;
+    auto* ForeignLoot = NewObject<UGirlSaviorExpeditionLootComponent>(Fixture.Encounter);
+    TestFalse(TEXT("Another run is rejected even when its loot initialization matches"),
+        Fixture.Route->RestoreRouteCheckpoint(WrongRun, WrongRunInit, *ForeignLoot, nullptr, *Pawn, RejectedSpawn, Error));
+
+    const auto EntryOn = [](const AGirlSaviorExpeditionRoomModule& Room, ESide Side)
+    {
+        return MakeEntryTransform(Side) * Room.GetActorTransform();
+    };
+    const FTransform ArenaEntry = EntryOn(*Fixture.Arena, ESide::South);
+    const FTransform FinalEntry = EntryOn(*Fixture.FinalRoom, ESide::North);
+    const FCollisionQueryParams CapsuleQuery(SCENE_QUERY_STAT(CheckpointGateFixture), false, Pawn);
+    // Match the production marker's floor clearance while using the hero's actual capsule dimensions.
+    const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Pawn->GetCapsuleComponent()->GetScaledCapsuleRadius() - 1.0,
+        Pawn->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 1.0);
+    const auto Sweep = [&](const FVector& From, const FVector& To, FHitResult& Hit)
+    {
+        return Fixture.World->SweepSingleByChannel(Hit, From, To, FQuat::Identity, ECC_Pawn, Capsule, CapsuleQuery);
+    };
+    const auto CheckCrossing = [&](const FTransform& From, const FTransform& To, const AGirlSaviorExpeditionRoomModule& Destination,
+        ESide OpeningSide, FGirlSaviorExpeditionCheckpointMarker& OutMarker)
+    {
+        FHitResult Hit;
+        TestTrue(TEXT("The closed gate physically blocks the pawn capsule"),
+            Sweep(From.GetLocation(), To.GetLocation(), Hit) && Hit.GetActor() == Fixture.FinalGate);
+        Fixture.Route->ResetCheckpointArrival(From.GetLocation());
+        Fixture.Route->TrackCheckpointArrival(To.GetLocation());
+        TestFalse(TEXT("Tracking across a closed connection cannot produce a room entry"),
+            Fixture.Route->GetPendingCheckpointEntry(OutMarker));
+
+        // This Development witness lets each side be reached while keeping the rescue objective pending.
+        Fixture.FinalGate->SetOpen(true);
+        if (!TestFalse(TEXT("Opening that same gate clears the capsule path"), Sweep(From.GetLocation(), To.GetLocation(), Hit)))
+        {
+            return false;
+        }
+        Fixture.Route->ResetCheckpointArrival(From.GetLocation());
+        Fixture.Route->TrackCheckpointArrival(To.GetLocation());
+        if (!TestTrue(TEXT("Crossing the open seam records an arrival"), Fixture.Route->GetPendingCheckpointEntry(OutMarker)))
+        {
+            return false;
+        }
+        TestEqual(TEXT("The arrival belongs to the receiving room"), OutMarker.RoomId, Destination.RoomInstanceId);
+        TestEqual(TEXT("The arrival uses the receiving room's opening"), OutMarker.OpeningId, GetOpeningId(OpeningSide));
+        TestEqual(TEXT("Both directions name the one shared gate connection"), OutMarker.ConnectionId, FinalGateId);
+
+        Fixture.FinalGate->SetOpen(false);
+        auto Coalesced = NewCheckpoint();
+        if (!TestTrue(TEXT("A portal checkpoint can coalesce a pending room entry"),
+            Fixture.Route->CaptureRouteCheckpoint(ETrigger::BeforeRescueActivation, nullptr, Coalesced, Error)))
+        {
+            return false;
+        }
+        TestTrue(TEXT("The coalesced generation records the first entry as handled"),
+            Coalesced.Route.Rooms.ContainsByPredicate([&Destination](const auto& Room)
+                { return Room.RoomId == Destination.RoomInstanceId && Room.bVisited && Room.bEntryCheckpointHandled; }));
+        auto Checkpoint = NewCheckpoint();
+        if (!TestTrue(TEXT("Capture the arrival while the shared gate is closed"),
+            Fixture.Route->CaptureRouteCheckpoint(ETrigger::FirstRoomEntry, nullptr, Checkpoint, Error)))
+        {
+            AddInfo(Error.ToString());
+            return false;
+        }
+        TestEqual(TEXT("Capture retains the incoming marker"), Checkpoint.Marker.MarkerId, OutMarker.MarkerId);
+        const auto* SavedGate = Checkpoint.Route.Connections.FindByPredicate([](const auto& Link)
+            { return Link.ConnectionId == FinalGateId; });
+        if (!TestTrue(TEXT("The checkpoint is valid and stores one closed gate"), Checkpoint.IsStructurallyValid() && SavedGate && !SavedGate->bGateOpen))
+        {
+            return false;
+        }
+        Fixture.FinalGate->SetOpen(true);
+        FTransform Restored;
+        if (!TestTrue(TEXT("Restore the closed gate onto the recorded side"), Restore(Checkpoint, nullptr, Restored)))
+        {
+            AddInfo(Error.ToString());
+            return false;
+        }
+        TestTrue(TEXT("The restored capsule faces into the receiving room"), Restored.Equals(To));
+        TestTrue(TEXT("Restoring really closes gate collision before play resumes"),
+            !Fixture.FinalGate->IsOpen() && Sweep(Restored.GetLocation(), From.GetLocation(), Hit) && Hit.GetActor() == Fixture.FinalGate);
+        FGirlSaviorExpeditionCheckpointMarker QuietArrival;
+        Fixture.Route->TrackCheckpointArrival(Restored.GetLocation());
+        TestFalse(TEXT("Restoring onto a marker does not produce another entry"), Fixture.Route->GetPendingCheckpointEntry(QuietArrival));
+        return true;
+    };
+
+    FGirlSaviorExpeditionCheckpointMarker Forward;
+    FGirlSaviorExpeditionCheckpointMarker Reverse;
+    if (!CheckCrossing(ArenaEntry, FinalEntry, *Fixture.FinalRoom, ESide::North, Forward)
+        || !CheckCrossing(FinalEntry, ArenaEntry, *Fixture.Arena, ESide::South, Reverse))
+    {
+        return false;
+    }
+    TestNotEqual(TEXT("Opposite gate directions have distinct marker IDs"), Forward.MarkerId, Reverse.MarkerId);
+
+    FTransform RestoredPortal;
+    if (!TestTrue(TEXT("Restore the pre-activation checkpoint"), Restore(BeforePortal, nullptr, RestoredPortal)))
+    {
+        AddInfo(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("Pre-activation restore places the hero at the portal with zero charge and no loot credit"),
+        RestoredPortal.Equals(Fixture.Route->RescuePortal->GetActorTransform())
+        && Fixture.Route->GetRescuePhase() == EGirlSaviorRescuePhase::AwaitingActivation
+        && Fixture.Route->GetRescueChargeFraction() == 0.f && !Fixture.FinalGate->IsOpen()
+        && Loot->GetBagState().MaterialCounts.IsEmpty());
+
+    // Readmit a completed snapshot using the real reward projection. The synthetic encounter
+    // has no active Camp session to drive the charging and campaign commit lifecycle.
+    FGirlSaviorRescueObjectiveReceipt Receipt;
+    Receipt.RunId = Launch.RunId;
+    Receipt.MissionId = Launch.MissionId;
+    Receipt.HeroineId = Fixture.Spec.RescuedHeroineId;
+    Receipt.Awards = LootInit.RescueObjectiveAwards;
+    auto AfterPortal = BeforePortal;
+    AfterPortal.OperationId = FGuid::NewGuid();
+    AfterPortal.Trigger = ETrigger::ObjectiveCompleted;
+    AfterPortal.Marker.MarkerId = AfterPortal.Marker.DisplayLabelKey = TEXT("ObjectiveComplete");
+    AfterPortal.Objective.bCompleted = true;
+    AfterPortal.Route.RescuePhase = EGirlSaviorExpeditionCheckpointRescuePhase::Evacuated;
+    AfterPortal.RescueObjectiveAwards = Receipt.Awards;
+    AfterPortal.Experience.EarnedExperience.ObjectiveExperience = AfterPortal.Experience.Rules.ExperiencePerObjective;
+    auto* OpenGate = AfterPortal.Route.Connections.FindByPredicate([](const auto& Link) { return Link.ConnectionId == FinalGateId; });
+    if (!TestNotNull(TEXT("Objective gate is present in the completed snapshot"), OpenGate))
+    {
+        return false;
+    }
+    OpenGate->bGateOpen = true;
+    if (!TestTrue(TEXT("Project the exact receipt awards into the completed snapshot"),
+        Loot->TryProjectRescueAwards(Receipt, AfterPortal.Loot) == EGirlSaviorRescueAwardResult::Applied)
+        || !TestTrue(TEXT("The completed checkpoint is structurally valid"), AfterPortal.IsStructurallyValid()))
+    {
+        return false;
+    }
+    auto ChangedReceipt = Receipt;
+    ChangedReceipt.Awards[0].Count = ChangedReceipt.Awards[0].Count == 1 ? 2 : 1;
+    FTransform RestoredGoal;
+    TestFalse(TEXT("Completed rescue rejects an absent receipt"), Restore(AfterPortal, nullptr, RestoredGoal));
+    TestFalse(TEXT("Completed rescue rejects a different award on the same receipt"), Restore(AfterPortal, &ChangedReceipt, RestoredGoal));
+    TestFalse(TEXT("Rejected receipts leave the objective gate closed"), Fixture.FinalGate->IsOpen());
+    if (!TestTrue(TEXT("Completed rescue accepts the original receipt"), Restore(AfterPortal, &Receipt, RestoredGoal)))
+    {
+        AddInfo(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("Verified completion restores the objective gate, goal and rescue phase"),
+        RestoredGoal.Equals(Fixture.Route->RescuePortal->GetActorTransform())
+        && Fixture.Route->GetRescuePhase() == EGirlSaviorRescuePhase::Evacuated
+        && Fixture.Route->IsObjectiveComplete() && Fixture.FinalGate->IsOpen());
+    for (const auto& Award : Receipt.Awards)
+    {
+        TestEqual(TEXT("Restored bag contains the exact verified award"), Loot->GetBagState().MaterialCounts.FindRef(Award.MaterialId), Award.Count);
+    }
     return true;
 }
 

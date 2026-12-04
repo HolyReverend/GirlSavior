@@ -1,0 +1,1527 @@
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
+
+#include "Containers/StringConv.h"
+#include "Misc/PackageName.h"
+#include "Progression/GirlSaviorRescueObjectiveReceipt.h"
+#include "Serialization/Archive.h"
+#include "Support/GirlSaviorSupportTypes.h"
+#include "UObject/Class.h"
+#include "Weapons/GirlSaviorWeaponLoadout.h"
+
+namespace GirlSavior::ExpeditionCheckpoint
+{
+namespace
+{
+// Current routes top out at 12 main-path rooms. Leave room for branches and authored variants.
+constexpr int32 MaxRooms = 32;
+constexpr int32 MaxConnections = 256;
+constexpr int32 MaxOpenings = 16;
+constexpr int32 MaxSources = 512;
+constexpr int32 MaxMaterials = 128;
+constexpr int32 MaxAwards = 64;
+constexpr int32 MaxFinds = 1;
+constexpr int32 MaxOrdinaryRoles = 3;
+constexpr int32 MaxExperienceRanks = 3;
+constexpr int32 MaxPuzzleInputs = 32;
+constexpr int32 MaxEnemies = 512;
+constexpr int32 MaxProjectiles = 512;
+constexpr int32 MaxWaveMembers = 8;
+constexpr int32 MaxAttackVertices = 256;
+constexpr int32 MaxOfferCards = 8;
+constexpr int32 MaxNameBytes = NAME_SIZE * 4;
+
+bool TransferCount(FArchive& Ar, int32& Count, int32 Maximum)
+{
+    if (Ar.IsError())
+    {
+        return false;
+    }
+    Ar << Count;
+    if (Ar.IsError() || Count < 0 || Count > Maximum)
+    {
+        Ar.SetError();
+        return false;
+    }
+    return true;
+}
+
+template <typename ValueType>
+void Transfer(FArchive& Ar, ValueType& Value)
+{
+    Ar << Value;
+}
+
+void TransferBoundedText(FArchive& Ar, FString& Value, int32 MaxBytes)
+{
+    if (Ar.IsLoading())
+    {
+        int32 ByteCount = 0;
+        if (!TransferCount(Ar, ByteCount, MaxBytes))
+        {
+            return;
+        }
+        if (ByteCount == 0)
+        {
+            Value.Reset();
+            return;
+        }
+
+        TArray<UTF8CHAR, TInlineAllocator<256>> Bytes;
+        Bytes.SetNumUninitialized(ByteCount);
+        Ar.Serialize(Bytes.GetData(), ByteCount);
+        if (Ar.IsError() || Bytes.Contains(UTF8CHAR(0)))
+        {
+            Ar.SetError();
+            return;
+        }
+        const auto Decoded = StringCast<TCHAR>(Bytes.GetData(), ByteCount);
+        Value = FString(Decoded.Length(), Decoded.Get());
+        return;
+    }
+
+    const auto Encoded = StringCast<UTF8CHAR>(*Value, Value.Len());
+    int32 ByteCount = Encoded.Length();
+    if (TransferCount(Ar, ByteCount, MaxBytes) && ByteCount > 0)
+    {
+        Ar.Serialize(const_cast<UTF8CHAR*>(Encoded.Get()), ByteCount);
+    }
+}
+
+void Transfer(FArchive& Ar, FName& Name)
+{
+    FString Spelling = Ar.IsSaving() && !Name.IsNone() ? Name.ToString() : FString();
+    TransferBoundedText(Ar, Spelling, MaxNameBytes);
+    if (Ar.IsLoading() && !Ar.IsError())
+    {
+        if (Spelling.Len() >= NAME_SIZE)
+        {
+            Ar.SetError();
+            return;
+        }
+        Name = Spelling.IsEmpty() ? NAME_None : FName(*Spelling);
+    }
+}
+
+void Transfer(FArchive& Ar, FSoftObjectPath& Path)
+{
+    if (!Path.GetSubPathString().IsEmpty())
+    {
+        Ar.SetError();
+        return;
+    }
+    FName Package = Path.GetLongPackageFName();
+    FName Asset = Path.GetAssetFName();
+    Transfer(Ar, Package);
+    Transfer(Ar, Asset);
+    if (Ar.IsLoading() && !Ar.IsError())
+    {
+        if (Package.IsNone() != Asset.IsNone())
+        {
+            Ar.SetError();
+            return;
+        }
+        Path = FSoftObjectPath(FTopLevelAssetPath(Package, Asset));
+    }
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorRoomOpeningRef& Value);
+void Transfer(FArchive& Ar, FGirlSaviorMaterialAward& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionObjectiveSnapshot& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExperienceTotals& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExperienceRules& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionExperienceReceipt& Value);
+void Transfer(FArchive& Ar, FGirlSaviorRunFind& Value);
+void Transfer(FArchive& Ar, FGirlSaviorRunBagState& Value);
+void Transfer(FArchive& Ar, FGirlSaviorRoomLootState& Value);
+void Transfer(FArchive& Ar, FGirlSaviorRunCacheState& Value);
+void Transfer(FArchive& Ar, FGirlSaviorRunLootSnapshot& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointMarker& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWaveSettings& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoom& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointConnection& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoomSource& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointPuzzle& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointAssembly& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoute& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWeapon& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointLaunch& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointHero& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointAttack& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointEnemy& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWaveMember& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWave& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointProjectile& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointCombat& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointSupportSlow& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointSupportTurret& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointSupportSlot& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointCampfire& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointUpgrades& Value);
+
+template <typename ValueType>
+void Transfer(FArchive& Ar, TArray<ValueType>& Values, int32 Maximum)
+{
+    int32 Count = Values.Num();
+    if (!TransferCount(Ar, Count, Maximum))
+    {
+        return;
+    }
+    if (Ar.IsLoading())
+    {
+        Values.Reset();
+        for (int32 Index = 0; Index < Count && !Ar.IsError(); ++Index)
+        {
+            Transfer(Ar, Values.AddDefaulted_GetRef());
+        }
+        return;
+    }
+    for (ValueType& Value : Values)
+    {
+        Transfer(Ar, Value);
+    }
+}
+
+void Transfer(FArchive& Ar, TSet<FName>& Values, int32 Maximum)
+{
+    if (Ar.IsLoading())
+    {
+        TArray<FName> SortedIds;
+        Transfer(Ar, SortedIds, Maximum);
+        Values.Reset();
+        for (FName Id : SortedIds)
+        {
+            Values.Add(Id);
+        }
+        if (Values.Num() != SortedIds.Num())
+        {
+            Ar.SetError();
+        }
+        return;
+    }
+
+    TArray<FName> SortedIds = Values.Array();
+    SortedIds.Sort(FNameLexicalLess());
+    Transfer(Ar, SortedIds, Maximum);
+}
+
+template <typename KeyType, typename ValueType>
+void Transfer(FArchive& Ar, TMap<KeyType, ValueType>& Values, int32 Maximum)
+{
+    int32 Count = Values.Num();
+    if (!TransferCount(Ar, Count, Maximum))
+    {
+        return;
+    }
+    if (Ar.IsLoading())
+    {
+        Values.Reset();
+        for (int32 Index = 0; Index < Count && !Ar.IsError(); ++Index)
+        {
+            KeyType Key{};
+            ValueType Value{};
+            Transfer(Ar, Key);
+            Transfer(Ar, Value);
+            if (Values.Contains(Key))
+            {
+                Ar.SetError();
+                return;
+            }
+            Values.Add(MoveTemp(Key), MoveTemp(Value));
+        }
+        return;
+    }
+    TArray<KeyType> SortedKeys;
+    Values.GetKeys(SortedKeys);
+    if constexpr (std::is_same_v<KeyType, FName>)
+    {
+        SortedKeys.Sort(FNameLexicalLess());
+    }
+    else
+    {
+        SortedKeys.Sort();
+    }
+    for (KeyType Key : SortedKeys)
+    {
+        Transfer(Ar, Key);
+        Transfer(Ar, Values.FindChecked(Key));
+    }
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorRoomOpeningRef& Value)
+{
+    Transfer(Ar, Value.RoomInstanceId);
+    Transfer(Ar, Value.OpeningId);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorMaterialAward& Value)
+{
+    Transfer(Ar, Value.MaterialId);
+    Transfer(Ar, Value.Count);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionObjectiveSnapshot& Value)
+{
+    Transfer(Ar, Value.ObjectiveId);
+    Transfer(Ar, Value.Kind);
+    Transfer(Ar, Value.bCompleted);
+    Transfer(Ar, Value.CurrentCount);
+    Transfer(Ar, Value.TargetCount);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExperienceTotals& Value)
+{
+    Transfer(Ar, Value.EnemyExperience);
+    Transfer(Ar, Value.ObjectiveExperience);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExperienceRules& Value)
+{
+    Transfer(Ar, Value.ExperiencePerLevel);
+    Transfer(Ar, Value.MaximumLevel);
+    Transfer(Ar, Value.ExperiencePerEnemy);
+    Transfer(Ar, Value.ExperiencePerObjective);
+    Transfer(Ar, Value.RankUnlockLevels, MaxExperienceRanks);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionExperienceReceipt& Value)
+{
+    Transfer(Ar, Value.bHasExperience);
+    Transfer(Ar, Value.StartingExperience);
+    Transfer(Ar, Value.EarnedExperience);
+    Transfer(Ar, Value.Rules);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorRunFind& Value)
+{
+    Transfer(Ar, Value.FindInstanceId);
+    Transfer(Ar, Value.FindKind);
+    Transfer(Ar, Value.DefinitionId);
+    Transfer(Ar, Value.SourceId);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorRunBagState& Value)
+{
+    Transfer(Ar, Value.MaterialCounts, MaxMaterials);
+    Transfer(Ar, Value.IndividualFinds, MaxFinds);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorRoomLootState& Value)
+{
+    Transfer(Ar, Value.CreditedOrdinaryKills);
+    Transfer(Ar, Value.KillsByRole, MaxOrdinaryRoles);
+    Transfer(Ar, Value.OrdinaryUnitsAwarded);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorRunCacheState& Value)
+{
+    Transfer(Ar, Value.ResolvedAwards, MaxAwards);
+    Transfer(Ar, Value.bOpened);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorRunLootSnapshot& Value)
+{
+    Transfer(Ar, Value.RunId);
+    Transfer(Ar, Value.MissionId);
+    Transfer(Ar, Value.Bag);
+    Transfer(Ar, Value.CombatByRoom, MaxRooms);
+    Transfer(Ar, Value.Caches, MaxSources);
+    Transfer(Ar, Value.AppliedRescueObjectiveId);
+    Transfer(Ar, Value.AppliedHuntEliteId);
+    Transfer(Ar, Value.AppliedHuntObjectiveId);
+    Transfer(Ar, Value.UnlockedPuzzleCacheId);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointMarker& Value)
+{
+    Transfer(Ar, Value.RoomId);
+    Transfer(Ar, Value.MarkerId);
+    Transfer(Ar, Value.DisplayLabelKey);
+    Transfer(Ar, Value.ConnectionId);
+    Transfer(Ar, Value.OpeningId);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWaveSettings& Value)
+{
+    Transfer(Ar, Value.TargetCount);
+    Transfer(Ar, Value.RefillThreshold);
+    Transfer(Ar, Value.IntervalSeconds);
+    Transfer(Ar, Value.MaximumGroupSize);
+    Transfer(Ar, Value.ContentTier);
+    Transfer(Ar, Value.EnemyHealthScale);
+    Transfer(Ar, Value.EnemyDamageScale);
+    Transfer(Ar, Value.ClosedGateApproaches);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoom& Value)
+{
+    Transfer(Ar, Value.RoomId);
+    Transfer(Ar, Value.bVisited);
+    Transfer(Ar, Value.bEntryCheckpointHandled);
+    Transfer(Ar, Value.bEntryCheckpointSuppressed);
+    Transfer(Ar, Value.TemplateId);
+    Transfer(Ar, Value.VariantId);
+    Transfer(Ar, Value.RoleId);
+    Transfer(Ar, Value.ObjectiveId);
+    Transfer(Ar, Value.GridCenter);
+    Transfer(Ar, Value.YawQuarterTurns);
+    Transfer(Ar, Value.bRiskBranch);
+    Transfer(Ar, Value.WaveProfile);
+    Transfer(Ar, Value.ActiveRescueWaveProfile);
+    Transfer(Ar, Value.ActiveOpeningIds, MaxOpenings);
+    Transfer(Ar, Value.WaveSettings);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointConnection& Value)
+{
+    Transfer(Ar, Value.ConnectionId);
+    Transfer(Ar, Value.First);
+    Transfer(Ar, Value.Second);
+    Transfer(Ar, Value.InsertKind);
+    Transfer(Ar, Value.GatePurpose);
+    Transfer(Ar, Value.bGateOpen);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoomSource& Value)
+{
+    Transfer(Ar, Value.RoomId);
+    Transfer(Ar, Value.Kind);
+    Transfer(Ar, Value.SourceId);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointPuzzle& Value)
+{
+    Transfer(Ar, Value.RoomId);
+    Transfer(Ar, Value.PuzzleId);
+    Transfer(Ar, Value.FamilyId);
+    Transfer(Ar, Value.VariantId);
+    Transfer(Ar, Value.GateConnectionId);
+    Transfer(Ar, Value.CacheId);
+    Transfer(Ar, Value.Role);
+    Transfer(Ar, Value.Tier);
+    Transfer(Ar, Value.Definition);
+    Transfer(Ar, Value.InputOrder, MaxPuzzleInputs);
+    Transfer(Ar, Value.Awards, MaxAwards);
+    Transfer(Ar, Value.ErrorCount);
+    Transfer(Ar, Value.bHintUnlocked);
+    Transfer(Ar, Value.bRequestRead);
+    Transfer(Ar, Value.bSolved);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointAssembly& Value)
+{
+    Transfer(Ar, Value.Catalog);
+    Transfer(Ar, Value.CatalogRevision);
+    Transfer(Ar, Value.AlgorithmRevision);
+    Transfer(Ar, Value.bAuthoredFallback);
+    Transfer(Ar, Value.Seed);
+    Transfer(Ar, Value.ShapeId);
+    Transfer(Ar, Value.GridStepCm);
+    Transfer(Ar, Value.RequestedPathLength);
+    Transfer(Ar, Value.PathLength);
+    Transfer(Ar, Value.SecondBranchRoomCount);
+    Transfer(Ar, Value.bPocketRequested);
+    Transfer(Ar, Value.bHasPocket);
+    Transfer(Ar, Value.EntryMarkerId);
+    Transfer(Ar, Value.EntryConnectionId);
+    Transfer(Ar, Value.EntryOpening);
+    Transfer(Ar, Value.WallCaps, MaxConnections);
+    Transfer(Ar, Value.Profile);
+    Transfer(Ar, Value.HeroLevel);
+    Transfer(Ar, Value.UnlockedWeaponCount);
+    Transfer(Ar, Value.RescuedHeroineCount);
+    Transfer(Ar, Value.WeaponRankSum);
+    Transfer(Ar, Value.SupportRankSum);
+    Transfer(Ar, Value.PassiveRankSum);
+    Transfer(Ar, Value.MissionMultiplier);
+    Transfer(Ar, Value.ProgressFraction);
+    Transfer(Ar, Value.DifficultyBudget);
+    Transfer(Ar, Value.NormalizedDifficulty);
+    Transfer(Ar, Value.BasePathLength);
+    Transfer(Ar, Value.UnlockIds, MaxSources);
+    Transfer(Ar, Value.KnownThreatIds, MaxSources);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoute& Value)
+{
+    Transfer(Ar, Value.Revision);
+    Transfer(Ar, Value.BindingSignature);
+    Transfer(Ar, Value.Rooms, MaxRooms);
+    Transfer(Ar, Value.Connections, MaxConnections);
+    Transfer(Ar, Value.Sources, MaxSources);
+    Transfer(Ar, Value.ConsumedSources, MaxSources);
+    Transfer(Ar, Value.RescuePhase);
+    Transfer(Ar, Value.Assembly);
+    Transfer(Ar, Value.Puzzle);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWeapon& Value)
+{
+    Transfer(Ar, Value.WeaponId);
+    Transfer(Ar, Value.DamagePerProjectile);
+    Transfer(Ar, Value.ShotsPerSecond);
+    Transfer(Ar, Value.ProjectileRadiusCm);
+    Transfer(Ar, Value.ProjectileSpeedCmPerSecond);
+    Transfer(Ar, Value.FullDamageDistanceCm);
+    Transfer(Ar, Value.MaxDistanceCm);
+    Transfer(Ar, Value.ProjectileCount);
+    Transfer(Ar, Value.PelletStepDegrees);
+    Transfer(Ar, Value.TightShotCount);
+    Transfer(Ar, Value.TightSpreadDegrees);
+    Transfer(Ar, Value.SustainedSpreadDegrees);
+    Transfer(Ar, Value.SpreadResetSeconds);
+    Transfer(Ar, Value.FireCooldownSeconds);
+    Transfer(Ar, Value.ShotsInBurst);
+    Transfer(Ar, Value.SpreadResetRemainingSeconds);
+    Transfer(Ar, Value.RandomSeed);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointLaunch& Value)
+{
+    Transfer(Ar, Value.MissionDefinition);
+    Transfer(Ar, Value.WeaponTable);
+    Transfer(Ar, Value.MaximumHealthMultiplier);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointHero& Value)
+{
+    Transfer(Ar, Value.Health);
+    Transfer(Ar, Value.MaximumHealth);
+    Transfer(Ar, Value.BaseBarrier);
+    Transfer(Ar, Value.MaximumBaseBarrier);
+    Transfer(Ar, Value.DashCooldownSeconds);
+    Transfer(Ar, Value.DashProtectionSeconds);
+    Transfer(Ar, Value.DashRemainingSeconds);
+    Transfer(Ar, Value.DashDirection);
+    Transfer(Ar, Value.ActiveWeaponSlot);
+    Transfer(Ar, Value.WeaponSlots, FGirlSaviorWeaponLoadout::SlotCount);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointAttack& Value)
+{
+    Transfer(Ar, Value.AttackId);
+    Transfer(Ar, Value.Phase);
+    Transfer(Ar, Value.EliteAttack);
+    Transfer(Ar, Value.PhaseRemainingSeconds);
+    Transfer(Ar, Value.Origin);
+    Transfer(Ar, Value.Direction);
+    Transfer(Ar, Value.FloorStart);
+    Transfer(Ar, Value.FloorEnd);
+    Transfer(Ar, Value.ChargeDistanceCm);
+    Transfer(Ar, Value.CrestDistanceCm);
+    Transfer(Ar, Value.FloorPolygon, MaxAttackVertices);
+    Transfer(Ar, Value.EliteWarningLines, MaxAttackVertices);
+    Transfer(Ar, Value.bLocked);
+    Transfer(Ar, Value.bContactApplied);
+    Transfer(Ar, Value.bHoldsDangerousAttackSlot);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointEnemy& Value)
+{
+    Transfer(Ar, Value.EnemyId);
+    Transfer(Ar, Value.RoomId);
+    Transfer(Ar, Value.AuthoredSourceId);
+    Transfer(Ar, Value.WaveGroupId);
+    Transfer(Ar, Value.WaveMemberIndex);
+    Transfer(Ar, Value.RegistrationOrder);
+    Transfer(Ar, Value.Role);
+    Transfer(Ar, Value.Definition);
+    Transfer(Ar, Value.Location);
+    Transfer(Ar, Value.Rotation);
+    Transfer(Ar, Value.Health);
+    Transfer(Ar, Value.MaximumHealth);
+    Transfer(Ar, Value.Attack);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWaveMember& Value)
+{
+    Transfer(Ar, Value.Role);
+    Transfer(Ar, Value.PlacementId);
+    Transfer(Ar, Value.Location);
+    Transfer(Ar, Value.Rotation);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWave& Value)
+{
+    Transfer(Ar, Value.PressureRoomId);
+    Transfer(Ar, Value.LastApproachId);
+    Transfer(Ar, Value.NextGroupId);
+    Transfer(Ar, Value.RandomSeed);
+    Transfer(Ar, Value.GroupsCommitted);
+    Transfer(Ar, Value.GroupsRetired);
+    Transfer(Ar, Value.LastCommitAgeSeconds);
+    Transfer(Ar, Value.NextQueryDelaySeconds);
+    Transfer(Ar, Value.ServedIntroductionRoomIds, MaxRooms);
+    Transfer(Ar, Value.PendingGroupId);
+    Transfer(Ar, Value.PendingRoomId);
+    Transfer(Ar, Value.PendingEntranceId);
+    Transfer(Ar, Value.PendingProfile);
+    Transfer(Ar, Value.PendingDelaySeconds);
+    Transfer(Ar, Value.PendingMembers, MaxWaveMembers);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointProjectile& Value)
+{
+    Transfer(Ar, Value.ProjectileId);
+    Transfer(Ar, Value.AttackId);
+    Transfer(Ar, Value.ShotGroupId);
+    Transfer(Ar, Value.SourceId);
+    Transfer(Ar, Value.WeaponId);
+    Transfer(Ar, Value.OwnerEnemyId);
+    Transfer(Ar, Value.ProjectileClass);
+    Transfer(Ar, Value.Faction);
+    Transfer(Ar, Value.Delivery);
+    Transfer(Ar, Value.Location);
+    Transfer(Ar, Value.Direction);
+    Transfer(Ar, Value.PhysicalDamage);
+    Transfer(Ar, Value.MagicalDamage);
+    Transfer(Ar, Value.RadiusCm);
+    Transfer(Ar, Value.SpeedCmPerSecond);
+    Transfer(Ar, Value.DistanceTraveledCm);
+    Transfer(Ar, Value.FullDamageDistanceCm);
+    Transfer(Ar, Value.MaxDistanceCm);
+    Transfer(Ar, Value.RemainingLifetimeSeconds);
+    Transfer(Ar, Value.bApplyDamageFalloff);
+    Transfer(Ar, Value.bResolveClippedEndContact);
+    Transfer(Ar, Value.bHoldsDangerousAttackSlot);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointCombat& Value)
+{
+    Transfer(Ar, Value.Enemies, MaxEnemies);
+    Transfer(Ar, Value.DefeatedAuthoredSources, MaxSources);
+    Transfer(Ar, Value.Projectiles, MaxProjectiles);
+    Transfer(Ar, Value.Wave);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointSupportSlow& Value)
+{
+    Transfer(Ar, Value.EnemyId);
+    Transfer(Ar, Value.RemainingSeconds);
+    Transfer(Ar, Value.SpeedMultiplier);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointSupportTurret& Value)
+{
+    Transfer(Ar, Value.RoomId);
+    Transfer(Ar, Value.FloorLocation);
+    Transfer(Ar, Value.NextShotIndex);
+    Transfer(Ar, Value.NextShotDelaySeconds);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointSupportSlot& Value)
+{
+    Transfer(Ar, Value.HeroineId);
+    Transfer(Ar, Value.ActiveAbilityId);
+    Transfer(Ar, Value.PassiveAbilityId);
+    Transfer(Ar, Value.ActiveRank);
+    Transfer(Ar, Value.PassiveRank);
+    Transfer(Ar, Value.Charges);
+    Transfer(Ar, Value.Stacks);
+    Transfer(Ar, Value.CooldownSeconds);
+    Transfer(Ar, Value.SealReduction);
+    Transfer(Ar, Value.SealRemainingSeconds);
+    Transfer(Ar, Value.BarrierCapacity);
+    Transfer(Ar, Value.BarrierAmount);
+    Transfer(Ar, Value.BarrierRechargeRemainingSeconds);
+    Transfer(Ar, Value.Slows, MaxEnemies);
+    Transfer(Ar, Value.Turret);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointCampfire& Value)
+{
+    Transfer(Ar, Value.SourceId);
+    Transfer(Ar, Value.RoomId);
+    Transfer(Ar, Value.Phase);
+    Transfer(Ar, Value.BurnRemainingSeconds);
+    Transfer(Ar, Value.FadeRemainingSeconds);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointUpgrades& Value)
+{
+    Transfer(Ar, Value.Catalog);
+    Transfer(Ar, Value.CatalogRevision);
+    Transfer(Ar, Value.AcquiredCardIds, MaxSources);
+    Transfer(Ar, Value.CheckedSourceIds, MaxSources);
+    Transfer(Ar, Value.QueuedSourceIds, MaxSources);
+    Transfer(Ar, Value.PendingSourceId);
+    Transfer(Ar, Value.PendingCardIds, MaxOfferCards);
+}
+
+bool IsAssetPath(const FSoftObjectPath& Path, bool bAllowNull = false)
+{
+    if (Path.IsNull())
+    {
+        return bAllowNull;
+    }
+    const FTopLevelAssetPath& Asset = Path.GetAssetPath();
+    return Path.IsValid() && Path.GetSubPathString().IsEmpty() && !Asset.GetAssetName().IsNone()
+        && FPackageName::IsValidTextForLongPackageName(Asset.GetPackageName().ToString())
+        && FName::IsValidXName(Asset.GetAssetName().ToString(), INVALID_OBJECTNAME_CHARACTERS);
+}
+
+template <typename NumberType>
+bool IsNonnegative(NumberType Value)
+{
+    return FMath::IsFinite(Value) && Value >= 0;
+}
+
+bool IsPositive(double Value)
+{
+    return FMath::IsFinite(Value) && Value > 0;
+}
+
+bool IsUnitFraction(double Value)
+{
+    return IsNonnegative(Value) && Value <= 1.0;
+}
+
+bool IsKnownOrEmpty(const TSet<FName>& KnownIds, FName Id)
+{
+    return Id.IsNone() || KnownIds.Contains(Id);
+}
+
+bool HasValidIds(TConstArrayView<FName> Ids, int32 Maximum)
+{
+    if (Ids.Num() > Maximum)
+    {
+        return false;
+    }
+
+    TSet<FName> Seen;
+    for (FName Id : Ids)
+    {
+        if (Id.IsNone() || Seen.Contains(Id))
+        {
+            return false;
+        }
+        Seen.Add(Id);
+    }
+    return true;
+}
+
+bool HasValidAwards(TConstArrayView<FGirlSaviorMaterialAward> Awards)
+{
+    return Awards.Num() <= MaxAwards && (Awards.IsEmpty() || GirlSavior::Rescue::AreCanonicalAwards(Awards));
+}
+
+bool HasValidObjective(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    const FGirlSaviorExpeditionObjectiveSnapshot& Objective = Checkpoint.Objective;
+    EGirlSaviorExpeditionObjectiveKind ExpectedKind;
+    bool bUsesCount = false;
+    switch (Checkpoint.RunType)
+    {
+    case EGirlSaviorExpeditionResultRunType::Weapon:
+        ExpectedKind = EGirlSaviorExpeditionObjectiveKind::WeaponPickup;
+        break;
+    case EGirlSaviorExpeditionResultRunType::ResourceReplay:
+    case EGirlSaviorExpeditionResultRunType::CombatClear:
+        ExpectedKind = EGirlSaviorExpeditionObjectiveKind::CombatClear;
+        bUsesCount = true;
+        break;
+    case EGirlSaviorExpeditionResultRunType::HeroineRescue:
+        ExpectedKind = EGirlSaviorExpeditionObjectiveKind::HeroineRescue;
+        break;
+    case EGirlSaviorExpeditionResultRunType::Hunt:
+        ExpectedKind = EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat;
+        bUsesCount = true;
+        if (Objective.TargetCount != 1)
+        {
+            return false;
+        }
+        break;
+    default:
+        return false;
+    }
+
+    if (Objective.ObjectiveId.IsNone() || Objective.Kind != ExpectedKind)
+    {
+        return false;
+    }
+    if (!bUsesCount)
+    {
+        return Objective.CurrentCount == INDEX_NONE && Objective.TargetCount == INDEX_NONE;
+    }
+    return Objective.CurrentCount >= 0 && Objective.TargetCount > 0 && Objective.CurrentCount <= Objective.TargetCount
+        && Objective.bCompleted == (Objective.CurrentCount == Objective.TargetCount);
+}
+
+bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    const auto& Marker = Checkpoint.Marker;
+    const bool bHasDirectionalMarker = !Marker.ConnectionId.IsNone() && !Marker.OpeningId.IsNone();
+    if (Marker.RoomId.IsNone() || Marker.MarkerId.IsNone() || Marker.DisplayLabelKey.IsNone()
+        || Marker.ConnectionId.IsNone() != Marker.OpeningId.IsNone()
+        || bHasDirectionalMarker != (Checkpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry))
+    {
+        return false;
+    }
+
+    switch (Checkpoint.Trigger)
+    {
+    case EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch:
+        return !Checkpoint.Objective.bCompleted;
+    case EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry:
+        return true;
+    case EGirlSaviorExpeditionCheckpointTrigger::BeforeRescueActivation:
+        return Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue && !Checkpoint.Objective.bCompleted;
+    case EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted:
+        return Checkpoint.Objective.bCompleted;
+    default:
+        return false;
+    }
+}
+
+bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<FName>& RoomIds)
+{
+    const auto& Loot = Checkpoint.Loot;
+    const auto& Bag = Loot.Bag;
+    const bool bCompletedRescue = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
+        && Checkpoint.Objective.bCompleted;
+    const bool bCompletedHunt = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::Hunt
+        && Checkpoint.Objective.bCompleted;
+    const bool bCompletedWeaponPickup = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::Weapon
+        && Checkpoint.Objective.bCompleted;
+
+    if (Loot.RunId != Checkpoint.RunId || Loot.MissionId != Checkpoint.MissionId
+        || Bag.MaterialCounts.Num() > MaxMaterials || Bag.IndividualFinds.Num() != int32(bCompletedWeaponPickup)
+        || Loot.CombatByRoom.Num() > RoomIds.Num() || Loot.Caches.Num() > MaxSources
+        || Loot.AppliedRescueObjectiveId != (bCompletedRescue ? Checkpoint.Objective.ObjectiveId : NAME_None)
+        || Loot.AppliedHuntEliteId != (bCompletedHunt ? Checkpoint.Objective.ObjectiveId : NAME_None)
+        || Loot.AppliedHuntObjectiveId != Loot.AppliedHuntEliteId
+        || Checkpoint.RescueObjectiveAwards.IsEmpty() == bCompletedRescue
+        || !HasValidAwards(Checkpoint.RescueObjectiveAwards))
+    {
+        return false;
+    }
+
+    for (const auto& Entry : Bag.MaterialCounts)
+    {
+        if (Entry.Key.IsNone() || Entry.Value <= 0)
+        {
+            return false;
+        }
+    }
+    for (const auto& Find : Bag.IndividualFinds)
+    {
+        if (!Find.FindInstanceId.IsValid() || Find.FindKind != EGirlSaviorRunFindKind::Weapon
+            || Find.DefinitionId.IsNone() || Find.SourceId.IsNone())
+        {
+            return false;
+        }
+    }
+
+    // True balance reconstruction needs the combat, rescue, hunt and cache definitions.
+    TMap<FName, int64> KnownAwards;
+    for (const auto& Entry : Loot.Caches)
+    {
+        if (Entry.Key.IsNone() || !HasValidAwards(Entry.Value.ResolvedAwards))
+        {
+            return false;
+        }
+        if (Entry.Value.bOpened)
+        {
+            for (const auto& Award : Entry.Value.ResolvedAwards)
+            {
+                KnownAwards.FindOrAdd(Award.MaterialId) += Award.Count;
+            }
+        }
+    }
+    for (const auto& Award : Checkpoint.RescueObjectiveAwards)
+    {
+        KnownAwards.FindOrAdd(Award.MaterialId) += Award.Count;
+    }
+    for (const auto& Entry : KnownAwards)
+    {
+        if (Entry.Value > Bag.MaterialCounts.FindRef(Entry.Key))
+        {
+            return false;
+        }
+    }
+    for (const auto& Entry : Loot.CombatByRoom)
+    {
+        const auto& Combat = Entry.Value;
+        if (!RoomIds.Contains(Entry.Key) || Combat.CreditedOrdinaryKills <= 0
+            || Combat.KillsByRole.Num() > MaxOrdinaryRoles || Combat.OrdinaryUnitsAwarded < 0
+            || Combat.OrdinaryUnitsAwarded > Combat.CreditedOrdinaryKills)
+        {
+            return false;
+        }
+        int64 CreditedKills = 0;
+        for (const auto& RoleCount : Combat.KillsByRole)
+        {
+            if (RoleCount.Key > EGirlSaviorEnemyRole::Charger || RoleCount.Value <= 0)
+            {
+                return false;
+            }
+            CreditedKills += RoleCount.Value;
+        }
+        if (CreditedKills != Combat.CreditedOrdinaryKills)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool HasValidAssembly(const FGirlSaviorExpeditionCheckpointRoute& Route, const TSet<FGirlSaviorRoomOpeningRef>& Openings)
+{
+    const auto& Assembly = Route.Assembly;
+    if (Assembly.Catalog.IsNull())
+    {
+        const FGirlSaviorExpeditionCheckpointAssembly EmptyAssembly;
+        return FGirlSaviorExpeditionCheckpointAssembly::StaticStruct()->CompareScriptStruct(&Assembly, &EmptyAssembly, 0);
+    }
+
+    const EGirlSaviorExpeditionSelectionProfile Profile = Assembly.Profile;
+    return IsAssetPath(Assembly.Catalog) && Assembly.CatalogRevision > 0 && Assembly.AlgorithmRevision > 0
+        && Profile <= EGirlSaviorExpeditionSelectionProfile::Rescue
+        && Assembly.HeroLevel > 0 && Assembly.UnlockedWeaponCount > 0 && Assembly.RescuedHeroineCount >= 0
+        && Assembly.WeaponRankSum >= 0 && Assembly.SupportRankSum >= 0 && Assembly.PassiveRankSum >= 0
+        && IsPositive(Assembly.MissionMultiplier) && IsUnitFraction(Assembly.ProgressFraction)
+        && IsPositive(Assembly.DifficultyBudget) && IsUnitFraction(Assembly.NormalizedDifficulty)
+        && Assembly.BasePathLength > 0 && Assembly.BasePathLength <= MaxRooms
+        && Assembly.RequestedPathLength > 0 && Assembly.RequestedPathLength <= MaxRooms
+        && Assembly.UnlockIds.Num() <= MaxSources && !Assembly.UnlockIds.Contains(NAME_None)
+        && Assembly.KnownThreatIds.Num() <= MaxSources && !Assembly.KnownThreatIds.Contains(NAME_None)
+        && (Assembly.bAuthoredFallback || (!Assembly.ShapeId.IsNone() && IsPositive(Assembly.GridStepCm)
+            && Assembly.PathLength > 0 && Assembly.SecondBranchRoomCount >= 0
+            && int64(Assembly.PathLength) + Assembly.SecondBranchRoomCount + int32(Assembly.bHasPocket) == Route.Rooms.Num()
+            && Openings.Contains(Assembly.EntryOpening)))
+        && Assembly.WallCaps.Num() <= MaxConnections;
+}
+
+bool HasValidSources(TConstArrayView<FGirlSaviorExpeditionCheckpointRoomSource> Sources, const TSet<FName>& RoomIds)
+{
+    if (Sources.Num() > MaxSources)
+    {
+        return false;
+    }
+    TMap<FName, TMap<FName, TSet<FName>>> SeenByRoom;
+    for (const auto& Source : Sources)
+    {
+        if (!RoomIds.Contains(Source.RoomId) || Source.Kind.IsNone() || Source.SourceId.IsNone())
+        {
+            return false;
+        }
+        auto& SeenByKind = SeenByRoom.FindOrAdd(Source.RoomId).FindOrAdd(Source.Kind);
+        if (SeenByKind.Contains(Source.SourceId))
+        {
+            return false;
+        }
+        SeenByKind.Add(Source.SourceId);
+    }
+    return true;
+}
+
+bool HasValidRoute(const FGirlSaviorExpeditionCheckpoint& Checkpoint, TSet<FName>& RoomIds)
+{
+    const auto& Route = Checkpoint.Route;
+    const auto& Marker = Checkpoint.Marker;
+    const auto& Loot = Checkpoint.Loot;
+    const bool bEvacuated = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
+        && Checkpoint.Objective.bCompleted;
+
+    if (Route.Revision <= 0 || Route.Rooms.IsEmpty() || Route.Rooms.Num() > MaxRooms
+        || Route.Connections.Num() > MaxConnections
+        || Route.RescuePhase != (bEvacuated ? EGirlSaviorExpeditionCheckpointRescuePhase::Evacuated
+                                          : EGirlSaviorExpeditionCheckpointRescuePhase::Inactive))
+    {
+        return false;
+    }
+
+    const bool bGenerated = !Route.Assembly.Catalog.IsNull() && !Route.Assembly.bAuthoredFallback;
+    bool bFoundMarkerRoom = false;
+    TSet<FGirlSaviorRoomOpeningRef> Openings;
+    for (const auto& Room : Route.Rooms)
+    {
+        const auto& Wave = Room.WaveSettings;
+        if (Room.RoomId.IsNone() || RoomIds.Contains(Room.RoomId) || Room.YawQuarterTurns < 0 || Room.YawQuarterTurns > 3
+            || (Room.bEntryCheckpointHandled && Room.bEntryCheckpointSuppressed)
+            || ((Room.bEntryCheckpointHandled || Room.bEntryCheckpointSuppressed) && !Room.bVisited)
+            || (bGenerated && (Room.TemplateId.IsNone() || Room.VariantId.IsNone() || Room.RoleId.IsNone()))
+            || !HasValidIds(Room.ActiveOpeningIds, MaxOpenings) || !IsAssetPath(Room.WaveProfile, true)
+            || !IsAssetPath(Room.ActiveRescueWaveProfile, true) || !IsNonnegative(Wave.IntervalSeconds)
+            || Wave.TargetCount < 0 || Wave.RefillThreshold < 0 || Wave.MaximumGroupSize < 0 || Wave.ContentTier <= 0
+            || Wave.ClosedGateApproaches < 0 || !IsPositive(Wave.EnemyHealthScale) || !IsPositive(Wave.EnemyDamageScale))
+        {
+            return false;
+        }
+        RoomIds.Add(Room.RoomId);
+        for (FName OpeningId : Room.ActiveOpeningIds)
+        {
+            Openings.Add({Room.RoomId, OpeningId});
+        }
+        if (Room.RoomId == Marker.RoomId)
+        {
+            if (!Room.bVisited
+                || ((Checkpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
+                    || Checkpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry)
+                    && !Room.bEntryCheckpointHandled))
+            {
+                return false;
+            }
+            bFoundMarkerRoom = true;
+        }
+    }
+    if (!bFoundMarkerRoom || !HasValidAssembly(Route, Openings)
+        || !HasValidSources(Route.Sources, RoomIds) || !HasValidSources(Route.ConsumedSources, RoomIds))
+    {
+        return false;
+    }
+
+    TSet<FName> ConnectionIds;
+    TSet<FGirlSaviorRoomOpeningRef> JoinedOpenings;
+    const FGirlSaviorExpeditionCheckpointConnection* PuzzleGate = nullptr;
+    for (const auto& Connection : Route.Connections)
+    {
+        if (Connection.ConnectionId.IsNone() || ConnectionIds.Contains(Connection.ConnectionId)
+            || Connection.First.RoomInstanceId == Connection.Second.RoomInstanceId
+            || !Openings.Contains(Connection.First) || !Openings.Contains(Connection.Second)
+            || JoinedOpenings.Contains(Connection.First) || JoinedOpenings.Contains(Connection.Second)
+            || Connection.InsertKind > EGirlSaviorRoomInsert::Gate
+            || Connection.GatePurpose > EGirlSaviorExpeditionGatePurpose::Puzzle
+            || (Connection.InsertKind != EGirlSaviorRoomInsert::Gate
+                && (Connection.bGateOpen || Connection.GatePurpose != EGirlSaviorExpeditionGatePurpose::None)))
+        {
+            return false;
+        }
+        ConnectionIds.Add(Connection.ConnectionId);
+        JoinedOpenings.Add(Connection.First);
+        JoinedOpenings.Add(Connection.Second);
+        if (Connection.ConnectionId == Marker.ConnectionId)
+        {
+            const FGirlSaviorRoomOpeningRef Incoming{Marker.RoomId, Marker.OpeningId};
+            if (Connection.First != Incoming && Connection.Second != Incoming)
+            {
+                return false;
+            }
+        }
+        if (Connection.GatePurpose == EGirlSaviorExpeditionGatePurpose::Puzzle)
+        {
+            if (PuzzleGate || Connection.ConnectionId != Route.Puzzle.GateConnectionId)
+            {
+                return false;
+            }
+            PuzzleGate = &Connection;
+        }
+    }
+    if (!IsKnownOrEmpty(ConnectionIds, Marker.ConnectionId)
+        || !IsKnownOrEmpty(ConnectionIds, Route.Assembly.EntryConnectionId))
+    {
+        return false;
+    }
+
+    const auto& Puzzle = Route.Puzzle;
+    if (Puzzle.PuzzleId.IsNone())
+    {
+        const FGirlSaviorExpeditionCheckpointPuzzle EmptyPuzzle;
+        return !PuzzleGate && Loot.UnlockedPuzzleCacheId.IsNone()
+            && FGirlSaviorExpeditionCheckpointPuzzle::StaticStruct()->CompareScriptStruct(&Puzzle, &EmptyPuzzle, 0);
+    }
+    const auto* PuzzleCache = Loot.Caches.Find(Puzzle.CacheId);
+    return RoomIds.Contains(Puzzle.RoomId) && !Puzzle.FamilyId.IsNone() && !Puzzle.VariantId.IsNone()
+        && (Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Blocking || Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Side)
+        && Puzzle.Tier > 0 && IsAssetPath(Puzzle.Definition) && Puzzle.ErrorCount >= 0
+        && Puzzle.bHintUnlocked == (Puzzle.ErrorCount >= 2) && (!Puzzle.bHintRevealed || Puzzle.bHintUnlocked)
+        && Puzzle.InputOrder.Num() <= MaxPuzzleInputs && !Puzzle.InputOrder.Contains(NAME_None)
+        && HasValidAwards(Puzzle.Awards) && PuzzleCache && PuzzleCache->ResolvedAwards == Puzzle.Awards
+        && (Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Blocking
+            ? PuzzleGate && PuzzleGate->bGateOpen == Puzzle.bSolved : !PuzzleGate && Puzzle.GateConnectionId.IsNone())
+        && Loot.UnlockedPuzzleCacheId == (Puzzle.bSolved ? Puzzle.CacheId : NAME_None)
+        && (!PuzzleCache->bOpened || Puzzle.bSolved);
+}
+
+bool HasValidHero(const FGirlSaviorExpeditionCheckpointHero& Hero)
+{
+    if (!IsPositive(Hero.Health) || !IsPositive(Hero.MaximumHealth) || Hero.Health > Hero.MaximumHealth
+        || !IsNonnegative(Hero.BaseBarrier) || !IsNonnegative(Hero.MaximumBaseBarrier)
+        || Hero.BaseBarrier > Hero.MaximumBaseBarrier || !IsNonnegative(Hero.DashCooldownSeconds)
+        || !IsNonnegative(Hero.DashProtectionSeconds) || !IsNonnegative(Hero.DashRemainingSeconds)
+        || Hero.DashDirection.ContainsNaN() || (Hero.DashRemainingSeconds > 0.0 && !Hero.DashDirection.IsNormalized()))
+    {
+        return false;
+    }
+
+    if (Hero.WeaponSlots.IsEmpty())
+    {
+        return Hero.ActiveWeaponSlot == INDEX_NONE;
+    }
+    if (Hero.WeaponSlots.Num() != FGirlSaviorWeaponLoadout::SlotCount
+        || !Hero.WeaponSlots.IsValidIndex(Hero.ActiveWeaponSlot) || Hero.WeaponSlots[Hero.ActiveWeaponSlot].WeaponId.IsNone())
+    {
+        return false;
+    }
+
+    TSet<FName> WeaponIds;
+    for (const auto& Weapon : Hero.WeaponSlots)
+    {
+        if (Weapon.WeaponId.IsNone())
+        {
+            const FGirlSaviorExpeditionCheckpointWeapon EmptyWeapon;
+            if (!FGirlSaviorExpeditionCheckpointWeapon::StaticStruct()->CompareScriptStruct(&Weapon, &EmptyWeapon, 0))
+            {
+                return false;
+            }
+            continue;
+        }
+        if (WeaponIds.Contains(Weapon.WeaponId) || !IsPositive(Weapon.DamagePerProjectile) || !IsPositive(Weapon.ShotsPerSecond)
+            || !IsPositive(Weapon.ProjectileRadiusCm) || !IsPositive(Weapon.ProjectileSpeedCmPerSecond)
+            || !IsNonnegative(Weapon.FullDamageDistanceCm) || !IsPositive(Weapon.MaxDistanceCm)
+            || Weapon.FullDamageDistanceCm > Weapon.MaxDistanceCm || Weapon.ProjectileCount <= 0
+            || !IsNonnegative(Weapon.PelletStepDegrees) || Weapon.TightShotCount < 0
+            || !IsNonnegative(Weapon.TightSpreadDegrees) || !IsNonnegative(Weapon.SustainedSpreadDegrees)
+            || !IsNonnegative(Weapon.SpreadResetSeconds) || !IsNonnegative(Weapon.FireCooldownSeconds)
+            || !IsNonnegative(Weapon.SpreadResetRemainingSeconds) || Weapon.ShotsInBurst < 0)
+        {
+            return false;
+        }
+        WeaponIds.Add(Weapon.WeaponId);
+    }
+    return true;
+}
+
+bool HasValidAttack(const FGirlSaviorExpeditionCheckpointAttack& Attack, EGirlSaviorEnemyRole Role)
+{
+    const auto ValidRanges = [](const TArray<float>& Ranges)
+    {
+        return Ranges.Num() <= MaxAttackVertices && !Ranges.ContainsByPredicate([](float Value) { return !IsNonnegative(Value); });
+    };
+    if (!IsNonnegative(Attack.PhaseAgeSeconds) || !IsNonnegative(Attack.LockRemainingSeconds)
+        || !IsNonnegative(Attack.NextHeavyAdmissionSeconds) || !IsNonnegative(Attack.NextStoneWaveSeconds)
+        || !IsNonnegative(Attack.NextShapeRefreshSeconds) || !IsNonnegative(Attack.StraightRangeCm)
+        || !IsNonnegative(Attack.LockedStraightRangeCm)
+        || !ValidRanges(Attack.CurrentRangesCm) || !ValidRanges(Attack.LockedRangesCm)
+        || !ValidRanges(Attack.LockedStonebreakerReachCm) || !ValidRanges(Attack.CurrentStonebreakerReachCm))
+    {
+        return false;
+    }
+    if (Attack.AttackId == 0)
+    {
+        const FGirlSaviorExpeditionCheckpointAttack EmptyAttack;
+        auto WithoutScheduler = Attack;
+        WithoutScheduler.Phase = EGirlSaviorEnemyAttackPhase::Approach;
+        WithoutScheduler.EliteAttack = EGirlSaviorEliteAttackKind::None;
+        WithoutScheduler.PhaseAgeSeconds = WithoutScheduler.PhaseRemainingSeconds = 0.0;
+        WithoutScheduler.NextHeavyAdmissionSeconds = WithoutScheduler.NextStoneWaveSeconds = WithoutScheduler.NextShapeRefreshSeconds = 0.0;
+        return (Attack.Phase == EGirlSaviorEnemyAttackPhase::Approach || Attack.Phase == EGirlSaviorEnemyAttackPhase::Recovery)
+            && IsNonnegative(Attack.PhaseRemainingSeconds) && Attack.EliteAttack <= EGirlSaviorEliteAttackKind::StoneWave
+            && (Role == EGirlSaviorEnemyRole::Stonebreaker || Attack.EliteAttack == EGirlSaviorEliteAttackKind::None)
+            && FGirlSaviorExpeditionCheckpointAttack::StaticStruct()->CompareScriptStruct(&WithoutScheduler, &EmptyAttack, 0);
+    }
+    if (Attack.AttackId < 0 || Attack.Phase == EGirlSaviorEnemyAttackPhase::Approach
+        || Attack.Phase > EGirlSaviorEnemyAttackPhase::Recovery || Attack.EliteAttack > EGirlSaviorEliteAttackKind::StoneWave
+        || (Attack.EliteAttack != EGirlSaviorEliteAttackKind::None && Role != EGirlSaviorEnemyRole::Stonebreaker)
+        || !IsNonnegative(Attack.PhaseRemainingSeconds) || Attack.Origin.ContainsNaN() || !Attack.Direction.IsNormalized()
+        || Attack.FloorStart.ContainsNaN() || Attack.FloorEnd.ContainsNaN() || !IsNonnegative(Attack.ChargeDistanceCm)
+        || !IsNonnegative(Attack.CrestDistanceCm) || Attack.FloorPolygon.Num() > MaxAttackVertices
+        || Attack.EliteWarningLines.Num() > MaxAttackVertices || Attack.EliteWarningLines.Num() % 2 != 0)
+    {
+        return false;
+    }
+
+    const auto IsNonfinitePoint = [](const FVector& Point) { return Point.ContainsNaN(); };
+    return !Attack.FloorPolygon.ContainsByPredicate(IsNonfinitePoint)
+        && !Attack.EliteWarningLines.ContainsByPredicate(IsNonfinitePoint);
+}
+
+bool HasValidWave(const FGirlSaviorExpeditionCheckpointWave& Wave, const TSet<FName>& RoomIds)
+{
+    if (Wave.NextGroupId <= 0 || Wave.GroupsCommitted < 0 || Wave.GroupsRetired < 0
+        || !IsKnownOrEmpty(RoomIds, Wave.PressureRoomId) || !IsNonnegative(Wave.LastCommitAgeSeconds)
+        || !IsNonnegative(Wave.NextQueryDelaySeconds) || Wave.ServedIntroductionRoomIds.Num() > RoomIds.Num())
+    {
+        return false;
+    }
+    for (FName RoomId : Wave.ServedIntroductionRoomIds)
+    {
+        if (!RoomIds.Contains(RoomId))
+        {
+            return false;
+        }
+    }
+
+    if (Wave.PendingGroupId == 0)
+    {
+        return Wave.PendingRoomId.IsNone() && Wave.PendingEntranceId.IsNone() && Wave.PendingProfile.IsNull()
+            && Wave.PendingDelaySeconds == 0.0 && Wave.PendingMembers.IsEmpty();
+    }
+    if (Wave.PendingGroupId < 0 || !RoomIds.Contains(Wave.PendingRoomId) || Wave.PendingEntranceId.IsNone()
+        || !IsAssetPath(Wave.PendingProfile) || !IsNonnegative(Wave.PendingDelaySeconds)
+        || Wave.PendingMembers.IsEmpty() || Wave.PendingMembers.Num() > MaxWaveMembers)
+    {
+        return false;
+    }
+    for (const auto& Member : Wave.PendingMembers)
+    {
+        if (Member.Role > EGirlSaviorEnemyRole::Charger || Member.Location.ContainsNaN() || Member.Rotation.ContainsNaN())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool HasValidCombat(const FGirlSaviorExpeditionCheckpointCombat& Combat, const TSet<FName>& RoomIds, TSet<FName>& EnemyIds)
+{
+    if (Combat.Enemies.Num() > MaxEnemies || Combat.Projectiles.Num() > MaxProjectiles
+        || !HasValidSources(Combat.DefeatedAuthoredSources, RoomIds) || !HasValidWave(Combat.Wave, RoomIds))
+    {
+        return false;
+    }
+
+    TMap<FName, TSet<FName>> AuthoredSourcesByRoom;
+    TMap<int64, TSet<int32>> WaveMembersByGroup;
+    TSet<int64> EnemyRegistrationOrders;
+    TSet<int64> AttackIds;
+    int32 DangerousSlotHolders = 0;
+    for (const auto& Source : Combat.DefeatedAuthoredSources)
+    {
+        AuthoredSourcesByRoom.FindOrAdd(Source.RoomId).Add(Source.SourceId);
+    }
+    for (const auto& Enemy : Combat.Enemies)
+    {
+        const bool bAuthored = !Enemy.AuthoredSourceId.IsNone();
+        if (Enemy.EnemyId.IsNone() || EnemyIds.Contains(Enemy.EnemyId) || !RoomIds.Contains(Enemy.RoomId)
+            || Enemy.RegistrationOrder < 0 || EnemyRegistrationOrders.Contains(Enemy.RegistrationOrder)
+            || Enemy.Role > EGirlSaviorEnemyRole::Stonebreaker || !IsAssetPath(Enemy.Definition)
+            || Enemy.Location.ContainsNaN() || Enemy.Rotation.ContainsNaN() || !IsPositive(Enemy.Health)
+            || !IsKnownOrEmpty(RoomIds, Enemy.OccupiedRoomId) || !IsNonnegative(Enemy.Barrier) || Enemy.ConsecutivePathFailures < 0
+            || !IsPositive(Enemy.MaximumHealth) || Enemy.Health > Enemy.MaximumHealth
+            || !HasValidAttack(Enemy.Attack, Enemy.Role)
+            || (Enemy.Attack.AttackId != 0 && AttackIds.Contains(Enemy.Attack.AttackId)))
+        {
+            return false;
+        }
+        if (bAuthored)
+        {
+            auto& RoomSources = AuthoredSourcesByRoom.FindOrAdd(Enemy.RoomId);
+            if (Enemy.WaveGroupId != 0 || Enemy.WaveMemberIndex != INDEX_NONE || RoomSources.Contains(Enemy.AuthoredSourceId))
+            {
+                return false;
+            }
+            RoomSources.Add(Enemy.AuthoredSourceId);
+        }
+        else
+        {
+            if (Enemy.WaveGroupId <= 0 || Enemy.WaveGroupId == Combat.Wave.PendingGroupId
+                || Enemy.WaveMemberIndex < 0 || Enemy.WaveMemberIndex >= MaxWaveMembers)
+            {
+                return false;
+            }
+            auto& Members = WaveMembersByGroup.FindOrAdd(Enemy.WaveGroupId);
+            if (Members.Contains(Enemy.WaveMemberIndex))
+            {
+                return false;
+            }
+            Members.Add(Enemy.WaveMemberIndex);
+        }
+        EnemyIds.Add(Enemy.EnemyId);
+        EnemyRegistrationOrders.Add(Enemy.RegistrationOrder);
+        if (Enemy.Attack.AttackId != 0)
+        {
+            AttackIds.Add(Enemy.Attack.AttackId);
+        }
+        DangerousSlotHolders += int32(Enemy.Attack.bHoldsDangerousAttackSlot);
+    }
+
+    TSet<int64> ProjectileIds;
+    for (const auto& Projectile : Combat.Projectiles)
+    {
+        if (Projectile.ProjectileId <= 0 || ProjectileIds.Contains(Projectile.ProjectileId)
+            || Projectile.AttackId < 0 || Projectile.ShotGroupId < 0 || Projectile.Faction > EGirlSaviorFaction::Enemy
+            || Projectile.Delivery > EGirlSaviorDamageDelivery::SupportStrike || !IsAssetPath(Projectile.ProjectileClass)
+            || Projectile.Location.ContainsNaN() || !Projectile.Direction.IsNormalized()
+            || Projectile.Origin.ContainsNaN() || !IsNonnegative(Projectile.TrailLengthCm) || !IsNonnegative(Projectile.TrailWidth)
+            || !IsNonnegative(Projectile.TrailFadeSeconds) || !FMath::IsFinite(Projectile.TrailColor.R)
+            || !FMath::IsFinite(Projectile.TrailColor.G) || !FMath::IsFinite(Projectile.TrailColor.B)
+            || !FMath::IsFinite(Projectile.TrailColor.A)
+            || !IsNonnegative(Projectile.PhysicalDamage) || !IsNonnegative(Projectile.MagicalDamage)
+            || !IsPositive(Projectile.RadiusCm) || !IsPositive(Projectile.SpeedCmPerSecond)
+            || !IsPositive(Projectile.MaxDistanceCm) || !IsNonnegative(Projectile.FullDamageDistanceCm)
+            || Projectile.FullDamageDistanceCm > Projectile.MaxDistanceCm
+            || !IsNonnegative(Projectile.DistanceTraveledCm) || Projectile.DistanceTraveledCm > Projectile.MaxDistanceCm
+            || !IsNonnegative(Projectile.RemainingLifetimeSeconds)
+            || (Projectile.bHoldsDangerousAttackSlot
+                && (Projectile.AttackId <= 0 || Projectile.Faction != EGirlSaviorFaction::Enemy)))
+        {
+            return false;
+        }
+        ProjectileIds.Add(Projectile.ProjectileId);
+        DangerousSlotHolders += int32(Projectile.bHoldsDangerousAttackSlot);
+    }
+    return DangerousSlotHolders <= 1;
+}
+
+bool HasValidSupport(TConstArrayView<FGirlSaviorExpeditionCheckpointSupportSlot> Slots,
+    const TSet<FName>& RoomIds, const TSet<FName>& EnemyIds)
+{
+    if (!Slots.IsEmpty() && Slots.Num() != FGirlSaviorSupportLoadout::SlotCount)
+    {
+        return false;
+    }
+
+    TSet<FName> HeroineIds;
+    for (const auto& Slot : Slots)
+    {
+        if (Slot.HeroineId.IsNone())
+        {
+            const FGirlSaviorExpeditionCheckpointSupportSlot EmptySlot;
+            if (!FGirlSaviorExpeditionCheckpointSupportSlot::StaticStruct()->CompareScriptStruct(&Slot, &EmptySlot, 0))
+            {
+                return false;
+            }
+            continue;
+        }
+        if (HeroineIds.Contains(Slot.HeroineId) || Slot.ActiveRank < 0 || Slot.PassiveRank < 0
+            || (Slot.ActiveRank > 0 && Slot.ActiveAbilityId.IsNone()) || (Slot.PassiveRank > 0 && Slot.PassiveAbilityId.IsNone())
+            || Slot.Charges < 0 || Slot.Stacks < 0 || !IsNonnegative(Slot.CooldownSeconds) || !IsUnitFraction(Slot.SealReduction)
+            || !IsNonnegative(Slot.SealRemainingSeconds) || !IsNonnegative(Slot.BarrierCapacity)
+            || !IsNonnegative(Slot.BarrierAmount) || Slot.BarrierAmount > Slot.BarrierCapacity
+            || !IsNonnegative(Slot.BarrierRechargeRemainingSeconds) || Slot.Slows.Num() > EnemyIds.Num())
+        {
+            return false;
+        }
+        HeroineIds.Add(Slot.HeroineId);
+
+        TSet<FName> SlowTargetIds;
+        for (const auto& Slow : Slot.Slows)
+        {
+            if (!EnemyIds.Contains(Slow.EnemyId) || SlowTargetIds.Contains(Slow.EnemyId)
+                || !IsNonnegative(Slow.RemainingSeconds) || !IsUnitFraction(Slow.SpeedMultiplier))
+            {
+                return false;
+            }
+            SlowTargetIds.Add(Slow.EnemyId);
+        }
+
+        const auto& Turret = Slot.Turret;
+        if (!IsKnownOrEmpty(RoomIds, Turret.RoomId) || Turret.FloorLocation.ContainsNaN() || Turret.NextShotIndex < 0
+            || !IsNonnegative(Turret.NextShotDelaySeconds) || (Turret.RoomId.IsNone()
+                && (Turret.FloorLocation != FVector::ZeroVector || Turret.NextShotIndex != 0 || Turret.NextShotDelaySeconds != 0.0)))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool HasValidCampfires(TConstArrayView<FGirlSaviorExpeditionCheckpointCampfire> Campfires, const TSet<FName>& RoomIds)
+{
+    if (Campfires.Num() > MaxRooms)
+    {
+        return false;
+    }
+    TSet<FName> SourceIds;
+    for (const auto& Campfire : Campfires)
+    {
+        if (Campfire.SourceId.IsNone() || SourceIds.Contains(Campfire.SourceId) || !RoomIds.Contains(Campfire.RoomId)
+            || Campfire.Phase > EGirlSaviorCampfirePhase::Spent || !IsNonnegative(Campfire.BurnRemainingSeconds)
+            || !IsNonnegative(Campfire.FadeRemainingSeconds) || Campfire.FadeRemainingSeconds > Campfire.BurnRemainingSeconds
+            || (Campfire.Phase != EGirlSaviorCampfirePhase::Burning
+                && (Campfire.BurnRemainingSeconds != 0.0 || Campfire.FadeRemainingSeconds != 0.0)))
+        {
+            return false;
+        }
+        SourceIds.Add(Campfire.SourceId);
+    }
+    return true;
+}
+
+bool HasValidUpgrades(const FGirlSaviorExpeditionCheckpointUpgrades& Upgrades)
+{
+    if (Upgrades.Catalog.IsNull())
+    {
+        const FGirlSaviorExpeditionCheckpointUpgrades EmptyUpgrades;
+        return FGirlSaviorExpeditionCheckpointUpgrades::StaticStruct()->CompareScriptStruct(&Upgrades, &EmptyUpgrades, 0);
+    }
+    if (!IsAssetPath(Upgrades.Catalog) || Upgrades.CatalogRevision <= 0 || !HasValidIds(Upgrades.AcquiredCardIds, MaxSources)
+        || Upgrades.CheckedSourceIds.Num() > MaxSources || Upgrades.CheckedSourceIds.Contains(NAME_None)
+        || !HasValidIds(Upgrades.QueuedSourceIds, MaxSources) || !HasValidIds(Upgrades.PendingCardIds, MaxOfferCards)
+        || Upgrades.PendingSourceId.IsNone() != Upgrades.PendingCardIds.IsEmpty()
+        || !IsKnownOrEmpty(Upgrades.CheckedSourceIds, Upgrades.PendingSourceId)
+        || Upgrades.QueuedSourceIds.Contains(Upgrades.PendingSourceId))
+    {
+        return false;
+    }
+    for (FName SourceId : Upgrades.QueuedSourceIds)
+    {
+        if (!Upgrades.CheckedSourceIds.Contains(SourceId))
+        {
+            return false;
+        }
+    }
+    for (FName CardId : Upgrades.PendingCardIds)
+    {
+        if (Upgrades.AcquiredCardIds.Contains(CardId))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+}
+}
+
+bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
+{
+    using namespace GirlSavior::ExpeditionCheckpoint;
+
+    int64 FinalExperience = 0;
+    const bool bWeaponMission = RunType == EGirlSaviorExpeditionResultRunType::Weapon
+        || RunType == EGirlSaviorExpeditionResultRunType::ResourceReplay;
+    if (RecordVersion < 1 || RecordVersion > CurrentRecordVersion
+        || (RecordVersion == 1 && (!Route.Assembly.FallbackReason.IsEmpty() || Route.Puzzle.bHintRevealed))
+        || (!Route.Assembly.bAuthoredFallback && !Route.Assembly.FallbackReason.IsEmpty())
+        || !RunId.IsValid() || !OperationId.IsValid() || RunId == OperationId
+        || MissionId.IsNone() || !IsAssetPath(DestinationMap) || !HasValidObjective(*this) || !HasValidTrigger(*this)
+        || !Experience.TryGetFinalExperience(Objective.bCompleted, FinalExperience)
+        || !IsAssetPath(Launch.MissionDefinition, true) || !IsAssetPath(Launch.WeaponTable, true)
+        || (RecordVersion < 4 && !Launch.RewardWeaponId.IsNone())
+        || (RecordVersion >= 4 && Combat.bHasRuntimeState && bWeaponMission == Launch.RewardWeaponId.IsNone())
+        || (!Launch.RewardWeaponId.IsNone() && Loot.Bag.IndividualFinds.ContainsByPredicate([this](const auto& Find)
+            { return Find.DefinitionId != Launch.RewardWeaponId; }))
+        || !IsPositive(Launch.MaximumHealthMultiplier) || !HasValidHero(Hero) || !HasValidUpgrades(Upgrades)
+        || !IsNonnegative(Hero.DashSpeedCmPerSecond) || Combat.Wave.LastApproachLocation.ContainsNaN()
+        || (Combat.bHasRuntimeState && (RecordVersion < 3 || Hero.WeaponSlots.IsEmpty()
+            || SupportSlots.Num() != FGirlSaviorSupportLoadout::SlotCount
+            || Combat.LastAttackId < 0 || Combat.NextEnemyRegistrationOrder < 0
+            || Hero.WeaponSlots.ContainsByPredicate([](const auto& Weapon)
+                { return !Weapon.WeaponId.IsNone() && (!IsAssetPath(Weapon.FirearmClass) || !IsAssetPath(Weapon.ProjectileClass)); })
+            || Combat.Enemies.ContainsByPredicate([this](const auto& Enemy)
+                {
+                    return Enemy.Attack.AttackId > Combat.LastAttackId || Enemy.RegistrationOrder >= Combat.NextEnemyRegistrationOrder
+                        || Enemy.WaveGroupId >= Combat.Wave.NextGroupId;
+                })
+            || Combat.Projectiles.ContainsByPredicate([this](const auto& Projectile)
+                { return Projectile.AttackId > Combat.LastAttackId || Projectile.ShotGroupId > Combat.LastAttackId; }))))
+    {
+        return false;
+    }
+
+    TSet<FName> RoomIds;
+    TSet<FName> EnemyIds;
+    return HasValidRoute(*this, RoomIds) && HasValidLoot(*this, RoomIds)
+        && HasValidCombat(Combat, RoomIds, EnemyIds) && HasValidSupport(SupportSlots, RoomIds, EnemyIds)
+        && HasValidCampfires(Campfires, RoomIds);
+}
+
+bool FGirlSaviorExpeditionCheckpoint::MatchesRescueReceipt(const FGirlSaviorRescueObjectiveReceipt& Receipt) const
+{
+    return RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue && Objective.bCompleted
+        && Objective.Kind == EGirlSaviorExpeditionObjectiveKind::HeroineRescue
+        && Receipt.RunId == RunId && Receipt.MissionId == MissionId && Receipt.HeroineId == Objective.ObjectiveId
+        && Receipt.HasCanonicalAwards() && Receipt.Awards == RescueObjectiveAwards;
+}
+
+bool FGirlSaviorExpeditionCheckpoint::MatchesIntent(const FGirlSaviorExpeditionCheckpoint& Other) const
+{
+    // Reflected maps and sets compare by membership. Ordered route, equipment and offer arrays compare by position.
+    return StaticStruct()->CompareScriptStruct(this, &Other, 0);
+}
+
+bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
+{
+    using namespace GirlSavior::ExpeditionCheckpoint;
+
+    if (!Ar.IsPersistent() || (!Ar.IsLoading() && !Ar.IsSaving()))
+    {
+        return false;
+    }
+
+    // Only the active checkpoint uses this format. Its version comes before any collection.
+    Ar << RecordVersion;
+    if (Ar.IsError() || RecordVersion < 1 || RecordVersion > CurrentRecordVersion)
+    {
+        Ar.SetError();
+        return true;
+    }
+    Transfer(Ar, RunId);
+    Transfer(Ar, OperationId);
+    Transfer(Ar, MissionId);
+    Transfer(Ar, DestinationMap);
+    Transfer(Ar, RunType);
+    Transfer(Ar, Trigger);
+    Transfer(Ar, Marker);
+    Transfer(Ar, Route);
+    Transfer(Ar, Launch);
+    Transfer(Ar, Objective);
+    Transfer(Ar, Experience);
+    Transfer(Ar, Loot);
+    Transfer(Ar, Hero);
+    Transfer(Ar, Combat);
+    Transfer(Ar, SupportSlots, FGirlSaviorSupportLoadout::SlotCount);
+    Transfer(Ar, Campfires, MaxRooms);
+    Transfer(Ar, Upgrades);
+    Transfer(Ar, RescueObjectiveAwards, MaxAwards);
+    if (RecordVersion >= 2)
+    {
+        TransferBoundedText(Ar, Route.Assembly.FallbackReason, MaxNameBytes);
+        Transfer(Ar, Route.Puzzle.bHintRevealed);
+    }
+    if (RecordVersion >= 3)
+    {
+        Transfer(Ar, Hero.DashSpeedCmPerSecond);
+        Transfer(Ar, Hero.bDashSliding);
+        for (auto& Weapon : Hero.WeaponSlots)
+        {
+            Transfer(Ar, Weapon.FirearmClass);
+            Transfer(Ar, Weapon.ProjectileClass);
+        }
+        Transfer(Ar, Combat.bHasRuntimeState);
+        Transfer(Ar, Combat.bCombatActive);
+        Transfer(Ar, Combat.LastAttackId);
+        Transfer(Ar, Combat.NextEnemyRegistrationOrder);
+        Transfer(Ar, Combat.Wave.LastApproachLocation);
+        Transfer(Ar, Combat.Wave.bHasLastApproachLocation);
+        Transfer(Ar, Combat.Wave.bHasLastCommit);
+        Transfer(Ar, Combat.Wave.bPendingIntroduction);
+        for (auto& Member : Combat.Wave.PendingMembers)
+        {
+            Transfer(Ar, Member.EntranceSlotIndex);
+        }
+        for (auto& Enemy : Combat.Enemies)
+        {
+            Transfer(Ar, Enemy.OccupiedRoomId);
+            Transfer(Ar, Enemy.Barrier);
+            Transfer(Ar, Enemy.bUsesGeneratedTuning);
+            Transfer(Ar, Enemy.ConsecutivePathFailures);
+            auto& Attack = Enemy.Attack;
+            Transfer(Ar, Attack.PhaseAgeSeconds);
+            Transfer(Ar, Attack.LockRemainingSeconds);
+            Transfer(Ar, Attack.NextHeavyAdmissionSeconds);
+            Transfer(Ar, Attack.NextStoneWaveSeconds);
+            Transfer(Ar, Attack.NextShapeRefreshSeconds);
+            Transfer(Ar, Attack.StraightRangeCm);
+            Transfer(Ar, Attack.LockedStraightRangeCm);
+            Transfer(Ar, Attack.CurrentRangesCm, MaxAttackVertices);
+            Transfer(Ar, Attack.LockedRangesCm, MaxAttackVertices);
+            Transfer(Ar, Attack.LockedStonebreakerReachCm, MaxAttackVertices);
+            Transfer(Ar, Attack.CurrentStonebreakerReachCm, MaxAttackVertices);
+        }
+        for (auto& Projectile : Combat.Projectiles)
+        {
+            Transfer(Ar, Projectile.Origin);
+            TransferBoundedText(Ar, Projectile.Cause, MaxNameBytes);
+            Transfer(Ar, Projectile.bHasTrail);
+            Transfer(Ar, Projectile.TrailLengthCm);
+            Transfer(Ar, Projectile.TrailWidth);
+            Transfer(Ar, Projectile.TrailFadeSeconds);
+            Transfer(Ar, Projectile.TrailColor);
+        }
+        for (auto& Slot : SupportSlots)
+        {
+            Transfer(Ar, Slot.bBarrierRechargePending);
+            Transfer(Ar, Slot.bSealActive);
+        }
+        for (auto& Campfire : Campfires)
+        {
+            Transfer(Ar, Campfire.bFadeWarningPending);
+        }
+    }
+    if (RecordVersion >= 4)
+    {
+        Transfer(Ar, Launch.RewardWeaponId);
+    }
+    return true;
+}

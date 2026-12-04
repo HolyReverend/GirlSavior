@@ -1,4 +1,19 @@
 #include "Progression/GirlSaviorRunExperience.h"
+#include "Progression/GirlSaviorExpeditionSettlementTypes.h"
+
+bool FGirlSaviorRunExperience::TryRestore(FGuid InRunId, const FGirlSaviorExpeditionExperienceReceipt& Receipt)
+{
+    int64 FinalExperience = 0;
+    FGirlSaviorRunExperience Restored;
+    if (!Receipt.bHasExperience || !Receipt.TryGetFinalExperience(Receipt.EarnedExperience.ObjectiveExperience > 0, FinalExperience)
+        || !Restored.Initialize(InRunId, Receipt.StartingExperience, Receipt.Rules))
+    {
+        return false;
+    }
+    Restored.EarnedExperience = Receipt.EarnedExperience;
+    *this = Restored;
+    return true;
+}
 
 bool FGirlSaviorRunExperience::Initialize(FGuid InRunId, int64 InStartingExperience,
     const FGirlSaviorExperienceRules& InRules)

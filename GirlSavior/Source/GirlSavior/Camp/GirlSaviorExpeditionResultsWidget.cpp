@@ -906,12 +906,14 @@ TSharedRef<SWidget> UGirlSaviorCampPauseMenuWidget::RebuildWidget()
 
         MenuTitle = ResultUI::MakeText(Tree, FText::GetEmpty(), 30, ResultUI::Amber, TEXT("MenuTitle"));
         MenuStatus = ResultUI::MakeText(Tree, FText::GetEmpty(), 20, ResultUI::Ink, TEXT("MenuStatus"));
+        MenuStatus->SetAutoWrapText(true);
         Content->AddChildToVerticalBox(MenuTitle);
         Content->AddChildToVerticalBox(MenuStatus)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
         ResultUI::AddSeparator(Tree, *Content);
         PrimaryLabel = ResultUI::MakeText(Tree, FText::GetEmpty(), 22, ResultUI::Ink, TEXT("PrimaryLabel"));
         PrimaryButton = ResultUI::MakeAction(Tree, *PrimaryLabel, TEXT("PrimaryButton"), true);
-        QuitButton = ResultUI::MakeAction(Tree, *ResultUI::MakeText(Tree, LOCTEXT("QuitGame", "Выйти из игры"), 20), TEXT("QuitButton"), false);
+        SecondaryLabel = ResultUI::MakeText(Tree, LOCTEXT("QuitGame", "Выйти из игры"), 20, ResultUI::Ink, TEXT("SecondaryLabel"));
+        QuitButton = ResultUI::MakeAction(Tree, *SecondaryLabel, TEXT("QuitButton"), false);
         Content->AddChildToVerticalBox(PrimaryButton);
         Content->AddChildToVerticalBox(QuitButton)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
     }
@@ -955,6 +957,11 @@ void UGirlSaviorCampPauseMenuWidget::SetActions(const FText& Title, const FText&
     ResultUI::ApplyText(MenuTitle, Title);
     ResultUI::ApplyText(MenuStatus, Status);
     ResultUI::ApplyText(PrimaryLabel, Label);
+}
+
+void UGirlSaviorCampPauseMenuWidget::SetSecondaryActionLabel(const FText& Label)
+{
+    ResultUI::ApplyText(SecondaryLabel, Label);
 }
 
 void UGirlSaviorCampPauseMenuWidget::FocusPrimaryAction()

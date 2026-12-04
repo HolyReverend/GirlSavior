@@ -13,6 +13,7 @@ class UMaterialInterface;
 class UPointLightComponent;
 class USoundAttenuation;
 class USoundBase;
+struct FGirlSaviorExpeditionCheckpointCampfire;
 
 UENUM(BlueprintType)
 enum class EGirlSaviorCampfirePhase : uint8
@@ -75,6 +76,8 @@ public:
     bool CanIgnite(const AGirlSaviorCombatEncounter& Encounter) const;
     bool IsHeroInsideBoundary(const AGirlSaviorCharacter& Hero) const;
     bool TryIgnite(AGirlSaviorCombatEncounter& Encounter);
+    bool CaptureCheckpoint(FName RoomId, FGirlSaviorExpeditionCheckpointCampfire& Out) const;
+    bool ApplyCheckpoint(const FGirlSaviorExpeditionCheckpointCampfire& State, FName RoomId);
     void StopCampfire();
 
 protected:
@@ -92,6 +95,7 @@ private:
     void HandleExpiry();
     void HandleFadeWarning();
     void StartBurnPresentation(const AGirlSaviorSafeArea& Ward);
+    void StartFadePresentation();
     void StopBurnPresentation();
     void UpdateFadePresentation();
 

@@ -10,6 +10,7 @@ class AGirlSaviorCombatEncounter;
 class AGirlSaviorCharacter;
 class AGirlSaviorPlayerController;
 class UGirlSaviorCombatOutcomeWidget;
+class UGirlSaviorCampPauseMenuWidget;
 class UGirlSaviorCombatVitalsWidget;
 class UGirlSaviorDamageReceiverComponent;
 class UGirlSaviorExpeditionActiveUpgradesWidget;
@@ -36,6 +37,8 @@ public:
         TSubclassOf<UGirlSaviorExpeditionUpgradeChoiceWidget> InUpgradeChoiceClass = nullptr,
         TSubclassOf<UGirlSaviorExpeditionActiveUpgradesWidget> InActiveUpgradesClass = nullptr);
     void ReleasePresentation();
+    bool ShowCheckpointPause(const FText& CommittedMarker, const FText& Error = FText::GetEmpty(), bool bCanRetry = false);
+    void HideCheckpointPause();
     bool ShowExpeditionUpgradeChoice(AGirlSaviorCombatEncounter& InEncounter);
     bool ShowExpeditionActiveUpgrades(AGirlSaviorCombatEncounter& InEncounter);
     void HideExpeditionUpgradeModal();
@@ -64,6 +67,22 @@ protected:
 
 private:
     enum class EDashReadout : uint8 { Unset, Unavailable, Ready, Protected, Dashing, Cooldown };
+
+    void RefreshCheckpointPause();
+    void HandleCheckpointPrimary();
+    void HandleCheckpointExit();
+    void HandleCheckpointBack();
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorCampPauseMenuWidget> CheckpointPauseWidget;
+
+    UPROPERTY()
+    TSubclassOf<UGirlSaviorCampPauseMenuWidget> CheckpointPauseClass;
+
+    FText CheckpointMarkerText;
+    FText CheckpointError;
+    bool bCheckpointRetry = false;
+    bool bConfirmCheckpointExit = false;
 
     void RebuildPresentation();
     bool IsPresentationAttached() const;

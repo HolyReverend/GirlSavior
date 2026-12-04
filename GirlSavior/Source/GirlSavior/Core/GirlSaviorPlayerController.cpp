@@ -250,7 +250,7 @@ void AGirlSaviorPlayerController::OnPossess(APawn* InPawn)
 	Super::OnPossess(InPawn);
 	++PossessionRevision;
 	if (const auto* Session = UGameInstance::GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>(GetGameInstance());
-		Session && Session->ShouldHoldGeneratedInput(*GetWorld()))
+		Session && Session->ShouldHoldExpeditionInput(*GetWorld()))
 	{
 		SetGameplayInputAvailable(false);
 	}
@@ -404,6 +404,7 @@ void AGirlSaviorPlayerController::FlushPressedKeys()
 
 void AGirlSaviorPlayerController::OnUnPossess()
 {
+	bProtectCheckpointDash = false;
 	++PossessionRevision;
 	CancelCombatInput();
 	SafeAreas.Empty();
@@ -414,6 +415,7 @@ void AGirlSaviorPlayerController::OnUnPossess()
 
 void AGirlSaviorPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	bProtectCheckpointDash = false;
 	CancelCombatInput();
 	ClearMovementAndAim();
 	RemoveGameplayInput();
@@ -497,6 +499,12 @@ bool AGirlSaviorPlayerController::CanAcceptFirePress(const FInputKeyEventArgs& P
 
 bool AGirlSaviorPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (Params.Key == EKeys::Escape && Params.Event == IE_Pressed && CanUseGameplayInput())
+	{
+		auto* Route = InteractionRoute.Get();
+		auto* Encounter = Route ? Route->GetBoundEncounter() : nullptr;
+		if (Encounter && Encounter->WantsCheckpointPauseInput() && Encounter->TryOpenCheckpointPause()) return true;
+	}
 	if (ExpeditionBagKeys.Contains(Params.Key.GetVirtualKey()))
 	{
 		if (Params.Event == IE_Released)
@@ -547,6 +555,7 @@ void AGirlSaviorPlayerController::CancelCombatInput()
 void AGirlSaviorPlayerController::CancelDashInput()
 {
 	bDashRequested = false;
+	if (bProtectCheckpointDash) return;
 	if (auto* Hero = Cast<AGirlSaviorCharacter>(GetPawn()))
 	{
 		CastChecked<UGirlSaviorCharacterMovementComponent>(Hero->GetCharacterMovement())->CancelDash();

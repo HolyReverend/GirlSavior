@@ -27,6 +27,7 @@ enum class EGirlSaviorCampPage : uint8
 {
     Walking,
     Missions,
+    ContinueExpedition,
     Preparation,
     Heroine,
     Weapons,
@@ -55,6 +56,7 @@ public:
     TSet<FName> GetRescuedHeroineIds() const;
     void RequestBack();
     void RequestLaunch();
+    void RequestResume();
     void OpenWeaponLoadout();
     void SelectWeaponCard(FName WeaponId);
     void PlaceSelectedWeapon(int32 SlotIndex);
@@ -165,6 +167,10 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UGirlSaviorCampPauseMenuWidget> SecondaryModal;
 
+    FGuid PresentedCheckpointCampaignId;
+    FGuid PresentedCheckpointRunId;
+    int64 PresentedCheckpointGeneration = 0;
+    FText PresentedCheckpointLabel;
     FGuid ResultCampaignId;
     FGuid ResultRunId;
     bool bAcknowledgementInProgress = false;

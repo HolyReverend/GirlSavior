@@ -6,6 +6,7 @@ class AGirlSaviorExpeditionRoute;
 class AGirlSaviorRoomConnectionLayout;
 class UGirlSaviorExpeditionDefinition;
 struct FGirlSaviorCampaignState;
+struct FGirlSaviorExpeditionCheckpoint;
 struct FGirlSaviorExpeditionLaunch;
 struct FGirlSaviorExpeditionLayoutRecord;
 struct FGirlSaviorExpeditionLaunchBudget;
@@ -21,4 +22,8 @@ bool TryRecordFixedPuzzleWitness(const UGirlSaviorExpeditionDefinition& Definiti
 bool IsGeneratedExpeditionShell(const UWorld& World);
 bool TryCaptureGeneratedLayoutSources(const AGirlSaviorExpeditionRoute& Route, const AGirlSaviorRoomConnectionLayout& Manifest,
     FGirlSaviorExpeditionLayoutRecord& Record, FString& OutReason);
+bool TryCaptureGeneratedCheckpointLayout(const FGirlSaviorExpeditionLaunch& Launch,
+    FGirlSaviorExpeditionCheckpoint& Checkpoint, FString& OutReason);
+bool TryPrepareGeneratedCheckpointLaunch(const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+    FGirlSaviorExpeditionLaunch& Launch, FText& OutError);
 }

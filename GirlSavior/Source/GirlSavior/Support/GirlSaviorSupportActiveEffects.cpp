@@ -123,7 +123,7 @@ bool UGirlSaviorActiveSupportRuntime::Attach(AGirlSaviorCharacter& Hero, FText& 
         Receiver->OnDamageResolved.AddUniqueDynamic(this, &ThisClass::OnHeroDamage);
         if (State.ActiveEndsAt > Hero.GetWorld()->GetTimeSeconds())
         {
-            Receiver->SetSupportDamageReduction(*this, Amount, State.ActiveEndsAt);
+            Receiver->SetSupportDamageReduction(*this, SealDamageMultiplier, State.ActiveEndsAt);
         }
     }
     return true;
@@ -223,8 +223,9 @@ void UGirlSaviorActiveSupportRuntime::Advance(AGirlSaviorCombatEncounter& Encoun
     auto& State = Run->GetMutableAbility(AbilityIndex);
     if (Kind == EGirlSaviorSupportActive::Seal)
     {
-        if (State.ActiveEndsAt > 0.0 && Now >= State.ActiveEndsAt)
+        if (bSealArmed && Now >= State.ActiveEndsAt)
         {
+            bSealArmed = false;
             State.ActiveEndsAt = 0.0;
             Hero->GetDamageReceiver()->ClearSupportDamageReduction(*this);
             Run->OnCue.Broadcast({EGirlSaviorSupportCue::SealEnded, Hero->GetActorLocation(), FVector::ZeroVector, Hero});
@@ -316,7 +317,9 @@ void UGirlSaviorActiveSupportRuntime::OnHeroDamage(const FGirlSaviorDamageResult
     {
         return;
     }
-    Receiver->SetSupportDamageReduction(*this, Amount, Now + Interval);
+    SealDamageMultiplier = Amount;
+    bSealArmed = true;
+    Receiver->SetSupportDamageReduction(*this, SealDamageMultiplier, Now + Interval);
     Activate(Now, Interval);
     Run->OnCue.Broadcast({EGirlSaviorSupportCue::SealStarted, Hero->GetActorLocation(), FVector::ZeroVector, Hero, Interval});
 }

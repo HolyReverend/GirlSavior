@@ -11,6 +11,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
@@ -233,6 +234,84 @@ double AGirlSaviorExpeditionCampfire::GetRemainingBurnSeconds() const
     return FMath::Max(0.f, GetWorld()->GetTimerManager().GetTimerRemaining(ExpiryTimer));
 }
 
+bool AGirlSaviorExpeditionCampfire::CaptureCheckpoint(FName RoomId, FGirlSaviorExpeditionCheckpointCampfire& Out) const
+{
+    const auto* Encounter = BoundEncounter.Get();
+    const auto* Ward = BoundBoundary.Get();
+    if (RoomId.IsNone() || SourceId.IsNone() || !Encounter || !IsBoundToCurrentRun(*Encounter) || !Ward
+        || Ward->IsProtectionActive() != (Phase == EGirlSaviorCampfirePhase::Burning))
+    {
+        return false;
+    }
+
+    FGirlSaviorExpeditionCheckpointCampfire Captured;
+    Captured.SourceId = SourceId;
+    Captured.RoomId = RoomId;
+    Captured.Phase = Phase;
+    if (Phase == EGirlSaviorCampfirePhase::Burning)
+    {
+        const auto& Timers = GetWorld()->GetTimerManager();
+        if (Encounter->GetActiveCampfireBoundary() != Ward || !Timers.TimerExists(ExpiryTimer))
+        {
+            return false;
+        }
+        Captured.BurnRemainingSeconds = GetRemainingBurnSeconds();
+        Captured.bFadeWarningPending = Timers.TimerExists(WarningTimer);
+        if (Captured.bFadeWarningPending)
+        {
+            Captured.FadeRemainingSeconds = FMath::Max(0.f, Timers.GetTimerRemaining(WarningTimer));
+        }
+    }
+    Out = Captured;
+    return true;
+}
+
+bool AGirlSaviorExpeditionCampfire::ApplyCheckpoint(const FGirlSaviorExpeditionCheckpointCampfire& State, FName RoomId)
+{
+    auto* Encounter = BoundEncounter.Get();
+    auto* Ward = BoundBoundary.Get();
+    if (!Encounter || !IsBoundToCurrentRun(*Encounter) || !Ward || !HasValidAuthoredSetup(*Encounter)
+        || Phase != EGirlSaviorCampfirePhase::Unlit || Ward->IsProtectionActive()
+        || SourceId != State.SourceId || RoomId.IsNone() || RoomId != State.RoomId
+        || State.Phase > EGirlSaviorCampfirePhase::Spent
+        || !(State.BurnRemainingSeconds >= 0.0 && State.BurnRemainingSeconds <= BurnDurationSeconds)
+        || !(State.FadeRemainingSeconds >= 0.0 && State.FadeRemainingSeconds <= State.BurnRemainingSeconds)
+        || (!State.bFadeWarningPending && State.FadeRemainingSeconds != 0.0))
+    {
+        return false;
+    }
+    if (State.Phase != EGirlSaviorCampfirePhase::Burning)
+    {
+        if (State.BurnRemainingSeconds != 0.0 || State.bFadeWarningPending)
+        {
+            return false;
+        }
+        Phase = State.Phase;
+        StopBurnPresentation();
+        return true;
+    }
+
+    if (!Encounter->RestoreCampfireProtection(*Ward))
+    {
+        return false;
+    }
+    Phase = State.Phase;
+    auto& Timers = GetWorld()->GetTimerManager();
+    Timers.SetTimer(ExpiryTimer, this, &ThisClass::HandleExpiry, BurnDurationSeconds, false,
+        static_cast<float>(State.BurnRemainingSeconds));
+    StartBurnPresentation(*Ward);
+    if (State.bFadeWarningPending)
+    {
+        Timers.SetTimer(WarningTimer, this, &ThisClass::HandleFadeWarning, FadeWarningSeconds, false,
+            static_cast<float>(State.FadeRemainingSeconds));
+    }
+    else
+    {
+        StartFadePresentation();
+    }
+    return true;
+}
+
 void AGirlSaviorExpeditionCampfire::FinishBurning(bool bPresentPhase, AGirlSaviorSafeArea* EndingBoundary)
 {
     if (UWorld* World = GetWorld())
@@ -302,10 +381,15 @@ void AGirlSaviorExpeditionCampfire::HandleFadeWarning()
             WarningAudio->SetAttenuationSettings(FadeWarningAttenuation);
             WarningAudio->Play();
         }
-        UpdateFadePresentation();
-        GetWorld()->GetTimerManager().SetTimer(FadePresentationTimer, this, &ThisClass::UpdateFadePresentation, 0.05f, true);
+        StartFadePresentation();
         OnCampfireFadeWarning();
     }
+}
+
+void AGirlSaviorExpeditionCampfire::StartFadePresentation()
+{
+    UpdateFadePresentation();
+    GetWorld()->GetTimerManager().SetTimer(FadePresentationTimer, this, &ThisClass::UpdateFadePresentation, 0.05f, true);
 }
 
 void AGirlSaviorExpeditionCampfire::HandleBoundaryEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason)

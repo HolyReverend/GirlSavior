@@ -448,7 +448,7 @@ void AGirlSaviorCombatEncounter::UpdateExpeditionUpgradePresentation(UWorld* Wor
         HUD->FocusExpeditionUpgradeModal();
         return;
     }
-    if (World->IsPaused() || !HasMandatoryExpeditionUpgradeChoice())
+    if (World->IsPaused() || !HasMandatoryExpeditionUpgradeChoice() || ShouldDeferUpgradeForCheckpoint())
     {
         return;
     }
@@ -587,6 +587,11 @@ void AGirlSaviorCombatEncounter::ReleaseExpeditionUpgradePresentation(bool bRest
         Controller->RestoreGameplayInputMode();
         UWidgetBlueprintLibrary::SetFocusToGameViewport();
         Controller->SetGameplayInputAvailable(bUpgradeInputWasAvailable);
+    }
+    if (bPreserveCheckpointDashForUpgrade)
+    {
+        bPreserveCheckpointDashForUpgrade = false;
+        if (Controller) { Controller->SetCheckpointDashProtectedFromInputReset(false); }
     }
     if (bOwnsUpgradePause)
     {

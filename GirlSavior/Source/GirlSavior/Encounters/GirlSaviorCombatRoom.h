@@ -68,6 +68,16 @@ struct FGirlSaviorRoomLink
     // A link with no door remains open.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Room Link")
     TObjectPtr<AGirlSaviorCombatDoor> Door;
+
+    // Authored endpoint on this room's side of a linear seam.
+    UPROPERTY(EditAnywhere, Category = "Room Link|Checkpoint")
+    FName CheckpointOpeningId;
+
+    UPROPERTY(EditAnywhere, Category = "Room Link|Checkpoint")
+    FName CheckpointConnectionId;
+
+    UPROPERTY(EditAnywhere, Category = "Room Link|Checkpoint")
+    FTransform CheckpointEntryMarker;
 };
 
 USTRUCT(BlueprintType)

@@ -5,6 +5,7 @@
 #include "GirlSaviorCharacterMovementComponent.generated.h"
 
 class UGirlSaviorDashSettings;
+struct FGirlSaviorExpeditionCheckpointHero;
 class FScopedMovementUpdate;
 
 UCLASS()
@@ -36,6 +37,8 @@ public:
 
     bool TryStartDash(const FVector& WorldDirection);
     void CancelDash();
+    void CaptureCheckpointDash(FGirlSaviorExpeditionCheckpointHero& State, double Now) const;
+    bool TryRestoreCheckpointDash(const FGirlSaviorExpeditionCheckpointHero& State, double Now);
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement|Response", meta = (ClampMin = "0.001", UIMin = "0.001", Units = "s"))
     float MoveResponseTime = 0.10f;

@@ -1,6 +1,8 @@
 #include "Encounters/GirlSaviorCombatHUD.h"
 
 #include "Characters/GirlSaviorCharacter.h"
+#include "Camp/GirlSaviorExpeditionResultsWidget.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Blueprint/GameViewportSubsystem.h"
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Characters/GirlSaviorDashSettings.h"
@@ -33,10 +35,14 @@
 AGirlSaviorCombatHUD::AGirlSaviorCombatHUD()
 {
     PrimaryActorTick.bTickEvenWhenPaused = true;
+    static ConstructorHelpers::FClassFinder<UGirlSaviorCampPauseMenuWidget> PausePresenter(
+        TEXT("/Game/Blueprints/Camp/UI/WBP_CampPauseMenu"));
+    CheckpointPauseClass = PausePresenter.Class;
 }
 
 void AGirlSaviorCombatHUD::ReleasePresentation()
 {
+    HideCheckpointPause();
     HideExpeditionUpgradeModal();
     UnbindEncounter();
     RemovePresentation();
@@ -241,6 +247,7 @@ void AGirlSaviorCombatHUD::HideExpeditionUpgradeModal()
 
 void AGirlSaviorCombatHUD::FocusExpeditionUpgradeModal()
 {
+    if (CheckpointPauseWidget) return;
     auto* Controller = GetOwningPlayerController();
     UWidget* Target = nullptr;
     if (UpgradeChoiceWidget && UpgradeChoiceWidget->IsInViewport())
@@ -896,13 +903,99 @@ void AGirlSaviorCombatHUD::HandleRetry()
     }
 }
 
+bool AGirlSaviorCombatHUD::ShowCheckpointPause(const FText& CommittedMarker, const FText& Error, bool bCanRetry)
+{
+    auto* Controller = GetOwningPlayerController();
+    auto* Player = Controller ? Controller->GetLocalPlayer() : nullptr;
+    auto* Viewport = UGameViewportSubsystem::Get();
+    if (!Player || !Player->ViewportClient || !Viewport || !Encounter.IsValid()) return false;
+    if (!CheckpointPauseWidget || !CheckpointPauseWidget->IsInViewport())
+    {
+        CheckpointPauseWidget = CreateAttachedWidget(Controller, *Player, *Viewport, CheckpointPauseClass, 40);
+        if (!CheckpointPauseWidget || !CheckpointPauseWidget->HasRequiredControls())
+        {
+            HideCheckpointPause();
+            return false;
+        }
+        CheckpointPauseWidget->OnPrimary.BindUObject(this, &ThisClass::HandleCheckpointPrimary);
+        CheckpointPauseWidget->OnQuit.BindUObject(this, &ThisClass::HandleCheckpointExit);
+        CheckpointPauseWidget->OnBack.BindUObject(this, &ThisClass::HandleCheckpointBack);
+    }
+    CheckpointMarkerText = CommittedMarker;
+    CheckpointError = Error;
+    bCheckpointRetry = bCanRetry;
+    bConfirmCheckpointExit = false;
+    FInputModeUIOnly Mode;
+    Mode.SetWidgetToFocus(CheckpointPauseWidget->TakeWidget());
+    Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    Controller->SetInputMode(Mode);
+    Controller->bShowMouseCursor = true;
+    RefreshCheckpointPause();
+    return true;
+}
+
+void AGirlSaviorCombatHUD::RefreshCheckpointPause()
+{
+    const FText Status = bConfirmCheckpointExit
+        ? FText::Format(LOCTEXT("ExitDetail", "{0}\nПри продолжении вы вернётесь к этой точке. Более поздние изменения будут потеряны."), CheckpointMarkerText)
+        : CheckpointError.IsEmpty() ? CheckpointMarkerText
+        : FText::Format(LOCTEXT("CheckpointProblem", "{0}\n{1}"), CheckpointMarkerText, CheckpointError);
+    CheckpointPauseWidget->SetActions(bConfirmCheckpointExit ? LOCTEXT("ConfirmExit", "Вернуться в лагерь?")
+        : LOCTEXT("RunPause", "Пауза"), Status, bConfirmCheckpointExit ? LOCTEXT("CancelExit", "Отмена")
+        : bCheckpointRetry ? LOCTEXT("RetryWrite", "Повторить") : LOCTEXT("ContinueRun", "Продолжить"));
+    CheckpointPauseWidget->SetSecondaryActionLabel(bConfirmCheckpointExit ? LOCTEXT("ConfirmCamp", "Вернуться в лагерь")
+        : LOCTEXT("LeaveRun", "В лагерь…"));
+    CheckpointPauseWidget->FocusPrimaryAction();
+}
+
+void AGirlSaviorCombatHUD::HandleCheckpointPrimary()
+{
+    if (bConfirmCheckpointExit)
+    {
+        bConfirmCheckpointExit = false;
+        RefreshCheckpointPause();
+    }
+    else if (auto* Current = Encounter.Get())
+    {
+        if (bCheckpointRetry) Current->RetryCheckpointPause();
+        else Current->ContinueCheckpointPause();
+    }
+}
+
+void AGirlSaviorCombatHUD::HandleCheckpointExit()
+{
+    if (bConfirmCheckpointExit)
+    {
+        if (auto* Current = Encounter.Get()) Current->ExitCheckpointToCamp();
+    }
+    else
+    {
+        bConfirmCheckpointExit = true;
+        RefreshCheckpointPause();
+    }
+}
+
+void AGirlSaviorCombatHUD::HandleCheckpointBack()
+{
+    if (bConfirmCheckpointExit || !bCheckpointRetry) HandleCheckpointPrimary();
+}
+
+void AGirlSaviorCombatHUD::HideCheckpointPause()
+{
+    if (CheckpointPauseWidget)
+    {
+        CheckpointPauseWidget->RemoveFromParent();
+        CheckpointPauseWidget = nullptr;
+    }
+}
+
 void AGirlSaviorCombatHUD::FocusGameplayViewport()
 {
     const auto* Controller = GetOwningPlayerController();
     const auto* Player = Controller ? Controller->GetLocalPlayer() : nullptr;
     const auto* Viewport = Player ? Player->ViewportClient.Get() : nullptr;
     const TSharedPtr<SViewport> GameWidget = Viewport ? Viewport->GetGameViewportWidget() : nullptr;
-    if (FSlateApplication::IsInitialized() && GameWidget && Encounter.IsValid()
+    if (!CheckpointPauseWidget && FSlateApplication::IsInitialized() && GameWidget && Encounter.IsValid()
         && (!OutcomeWidget || !OutcomeWidget->IsOutcomePanelVisible())
         && Encounter->GetRunState() == EGirlSaviorRunState::Waiting)
     {

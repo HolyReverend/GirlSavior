@@ -18,6 +18,7 @@
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzleDefinition.h"
+#include "Expeditions/Puzzles/GirlSaviorPuzzleCheckpoint.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -280,7 +281,77 @@ void AGirlSaviorExpeditionPuzzle::ApplySolvedState(bool bNewSolved)
         return;
     }
     bSolved = bNewSolved;
-    bReadRequest = false;
+    if (!bSolved)
+    {
+        bReadRequest = false;
+    }
+    ProjectSolvedPresentation();
+}
+
+bool AGirlSaviorExpeditionPuzzle::TryBuildCheckpointAssignment(FName FamilyId, FName VariantId,
+    TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, FGirlSaviorExpeditionCheckpointPuzzle& OutPuzzle) const
+{
+    if (!BoundEncounter.IsValid() || !BoundRoom.IsValid() || !BoundGate.IsValid() || !IsValid(Definition)
+        || !IsValid(RequestPoint) || !IsValid(VasePoint) || !IsValid(RewardCache)
+        || FamilyId.IsNone() || VariantId.IsNone() || AdmittedAwards.IsEmpty())
+    {
+        return false;
+    }
+    OutPuzzle.RoomId = RoomId;
+    OutPuzzle.PuzzleId = PuzzleId;
+    OutPuzzle.FamilyId = FamilyId;
+    OutPuzzle.VariantId = VariantId;
+    OutPuzzle.GateConnectionId = GateConnectionId;
+    OutPuzzle.CacheId = RewardCache->CacheId;
+    OutPuzzle.Role = EGirlSaviorExpeditionPuzzleRole::Blocking;
+    OutPuzzle.Tier = 1;
+    OutPuzzle.Definition = FSoftObjectPath(Definition.Get());
+    OutPuzzle.InputOrder = {Definition->RequestSourceId, Definition->VaseSourceId};
+    OutPuzzle.Awards.Append(AdmittedAwards.GetData(), AdmittedAwards.Num());
+    return true;
+}
+
+bool AGirlSaviorExpeditionPuzzle::TryCaptureCheckpoint(const FGirlSaviorRunLootSnapshot& Loot, FName FamilyId,
+    FName VariantId, TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, FGirlSaviorExpeditionCheckpointPuzzle& OutPuzzle) const
+{
+    OutPuzzle = {};
+    FGirlSaviorExpeditionCheckpointPuzzle Puzzle;
+    if (!TryBuildCheckpointAssignment(FamilyId, VariantId, AdmittedAwards, Puzzle) || BoundGate->IsOpen() != bSolved)
+    {
+        return false;
+    }
+    Puzzle.bSolved = bSolved;
+    Puzzle.bRequestRead = bReadRequest;
+    if (!GirlSavior::Puzzles::MatchesCheckpointLoot(Puzzle, Loot))
+    {
+        return false;
+    }
+    OutPuzzle = MoveTemp(Puzzle);
+    return true;
+}
+
+bool AGirlSaviorExpeditionPuzzle::CanRestoreCheckpoint(const FGirlSaviorExpeditionCheckpointPuzzle& SavedPuzzle,
+    const FGirlSaviorRunLootSnapshot& SavedLoot, FName FamilyId, FName VariantId,
+    TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, bool bSavedGateOpen) const
+{
+    FGirlSaviorExpeditionCheckpointPuzzle Admitted;
+    return TryBuildCheckpointAssignment(FamilyId, VariantId, AdmittedAwards, Admitted)
+        && GirlSavior::Puzzles::MatchesCheckpointAssignment(SavedPuzzle, Admitted)
+        && SavedPuzzle.ErrorCount == 0 && !SavedPuzzle.bHintUnlocked && !SavedPuzzle.bHintRevealed
+        && SavedPuzzle.bSolved == bSavedGateOpen && GirlSavior::Puzzles::MatchesCheckpointLoot(SavedPuzzle, SavedLoot);
+}
+
+void AGirlSaviorExpeditionPuzzle::ApplyCheckpoint(const FGirlSaviorExpeditionCheckpointPuzzle& SavedPuzzle)
+{
+    bSolved = SavedPuzzle.bSolved;
+    bReadRequest = SavedPuzzle.bRequestRead;
+    bThreatPreview = false;
+    NextThreatPreviewSeconds = 0.0;
+    ProjectSolvedPresentation();
+}
+
+void AGirlSaviorExpeditionPuzzle::ProjectSolvedPresentation()
+{
     VasePoint->ApplyPuzzleVisual(bSolved);
     RequestPoint->ApplyPuzzleVisual(bSolved);
     RewardCache->SetActorHiddenInGame(!bSolved);

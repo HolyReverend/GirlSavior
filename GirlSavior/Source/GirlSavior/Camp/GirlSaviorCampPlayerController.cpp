@@ -5,6 +5,7 @@
 #include "Camp/GirlSaviorCampInteractable.h"
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Camp/GirlSaviorCampWidgets.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Components/Button.h"
@@ -463,6 +464,19 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
     {
         TableWidget = Widget;
         ActiveCatalog = &Catalog;
+        const auto* Save = GetCampaignSave();
+        const auto* Campaign = Save ? Save->GetCommittedCampaignState() : nullptr;
+        if (Campaign && Campaign->GetActiveExpeditionCheckpoint())
+        {
+            const auto& Checkpoint = Campaign->ActiveExpeditionCheckpoint;
+            Page = EGirlSaviorCampPage::ContinueExpedition;
+            PresentedCheckpointCampaignId = Save->GetCampaignId();
+            PresentedCheckpointGeneration = Save->GetGeneration();
+            PresentedCheckpointRunId = Checkpoint.RunId;
+            PresentedCheckpointLabel = GirlSavior::CampUI::GetCheckpointLabel(Checkpoint);
+            Widget->ShowCheckpoint(PresentedCheckpointLabel, FText::GetEmpty(), true);
+            return;
+        }
 #if !UE_BUILD_SHIPPING
         if (Catalog.ExpeditionCatalog && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLegacyCombatRoute")))
         {
@@ -1141,6 +1155,10 @@ void AGirlSaviorCampPlayerController::AssignSupportSlot(int32 SlotIndex, FName A
 // Refresh only the presentation. There is one native eligibility rule for both the UI and the action.
 void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
 {
+    if (Page == EGirlSaviorCampPage::ContinueExpedition)
+    {
+        return;
+    }
     const auto* Catalog = ActiveCatalog.Get();
     auto* Widget = Cast<UGirlSaviorCampPreparationWidget>(ModalWidget);
     if (!Catalog || !Widget)
@@ -1236,6 +1254,20 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
 }
 
 // The session validates and snapshots the draft before scheduling absolute map travel.
+void AGirlSaviorCampPlayerController::RequestResume()
+{
+    if (Page != EGirlSaviorCampPage::ContinueExpedition || !TableWidget || !ActiveCatalog.IsValid() || IsLaunchInProgress()) return;
+    auto* Session = GetExpeditionSession();
+    FText Error;
+    if (!Session || !Session->RequestResume(*GetWorld(), *ActiveCatalog.Get(), PresentedCheckpointCampaignId,
+        PresentedCheckpointRunId, PresentedCheckpointGeneration, Error))
+    {
+        HandleLaunchFailure(*GetWorld(), Error);
+        return;
+    }
+    TableWidget->ShowCheckpoint(PresentedCheckpointLabel, LOCTEXT("ResumeTravel", "Загрузка контрольной точки…"), false);
+}
+
 void AGirlSaviorCampPlayerController::RequestLaunch()
 {
     const auto* Catalog = ActiveCatalog.Get();
@@ -1262,6 +1294,12 @@ void AGirlSaviorCampPlayerController::RequestLaunch()
 
 void AGirlSaviorCampPlayerController::HandleLaunchFailure(UWorld& OriginWorld, const FText& Error)
 {
+    if (&OriginWorld == GetWorld() && Page == EGirlSaviorCampPage::ContinueExpedition && TableWidget)
+    {
+        TableWidget->ShowCheckpoint(PresentedCheckpointLabel, Error.IsEmpty()
+            ? LOCTEXT("ResumeFailed", "Не удалось продолжить вылазку.") : Error, true);
+        return;
+    }
     if (&OriginWorld != GetWorld() || Page != EGirlSaviorCampPage::Preparation)
     {
         return;

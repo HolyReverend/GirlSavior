@@ -13,6 +13,7 @@ class UTexture2D;
 struct FGirlSaviorWeaponRow;
 struct FGirlSaviorWeaponShotCue;
 struct FGirlSaviorResolvedWeaponSlot;
+struct FGirlSaviorExpeditionCheckpointHero;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGirlSaviorShotCue, FVector, Position, FVector, Direction);
 DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorWeaponChanged, int32);
 DECLARE_MULTICAST_DELEGATE_OneParam(FGirlSaviorWeaponDischarged, const FGirlSaviorWeaponShotCue&);
@@ -85,6 +86,9 @@ public:
 	FGirlSaviorWeaponView GetWeaponView() const;
 	bool SetSupportRateMultiplier(float Multiplier);
 	float GetEffectiveShotsPerSecond() const;
+	bool CaptureCheckpointWeapons(FGirlSaviorExpeditionCheckpointHero& State, double Now) const;
+	bool TryRestoreCheckpointWeapons(const FGirlSaviorExpeditionCheckpointHero& State, double Now,
+		TArray<FGirlSaviorResolvedWeaponSlot>& OutSlots, FText& OutError);
 #if WITH_DEV_AUTOMATION_TESTS
 	void SeedEquippedTestWeapon(int32 Seed);
 #endif

@@ -59,6 +59,8 @@ bool UGirlSaviorSupportRun::ConfigureSlots(TConstArrayView<FGirlSaviorResolvedSu
         HeroineDefinitions.Add(Slot.Heroine);
         const int32 Index = AbilityStates.Add(
             {Slot.SlotIndex, Slot.Heroine.Get(), Slot.ActiveAbility.Get(), Slot.PassiveAbility.Get(), Slot.HeroineId});
+        AbilityStates[Index].ActiveRank = Slot.ActiveRank;
+        AbilityStates[Index].PassiveRank = Slot.PassiveRank;
         for (const UGirlSaviorSupportAbilityDefinition* Ability : {Slot.PassiveAbility.Get(), Slot.ActiveAbility.Get()})
         {
             AbilityDefinitions.Add(Ability);
@@ -210,35 +212,42 @@ void UGirlSaviorSupportRun::ForgetEnemy(AGirlSaviorEnemyCharacter& Enemy)
 // A successful hit refreshes one game-time timer for its victim without stacking.
 void UGirlSaviorWeaponHitSlowRuntime::OnHeroWeaponDamage(AGirlSaviorEnemyCharacter& Enemy)
 {
-    UWorld* World = Enemy.GetWorld();
-    if (!World)
+    if (!Enemy.GetWorld())
     {
         return;
     }
-    EffectWorld = World;
+    ApplySlow(Enemy, 1.f - SlowFraction, DurationSeconds);
+    GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
+        {EGirlSaviorSupportCue::SlowStarted, Enemy.GetActorLocation(), FVector::ZeroVector, &Enemy, DurationSeconds});
+}
+
+void UGirlSaviorWeaponHitSlowRuntime::ApplySlow(AGirlSaviorEnemyCharacter& Enemy, float SpeedMultiplier, float DelaySeconds)
+{
+    UWorld& World = *Enemy.GetWorld();
+    EffectWorld = &World;
     const TWeakObjectPtr<AGirlSaviorEnemyCharacter> WeakEnemy(&Enemy);
-    Enemy.SetSupportWalkSpeedMultiplier(1.f - SlowFraction);
+    Enemy.SetSupportWalkSpeedMultiplier(SpeedMultiplier);
+    auto& Slow = Slows.FindOrAdd(WeakEnemy);
+    Slow.SpeedMultiplier = SpeedMultiplier;
     // Install the timer before listeners can retire the enemy or close the run.
-    World->GetTimerManager().SetTimer(Slows.FindOrAdd(WeakEnemy),
+    World.GetTimerManager().SetTimer(Slow.ExpiryTimer,
         FTimerDelegate::CreateWeakLambda(this, [this, WeakEnemy]
         {
             ClearEnemySlow(WeakEnemy, EGirlSaviorSlowEndReason::Expired);
         }),
-        DurationSeconds, false);
-    GetTypedOuter<UGirlSaviorSupportRun>()->OnCue.Broadcast(
-        {EGirlSaviorSupportCue::SlowStarted, Enemy.GetActorLocation(), FVector::ZeroVector, &Enemy, DurationSeconds});
+        DurationSeconds, false, DelaySeconds);
 }
 
 // Forget an affected enemy even if it was destroyed just before the timer expired.
 void UGirlSaviorWeaponHitSlowRuntime::ClearEnemySlow(TWeakObjectPtr<AGirlSaviorEnemyCharacter> Enemy,
     EGirlSaviorSlowEndReason Reason)
 {
-    FTimerHandle Timer;
-    if (Slows.RemoveAndCopyValue(Enemy, Timer))
+    FAppliedSlow Slow;
+    if (Slows.RemoveAndCopyValue(Enemy, Slow))
     {
         if (auto* World = EffectWorld.Get())
         {
-            World->GetTimerManager().ClearTimer(Timer);
+            World->GetTimerManager().ClearTimer(Slow.ExpiryTimer);
         }
         if (auto* Target = Enemy.Get())
         {
@@ -296,7 +305,16 @@ bool UGirlSaviorRechargeBarrierRuntime::Attach(AGirlSaviorCharacter& Hero, FText
     // Keep a transferred reserve on its installed cap until the recharge deadline.
     const bool bUseSavedBarrier = SavedCapacity > 0.0 && !bRechargeDue;
     const double Capacity = bUseSavedBarrier ? SavedCapacity : (Component ? Component->GetMaxHealth() * HealthFraction : 0.0);
-    if (!Component || !World || !Component->InstallSupportBarrier(Capacity, bUseSavedBarrier ? SavedAmount : Capacity))
+    return InstallBarrier(Hero, Capacity, bUseSavedBarrier ? SavedAmount : Capacity,
+        RechargeEndsAt > Now ? TOptional<double>(RechargeEndsAt - Now) : TOptional<double>(), OutError);
+}
+
+bool UGirlSaviorRechargeBarrierRuntime::InstallBarrier(AGirlSaviorCharacter& Hero, double Capacity, double Amount,
+    TOptional<double> RechargeDelay, FText& OutError)
+{
+    auto* Component = Hero.GetDamageReceiver();
+    UWorld* World = Hero.GetWorld();
+    if (!Component || !World || !Component->InstallSupportBarrier(Capacity, Amount))
     {
         OutError = LOCTEXT("InvalidBarrier", "Не удалось применить барьер поддержки.");
         return false;
@@ -304,9 +322,12 @@ bool UGirlSaviorRechargeBarrierRuntime::Attach(AGirlSaviorCharacter& Hero, FText
     Receiver = Component;
     EffectWorld = World;
     Component->OnDamageResolved.AddUniqueDynamic(this, &ThisClass::OnDamageResolved);
-    if (RechargeEndsAt > Now)
+    if (RechargeDelay.IsSet())
     {
-        World->GetTimerManager().SetTimer(RechargeTimer, this, &ThisClass::Recharge, RechargeEndsAt - Now, false);
+        const double DelaySeconds = RechargeDelay.GetValue();
+        RechargeEndsAt = World->GetTimeSeconds() + DelaySeconds;
+        World->GetTimerManager().SetTimer(RechargeTimer, this, &ThisClass::Recharge, RechargeDelaySeconds, false,
+            static_cast<float>(DelaySeconds));
     }
     else
     {

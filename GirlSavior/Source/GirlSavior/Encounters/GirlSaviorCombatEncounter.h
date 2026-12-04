@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Combat/GirlSaviorDamageTypes.h"
+#include "Containers/Ticker.h"
 #include "Encounters/GirlSaviorWavePolicy.h"
 #include "Progression/GirlSaviorExpeditionSettlementTypes.h"
 #include "Progression/GirlSaviorRunExperience.h"
@@ -37,6 +38,9 @@ class UPointLightComponent;
 enum class EGirlSaviorExpeditionInteractionKind : uint8;
 struct FGirlSaviorWeaponShotCue;
 struct FGirlSaviorRescueObjectiveReceipt;
+struct FGirlSaviorExpeditionCheckpoint;
+struct FGirlSaviorRunLootInit;
+enum class EGirlSaviorExpeditionCheckpointTrigger : uint8;
 struct FGirlSaviorWaveEntrance;
 struct FGirlSaviorExpeditionUpgradeCardDefinition;
 struct FGirlSaviorUpgradeBuildSnapshot;
@@ -174,6 +178,19 @@ public:
     bool CanRetry() const;
     FGuid GetCampRunId() const { return CampRunId; }
     AGirlSaviorExpeditionRoute* GetBoundExpeditionRoute() const;
+    bool StageRouteCheckpoint(EGirlSaviorExpeditionCheckpointTrigger Trigger,
+        const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FGirlSaviorExpeditionCheckpoint& OutCheckpoint, FText& OutError) const;
+    bool StageCombatCheckpoint(FGirlSaviorExpeditionCheckpoint& Checkpoint, FText& OutError);
+    bool RestoreCombatCheckpointHeld(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const FTransform& Spawn, FText& OutError);
+    bool ReleaseRestoredCombatCheckpoint(FText& OutError);
+    bool RestoreCampfireProtection(AGirlSaviorSafeArea& Boundary);
+    bool UsesLiveExpeditionCheckpoints() const { return bLiveCheckpoints; }
+    bool QueueCheckpointRescueActivation(AGirlSaviorCharacter& Pawn);
+    bool WantsCheckpointPauseInput() const;
+    bool TryOpenCheckpointPause();
+    void ContinueCheckpointPause();
+    void RetryCheckpointPause();
+    void ExitCheckpointToCamp();
     const UGirlSaviorExpeditionLootComponent& GetExpeditionLoot() const { return *ExpeditionLoot; }
     UGirlSaviorExpeditionLootComponent& GetExpeditionLoot() { return *ExpeditionLoot; }
     const UDataTable* GetExpeditionLootWeaponTable() const { return ExpeditionLootWeaponTable; }
@@ -235,6 +252,7 @@ private:
     friend struct FGirlSaviorSairaRecoveryPIEProbe;
     friend class FGirlSaviorRescueExpeditionRouteTest;
     friend class FGirlSaviorRescueWaveRouteTest;
+    friend class FGirlSaviorCheckpointWaveReservationTest;
     friend class FGirlSaviorExpeditionLootKillCreditTest;
     friend class FGirlSaviorExpeditionCampfireLifecycleTest;
     friend class FGirlSaviorExpeditionCampfireProtectionTest;
@@ -257,6 +275,8 @@ private:
         bool bReportedVisible = false;
         bool bDeathProcessed = false;
         int64 GroupId = 0;
+        int32 GroupMemberIndex = INDEX_NONE;
+        FName AuthoredSourceId;
     };
 
     struct FWaveMember
@@ -281,7 +301,20 @@ private:
     bool InitializeRun(APawn& Pawn);
     bool FinishRunInitialization(APawn& Pawn, FGirlSaviorExpeditionLaunch Launch);
     void PollGeneratedAssembly();
-    bool InitializeCombat(AGirlSaviorCharacter& Pawn);
+    bool InitializeCombat(AGirlSaviorCharacter& Pawn, bool bHoldForCheckpoint = false);
+    bool FinishCheckpointInitialization(AGirlSaviorCharacter& Pawn, const FGirlSaviorExpeditionLaunch& Launch,
+        const FGirlSaviorRunLootInit& LootInit, FText& OutError);
+    void AtCheckpointUpdateEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+    bool TryPublishCheckpoint(FText& OutError);
+    void PresentCheckpointWriteFailure(const FText& Error);
+    void HandleCheckpointTravelFailure(UWorld& World, const FText& Error);
+    bool AcquireCheckpointPause();
+    bool CanReleaseCheckpointPause() const { return !bOwnsCheckpointPause; }
+    bool ReleaseCheckpointPause(bool bRestoreInput);
+    bool RefreshCheckpointPause(const FText& Error = FText::GetEmpty());
+    bool PollRestoredCheckpointReadiness(float DeltaSeconds);
+    void ClearCheckpointRuntime();
+    bool ShouldDeferUpgradeForCheckpoint() const;
     bool BindHero(AGirlSaviorCharacter& Pawn);
     void UnbindHero(bool bPreserveWeapons = false);
     UFUNCTION()
@@ -329,7 +362,13 @@ private:
     void ReleaseExtractionPause();
     void CloseRun(EGirlSaviorRunState TerminalState);
     bool RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room, FName LootRoomId,
-        bool bFixture, int64 GroupId);
+        bool bFixture, int64 GroupId, int32 GroupMemberIndex = INDEX_NONE);
+    AGirlSaviorEnemyCharacter* SpawnWaveMember(const FWaveMember& Member, const AGirlSaviorCombatRoom& SourceRoom,
+        bool bUseGeneratedRoomSettings, ESpawnActorCollisionHandlingMethod CollisionHandling);
+    FName GetCheckpointEnemyId(const FEnemyRecord& Enemy) const;
+    AGirlSaviorCombatRoom* FindCheckpointRoom(FName RoomId) const;
+    bool CaptureCheckpointWaves(FGirlSaviorExpeditionCheckpoint& Checkpoint, double Now) const;
+    bool RestoreCheckpointWaves(const FGirlSaviorExpeditionCheckpoint& Checkpoint, double Now);
     void ActivateRegisteredEnemy(AGirlSaviorEnemyCharacter& Enemy);
     const UGirlSaviorWaveProfile* ResolveWaveProfileForRoom(const AGirlSaviorCombatRoom& Room) const;
     AGirlSaviorCombatRoom* FindRoomAt(const FVector& Location) const;
@@ -364,6 +403,7 @@ private:
     TMap<TWeakObjectPtr<AGirlSaviorEnemyCharacter>, FEnemyRecord> LiveEnemies;
     uint64 NextEnemyRegistrationOrder = 0;
     TSet<TWeakObjectPtr<AGirlSaviorTestProjectile>> LiveProjectiles;
+    TMap<FName, FName> DefeatedCheckpointSources;
     TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>> PendingRetirements;
     FSceneViewProjectionData View;
     FVector ViewOrigin = FVector::ZeroVector;
@@ -427,6 +467,25 @@ private:
     TOptional<double> LastCommittedGroupTime;
     double NextWaveQuery = 0.0;
     int64 LastGroupId = 0;
+    int32 CommittedWaveGroups = 0;
+    int32 RetiredWaveMembers = 0;
+    bool bCheckpointCombatHeld = false;
+    bool bCheckpointCombatRestored = false;
+    bool bRestoredCombatActive = false;
+    bool bLiveCheckpoints = false;
+    bool bCheckpointObjectiveCommitted = false;
+    bool bOwnsCheckpointPause = false;
+    bool bCheckpointNavReady = false;
+    bool bCheckpointLeaving = false;
+    bool bPreserveCheckpointDashForUpgrade = false;
+    double CheckpointNavDeadline = 0.0;
+    TWeakObjectPtr<AGirlSaviorCharacter> QueuedCheckpointPortalPawn;
+    TWeakObjectPtr<AGirlSaviorPlayerController> CheckpointPauseController;
+    TOptional<EGirlSaviorExpeditionCheckpointTrigger> PendingCheckpointTrigger;
+    TSharedPtr<const FGirlSaviorExpeditionCheckpoint> PendingCheckpointCandidate;
+    FDelegateHandle CheckpointUpdateHandle;
+    FDelegateHandle CheckpointTravelFailureHandle;
+    FTSTicker::FDelegateHandle CheckpointNavTicker;
     bool bInitialized = false;
     bool bInitializationAttempted = false;
     TSharedPtr<FGirlSaviorExpeditionLayoutMaterializer> LayoutMaterializer;

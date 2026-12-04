@@ -24,6 +24,8 @@ Once step 4 is active, extend the step 2 extraction operation into the terminal 
 
 ## Expedition checkpoint capture in step 17
 
+The [Step 17 implementation plan](../ExpeditionCheckpoints/ImplementationPlan.md) gives the build order, native integration points and restart checks.
+
 Use one capture operation at a defined simulation boundary. Hold gameplay input, stop progression of the captured systems, and gather typed values from their existing owners. A transition such as rescue activation uses a staged snapshot so it can be committed before applying its gameplay effects. Update the displayed checkpoint name and durable destination only after verification. Keep the preceding checkpoint on failure. Initial launch, rescue activation and completed objective state wait for successful commit. A failed room-entry checkpoint keeps that first entry eligible for retry and the previous marker available. Track visit state in the snapshot and keep a separate runtime distinction between visited and last successfully checkpointed entry.
 
 | Trigger | Capture point and marker |

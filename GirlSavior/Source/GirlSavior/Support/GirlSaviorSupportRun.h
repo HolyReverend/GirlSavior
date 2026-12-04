@@ -16,6 +16,7 @@ class UGirlSaviorHeroineDefinition;
 class AGirlSaviorCombatEncounter;
 class AGirlSaviorCombatRoom;
 struct FGirlSaviorResolvedSupportSlot;
+struct FGirlSaviorExpeditionCheckpointSupportSlot;
 
 enum class EGirlSaviorSupportCue : uint8
 {
@@ -51,6 +52,8 @@ struct FGirlSaviorSupportAbilityState
     uint32 ActivationSequence = 0;
     bool bWaitsForDamage = false;
     TOptional<FVector> TurretOrigin;
+    int32 ActiveRank = 0;
+    int32 PassiveRank = 0;
 };
 
 enum class EGirlSaviorSupportActive : uint8 { Lightning, Turret, Seal };
@@ -103,9 +106,16 @@ public:
 private:
     friend class UGirlSaviorSupportRun;
 
+    void ApplySlow(AGirlSaviorEnemyCharacter& Enemy, float SpeedMultiplier, float DelaySeconds);
     void ClearEnemySlow(TWeakObjectPtr<AGirlSaviorEnemyCharacter> Enemy, EGirlSaviorSlowEndReason Reason);
 
-    TMap<TWeakObjectPtr<AGirlSaviorEnemyCharacter>, FTimerHandle> Slows;
+    struct FAppliedSlow
+    {
+        FTimerHandle ExpiryTimer;
+        float SpeedMultiplier = 1.f;
+    };
+
+    TMap<TWeakObjectPtr<AGirlSaviorEnemyCharacter>, FAppliedSlow> Slows;
     TWeakObjectPtr<UWorld> EffectWorld;
 };
 
@@ -138,6 +148,8 @@ private:
     friend class UGirlSaviorSupportRun;
 
     TOptional<double> GetOutstandingRechargeDeadline() const;
+    bool InstallBarrier(AGirlSaviorCharacter& Hero, double Capacity, double Amount,
+        TOptional<double> RechargeDelay, FText& OutError);
 
     UFUNCTION()
     void OnDamageResolved(const FGirlSaviorDamageResult& Result);
@@ -160,6 +172,11 @@ public:
     bool Configure(TConstArrayView<const UGirlSaviorSupportAbilityDefinition*> Abilities, FText& OutError);
     bool Attach(AGirlSaviorCharacter& Hero, FText& OutError);
     bool ConfigureSlots(TConstArrayView<FGirlSaviorResolvedSupportSlot> Slots, FText& OutError);
+    bool CaptureCheckpoint(TArray<FGirlSaviorExpeditionCheckpointSupportSlot>& OutSlots, double Now,
+        TFunctionRef<FName(const AGirlSaviorEnemyCharacter&)> ResolveEnemyId) const;
+    bool ApplyCheckpoint(AGirlSaviorCharacter& Hero, TConstArrayView<FGirlSaviorExpeditionCheckpointSupportSlot> Slots,
+        double Now, TFunctionRef<AGirlSaviorEnemyCharacter*(FName)> ResolveEnemy,
+        TFunctionRef<AGirlSaviorCombatRoom*(FName)> ResolveRoom, FText& OutError);
     void CloseDispatch();
     void Advance(AGirlSaviorCombatEncounter& Encounter, double Now);
     void SetSuspended(bool bSuspended);

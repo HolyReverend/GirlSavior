@@ -60,6 +60,9 @@ class GIRLSAVIOR_API AGirlSaviorCombatFeedbackPresenter : public AActor
 public:
     AGirlSaviorCombatFeedbackPresenter();
 
+    void BindExpeditionCheckpointEnemy(AGirlSaviorEnemyCharacter& Enemy);
+    void BindExpeditionCheckpointProjectile(AGirlSaviorTestProjectile& Projectile);
+
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Combat")
     TObjectPtr<AGirlSaviorCombatEncounter> Encounter;
 
@@ -228,6 +231,8 @@ private:
     void HandleProjectileEnd(AGirlSaviorTestProjectile* Projectile, EGirlSaviorProjectileCompletion Reason);
     void HandleDamage(AActor& Target, const FGirlSaviorDamageResult& Result);
     void HandleAttack(AGirlSaviorEnemyCharacter& Enemy, const FGirlSaviorAttackCue& Cue);
+    void HandleCheckpointAttackProjection(AGirlSaviorEnemyCharacter& Enemy, const FGirlSaviorAttackCue& Cue);
+    void UpdateAttackPresentation(AGirlSaviorEnemyCharacter& Enemy, const FGirlSaviorAttackCue& Cue, bool bCheckpointProjection);
     void HandleChargeStop(const FVector& Position, const FVector& Normal);
     void HandleShot(const FGirlSaviorWeaponShotCue& Cue);
     void HandleSupportCue(const FGirlSaviorSupportCue& Cue);

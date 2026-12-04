@@ -6,6 +6,7 @@
 #include "Engine/ScopedMovementUpdate.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorDash, Log, All);
 
@@ -105,6 +106,42 @@ void UGirlSaviorCharacterMovementComponent::BeginDash(const FVector& InitialVelo
 void UGirlSaviorCharacterMovementComponent::CancelDash()
 {
     FinishDash(TEXT("control interrupted"));
+}
+
+void UGirlSaviorCharacterMovementComponent::CaptureCheckpointDash(FGirlSaviorExpeditionCheckpointHero& State, double Now) const
+{
+    State.DashCooldownSeconds = FMath::Max(NextDashReadyTime - Now, 0.0);
+    if (IsDashing())
+    {
+        State.DashProtectionSeconds = FMath::Max(DashProtectionEndTime - Now, 0.0);
+        State.DashRemainingSeconds = DashTimeRemaining;
+        State.DashDirection = DashVelocity.GetSafeNormal2D();
+        State.DashSpeedCmPerSecond = DashVelocity.Size2D();
+        State.bDashSliding = bDashSliding;
+    }
+}
+
+bool UGirlSaviorCharacterMovementComponent::TryRestoreCheckpointDash(const FGirlSaviorExpeditionCheckpointHero& State, double Now)
+{
+    if (!HasValidData() || (State.DashRemainingSeconds > 0.0
+        && (!DashSettings || !DashSettings->IsValidForDash() || !State.DashDirection.IsNormalized())))
+    {
+        return false;
+    }
+    CancelDash();
+    NextDashReadyTime = Now + State.DashCooldownSeconds;
+    if (State.DashRemainingSeconds > 0.0)
+    {
+        const double Speed = State.DashSpeedCmPerSecond > 0.0
+            ? State.DashSpeedCmPerSecond : double(DashSettings->Distance) / DashSettings->Duration;
+        DashVelocity = State.DashDirection * Speed;
+        Velocity = DashVelocity;
+        DashTimeRemaining = State.DashRemainingSeconds;
+        DashProtectionEndTime = Now + State.DashProtectionSeconds;
+        bDashSliding = State.bDashSliding;
+        SetMovementMode(MOVE_Custom, DashMode);
+    }
+    return true;
 }
 
 // External velocity begins from the post-dash movement mode and does not inherit dash velocity.

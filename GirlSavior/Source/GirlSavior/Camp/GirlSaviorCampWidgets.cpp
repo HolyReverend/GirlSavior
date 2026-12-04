@@ -1,4 +1,5 @@
 #include "Camp/GirlSaviorCampWidgets.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "Algo/Count.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -592,8 +593,60 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     LaunchButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestLaunch);
     LaunchButton->SetIsEnabled(false);
     AddActions(Tree, *PreparationColumn, PreparationBack, LaunchButton);
+
+    UVerticalBox* ResumeColumn = nullptr;
+    PageSwitcher->AddChild(MakePage(Tree, 470.f, ResumeColumn));
+    ResumeColumn->AddChildToVerticalBox(Text(Tree, LOCTEXT("ActiveRun", "Незавершённая вылазка"), 29, Ink, true));
+    CheckpointLabel = Text(Tree, FText::GetEmpty(), 19, Ink, false, 425.f);
+    ResumeColumn->AddChildToVerticalBox(CheckpointLabel)->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+    ResumeStatus = Text(Tree, FText::GetEmpty(), 16, Accent, false, 425.f);
+    ResumeColumn->AddChildToVerticalBox(ResumeStatus)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+    auto* ResumeBack = ActionButton(Tree, TEXT("ResumeBack"), LOCTEXT("Back", "Назад"));
+    ResumeButton = ActionButton(Tree, TEXT("ResumeCheckpoint"), LOCTEXT("Resume", "Продолжить"), true);
+    ResumeBack->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestBack);
+    ResumeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestResume);
+    AddActions(Tree, *ResumeColumn, ResumeBack, ResumeButton);
     ReconcileExpeditionCards();
     return Super::RebuildWidget();
+}
+
+FText GirlSavior::CampUI::GetCheckpointLabel(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    FText Name;
+    switch (Checkpoint.Trigger)
+    {
+    case EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch:
+        Name = LOCTEXT("CheckpointStart", "Начало маршрута");
+        break;
+    case EGirlSaviorExpeditionCheckpointTrigger::BeforeRescueActivation:
+        Name = LOCTEXT("CheckpointPortal", "Портал спасения");
+        break;
+    case EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted:
+        Name = LOCTEXT("CheckpointGoal", "Основная цель выполнена");
+        break;
+    case EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry:
+        const int32 RoomIndex = Checkpoint.Route.Rooms.IndexOfByPredicate([&](const auto& Room)
+        { return Room.RoomId == Checkpoint.Marker.RoomId; });
+        Name = FText::Format(LOCTEXT("CheckpointRoom", "Вход в комнату {0}"), RoomIndex + 1);
+        break;
+    }
+    return FText::Format(LOCTEXT("SavedPoint", "Контрольная точка: {0}"), Name);
+}
+
+void UGirlSaviorCampPreparationWidget::ShowCheckpoint(const FText& Marker, const FText& Status, bool bCanResume)
+{
+    if (!PageSwitcher || !ResumeButton) return;
+    PageSwitcher->SetActiveWidgetIndex(2);
+    CheckpointLabel->SetText(Marker);
+    ResumeStatus->SetText(Status);
+    ResumeStatus->SetVisibility(Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+    ResumeButton->SetIsEnabled(bCanResume);
+    if (bCanResume) ResumeButton->SetUserFocus(GetOwningPlayer());
+}
+
+void UGirlSaviorCampPreparationWidget::RequestResume()
+{
+    if (auto* Camp = Cast<AGirlSaviorCampPlayerController>(GetOwningPlayer())) Camp->RequestResume();
 }
 
 // Render ordered offers and selected slots from the controller's validated draft view.

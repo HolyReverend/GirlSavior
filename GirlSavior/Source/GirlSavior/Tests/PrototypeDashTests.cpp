@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 struct FGirlSaviorDashTestAccess
 {
@@ -94,6 +95,27 @@ struct FGirlSaviorDashTestAccess
             !Movement.IsDashing() && !Movement.IsDashProtected() && Movement.IsMovingOnGround());
         Test.TestEqual(TEXT("Early cancellation keeps the original cooldown"),
             Movement.GetDashCooldownRemaining(), InitialCooldown);
+    }
+
+    static void CheckRebasedDash(FAutomationTestBase& Test, UGirlSaviorCharacterMovementComponent& Movement)
+    {
+        const double Now = Movement.GetWorld()->GetTimeSeconds();
+        Movement.BeginDash(FVector::ForwardVector * 1200.0);
+        Movement.DashTimeRemaining = 0.1;
+        FGirlSaviorExpeditionCheckpointHero Saved;
+        Movement.CaptureCheckpointDash(Saved, Now);
+        Movement.CancelDash();
+        if (Test.TestTrue(TEXT("Restore the remaining dash at a new marker"), Movement.TryRestoreCheckpointDash(Saved, Now)))
+        {
+            Test.TestTrue(TEXT("Restore keeps the remaining movement, protection and cooldown"),
+                Movement.IsDashing() && Movement.IsDashProtected() && Movement.DashTimeRemaining == 0.1
+                && Movement.DashVelocity.Equals(FVector::ForwardVector * 1200.0)
+                && Movement.GetDashCooldownRemaining() == Saved.DashCooldownSeconds);
+            const double Travel = Movement.ProbeDashPath(Movement.DashVelocity, Movement.DashTimeRemaining, 300.0);
+            Test.TestTrue(TEXT("The resumed trajectory is limited by the closed blocker beside the marker"),
+                Travel >= 15.0 && Travel <= 22.0);
+        }
+        Movement.CancelDash();
     }
 };
 
@@ -213,6 +235,8 @@ bool FGirlSaviorDashGroundPathTest::RunTest(const FString& Parameters)
 
     Hero->SetActorLocation(FVector(0, 0, 90), false, nullptr, ETeleportType::TeleportPhysics);
     FGirlSaviorDashTestAccess::CheckProtection(*this, Movement);
+    Hero->SetActorLocation(FVector(0, -750, 90), false, nullptr, ETeleportType::TeleportPhysics);
+    FGirlSaviorDashTestAccess::CheckRebasedDash(*this, Movement);
     return true;
 }
 

@@ -8,6 +8,7 @@
 #include "GirlSaviorExpeditionSessionSubsystem.generated.h"
 
 class UGirlSaviorHeroineDefinition;
+class UGirlSaviorCampDefinition;
 class UDataTable;
 class UGirlSaviorWeaponProfileSubsystem;
 class AGirlSaviorExpeditionRoute;
@@ -44,6 +45,7 @@ struct FGirlSaviorExpeditionSelection
     FGirlSaviorExpeditionSpec Mission;
     const UGirlSaviorProgressionRules* ProgressionRules = nullptr;
     const UGirlSaviorHeroineDefinition* SupportHeroines[2] = {};
+    FSoftObjectPath MissionDefinition;
 };
 
 // Owns the local session handoff and remembers only the most recently committed pair.
@@ -58,17 +60,27 @@ public:
 
     bool RequestLaunch(UWorld& World, const TSoftObjectPtr<UWorld>& CampMap, const UDataTable* WeaponTable,
         TFunctionRef<bool(FGirlSaviorExpeditionSelection&, FText&)> ResolveSelection, FText& OutError);
+    bool RequestResume(UWorld& World, const UGirlSaviorCampDefinition& Camp, FGuid CampaignId, FGuid RunId,
+        int64 Generation, FText& OutError);
     EGirlSaviorExpeditionClaim ClaimLaunch(UWorld& World, const FString& Options,
         FGirlSaviorExpeditionLaunch& OutLaunch, FText& OutError);
     bool CommitLaunch(UWorld& World, FGuid RunId, FText& OutError);
     bool IsGeneratedLayoutPending(const UWorld& World, FGuid RunId) const;
     bool AcknowledgeGeneratedLayout(const UWorld& World, FGuid RunId, const AGirlSaviorExpeditionRoute* Route = nullptr,
         FText* OutError = nullptr);
+    const FGirlSaviorExpeditionLaunch* GetAdmittedLaunch(const UWorld& World, FGuid RunId) const;
     bool ShouldHoldGeneratedInput(const UWorld& World) const;
+    bool ShouldHoldExpeditionInput(const UWorld& World) const;
     bool IsExpeditionActive(const UWorld& World, FGuid RunId) const;
     bool EnterRecovery(UWorld& World, FGuid RunId, const FText& Error);
+    EGirlSaviorCampaignCommitResult TryCommitCheckpoint(UWorld& World,
+        const FGirlSaviorExpeditionCheckpoint& Checkpoint, FText& OutError);
+    const FGirlSaviorExpeditionCheckpoint* GetVerifiedCheckpoint(const UWorld& World) const;
+    const FGirlSaviorRescueObjectiveReceipt* GetVerifiedRescueReceipt(const UWorld& World, FGuid RunId) const;
     EGirlSaviorCampaignCommitResult TryCommitHeroineRescue(UWorld& World, FGuid RunId, FName HeroineId,
         FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCommitHeroineRescue(UWorld& World, FGuid RunId, FName HeroineId,
+        const FGirlSaviorExpeditionCheckpoint& Checkpoint, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
     EGirlSaviorCampaignCommitResult TryResolveRescueForSettlement(UWorld& World, FGuid RunId,
         FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitExpeditionResult(UWorld& World,
@@ -76,6 +88,7 @@ public:
     const FGirlSaviorExpeditionReceipt* GetVerifiedExpeditionReceipt(const UWorld& World, FGuid RunId) const;
     bool CanReturn(const UWorld& World) const;
     bool RequestReturn(UWorld& World, FText& OutError);
+    bool RequestLeaveToCamp(UWorld& World, FText& OutError);
     void NotifyCampReady(UWorld& World);
 
     TConstArrayView<FName> GetLastConfirmedAbilityIds() const { return LastConfirmedAbilityIds; }
@@ -117,9 +130,13 @@ private:
 
     bool OwnsWorld(const UWorld& World) const;
     bool ValidateLaunchCampaignAccess(FText& OutError) const;
+    bool ValidateCheckpointForLaunch(const UWorld& World, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+        FText& OutError) const;
     bool TryDescribeActiveRescue(const UWorld& World, FGuid RunId, FGirlSaviorRescueObjectiveReceipt& OutExpected) const;
     UGirlSaviorWeaponProfileSubsystem* GetWeaponProfile() const;
     bool Dispatch(UWorld& World, const TSoftObjectPtr<UWorld>& Map, const FString& Options);
+    bool DispatchLaunch(UWorld& World, FText& OutError);
+    bool DispatchReturn(UWorld& World, FText& OutError);
     void ClearRun();
     void RestorePhaseAfterFailedReturn();
     void HandleTravelFailure(UWorld* World, ETravelFailure::Type Failure, const FString& Error);
@@ -133,6 +150,7 @@ private:
     FGirlSaviorExpeditionLaunch Launch;
 
     FGuid LaunchCampaignId;
+    int64 ExpeditionGeneration = 0;
 
     UPROPERTY(Transient)
     TArray<FName> LastConfirmedAbilityIds;

@@ -3,6 +3,8 @@
 #include "Weapons/GirlSaviorFirearm.h"
 #include "GirlSaviorAssaultRifle.generated.h"
 
+struct FGirlSaviorExpeditionCheckpointWeapon;
+
 UCLASS()
 class GIRLSAVIOR_API UGirlSaviorAssaultRifle : public UGirlSaviorFirearm
 {
@@ -13,6 +15,8 @@ public:
         TOptional<int32> RandomSeed = {}) override;
 
     virtual bool ValidateBehavior(const FGirlSaviorWeaponRow& Row, FText& OutError) const override;
+    void CaptureCheckpointBurst(FGirlSaviorExpeditionCheckpointWeapon& State, double Now) const;
+    bool TryRestoreCheckpointBurst(const FGirlSaviorExpeditionCheckpointWeapon& State, double Now);
 
 protected:
     virtual void BuildShotDirections(const FGirlSaviorWeaponFireContext& Context,

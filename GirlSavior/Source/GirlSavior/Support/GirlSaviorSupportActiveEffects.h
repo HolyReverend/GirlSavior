@@ -21,6 +21,7 @@ public:
     virtual void Advance(AGirlSaviorCombatEncounter& Encounter, double Now) override;
 
 private:
+    friend class UGirlSaviorSupportRun;
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FGirlSaviorOffensiveSupportTest;
     friend struct FGirlSaviorOffensiveSupportPIEProbe;
@@ -36,6 +37,8 @@ private:
     TWeakObjectPtr<AGirlSaviorCombatRoom> TurretRoom;
     FVector TurretFloor = FVector::ZeroVector;
     int32 NextShot = 0;
+    double SealDamageMultiplier = 1.0;
+    bool bSealArmed = false;
 };
 
 UCLASS(meta=(DisplayName="ChainLightning"))

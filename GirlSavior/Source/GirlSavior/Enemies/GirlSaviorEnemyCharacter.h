@@ -13,6 +13,7 @@ class UBoxComponent;
 class ULineBatchComponent;
 class UStaticMeshComponent;
 struct FGirlSaviorDamageResult;
+struct FGirlSaviorExpeditionCheckpointEnemy;
 
 UCLASS()
 class GIRLSAVIOR_API AGirlSaviorEnemyCharacter : public ACharacter
@@ -38,6 +39,10 @@ public:
     bool InitializeForEncounter(AGirlSaviorCombatEncounter& InEncounter);
     void ActivateForEncounter();
     void StopForEncounter();
+    bool TryCaptureExpeditionCheckpointState(FGirlSaviorExpeditionCheckpointEnemy& Out,
+        bool bHoldsDangerousAttackSlot) const;
+    bool TryApplyExpeditionCheckpointStateHeld(const FGirlSaviorExpeditionCheckpointEnemy& Saved);
+    void ReleaseExpeditionCheckpointState();
     bool IsInFixtureRoom(const FVector& Location) const;
     const UBoxComponent* GetStonebreakerArenaAtAuthoredHome() const;
     bool IsStonebreakerCapsuleInArena(const FVector& CapsuleCenter) const;
@@ -55,6 +60,7 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    FSoftObjectPath GetExpeditionCheckpointDefinitionPath() const;
     bool TryCaptureStonebreakerArena();
     void HandleDeath(const FGirlSaviorDamageResult& Result);
 
@@ -71,5 +77,6 @@ private:
     FTransform StonebreakerArenaTransform = FTransform::Identity;
     FVector StonebreakerArenaExtent = FVector::ZeroVector;
     bool bEncounterInitialized = false;
+    bool bExpeditionCheckpointHeld = false;
     bool bRetired = false;
 };

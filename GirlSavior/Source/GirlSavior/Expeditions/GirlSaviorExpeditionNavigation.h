@@ -12,7 +12,7 @@ struct FPassage
 };
 
 TSet<FGirlSaviorRoomOpeningRef> ResolveDirections(TConstArrayView<FPassage> OpenPassages,
-    FName DestinationRoomId, FName ChoiceRoomId);
+    FName DestinationRoomId, FName ChoiceRoomId, const TSet<FName>& PreferredChoiceNeighbors = {});
 
 FTransform MakeCueTransform(const AGirlSaviorExpeditionRoomModule& Module, const FGirlSaviorRoomOpening& Opening,
     double GridStepCm, bool bAtJunction = false);

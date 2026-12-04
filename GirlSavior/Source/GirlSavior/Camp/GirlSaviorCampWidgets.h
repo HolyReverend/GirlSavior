@@ -4,6 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "GirlSaviorCampWidgets.generated.h"
 
+struct FGirlSaviorExpeditionCheckpoint;
 class UButton;
 class UBorder;
 class UGirlSaviorCampDefinition;
@@ -22,6 +23,7 @@ class UVerticalBox;
 namespace GirlSavior::CampUI
 {
 // Native table pages share the same palette and layout helpers.
+FText GetCheckpointLabel(const FGirlSaviorExpeditionCheckpoint& Checkpoint);
 extern const FLinearColor Field;
 extern const FLinearColor Ink;
 extern const FLinearColor Accent;
@@ -291,6 +293,7 @@ public:
         bool bShowPreparation, bool bValidSelection, const FText& Status,
         TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare);
     void RefreshExpeditionCards(TConstArrayView<FGirlSaviorExpeditionCardView> Views, FName SelectedMissionId);
+    void ShowCheckpoint(const FText& Marker, const FText& Status, bool bCanResume);
     void FocusMissionSelection();
     void FocusAfterLaunchFailure();
     void FocusWeaponEntry(bool bShowPreparation);
@@ -339,6 +342,18 @@ protected:
     TArray<FText> CurrentWeaponSlots;
 
 private:
+    UFUNCTION()
+    void RequestResume();
+
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> ResumeButton;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> CheckpointLabel;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> ResumeStatus;
+
     void RequestCard(int32 Index);
     void HandleSupportSlot(int32 Index);
 
