@@ -9,6 +9,7 @@ class AGirlSaviorCombatDoor;
 class AGirlSaviorCombatEncounter;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorExpeditionRoute;
+class AGirlSaviorExpeditionRoomModule;
 class AGirlSaviorLootCache;
 class UGirlSaviorExpeditionAssemblyCatalog;
 class UGirlSaviorWaveProfile;
@@ -68,6 +69,8 @@ private:
     bool PlaceRescuePayloads(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         const AGirlSaviorCombatRoom& Start, const AGirlSaviorCombatRoom& Early, const AGirlSaviorCombatRoom& Arena,
         const AGirlSaviorCombatRoom& Final, const AGirlSaviorCombatRoom& Risk, FText& OutError);
+    bool PlacePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+        const AGirlSaviorExpeditionRoomModule& Module, AGirlSaviorExpeditionRoute& Route, FText& OutError);
     bool MoveGroup(AActor& Anchor, TConstArrayView<AActor*> Companions, const FVector& Position);
 
     TWeakObjectPtr<AGirlSaviorCombatEncounter> BoundEncounter;

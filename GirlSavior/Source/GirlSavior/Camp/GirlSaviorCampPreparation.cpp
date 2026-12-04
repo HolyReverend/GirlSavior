@@ -1,4 +1,5 @@
 #include "Camp/GirlSaviorCampPreparation.h"
+#include "Progression/GirlSaviorProgressionRules.h"
 #include "Engine/DataTable.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 
@@ -150,6 +151,12 @@ bool FGirlSaviorCampPreparation::RequestExpeditionLaunch(UWorld& World, const UG
             }
             Selection.SupportHeroines[0] = First.Heroine;
             Selection.SupportHeroines[1] = Second.Heroine;
+            Selection.ProgressionRules = Catalog.ProgressionRules.Get();
+            if (!IsValid(Selection.ProgressionRules) && Selection.Mission.Mode != EGirlSaviorExpeditionMode::LegacyCombat)
+            {
+                Error = NSLOCTEXT("GirlSaviorCampPreparation", "MissingProgressionRules", "Назначьте правила опыта в данных лагеря.");
+                return false;
+            }
             return true;
         }, OutError);
 }

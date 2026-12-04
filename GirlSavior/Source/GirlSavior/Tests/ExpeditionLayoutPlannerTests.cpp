@@ -2,6 +2,8 @@
 
 #include "Algo/Reverse.h"
 #include "Encounters/GirlSaviorWaveSettings.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzleDefinition.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDefinition.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 #include "Misc/AutomationTest.h"
@@ -165,6 +167,50 @@ FGirlSaviorExpeditionAssemblyRequest FreshRequest(const UGirlSaviorExpeditionAss
     Request.ObjectiveId = Catalog.ObjectiveId;
     Request.Budget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Catalog.Profile, {});
     return Request;
+}
+
+FGirlSaviorExpeditionAssemblyVariant MakePuzzleVariant(UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    EGirlSaviorExpeditionPuzzleRole Role, int32 Tier)
+{
+    FGirlSaviorExpeditionAssemblyVariant Variant;
+    Variant.Type = EGirlSaviorExpeditionRoomContentType::Puzzle;
+    Variant.Tier = Tier;
+    Variant.PuzzleRole = Role;
+    Variant.TemplateIds = Catalog.Variants[0].TemplateIds;
+    Variant.PuzzleAnchors.PrimaryAction = FTransform(FVector(250, -400, 90));
+    Variant.PuzzleAnchors.SecondaryAction = FTransform(FVector(200, 300, 90));
+    Variant.PuzzleAnchors.Cache = FTransform(FVector(-625, 370, 0));
+    if (Role == EGirlSaviorExpeditionPuzzleRole::Blocking)
+    {
+        Variant.VariantId = TEXT("Door.I");
+        Variant.FamilyId = TEXT("Door");
+        Variant.PuzzleId = TEXT("BlockingPuzzle");
+        Variant.PuzzleCacheId = TEXT("BlockingPuzzle.Cache");
+        Variant.AllowedSlotRoles = { TEXT("Variable") };
+        Variant.PuzzleDefinition = NewObject<UGirlSaviorExpeditionPuzzleDefinition>(&Catalog);
+    }
+    else
+    {
+        auto* Definition = NewObject<UGirlSaviorMusicalPlatesDefinition>(&Catalog);
+        if (Tier == 3)
+        {
+            using ESymbol = EGirlSaviorMusicalPlateSymbol;
+            Definition->Tier = 3;
+            Definition->FirstPhraseLength = 3;
+            Definition->Sequence = { ESymbol::Square, ESymbol::Star, ESymbol::Triangle, ESymbol::Square, ESymbol::Star,
+                ESymbol::Circle };
+        }
+        Variant.VariantId = Tier == 1 ? TEXT("Plates.I") : TEXT("Plates.III");
+        Variant.FamilyId = TEXT("Plates");
+        Variant.PuzzleId = TEXT("SidePuzzle");
+        Variant.PuzzleCacheId = TEXT("SidePuzzle.Cache");
+        Variant.AllowedSlotRoles = { TEXT("Pocket") };
+        Variant.PuzzleDefinition = Definition;
+        Variant.PuzzleAnchors.Display = FTransform(FVector(100, -500, 0));
+        Variant.PuzzleAnchors.Plates = { FTransform(FVector(-225, -125, 0)), FTransform(FVector(225, -125, 0)),
+            FTransform(FVector(-225, 225, 0)), FTransform(FVector(225, 225, 0)) };
+    }
+    return Variant;
 }
 }
 
@@ -388,6 +434,143 @@ bool FGirlSaviorExpeditionReplayTierTest::RunTest(const FString& Parameters)
     Selected->VariantId = TEXT("Trap.I");
     TestFalse(TEXT("Reproduction cannot substitute a lower eligible tier while tier II still fits"),
         ValidateResolvedExpeditionLayout(Layout, *Catalog, Diagnostics));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionPuzzlePlacementTest, "GirlSavior.ExpeditionRoomSelection.Layout.PuzzlePlacement",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorExpeditionPuzzlePlacementTest::RunTest(const FString& Parameters)
+{
+    using ERole = EGirlSaviorExpeditionPuzzleRole;
+    using EPurpose = EGirlSaviorExpeditionGatePurpose;
+    auto* Catalog = MakeCatalog();
+    Catalog->Shapes.RemoveAt(0);
+    auto& Shape = Catalog->Shapes[0];
+    auto* BlockingSlot = Shape.Slots.FindByPredicate([](const auto& Slot) { return Slot.RoleId == TEXT("Variable"); });
+    BlockingSlot->bAllowsBlockingPuzzle = true;
+    BlockingSlot->bRequiresBlockingPuzzle = true;
+    BlockingSlot->PuzzleGateConnectionId = TEXT("Merge.Approach");
+    Shape.Slots.FindByPredicate([](const auto& Slot) { return Slot.RoleId == TEXT("Pocket"); })->bAllowsSidePuzzle = true;
+
+    auto Blocking = MakePuzzleVariant(*Catalog, ERole::Blocking, 1);
+    Blocking.TemplateIds = { TEXT("Fixture.SquareAlt") };
+    Blocking.AllowedYawQuarterTurns = { 1 };
+    Catalog->Variants.Add(Blocking);
+    const auto Side = MakePuzzleVariant(*Catalog, ERole::Side, 1);
+    Catalog->Variants.Add(Side);
+
+    auto Request = FreshRequest(*Catalog);
+    FGirlSaviorResolvedExpeditionLayout Layout;
+    FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
+    bool bSawOrdinaryPocketWithReservedPuzzle = false;
+    for (int32 Seed = 0; Seed < 32 && !bSawOrdinaryPocketWithReservedPuzzle; ++Seed)
+    {
+        Request.Seed = Seed;
+        if (!TestTrue(TEXT("A required blocker fits before random pocket selection"),
+                TryBuildExpeditionLayout(Request, *Catalog, Layout, Diagnostics) && Layout.Puzzle.IsSet()))
+        {
+            AddError(Diagnostics.Reason);
+            return false;
+        }
+        TestTrue(TEXT("Admission records the exact blocker and no wave profile"),
+            Layout.Puzzle->Role == ERole::Blocking && Layout.Puzzle->PuzzleId == Blocking.PuzzleId
+            && Layout.Puzzle->GateConnectionId == BlockingSlot->PuzzleGateConnectionId
+            && Layout.Puzzle->Definition == Blocking.PuzzleDefinition.ToSoftObjectPath()
+            && Layout.Rooms.ContainsByPredicate([&Blocking](const auto& Room)
+            {
+                return Room.VariantId == Blocking.VariantId && Room.YawQuarterTurns == 1 && Room.WaveProfile.IsNull()
+                    && Room.WaveSettings.TargetCount == 0;
+            }));
+        TestTrue(TEXT("The converted link alone holds the puzzle gate"),
+            Layout.Connections.ContainsByPredicate([BlockingSlot](const auto& Link)
+            {
+                return Link.ConnectionId == BlockingSlot->PuzzleGateConnectionId
+                    && Link.GatePurpose == EPurpose::Puzzle && Link.InsertKind == EGirlSaviorRoomInsert::Gate;
+            })
+            && Layout.Connections.FilterByPredicate([](const auto& Link) { return Link.GatePurpose == EPurpose::Objective; }).Num() == 1);
+        bSawOrdinaryPocketWithReservedPuzzle = Layout.bHasPocket && Layout.Rooms.ContainsByPredicate([](const auto& Room)
+        {
+            return Room.RoleId == TEXT("Pocket") && Room.VariantId == TEXT("Fixture.Quiet");
+        });
+    }
+    TestTrue(TEXT("The generated route keeps an ordinary pocket after reserving the only puzzle"),
+        bSawOrdinaryPocketWithReservedPuzzle);
+
+    auto Altered = Layout;
+    Altered.Puzzle->PuzzleId = TEXT("OtherPuzzle");
+    TestFalse(TEXT("Reject a swapped puzzle identity during record admission"),
+        ValidateResolvedExpeditionLayout(Altered, *Catalog, Diagnostics));
+    Altered = Layout;
+    Altered.Connections.FindByPredicate([](const auto& Link) { return Link.GatePurpose == EPurpose::Puzzle; })
+        ->GatePurpose = EPurpose::Objective;
+    TestFalse(TEXT("Reject a record that relabels the puzzle gate as the objective gate"),
+        ValidateResolvedExpeditionLayout(Altered, *Catalog, Diagnostics));
+
+    auto* ApproachVariant = Catalog->Variants.FindByPredicate([](const auto& Variant) { return Variant.VariantId == TEXT("QuietApproach"); });
+    ApproachVariant->TemplateIds = { TEXT("Fixture.Square") };
+    for (auto& Opening : Catalog->Templates[0].Openings)
+    {
+        Opening.AllowedInserts.Remove(EGirlSaviorRoomInsert::Gate);
+    }
+    TestFalse(TEXT("A required blocker cannot use an opposing opening that supports only the arch"),
+        TryBuildExpeditionLayout(Request, *Catalog, Layout, Diagnostics));
+    BlockingSlot->bRequiresBlockingPuzzle = false;
+    TestTrue(TEXT("An unmatched random blocker can substitute an ordinary approach"),
+        TryBuildExpeditionLayout(Request, *Catalog, Layout, Diagnostics));
+    TestTrue(TEXT("The unmatched blocker stays an arch"),
+        Layout.Connections.ContainsByPredicate([BlockingSlot](const auto& Link)
+        {
+            return Link.ConnectionId == BlockingSlot->PuzzleGateConnectionId && Link.GatePurpose == EPurpose::None
+                && Link.InsertKind == EGirlSaviorRoomInsert::Arch;
+        }));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionSidePuzzleTierTest, "GirlSavior.ExpeditionRoomSelection.Layout.SidePuzzleTier",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorExpeditionSidePuzzleTierTest::RunTest(const FString& Parameters)
+{
+    using ERole = EGirlSaviorExpeditionPuzzleRole;
+    using EPurpose = EGirlSaviorExpeditionGatePurpose;
+    auto* Catalog = MakeCatalog();
+    Catalog->Variants[0].AllowedSlotRoles.Remove(FName(TEXT("Pocket")));
+    for (auto& Shape : Catalog->Shapes)
+    {
+        Shape.Slots.FindByPredicate([](const auto& Slot) { return Slot.RoleId == TEXT("Pocket"); })->bAllowsSidePuzzle = true;
+    }
+    Catalog->Variants.Add(MakePuzzleVariant(*Catalog, ERole::Side, 1));
+    Catalog->Variants.Add(MakePuzzleVariant(*Catalog, ERole::Side, 3));
+    for (const int32 HeroLevel : {1, 7})
+    {
+        FGirlSaviorExpeditionProgressInputs Progress;
+        Progress.HeroLevel = HeroLevel;
+        auto Request = FreshRequest(*Catalog);
+        Request.Budget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Catalog->Profile, Progress);
+        FGirlSaviorResolvedExpeditionLayout Layout;
+        FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
+        bool bSawShortPocket = false;
+        for (int32 Seed = 0; Seed < 128 && !bSawShortPocket; ++Seed)
+        {
+            Request.Seed = Seed;
+            if (!TestTrue(TEXT("Optional side layout resolves"), TryBuildExpeditionLayout(Request, *Catalog, Layout, Diagnostics)))
+            {
+                AddError(Diagnostics.Reason);
+                return false;
+            }
+            if (Layout.PathLength == 11 && Layout.bHasPocket)
+            {
+                bSawShortPocket = true;
+                TestTrue(TEXT("Short pocket chooses the highest eligible authored layout and adds no gate"),
+                    Layout.Puzzle.IsSet() && Layout.Puzzle->RoomId == TEXT("Pocket") && Layout.Puzzle->Role == ERole::Side
+                    && Layout.Puzzle->Tier == (HeroLevel == 7 ? 3 : 1)
+                    && Layout.Puzzle->GateConnectionId.IsNone()
+                    && !Layout.Connections.ContainsByPredicate([](const auto& Link) { return Link.GatePurpose == EPurpose::Puzzle; }));
+            }
+        }
+        TestTrue(TEXT("Seed samples contain a short side-puzzle pocket"), bSawShortPocket);
+    }
     return true;
 }
 

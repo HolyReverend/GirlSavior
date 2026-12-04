@@ -74,6 +74,49 @@ struct TStructOpsTypeTraits<FGirlSaviorArchivedExpeditionIntentV1> : TStructOpsT
 };
 
 USTRUCT()
+struct GIRLSAVIOR_API FGirlSaviorWeaponProgressionRanks
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    int32 DamageRank = 0;
+
+    UPROPERTY()
+    int32 AttackRateRank = 0;
+};
+
+UENUM()
+enum class EGirlSaviorHeroPassiveProgressionLine : uint8
+{
+    MaximumHealth,
+    WalkSpeed,
+    PhysicalResistance,
+    MagicalResistance
+};
+
+USTRUCT()
+struct GIRLSAVIOR_API FGirlSaviorCampaignProgression
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    int64 BankedExperience = 0;
+
+    UPROPERTY()
+    TMap<EGirlSaviorHeroPassiveProgressionLine, int32> PassiveRanks;
+
+    UPROPERTY()
+    TMap<FName, FGirlSaviorWeaponProgressionRanks> WeaponRanks;
+
+    int32 GetUpgradeRank(EGirlSaviorProgressionUpgrade Upgrade, FName WeaponId) const
+    {
+        return Upgrade == EGirlSaviorProgressionUpgrade::MaximumHealth
+            ? PassiveRanks.FindRef(EGirlSaviorHeroPassiveProgressionLine::MaximumHealth)
+            : WeaponRanks.FindRef(WeaponId).DamageRank;
+    }
+};
+
+USTRUCT()
 struct GIRLSAVIOR_API FGirlSaviorCampaignState
 {
     GENERATED_BODY()
@@ -110,6 +153,12 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
 
     UPROPERTY()
     TArray<FGirlSaviorRescueObjectiveReceipt> RescueObjectiveReceipts;
+
+    UPROPERTY()
+    FGirlSaviorCampaignProgression Progression;
+
+    UPROPERTY()
+    TArray<FGirlSaviorProgressionPurchaseRequest> ProgressionPurchaseReceipts;
 };
 
 UCLASS()
@@ -118,7 +167,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 7;
+    static constexpr int32 CurrentSchemaVersion = 9;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

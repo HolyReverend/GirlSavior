@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Progression/GirlSaviorProgressionItems.h"
+#include "Progression/GirlSaviorProgressionRules.h"
 #include "GirlSaviorExpeditionSettlementTypes.generated.h"
 
 UENUM()
@@ -73,6 +74,44 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSettlementBagRow
 };
 
 USTRUCT()
+struct GIRLSAVIOR_API FGirlSaviorExpeditionExperienceReceipt
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    bool bHasExperience = false;
+
+    UPROPERTY()
+    int64 StartingExperience = 0;
+
+    UPROPERTY()
+    FGirlSaviorExperienceTotals EarnedExperience;
+
+    UPROPERTY()
+    FGirlSaviorExperienceRules Rules;
+
+    bool TryGetFinalExperience(bool bObjectiveCompleted, int64& OutExperience) const
+    {
+        const int64 EnemyExperience = EarnedExperience.EnemyExperience;
+        const int64 ObjectiveExperience = EarnedExperience.ObjectiveExperience;
+        if (!bHasExperience || !Rules.IsValid() || StartingExperience < 0 || EnemyExperience < 0
+            || EnemyExperience % Rules.ExperiencePerEnemy != 0 || EnemyExperience > MAX_int64 - StartingExperience)
+        {
+            return false;
+        }
+        const int64 ExperienceBeforeObjective = StartingExperience + EnemyExperience;
+        const int64 ExpectedObjectiveExperience = bObjectiveCompleted
+            && Rules.ExperiencePerObjective <= MAX_int64 - ExperienceBeforeObjective ? Rules.ExperiencePerObjective : 0;
+        if (ObjectiveExperience != ExpectedObjectiveExperience)
+        {
+            return false;
+        }
+        OutExperience = ExperienceBeforeObjective + ObjectiveExperience;
+        return true;
+    }
+};
+
+USTRUCT()
 struct GIRLSAVIOR_API FGirlSaviorExpeditionSettlementRequest
 {
     GENERATED_BODY()
@@ -100,6 +139,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSettlementRequest
 
     UPROPERTY()
     TArray<FGirlSaviorExpeditionSettlementBagRow> BagRows;
+
+    UPROPERTY()
+    FGirlSaviorExpeditionExperienceReceipt Experience;
 };
 
 USTRUCT()
@@ -135,6 +177,12 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionResultReport
 
     UPROPERTY()
     FName NewlyUnlockedWeaponId;
+
+    UPROPERTY()
+    FGirlSaviorHeroLevelView LevelBefore;
+
+    UPROPERTY()
+    FGirlSaviorHeroLevelView LevelAfter;
 };
 
 inline FGirlSaviorExpeditionSettlementRowResult CalculateExpeditionSettlementRow(

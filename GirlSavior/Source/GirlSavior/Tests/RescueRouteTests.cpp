@@ -204,6 +204,7 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
         Encounter->Hero = Hero;
         Encounter->RunState = EGirlSaviorRunState::Active;
         Encounter->CampRunId = FGuid::NewGuid();
+        TestTrue(TEXT("Initialize experience for the rescue"), Encounter->RunExperience.Initialize(Encounter->CampRunId, 29, {}));
         Encounter->ExpeditionRoute = Route;
         Encounter->bSettlementRouteBound = true;
         Encounter->bInitializationAttempted = true;
@@ -307,6 +308,7 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Full charge enters AwaitingCommit"), Route->GetRescuePhase() == EGirlSaviorRescuePhase::AwaitingCommit);
             TestFalse(TEXT("Threshold-frame charge cannot commit"), Route->IsRescueCommitReady(*Hero));
             TestFalse(TEXT("Full charge alone leaves the door closed"), Gate->IsOpen());
+            TestEqual(TEXT("Full charge alone grants no objective experience"), Encounter->RunExperience.GetEarnedExperience().ObjectiveExperience, int64(0));
         }
         if (Ending == EFixtureEnding::DeathAfterThresholdTick)
         {
@@ -319,6 +321,7 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
             TGuardValue<uint64> NextFrame(GFrameCounter, GFrameCounter + 1);
             TestFalse(TEXT("Defeat cannot commit on the next frame"), Route->IsRescueCommitReady(*Hero));
             TestFalse(TEXT("Defeat leaves the door closed"), Gate->IsOpen());
+            TestEqual(TEXT("Defeat before verified evacuation earns no objective XP"), Encounter->RunExperience.GetEarnedExperience().ObjectiveExperience, int64(0));
             return;
         }
 
@@ -339,6 +342,9 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Deliver the verified receipt through the encounter"),
                 Encounter->ApplyVerifiedRescueReceipt(Verified, Error));
             TestTrue(TEXT("Verified completion enters Evacuated"), Route->GetRescuePhase() == EGirlSaviorRescuePhase::Evacuated);
+            TestEqual(TEXT("Verified evacuation grants objective XP"), Encounter->RunExperience.GetEarnedExperience().ObjectiveExperience, int64(30));
+            TestTrue(TEXT("The verified rescue receipt can be reconciled again"), Encounter->ApplyVerifiedRescueReceipt(Verified, Error));
+            TestEqual(TEXT("Reconciliation cannot grant twice"), Encounter->RunExperience.GetEarnedExperience().ObjectiveExperience, int64(30));
             TestTrue(TEXT("Verified completion opens the door"), Gate->IsOpen());
             TestFalse(TEXT("Evacuation does not stage an exit"), Route->TakeReadyExtractionRequest(*Hero, ExitKind));
             TestTrue(TEXT("The goal cache is now available"), Route->TryInteract(*Hero, Error));
@@ -351,6 +357,10 @@ bool FGirlSaviorRescueExpeditionRouteTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("The staged final exit resolves on a later frame"), Route->TakeReadyExtractionRequest(*Hero, ExitKind));
             TestTrue(TEXT("The resolved request identifies the final exit"), ExitKind == EGirlSaviorExpeditionInteractionKind::FinalExtraction);
         }
+        const auto DefeatAfterEvacuation = Encounter->CaptureSettlement(EGirlSaviorExpeditionEnding::Defeated);
+        TestTrue(TEXT("The terminal capture retains the completed rescue"), DefeatAfterEvacuation.Objective.bCompleted);
+        TestEqual(TEXT("Defeat retains the verified objective XP in its request"),
+            DefeatAfterEvacuation.Experience.EarnedExperience.ObjectiveExperience, int64(30));
         Route->FinalExtraction->Destroy();
         TestFalse(TEXT("Losing an exit invalidates the bound rescue actors"), Route->HasValidRescueActors());
     };

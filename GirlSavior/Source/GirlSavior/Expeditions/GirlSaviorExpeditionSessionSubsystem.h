@@ -42,6 +42,7 @@ enum class EGirlSaviorGeneratedLaunchFault : uint8
 struct FGirlSaviorExpeditionSelection
 {
     FGirlSaviorExpeditionSpec Mission;
+    const UGirlSaviorProgressionRules* ProgressionRules = nullptr;
     const UGirlSaviorHeroineDefinition* SupportHeroines[2] = {};
 };
 
@@ -115,7 +116,7 @@ private:
     };
 
     bool OwnsWorld(const UWorld& World) const;
-    bool ValidateLaunchCampaignHuntAccess(FText& OutError) const;
+    bool ValidateLaunchCampaignAccess(FText& OutError) const;
     bool TryDescribeActiveRescue(const UWorld& World, FGuid RunId, FGirlSaviorRescueObjectiveReceipt& OutExpected) const;
     UGirlSaviorWeaponProfileSubsystem* GetWeaponProfile() const;
     bool Dispatch(UWorld& World, const TSoftObjectPtr<UWorld>& Map, const FString& Options);

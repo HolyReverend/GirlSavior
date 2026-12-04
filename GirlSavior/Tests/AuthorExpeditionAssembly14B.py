@@ -335,9 +335,11 @@ def setup_route_copy(package, center):
     kept.update([encounter, route, presenter, by_type(unreal.RecastNavMesh),
                  route.rescue_portal, route.early_extraction, route.final_extraction,
                  route.campfire, route.campfire.boundary, *route.campfire.egress_anchors, *route.loot_caches])
+    superseded_cues = tuple(f"Rescue.Liora.Cue.{name}" for name in ("Return", "QuietArrow", "QuietLead", "RiskArrow", "RiskLead"))
     cue_actors = {
         label: actor for label, actor in labels.items()
-        if label.startswith("Rescue.Liora.Cue.") and package != SHELL_MAP
+        if label.startswith("Rescue.Liora.Cue.") and not label.startswith(superseded_cues)
+        and package != SHELL_MAP
     }
     if package != SHELL_MAP:
         assert any("QuietRing" in label for label in cue_actors)
@@ -444,19 +446,8 @@ def move_payloads(labels, route, early, arena, final, risk, risk_room_id):
 
 def move_cues(shape, cues):
     new_fork = shape.position(FORK)
-    new_merge = shape.position(shape.paths[0][8])
-    old_merge = V(ROOM_SPAN, ROOM_SPAN, 0)
-    for label, actor in cues.items():
-        position = actor.get_actor_location()
-        if "ReturnApproach" in label:
-            move(actor, new_merge + (position - old_merge))
-        elif "ReturnFork" in label:
-            move(actor, new_fork + V(-position.y, position.x, position.z))
-            rotation = actor.get_actor_rotation()
-            rotation.yaw += 90
-            actor.set_actor_rotation(rotation, False)
-        else:
-            move(actor, new_fork + position)
+    for actor in cues.values():
+        move(actor, new_fork + actor.get_actor_location())
 
 
 def attach_in_place(actor, parent):

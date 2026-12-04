@@ -2,6 +2,8 @@
 
 #include "Encounters/GirlSaviorWaveSettings.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzleDefinition.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDefinition.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyGraph.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Misc/PackageName.h"
@@ -40,6 +42,44 @@ bool HasUniformMetadata(const FGirlSaviorExpeditionAssemblyTemplate& Entry,
     }
     return true;
 }
+}
+
+bool FGirlSaviorExpeditionPuzzleAnchors::IsValidFor(EGirlSaviorExpeditionPuzzleRole Role) const
+{
+    const auto IsValidAnchor = [](const FTransform& Anchor)
+    {
+        return Anchor.IsValid() && Anchor.GetScale3D().GetMin() > 0.0;
+    };
+    if (!IsValidAnchor(PrimaryAction) || !IsValidAnchor(SecondaryAction) || !IsValidAnchor(Cache)
+        || PrimaryAction.GetLocation().Equals(SecondaryAction.GetLocation())
+        || PrimaryAction.GetLocation().Equals(Cache.GetLocation()) || SecondaryAction.GetLocation().Equals(Cache.GetLocation()))
+    {
+        return false;
+    }
+    if (Role == EGirlSaviorExpeditionPuzzleRole::Blocking)
+    {
+        return Plates.IsEmpty();
+    }
+    return Role == EGirlSaviorExpeditionPuzzleRole::Side && IsValidAnchor(Display)
+        && Plates.Num() == UGirlSaviorMusicalPlatesDefinition::SymbolCount
+        && !Plates.ContainsByPredicate([&IsValidAnchor](const FTransform& Anchor) { return !IsValidAnchor(Anchor); });
+}
+
+bool FGirlSaviorExpeditionAssemblyVariant::HasValidPuzzleDefinition() const
+{
+    const UDataAsset* Definition = PuzzleDefinition.LoadSynchronous();
+    FText Reason;
+    if (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Blocking)
+    {
+        const auto* Door = Cast<UGirlSaviorExpeditionPuzzleDefinition>(Definition);
+        return Tier == 1 && IsValid(Door) && Door->IsValidDefinition(Reason);
+    }
+    if (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Side)
+    {
+        const auto* Plates = Cast<UGirlSaviorMusicalPlatesDefinition>(Definition);
+        return IsValid(Plates) && Plates->Tier == Tier && Plates->IsValidDefinition(Reason);
+    }
+    return PuzzleDefinition.IsNull();
 }
 
 TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyMetadataErrors() const
@@ -108,16 +148,34 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyMetadataErrors(
     TSet<FName> VariantIds;
     for (const auto& Variant : Variants)
     {
+        const bool bPuzzle = Variant.PuzzleRole != EGirlSaviorExpeditionPuzzleRole::None;
         if (Variant.VariantId.IsNone() || Variant.FamilyId.IsNone() || VariantIds.Contains(Variant.VariantId)
             || Variant.TemplateIds.IsEmpty() || Variant.Tier < 1 || Variant.Tier > 3 || Variant.UsableApproaches < 0
             || Variant.MinimumUsableApproaches < 0 || Variant.RoomCapacity < 0 || Variant.ApproachCapacity < 0
             || Variant.ClosedGateApproaches < 0 || Variant.ClosedGateApproaches > Variant.UsableApproaches
             || Variant.TemplateIds.ContainsByPredicate([&TemplateIds](FName Id) { return !TemplateIds.Contains(Id); })
-            || Variant.AllowedYawQuarterTurns.ContainsByPredicate([](int32 Turn) { return Turn < 0 || Turn > 3; }))
+            || Variant.AllowedYawQuarterTurns.ContainsByPredicate([](int32 Turn) { return Turn < 0 || Turn > 3; })
+            || (Variant.Type == EGirlSaviorExpeditionRoomContentType::Puzzle) != bPuzzle
+            || (bPuzzle && (Variant.PuzzleDefinition.IsNull() || Variant.PuzzleId.IsNone() || Variant.PuzzleCacheId.IsNone()
+                || Variant.WaveMode != EGirlSaviorExpeditionWaveMode::Authored || !Variant.WaveProfile.IsNull()
+                || !Variant.ActiveRescueWaveProfile.IsNull() || !Variant.PursuingThreatIds.IsEmpty()
+                || Variant.bHeavy || Variant.bMissionTarget || Variant.bBoss || Variant.bContainsExtraElite || Variant.bContainsTrap
+                || !Variant.PuzzleAnchors.IsValidFor(Variant.PuzzleRole)))
+            || (!bPuzzle && (!Variant.PuzzleDefinition.IsNull() || !Variant.PuzzleId.IsNone() || !Variant.PuzzleCacheId.IsNone())))
         {
             Errors.Add(FString::Printf(TEXT("Invalid or duplicate variant %s."), *Variant.VariantId.ToString()));
         }
         VariantIds.Add(Variant.VariantId);
+    }
+    const auto* BlockingFallbackVariant = Variants.FindByPredicate([this](const auto& Variant)
+    {
+        return Variant.VariantId == BlockingPuzzleFallbackVariantId;
+    });
+    if (BlockingPuzzleFallbackDefinition.IsNull() != BlockingPuzzleFallbackVariantId.IsNone()
+        || (!BlockingPuzzleFallbackDefinition.IsNull() && (!BlockingFallbackVariant
+            || BlockingFallbackVariant->PuzzleRole != EGirlSaviorExpeditionPuzzleRole::Blocking || BlockingFallbackVariant->Tier != 1)))
+    {
+        Errors.Add(TEXT("A blocking fallback needs both an authored definition and a compatible blocking variant ID."));
     }
     return Errors;
 }
@@ -129,9 +187,13 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyValidationError
     {
         Errors.Add(TEXT("Generated destination map is unavailable."));
     }
-    if (!FallbackDefinition.IsNull())
+    for (const auto* FallbackReference : { &FallbackDefinition, &BlockingPuzzleFallbackDefinition })
     {
-        const auto* Fallback = FallbackDefinition.LoadSynchronous();
+        if (FallbackReference->IsNull())
+        {
+            continue;
+        }
+        const auto* Fallback = FallbackReference->LoadSynchronous();
         if (!Fallback || Fallback->MissionId != MissionId || Fallback->DestinationMap.IsNull()
             || Fallback->DestinationMap == DestinationMap
             || !FPackageName::DoesPackageExist(Fallback->DestinationMap.ToSoftObjectPath().GetLongPackageName())
@@ -153,6 +215,10 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyValidationError
     }
     for (const auto& Variant : Variants)
     {
+        if (!Variant.HasValidPuzzleDefinition())
+        {
+            Errors.Add(FString::Printf(TEXT("Variant %s has an incompatible or unavailable puzzle definition."), *Variant.VariantId.ToString()));
+        }
         if (Variant.WaveProfile.IsNull() && (Variant.WaveMode != EGirlSaviorExpeditionWaveMode::Authored
             || Variant.Type == EGirlSaviorExpeditionRoomContentType::Ordinary))
         {

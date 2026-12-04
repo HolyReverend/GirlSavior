@@ -24,6 +24,12 @@
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzleDefinition.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDisplay.h"
+#include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "GameFramework/PlayerStart.h"
@@ -242,6 +248,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     ULevel* Level = Encounter.GetLevel();
     if (!World || !Level || Route.GetLevel() != Level || Encounter.ExpeditionRoute != &Route
         || Route.MissionId != Layout.Request.MissionId || !Encounter.Rooms.IsEmpty() || Encounter.bWavesEnabled
+        || Route.FixedPuzzle || Route.FixedSidePuzzle || Route.SidePuzzleEntrancePreview
+        || Route.GeneratedRescueLayout || Route.GeneratedRescueGate || Route.GeneratedPuzzleGate
         || !IsValid(Encounter.WaveSettings) || !IsValid(Encounter.FirstRoomVolume) || !IsValid(Encounter.ExitVolume))
     {
         return Fail(OutError, TEXT("Invalid generated rescue shell bindings."));
@@ -411,6 +419,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     }
 
     AGirlSaviorCombatDoor* FinalGate = nullptr;
+    AGirlSaviorCombatDoor* PuzzleGate = nullptr;
     for (const auto& Connection : Layout.Connections)
     {
         AGirlSaviorExpeditionRoomModule* First = Modules.FindChecked(Connection.First.RoomInstanceId);
@@ -433,9 +442,11 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             const FTransform Transform(Rotation, Threshold + FVector(0, 0, Standard.ClearHeightCm / 2.0));
             Door = SpawnOwned<AGirlSaviorCombatDoor>(*World, *Level, SpawnedActors, Transform,
                 AGirlSaviorCombatDoor::StaticClass(), true);
-            if (FinalGate || !Door)
+            const bool bPuzzleGate = Connection.GatePurpose == EGirlSaviorExpeditionGatePurpose::Puzzle;
+            auto*& Gate = bPuzzleGate ? PuzzleGate : FinalGate;
+            if (Gate || !Door)
             {
-                return Fail(OutError, TEXT("Generated rescue requires one shared gate."));
+                return Fail(OutError, TEXT("Generated rescue cannot bind two gates with the same purpose."));
             }
             Door->bStartsOpen = false;
             Door->Bounds->SetBoxExtent(FVector(20.0, Standard.ClearWidthCm / 2.0, Standard.ClearHeightCm / 2.0));
@@ -446,7 +457,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             Door->Visual->ComponentTags.Add(TEXT("CameraFade"));
             Door->Visual->bDisallowNanite = true;
             Door->Visual->MarkRenderStateDirty();
-            FinalGate = Door;
+            Gate = Door;
             Insert = Door;
         }
         else
@@ -532,9 +543,27 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     {
         return false;
     }
+    Route.GeneratedPuzzleGate = PuzzleGate;
+    if (Layout.Puzzle.IsSet() && !PlacePuzzle(Layout, Catalog, *Modules.FindChecked(Layout.Puzzle->RoomId), Route, OutError))
+    {
+        return false;
+    }
     const auto* Shape = Catalog.Shapes.FindByPredicate([&Layout](const auto& Entry) { return Entry.ShapeId == Layout.ShapeId; });
     AGirlSaviorExpeditionRoomModule* Fork = nullptr;
     AGirlSaviorExpeditionRoomModule* Merge = nullptr;
+    const auto ResolveNavigationJunction = [&Layout](FName RoomId, FName FirstNeighbor, FName SecondNeighbor)
+    {
+        FGirlSaviorNavigationJunction Junction;
+        Junction.RoomId = RoomId;
+        for (const FName Neighbor : {FirstNeighbor, SecondNeighbor})
+        {
+            if (const auto* Placement = Layout.Rooms.FindByPredicate([Neighbor](const auto& Entry) { return Entry.SlotId == Neighbor; }))
+            {
+                (Placement->bRiskBranch ? Junction.RiskNeighborId : Junction.QuietNeighborId) = Neighbor;
+            }
+        }
+        return Junction;
+    };
     if (Shape && Shape->PrimaryPath.Num() == Shape->AlternatePath.Num())
     {
         bool bDiverged = false;
@@ -543,11 +572,15 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             if (!bDiverged && Shape->PrimaryPath[Index] != Shape->AlternatePath[Index])
             {
                 Fork = Modules.FindRef(Shape->PrimaryPath[Index - 1]);
+                Route.GeneratedNavigationFork = ResolveNavigationJunction(Shape->PrimaryPath[Index - 1],
+                    Shape->PrimaryPath[Index], Shape->AlternatePath[Index]);
                 bDiverged = true;
             }
             if (bDiverged && Shape->PrimaryPath[Index] == Shape->AlternatePath[Index])
             {
                 Merge = Modules.FindRef(Shape->PrimaryPath[Index]);
+                Route.GeneratedNavigationMerge = ResolveNavigationJunction(Shape->PrimaryPath[Index],
+                    Shape->PrimaryPath[Index - 1], Shape->AlternatePath[Index - 1]);
                 break;
             }
         }
@@ -557,7 +590,6 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         return Fail(OutError, TEXT("Generated branch cues have no fork or merge room."));
     }
     int32 ForkCues = 0;
-    int32 MergeCues = 0;
     for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
     {
         auto* Cue = *It;
@@ -570,10 +602,10 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             {
                 return Fail(OutError, TEXT("Unable to place generated branch cues."));
             }
-            (bFork ? ForkCues : MergeCues)++;
+            ForkCues += bFork;
         }
     }
-    if (ForkCues == 0 || MergeCues == 0)
+    if (ForkCues == 0)
     {
         return Fail(OutError, TEXT("The generated shell is missing saved branch cues."));
     }
@@ -589,6 +621,122 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     Encounter.bWavesEnabled = true;
     Route.GeneratedRescueLayout = Manifest;
     Route.GeneratedRescueGate = FinalGate;
+    return true;
+}
+
+bool FGirlSaviorExpeditionLayoutMaterializer::PlacePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const AGirlSaviorExpeditionRoomModule& Module,
+    AGirlSaviorExpeditionRoute& Route, FText& OutError)
+{
+    const auto& Resolved = Layout.Puzzle.GetValue();
+    const auto* Variant = Catalog.Variants.FindByPredicate([&Resolved](const auto& Row) { return Row.VariantId == Resolved.VariantId; });
+    const bool bBlocking = Resolved.Role == EGirlSaviorExpeditionPuzzleRole::Blocking;
+    if (!Variant || !Module.CombatRoom || Module.CombatRoom->bAllowsReinforcements
+        || Route.FixedPuzzle || Route.FixedSidePuzzle || bBlocking != IsValid(Route.GeneratedPuzzleGate))
+    {
+        return Fail(OutError, TEXT("Generated puzzle room or gate disagrees with the admitted assignment."));
+    }
+
+    auto& World = *Route.GetWorld();
+    auto& Level = *Route.GetLevel();
+    const auto& Anchors = Variant->PuzzleAnchors;
+    const FTransform RoomTransform = Module.GetActorTransform();
+    const auto AtAnchor = [&RoomTransform](const FTransform& Local) { return Local * RoomTransform; };
+    UClass* CacheClass = LoadClass<AGirlSaviorLootCache>(nullptr,
+        TEXT("/Game/Blueprints/Expeditions/Loot/BP_ExpeditionLootCache.BP_ExpeditionLootCache_C"));
+    auto* CacheDefinition = LoadObject<UGirlSaviorLootCacheDefinition>(nullptr, bBlocking
+        ? TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_LootCache_CapriciousDoor.DA_LootCache_CapriciousDoor")
+        : TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_LootCache_MusicalPlates.DA_LootCache_MusicalPlates"));
+    auto* Cache = CacheClass && CacheDefinition
+        ? SpawnOwned<AGirlSaviorLootCache>(World, Level, SpawnedActors, AtAnchor(Anchors.Cache), CacheClass) : nullptr;
+    if (!Cache)
+    {
+        return Fail(OutError, TEXT("The generated puzzle cache assets are unavailable."));
+    }
+    Cache->CacheId = Cache->SourceId = Resolved.CacheId;
+    Cache->RequiredRoomId = Resolved.RoomId;
+    Cache->bRequiresObjective = false;
+    Cache->CacheDefinition = CacheDefinition;
+    Cache->SetActorHiddenInGame(true);
+
+    if (bBlocking)
+    {
+        auto* Definition = Cast<UGirlSaviorExpeditionPuzzleDefinition>(Resolved.Definition.TryLoad());
+        UClass* PuzzleClass = LoadClass<AGirlSaviorExpeditionPuzzle>(nullptr,
+            TEXT("/Game/Blueprints/Expeditions/Puzzles/BP_Puzzle_CapriciousDoor.BP_Puzzle_CapriciousDoor_C"));
+        auto* Request = SpawnOwned<AGirlSaviorPuzzleInteractionPoint>(World, Level, SpawnedActors, AtAnchor(Anchors.PrimaryAction));
+        auto* Vase = SpawnOwned<AGirlSaviorPuzzleInteractionPoint>(World, Level, SpawnedActors, AtAnchor(Anchors.SecondaryAction));
+        auto* Puzzle = PuzzleClass ? SpawnOwned<AGirlSaviorExpeditionPuzzle>(World, Level, SpawnedActors, RoomTransform,
+            PuzzleClass, true) : nullptr;
+        if (!Definition || !Request || !Vase || !Puzzle)
+        {
+            return Fail(OutError, TEXT("The blocking puzzle's definition, request or vase is unavailable."));
+        }
+        Request->SourceId = Definition->RequestSourceId;
+        Vase->SourceId = Definition->VaseSourceId;
+        Vase->bMarkedVase = true;
+        Puzzle->PuzzleId = Resolved.PuzzleId;
+        Puzzle->RoomId = Resolved.RoomId;
+        Puzzle->GateConnectionId = Resolved.GateConnectionId;
+        Puzzle->Definition = Definition;
+        Puzzle->RequestPoint = Request;
+        Puzzle->VasePoint = Vase;
+        Puzzle->RewardCache = Cache;
+        Puzzle->FinishSpawning(RoomTransform);
+        Route.FixedPuzzle = Puzzle;
+    }
+    else
+    {
+        const auto* Link = Layout.Connections.FindByPredicate([&Resolved](const auto& Connection)
+        {
+            return Connection.First.RoomInstanceId == Resolved.RoomId || Connection.Second.RoomInstanceId == Resolved.RoomId;
+        });
+        const auto* Seam = Link ? Seams.FindByPredicate([Link](const auto& Row) { return Row.Id == Link->ConnectionId; }) : nullptr;
+        UClass* PuzzleClass = LoadClass<AGirlSaviorMusicalPlates>(nullptr,
+            TEXT("/Game/Blueprints/Expeditions/Puzzles/BP_Puzzle_MusicalPlates.BP_Puzzle_MusicalPlates_C"));
+        auto* Puzzle = PuzzleClass ? SpawnOwned<AGirlSaviorMusicalPlates>(World, Level, SpawnedActors, RoomTransform,
+            PuzzleClass, true) : nullptr;
+        auto* Show = SpawnOwned<AGirlSaviorExpeditionInteractionPoint>(World, Level, SpawnedActors, AtAnchor(Anchors.PrimaryAction));
+        auto* Hint = SpawnOwned<AGirlSaviorExpeditionInteractionPoint>(World, Level, SpawnedActors, AtAnchor(Anchors.SecondaryAction));
+        auto* Display = SpawnOwned<AGirlSaviorMusicalPlatesDisplay>(World, Level, SpawnedActors, AtAnchor(Anchors.Display));
+        if (!Seam || Seam->bGated || !Puzzle || !Show || !Hint || !Display || Anchors.Plates.Num() != 4)
+        {
+            return Fail(OutError, TEXT("The side puzzle's opening, resonator or plates are unavailable."));
+        }
+        const FVector IntoHost = (Seam->Threshold - Module.GetActorLocation()).GetSafeNormal2D();
+        auto* Preview = SpawnOwned<AGirlSaviorMusicalPlatesDisplay>(World, Level, SpawnedActors,
+            FTransform(FRotator(0, 135, 0), Seam->Threshold + IntoHost * 460));
+        if (!Preview)
+        {
+            return Fail(OutError, TEXT("The side puzzle's entrance sign is unavailable."));
+        }
+        Show->InteractionKind = Hint->InteractionKind = EGirlSaviorExpeditionInteractionKind::PuzzleAction;
+        Show->SourceId = TEXT("MusicalPlates.Show");
+        Hint->SourceId = TEXT("MusicalPlates.Hint");
+        Puzzle->PuzzleId = Resolved.PuzzleId;
+        Puzzle->RoomId = Resolved.RoomId;
+        Puzzle->ShowPoint = Show;
+        Puzzle->HintPoint = Hint;
+        Puzzle->Display = Display;
+        Puzzle->RewardCache = Cache;
+        for (int32 Index = 0; Index < Anchors.Plates.Num(); ++Index)
+        {
+            const FTransform PlateTransform = AtAnchor(Anchors.Plates[Index]);
+            auto* Plate = SpawnOwned<AGirlSaviorMusicalPlate>(World, Level, SpawnedActors, PlateTransform,
+                AGirlSaviorMusicalPlate::StaticClass(), true);
+            if (!Plate)
+            {
+                return Fail(OutError, TEXT("Unable to spawn a selected musical plate."));
+            }
+            Plate->Symbol = static_cast<EGirlSaviorMusicalPlateSymbol>(Index);
+            Plate->FinishSpawning(PlateTransform);
+            Puzzle->Plates.Add(Plate);
+        }
+        Puzzle->FinishSpawning(RoomTransform);
+        Route.FixedSidePuzzle = Puzzle;
+        Route.SidePuzzleEntrancePreview = Preview;
+    }
+    Route.LootCaches.Add(Cache);
     return true;
 }
 
@@ -764,6 +912,10 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
         FHitResult Hit;
         FCollisionQueryParams FloorParams = CollisionParams;
         FloorParams.AddIgnoredActor(Route->GeneratedRescueGate.Get());
+        if (Route->GeneratedPuzzleGate)
+        {
+            FloorParams.AddIgnoredActor(Route->GeneratedPuzzleGate.Get());
+        }
         return World->LineTraceSingleByProfile(Hit, Floor + FVector(0, 0, 20), Floor - FVector(0, 0, 20), Profile, FloorParams)
             && Hit.ImpactNormal.Z > 0.95 && FMath::Abs(Hit.ImpactPoint.Z - Floor.Z) <= 2.0;
     };
@@ -891,11 +1043,46 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
     const FVector RescueFloor = PayloadFloor(*Route->RescuePortal);
     const FVector FinalFloor = PayloadFloor(*Route->FinalExtraction);
     FNavLocation FinalNav;
-    if (!PathBothWays(EntryLandingFloor, EarlyFloor) || !PathBothWays(EntryLandingFloor, RescueFloor)
-        || !PathBothWays(RescueFloor, EarlyFloor) || !Project(FinalFloor, FinalNav)
+    if (!PathBothWays(EntryLandingFloor, EarlyFloor) || !Project(FinalFloor, FinalNav)
         || HasPath(EntryEgress, FinalNav) || HasPath(FinalNav, EntryEgress))
     {
         return NavFailure(TEXT("Rescue.Liora"));
+    }
+    if (Route->GeneratedPuzzleGate)
+    {
+        const auto* Puzzle = Route->FixedPuzzle.Get();
+        const auto* Seam = Seams.FindByPredicate([Route](const FSeam& Row) { return Row.Gate.Get() == Route->GeneratedPuzzleGate.Get(); });
+        if (!Puzzle || !Seam || !IsValid(Puzzle->RequestPoint) || !IsValid(Puzzle->VasePoint) || !IsValid(Puzzle->RewardCache))
+        {
+            return Failed(TEXT("The blocking puzzle's live gate and interaction points are unavailable."));
+        }
+        const FVector RequestFloor = PayloadFloor(*Puzzle->RequestPoint);
+        const bool bFirstIsApproach = PathBothWays(RequestFloor, Seam->FirstFloor);
+        const FVector ApproachFloor = bFirstIsApproach ? Seam->FirstFloor : Seam->SecondFloor;
+        const FVector BeyondGateFloor = bFirstIsApproach ? Seam->SecondFloor : Seam->FirstFloor;
+        if (!PathBothWays(EntryLandingFloor, RequestFloor) || !PathBothWays(RequestFloor, ApproachFloor)
+            || !PathBothWays(RequestFloor, PayloadFloor(*Puzzle->VasePoint))
+            || !PathBothWays(RequestFloor, PayloadFloor(*Puzzle->RewardCache))
+            || !PathBothWays(BeyondGateFloor, RescueFloor) || PathBothWays(EntryLandingFloor, RescueFloor))
+        {
+            return NavFailure(TEXT("Puzzle gate, approach or retreat"));
+        }
+    }
+    else if (!PathBothWays(EntryLandingFloor, RescueFloor) || !PathBothWays(RescueFloor, EarlyFloor))
+    {
+        return NavFailure(TEXT("Rescue.Liora"));
+    }
+    if (const auto* Puzzle = Route->FixedSidePuzzle.Get())
+    {
+        const FVector Bypass = Puzzle->GetActorLocation();
+        if (!IsValid(Puzzle->ShowPoint) || !IsValid(Puzzle->HintPoint) || !IsValid(Puzzle->RewardCache)
+            || !PathBothWays(EntryLandingFloor, Bypass) || !PathBothWays(Bypass, PayloadFloor(*Puzzle->ShowPoint))
+            || !PathBothWays(Bypass, PayloadFloor(*Puzzle->HintPoint)) || !PathBothWays(Bypass, PayloadFloor(*Puzzle->RewardCache))
+            || !Algo::AllOf(Puzzle->Plates, [&](const auto& Plate)
+                { return IsValid(Plate) && PathBothWays(Bypass, PayloadFloor(*Plate)); }))
+        {
+            return NavFailure(TEXT("Musical Plates pocket"));
+        }
     }
 
     for (const FRoomReadiness& Room : Rooms)
@@ -965,7 +1152,17 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
     if (auto* Route = BoundRoute.Get())
     {
         Route->GeneratedRescueLayout = nullptr;
+        Route->GeneratedNavigationFork = {};
+        Route->GeneratedNavigationMerge = {};
         Route->GeneratedRescueGate = nullptr;
+        if (Route->FixedPuzzle || Route->FixedSidePuzzle)
+        {
+            Route->LootCaches.RemoveAll([&](const auto& Cache) { return SpawnedActors.Contains(Cache.Get()); });
+            Route->FixedPuzzle = nullptr;
+            Route->FixedSidePuzzle = nullptr;
+            Route->SidePuzzleEntrancePreview = nullptr;
+        }
+        Route->GeneratedPuzzleGate = nullptr;
         Route->ActiveRescueWaveProfile = OriginalActiveRescueProfile.Get();
     }
     for (const auto& [WeakCache, RoomId] : OriginalCacheRoomIds)

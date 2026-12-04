@@ -18,7 +18,7 @@ namespace GirlSavior::ExpeditionAssembly
 {
 namespace
 {
-constexpr int32 LayoutRecordSchemaVersion = 1;
+constexpr int32 LegacyLayoutRecordSchemaVersion = 1;
 
 // Keep the field names, types and bounds shared between reading and writing.
 template<bool bReading>
@@ -162,7 +162,7 @@ public:
         }
     }
 
-    void Ids(const TCHAR* Field, TArray<FName>& Ids)
+    void OrderedIds(const TCHAR* Field, TArray<FName>& Ids)
     {
         if constexpr (bReading)
         {
@@ -181,16 +181,7 @@ public:
                 DecodeId(Field, Item->AsString(), Ids.AddDefaulted_GetRef(), false);
             }
         }
-        Ids.Sort(FNameLexicalLess());
-        for (int32 Index = 1; Index < Ids.Num(); ++Index)
-        {
-            if (Ids[Index - 1] == Ids[Index])
-            {
-                Reject(Field, TEXT("duplicate ID"));
-                return;
-            }
-        }
-        if constexpr (!bReading)
+        else
         {
             FJsonArray Array;
             for (FName Id : Ids)
@@ -200,6 +191,27 @@ public:
                 Array.Add(MakeShared<FJsonValueString>(Spelling));
             }
             Object.SetArrayField(Field, Array);
+        }
+    }
+
+    void Ids(const TCHAR* Field, TArray<FName>& Ids)
+    {
+        if constexpr (!bReading)
+        {
+            Ids.Sort(FNameLexicalLess());
+        }
+        OrderedIds(Field, Ids);
+        if constexpr (bReading)
+        {
+            Ids.Sort(FNameLexicalLess());
+        }
+        for (int32 Index = 1; Index < Ids.Num(); ++Index)
+        {
+            if (Ids[Index - 1] == Ids[Index])
+            {
+                Reject(Field, TEXT("duplicate ID"));
+                return;
+            }
         }
     }
 
@@ -276,6 +288,31 @@ public:
         }
     }
 
+    template<typename RowType, typename Transfer>
+    void OptionalRow(const TCHAR* Field, TOptional<RowType>& Data, Transfer TransferFields)
+    {
+        if constexpr (bReading)
+        {
+            const auto Node = Object.TryGetField(Field);
+            if (Node && Node->Type == EJson::Null)
+            {
+                return;
+            }
+            Data.Emplace();
+        }
+        else if (!Data.IsSet())
+        {
+            Object.SetField(Field, MakeShared<FJsonValueNull>());
+            return;
+        }
+        Row(Field, Data.GetValue(), TransferFields);
+    }
+
+    bool HasField(const TCHAR* Field) const
+    {
+        return Object.HasField(Field);
+    }
+
     void Reject(const TCHAR* Field, const TCHAR* Reason)
     {
         if (Error.IsEmpty())
@@ -339,7 +376,7 @@ void TransferOpening(TJson& Json, FGirlSaviorRoomOpeningRef& Opening, bool bAllo
 }
 
 template<typename TJson>
-void TransferConnection(TJson& Json, FGirlSaviorResolvedExpeditionConnection& Connection)
+void TransferConnection(TJson& Json, FGirlSaviorResolvedExpeditionConnection& Connection, int32 Version)
 {
     Json.Id(TEXT("connectionId"), Connection.ConnectionId);
     Json.Row(TEXT("first"), Connection.First,
@@ -347,6 +384,39 @@ void TransferConnection(TJson& Json, FGirlSaviorResolvedExpeditionConnection& Co
     Json.Row(TEXT("second"), Connection.Second,
         [](TJson& Row, auto& Opening) { TransferOpening(Row, Opening); });
     Json.Enum(TEXT("insertKind"), Connection.InsertKind, EGirlSaviorRoomInsert::Gate);
+    if (Version == LegacyLayoutRecordSchemaVersion)
+    {
+        if (Json.HasField(TEXT("gatePurpose")))
+        {
+            Json.Reject(TEXT("gatePurpose"), TEXT("explicit gate purposes require schema 2"));
+        }
+        Connection.GatePurpose = Connection.InsertKind == EGirlSaviorRoomInsert::Gate
+            ? EGirlSaviorExpeditionGatePurpose::Objective : EGirlSaviorExpeditionGatePurpose::None;
+    }
+    else
+    {
+        Json.Enum(TEXT("gatePurpose"), Connection.GatePurpose, EGirlSaviorExpeditionGatePurpose::Puzzle);
+    }
+}
+
+template<typename TJson>
+void TransferPuzzle(TJson& Json, FGirlSaviorResolvedExpeditionPuzzle& Puzzle)
+{
+    Json.Id(TEXT("roomId"), Puzzle.RoomId);
+    Json.Id(TEXT("puzzleId"), Puzzle.PuzzleId);
+    Json.Id(TEXT("familyId"), Puzzle.FamilyId);
+    Json.Id(TEXT("variantId"), Puzzle.VariantId);
+    Json.Enum(TEXT("role"), Puzzle.Role, EGirlSaviorExpeditionPuzzleRole::Side);
+    Json.Integer(TEXT("tier"), Puzzle.Tier, 1, 3);
+    Json.AssetPath(TEXT("definition"), Puzzle.Definition);
+    Json.Id(TEXT("gateConnectionId"), Puzzle.GateConnectionId, true);
+    Json.Id(TEXT("cacheId"), Puzzle.CacheId);
+    Json.OrderedIds(TEXT("inputOrder"), Puzzle.InputOrder);
+    Json.Rows(TEXT("awards"), Puzzle.Awards, [](TJson& Row, FGirlSaviorMaterialAward& Award)
+    {
+        Row.Id(TEXT("materialId"), Award.MaterialId);
+        Row.Integer(TEXT("count"), Award.Count, 1);
+    });
 }
 
 template<typename TJson>
@@ -413,12 +483,14 @@ void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayo
 {
     using TJson = TLayoutRecordJson<bReading>;
 
-    int32 Version = LayoutRecordSchemaVersion;
-    Json.Integer(TEXT("schemaVersion"), Version, LayoutRecordSchemaVersion, LayoutRecordSchemaVersion);
+    int32 Version = FGirlSaviorExpeditionLayoutRecord::CurrentSchemaVersion;
+    Json.Integer(TEXT("schemaVersion"), Version, LegacyLayoutRecordSchemaVersion,
+        FGirlSaviorExpeditionLayoutRecord::CurrentSchemaVersion);
     if (Json.HasError())
     {
         return;
     }
+    Record.SchemaVersion = Version;
     FString RunId = Record.RunId.ToString(EGuidFormats::Digits);
     Json.String(TEXT("runId"), RunId);
     if constexpr (bReading)
@@ -448,7 +520,7 @@ void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayo
         Row.Id(TEXT("kind"), Source.Kind);
         Row.Id(TEXT("sourceId"), Source.SourceId);
     });
-    Json.Row(TEXT("layout"), Record.Layout, [](TJson& Row, FGirlSaviorResolvedExpeditionLayout& Layout)
+    Json.Row(TEXT("layout"), Record.Layout, [Version](TJson& Row, FGirlSaviorResolvedExpeditionLayout& Layout)
     {
         Row.Integer(TEXT("catalogRevision"), Layout.CatalogRevision, 1);
         Row.Integer(TEXT("algorithmRevision"), Layout.AlgorithmRevision, 1);
@@ -460,9 +532,20 @@ void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayo
         Row.Boolean(TEXT("pocketRequested"), Layout.bPocketRequested);
         Row.Boolean(TEXT("hasPocket"), Layout.bHasPocket);
         Row.Rows(TEXT("rooms"), Layout.Rooms, TransferRoom<TJson>);
-        Row.Rows(TEXT("connections"), Layout.Connections, TransferConnection<TJson>);
+        Row.Rows(TEXT("connections"), Layout.Connections, [Version](TJson& LinkJson, auto& Connection)
+        {
+            TransferConnection(LinkJson, Connection, Version);
+        });
         Row.Rows(TEXT("wallCaps"), Layout.WallCaps,
             [](TJson& CapJson, auto& Opening) { TransferOpening(CapJson, Opening); });
+        if (Version > LegacyLayoutRecordSchemaVersion)
+        {
+            Row.OptionalRow(TEXT("puzzle"), Layout.Puzzle, TransferPuzzle<TJson>);
+        }
+        else if (Layout.AlgorithmRevision != 1 || Row.HasField(TEXT("puzzle")))
+        {
+            Row.Reject(TEXT("layout"), TEXT("schema 1 supports only the original layout algorithm without a puzzle field"));
+        }
     });
 }
 
@@ -471,6 +554,10 @@ void SortLayoutRecords(FGirlSaviorExpeditionLayoutRecord& Record)
     auto& Layout = Record.Layout;
     Layout.Rooms.Sort([](const auto& A, const auto& B) { return A.SlotId.LexicalLess(B.SlotId); });
     Layout.Connections.Sort([](const auto& A, const auto& B) { return A.ConnectionId.LexicalLess(B.ConnectionId); });
+    if (Layout.Puzzle.IsSet())
+    {
+        Layout.Puzzle->Awards.Sort([](const auto& A, const auto& B) { return A.MaterialId.LexicalLess(B.MaterialId); });
+    }
     Layout.WallCaps.Sort([](const auto& A, const auto& B)
     {
         return A.RoomInstanceId == B.RoomInstanceId
@@ -482,6 +569,100 @@ void SortLayoutRecords(FGirlSaviorExpeditionLayoutRecord& Record)
         if (A.Kind != B.Kind) { return A.Kind.LexicalLess(B.Kind); }
         return A.SourceId.LexicalLess(B.SourceId);
     });
+}
+
+bool ValidatePuzzleRecordStructure(const FGirlSaviorExpeditionLayoutRecord& Record,
+    const FGirlSaviorResolvedExpeditionConnection* PuzzleGate, FString& OutError)
+{
+    using ERole = EGirlSaviorExpeditionPuzzleRole;
+    const auto& Layout = Record.Layout;
+    if (!Layout.Puzzle.IsSet())
+    {
+        if (PuzzleGate || Record.Sources.ContainsByPredicate([](const auto& Source)
+            { return Source.Kind == TEXT("Puzzle") || Source.Kind == TEXT("PuzzleAction"); }))
+        {
+            OutError = TEXT("layout.puzzle: puzzle gate or source has no puzzle assignment");
+            return false;
+        }
+        return true;
+    }
+
+    const auto& Puzzle = Layout.Puzzle.GetValue();
+    const bool bBlocking = Puzzle.Role == ERole::Blocking;
+    const auto* Room = Layout.Rooms.FindByPredicate([&Puzzle](const auto& Placement) { return Placement.SlotId == Puzzle.RoomId; });
+    if (!Room || (!Record.bAuthoredFallback && Room->VariantId != Puzzle.VariantId)
+        || (!bBlocking && Puzzle.Role != ERole::Side)
+        || (bBlocking && (Puzzle.Tier != 1 || !PuzzleGate || PuzzleGate->ConnectionId != Puzzle.GateConnectionId
+            || (PuzzleGate->First.RoomInstanceId != Puzzle.RoomId && PuzzleGate->Second.RoomInstanceId != Puzzle.RoomId)))
+        || (!bBlocking && (PuzzleGate || !Puzzle.GateConnectionId.IsNone())))
+    {
+        OutError = TEXT("layout.puzzle: room, tier, role or puzzle gate does not match the placement");
+        return false;
+    }
+
+    const int32 ExpectedAwardCount = Puzzle.Tier == 1 ? 1 : 2;
+    if (Puzzle.Awards.Num() != ExpectedAwardCount
+        || (ExpectedAwardCount == 2 && Puzzle.Awards[0].MaterialId == Puzzle.Awards[1].MaterialId))
+    {
+        OutError = TEXT("layout.puzzle.awards: expected one unique award row per material for the tier");
+        return false;
+    }
+
+    const int32 ExpectedInputCount = bBlocking || Puzzle.Tier == 1 ? 2 : Puzzle.Tier == 2 ? 3 : 6;
+    if (Puzzle.InputOrder.Num() != ExpectedInputCount)
+    {
+        OutError = TEXT("layout.puzzle.inputOrder: unexpected number of inputs for the role and tier");
+        return false;
+    }
+    static const FName PlateSymbols[] = { TEXT("Circle"), TEXT("Triangle"), TEXT("Square"), TEXT("Star") };
+    for (int32 Index = 0; Index < Puzzle.InputOrder.Num(); ++Index)
+    {
+        if ((!bBlocking && !MakeConstArrayView(PlateSymbols).Contains(Puzzle.InputOrder[Index]))
+            || (Index > 0 && Puzzle.InputOrder[Index] == Puzzle.InputOrder[Index - 1]))
+        {
+            OutError = TEXT("layout.puzzle.inputOrder: unknown plate symbol or consecutive repeated input");
+            return false;
+        }
+    }
+
+    int32 PuzzleSourceCount = 0;
+    TSet<FName> ActionSourceIds;
+    bool bHasCacheSource = false;
+    for (const auto& Source : Record.Sources)
+    {
+        if (Source.Kind == TEXT("Puzzle") || Source.Kind == TEXT("PuzzleAction"))
+        {
+            if (Source.RoomId != Puzzle.RoomId || (Source.Kind == TEXT("Puzzle") && Source.SourceId != Puzzle.PuzzleId))
+            {
+                OutError = TEXT("sources: a puzzle or action source does not match its assignment");
+                return false;
+            }
+            if (Source.Kind == TEXT("Puzzle"))
+            {
+                ++PuzzleSourceCount;
+            }
+            else
+            {
+                ActionSourceIds.Add(Source.SourceId);
+            }
+        }
+        if (Source.Kind == TEXT("Cache") && Source.SourceId == Puzzle.CacheId)
+        {
+            if (Source.RoomId != Puzzle.RoomId)
+            {
+                OutError = TEXT("sources: the puzzle cache does not match its room");
+                return false;
+            }
+            bHasCacheSource = true;
+        }
+    }
+    if (PuzzleSourceCount != 1 || ActionSourceIds.Num() < 2 || !bHasCacheSource
+        || (bBlocking && (!ActionSourceIds.Contains(Puzzle.InputOrder[0]) || !ActionSourceIds.Contains(Puzzle.InputOrder[1]))))
+    {
+        OutError = TEXT("sources: expected the puzzle actor, at least two actions and its reward cache");
+        return false;
+    }
+    return true;
 }
 
 bool ValidateLayoutRecordStructure(const FGirlSaviorExpeditionLayoutRecord& Record, FString& OutError)
@@ -525,6 +706,8 @@ bool ValidateLayoutRecordStructure(const FGirlSaviorExpeditionLayoutRecord& Reco
         }
     }
     TSet<FGirlSaviorRoomOpeningRef> LinkedOpenings;
+    const FGirlSaviorResolvedExpeditionConnection* PuzzleGate = nullptr;
+    bool bHasObjectiveGate = false;
     bool bEntryOpeningMatchesConnection = Record.EntryConnectionId.IsNone();
     for (const auto& Link : Layout.Connections)
     {
@@ -538,6 +721,20 @@ bool ValidateLayoutRecordStructure(const FGirlSaviorExpeditionLayoutRecord& Reco
         ConnectionIds.Add(Link.ConnectionId);
         LinkedOpenings.Add(Link.First);
         LinkedOpenings.Add(Link.Second);
+        const bool bGate = Link.InsertKind == EGirlSaviorRoomInsert::Gate;
+        using EPurpose = EGirlSaviorExpeditionGatePurpose;
+        if (bGate != (Link.GatePurpose != EPurpose::None)
+            || (Link.GatePurpose == EPurpose::Puzzle && PuzzleGate)
+            || (Link.GatePurpose == EPurpose::Objective && bHasObjectiveGate))
+        {
+            OutError = TEXT("layout.connections: invalid gate purpose or duplicate gate for that purpose");
+            return false;
+        }
+        if (Link.GatePurpose == EPurpose::Puzzle)
+        {
+            PuzzleGate = &Link;
+        }
+        bHasObjectiveGate |= Link.GatePurpose == EPurpose::Objective;
         if (Link.ConnectionId == Record.EntryConnectionId)
         {
             bEntryOpeningMatchesConnection = Record.EntryOpening == Link.First || Record.EntryOpening == Link.Second;
@@ -564,7 +761,7 @@ bool ValidateLayoutRecordStructure(const FGirlSaviorExpeditionLayoutRecord& Reco
         OutError = TEXT("entryOpening: invalid room, marker or connection identity");
         return false;
     }
-    return true;
+    return ValidatePuzzleRecordStructure(Record, PuzzleGate, OutError);
 }
 
 #if !UE_BUILD_SHIPPING
@@ -576,6 +773,17 @@ bool TrySerializeLayoutRecord(const FGirlSaviorExpeditionLayoutRecord& Record, F
 {
     OutError.Reset();
     auto Canonical = Record;
+    if (Canonical.Layout.AlgorithmRevision == 1 && !Canonical.Layout.Puzzle.IsSet())
+    {
+        // The original authored fallback only provided the insert kind. Its sole gate always guarded the objective.
+        for (auto& Connection : Canonical.Layout.Connections)
+        {
+            if (Connection.InsertKind == EGirlSaviorRoomInsert::Gate && Connection.GatePurpose == EGirlSaviorExpeditionGatePurpose::None)
+            {
+                Connection.GatePurpose = EGirlSaviorExpeditionGatePurpose::Objective;
+            }
+        }
+    }
     SortLayoutRecords(Canonical);
     const auto Object = MakeShared<FJsonObject>();
     TLayoutRecordJson<false> Json(*Object, OutError, FString());
@@ -628,7 +836,10 @@ FString GetDevelopmentLayoutRecordPath(FGuid RunId)
 void ExportDevelopmentLayoutRecord(const FGirlSaviorExpeditionLayoutRecord& Record)
 {
 #if !UE_BUILD_SHIPPING
-    if (!FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue")))
+    FString FixedPuzzleFixture;
+    if (!FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"))
+        && !FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzles"))
+        && !(Record.Layout.Puzzle.IsSet() && FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorFixedRescuePuzzle="), FixedPuzzleFixture)))
     {
         return;
     }

@@ -26,6 +26,8 @@ Use this index when you need to find a document. Start with the file and section
 | Step 12 expedition room openings, graybox joins and shared gates | [Room connection plan](Technical/ExpeditionRoomConnections/ImplementationPlan.md) |
 | Step 13 fixed two-branch Liora rescue, closed-gate retreat and final extraction | [Fixed two-branch rescue plan](Technical/FixedTwoBranchRescue/ImplementationPlan.md) |
 | Step 14 launch budget, semi-random room assembly and layout reproduction | [Expedition room selection plan](Technical/ExpeditionRoomSelection/ImplementationPlan.md) |
+| Step 15 return signage, first playable puzzles and selector integration | [Expedition puzzles plan](Technical/ExpeditionPuzzles/ImplementationPlan.md) |
+| Step 16 experience, Camp purchases, permanent combat stats and launch budget | [Hero and weapon progression plan](Technical/HeroWeaponProgression/ImplementationPlan.md) |
 | Walkable Camp, two-of-three skill preparation and the linked combat route | [Camp prototype plan](Technical/CampPrototype/ImplementationPlan.md) |
 | Three playable weapons, slot selection at the Expedition Table and in-combat switching | [Weapon system plan](Technical/Weapons/ImplementationPlan.md) |
 | Weapon searches, mission cards, authored routes, and extracting weapons into the Camp profile | [Weapon expeditions plan](Technical/WeaponExpeditions/ImplementationPlan.md) |

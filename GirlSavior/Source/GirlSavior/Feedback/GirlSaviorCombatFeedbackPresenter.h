@@ -20,6 +20,7 @@ class UGirlSaviorCombatVitalsWidget;
 class UGirlSaviorExpeditionActiveUpgradesWidget;
 class UGirlSaviorExpeditionUpgradeChoiceWidget;
 class ULineBatchComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
@@ -31,6 +32,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 enum class EGirlSaviorRunState : uint8;
 struct FGirlSaviorDamageResult;
+struct FGirlSaviorExperienceAward;
 struct FGirlSaviorProjectileImpact;
 struct FGirlSaviorWeaponShotCue;
 struct FGirlSaviorSupportCue;
@@ -39,7 +41,8 @@ struct FBatchedLine;
 UENUM(BlueprintType)
 enum class EGirlSaviorFeedbackCue : uint8
 {
-    Muzzle, Geometry, HealthHit, BarrierSustain, BarrierBreak, EnemyDeath, HeroDefeat, Windup, Swing, ChargeStop, Ward, TurretShot
+    Muzzle, Geometry, HealthHit, BarrierSustain, BarrierBreak, EnemyDeath, HeroDefeat, Windup, Swing, ChargeStop, Ward, TurretShot,
+    HeroLevelUp
 };
 
 UENUM(BlueprintType)
@@ -77,6 +80,12 @@ public:
 
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Visual")
     TObjectPtr<UMaterialInterface> DarkBodyMaterial;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Visual")
+    TObjectPtr<UMaterialInterface> HeroLevelUpOverlay;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Combat|Audio")
+    TObjectPtr<USoundBase> HeroLevelUpSound;
 
     UPROPERTY(EditDefaultsOnly, Category = "Combat|Audio")
     TObjectPtr<USoundAttenuation> CueAttenuation;
@@ -208,6 +217,9 @@ private:
 
     void HandleHeroChanged(AGirlSaviorCharacter* Pawn);
     void HandleRunState(EGirlSaviorRunState State);
+    void HandleExperienceAward(const FGirlSaviorExperienceAward& Award);
+    void UpdateLevelUpCue(double Now);
+    void ClearLevelUpCue();
     void ConfigureHUD();
     void UnbindHero();
     void BindBody(AActor& Actor, UMeshComponent* Mesh, bool bIsHero, EGirlSaviorEnemyRole EnemyRole);
@@ -303,6 +315,13 @@ private:
     bool bIdaSupportPropsVisible = true;
 
     TWeakObjectPtr<AGirlSaviorCharacter> Hero;
+    TWeakObjectPtr<UMeshComponent> LevelUpBody;
+    TWeakObjectPtr<UAudioComponent> LevelUpAudio;
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInstanceDynamic> ActiveLevelUpOverlay;
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInterface> PreviousBodyOverlay;
+    double LevelUpStartedAt = 0.;
     TWeakObjectPtr<APlayerController> ListeningController;
     TWeakObjectPtr<AGirlSaviorCombatHUD> ConfiguredHUD;
     TMap<TWeakObjectPtr<AActor>, FBodyPose> BodyPoses;

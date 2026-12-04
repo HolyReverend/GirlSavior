@@ -4,6 +4,8 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
+#include "Characters/GirlSaviorCharacter.h"
+#include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Core/GirlSaviorPlayerController.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
@@ -13,6 +15,8 @@
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
@@ -31,6 +35,8 @@ namespace
 const TCHAR CampMap[] = TEXT("/Game/Maps/TestMaps/CampPrototype");
 const TCHAR GeneratedMap[] = TEXT("/Game/Maps/TestMaps/RescueLioraGenerated");
 const TCHAR AuthoredMap[] = TEXT("/Game/Maps/TestMaps/RescueLiora");
+const TCHAR PuzzleGateMap[] = TEXT("/Game/Maps/TestMaps/RescueLioraPuzzleGate");
+const TCHAR PuzzleSideMap[] = TEXT("/Game/Maps/TestMaps/RescueLioraPuzzleSide");
 
 bool MatchesMap(const UWorld& World, const TCHAR* Package)
 {
@@ -59,6 +65,7 @@ struct FTableLaunchProbe
     bool bSawRecovery = false;
     bool bSawInitialHold = false;
     int32 ExpectedPathLength = 0;
+    FString ExpectedPuzzleRole;
     TArray<FName> DraftAbilities;
     TArray<FName> UnlockedWeapons;
     TArray<FName> RescuedHeroines;
@@ -110,8 +117,11 @@ struct FTableLaunchProbe
             return bSawRecovery && State ? Finish(true, TEXT("ready failure returned to Camp with no settlement")) : true;
         }
 
-        const bool bExpectedGenerated = Expected != TEXT("Fallback") && Expected != TEXT("Authored");
-        if (!MatchesMap(*World, bExpectedGenerated ? GeneratedMap : AuthoredMap))
+        const bool bPuzzleFallback = Expected == TEXT("PuzzleFallback");
+        const bool bSideWitness = Expected == TEXT("PuzzleSideWitness");
+        const bool bExpectedGenerated = Expected != TEXT("Fallback") && Expected != TEXT("Authored") && !bPuzzleFallback && !bSideWitness;
+        const TCHAR* ExpectedMap = bPuzzleFallback ? PuzzleGateMap : bSideWitness ? PuzzleSideMap : bExpectedGenerated ? GeneratedMap : AuthoredMap;
+        if (!MatchesMap(*World, ExpectedMap))
         {
             return Finish(false, TEXT("Destination does not match the test scenario."));
         }
@@ -159,6 +169,17 @@ struct FTableLaunchProbe
             return Finish(false, TEXT("The claimant reached setup recovery instead of gameplay."));
         }
         if (!RunId.IsValid() || !Session->IsExpeditionActive(*World, RunId)) { return true; }
+        if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessPermanentBuild")))
+        {
+            const auto* Hero = Encounter->GetHero();
+            const auto* Vitals = Hero ? Hero->GetDamageReceiver() : nullptr;
+            if (!Vitals || !Vitals->HasVitals())
+            {
+                return Finish(false, TEXT("The settled launch has no bound hero vitals."));
+            }
+            UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("GIRLSAVIOR_16D_LAUNCH run=%s health=%.4f maxHealth=%.4f"),
+                *RunId.ToString(EGuidFormats::Digits), Vitals->GetHealth(), Vitals->GetMaxHealth());
+        }
 
         auto* Route = Encounter->GetBoundExpeditionRoute();
         if (Expected == TEXT("Authored"))
@@ -176,12 +197,17 @@ struct FTableLaunchProbe
         {
             return Finish(false, FString::Printf(TEXT("Missing admitted route, input release or record. %s"), *Error));
         }
+        const auto PuzzleRole = Record.Layout.Puzzle.IsSet() ? Record.Layout.Puzzle->Role : EGirlSaviorExpeditionPuzzleRole::None;
+        const FString PuzzleRoleName = StaticEnum<EGirlSaviorExpeditionPuzzleRole>()->GetNameStringByValue(int64(PuzzleRole));
         const bool bRecordMatches = Record.RunId == RunId && Record.EntryRoomId == Route->GetEntryRoom()->RoomId
             && Record.Layout.Rooms.Num() == Encounter->Rooms.Num() && Record.bAuthoredFallback != bExpectedGenerated
-            && (ExpectedPathLength == 0 || Record.Layout.PathLength == ExpectedPathLength);
-        return Finish(bRecordMatches, FString::Printf(TEXT("scenario=%s run=%s path=%d rooms=%d heldBeforeCommit=%d currentWeapons=%d"),
+            && (ExpectedPathLength == 0 || Record.Layout.PathLength == ExpectedPathLength)
+            && (ExpectedPuzzleRole.IsEmpty() || ExpectedPuzzleRole == PuzzleRoleName)
+            && (!bPuzzleFallback || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Blocking && IsValid(Route->FixedPuzzle.Get())))
+            && (!bSideWitness || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Side && IsValid(Route->FixedSidePuzzle.Get())));
+        return Finish(bRecordMatches, FString::Printf(TEXT("scenario=%s run=%s path=%d rooms=%d heldBeforeCommit=%d currentWeapons=%d puzzle=%s"),
             *Expected, *RunId.ToString(EGuidFormats::Digits), Record.Layout.PathLength, Record.Layout.Rooms.Num(), bSawInitialHold,
-            Profile->GetUnlockedWeaponIds().Num()));
+            Profile->GetUnlockedWeaponIds().Num(), *PuzzleRoleName));
     }
 };
 
@@ -227,6 +253,7 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
     Probe->RescueReceipts = State->RescueObjectiveReceipts.Num();
     Probe->Expected = Args.IsEmpty() ? TEXT("Generated") : Args[0];
     Probe->ExpectedPathLength = Args.IsValidIndex(1) ? FCString::Atoi(*Args[1]) : 0;
+    FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbePuzzle="), Probe->ExpectedPuzzleRole);
     Probe->DeadlineSeconds = FPlatformTime::Seconds() + 35.0;
     Probe->RejectCheckSeconds = FPlatformTime::Seconds() + 0.25;
     Camp->RequestLaunch();
@@ -245,6 +272,7 @@ const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopIni
         return;
     }
     if (Scenario != TEXT("Generated") && Scenario != TEXT("Authored") && Scenario != TEXT("Fallback")
+        && Scenario != TEXT("PuzzleFallback") && Scenario != TEXT("PuzzleSideWitness")
         && Scenario != TEXT("Reject") && Scenario != TEXT("Recovery") && Scenario != TEXT("Timeout"))
     {
         Finish(false, FString::Printf(TEXT("Unknown generated Table scenario: %s"), *Scenario));

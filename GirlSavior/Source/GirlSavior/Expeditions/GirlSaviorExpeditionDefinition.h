@@ -9,6 +9,7 @@
 class UTexture2D;
 class UWorld;
 class UGirlSaviorCombatLootProfile;
+class UGirlSaviorMusicalPlatesDefinition;
 
 UENUM(BlueprintType)
 enum class EGirlSaviorExpeditionRoomRule : uint8
@@ -131,6 +132,15 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
 
     UPROPERTY()
     TObjectPtr<const UGirlSaviorCombatLootProfile> CombatLootProfile;
+
+    UPROPERTY()
+    FName FixedPuzzleId;
+
+    UPROPERTY()
+    TObjectPtr<const UGirlSaviorMusicalPlatesDefinition> FixedPlatesDefinition;
+
+    UPROPERTY()
+    TArray<FGirlSaviorMaterialAward> FixedPuzzleAwards;
 
     UPROPERTY()
     FGirlSaviorHuntSpec Hunt;

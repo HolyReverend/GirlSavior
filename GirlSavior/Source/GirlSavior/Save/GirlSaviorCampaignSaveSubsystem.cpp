@@ -41,7 +41,8 @@ enum class ECampaignWriteKind : uint8
     ExpeditionResult,
     AcknowledgeExpeditionResult,
     HeroineRosterGrant,
-    RescueObjective
+    RescueObjective,
+    ProgressionPurchase
 };
 
 struct FPendingCampaignWrite
@@ -66,8 +67,8 @@ bool EqualExpeditionSettlements(const FGirlSaviorExpeditionReceipt& Left, const 
 bool EqualExpeditionRequests(const FGirlSaviorExpeditionSettlementRequest& Left,
     const FGirlSaviorExpeditionSettlementRequest& Right)
 {
-    using GirlSavior::CampaignStorage::SerializeExpeditionIntentV1;
-    return SerializeExpeditionIntentV1(Left) == SerializeExpeditionIntentV1(Right);
+    using GirlSavior::CampaignStorage::SerializeExpeditionIntent;
+    return SerializeExpeditionIntent(Left) == SerializeExpeditionIntent(Right);
 }
 
 const FGirlSaviorExpeditionReceipt* FindExpeditionReceipt(const FGirlSaviorCampaignState& State, FGuid RunId)
@@ -868,6 +869,153 @@ FGuid UGirlSaviorCampaignSaveSubsystem::GetCampaignId() const
     return GetCommittedCampaignState() ? StorageState->Committed->CampaignId : FGuid();
 }
 
+bool UGirlSaviorCampaignSaveSubsystem::TryGetBankedExperience(FGuid ExpectedCampaignId, int64& OutExperience) const
+{
+    const auto* State = GetCommittedCampaignState();
+    if (!State || ExpectedCampaignId != GetCampaignId())
+    {
+        return false;
+    }
+    OutExperience = State->Progression.BankedExperience;
+    return true;
+}
+
+bool UGirlSaviorCampaignSaveSubsystem::GetCommittedProgression(FGuid ExpectedCampaignId,
+    FGirlSaviorCampaignProgression& OutProgression) const
+{
+    const auto* State = GetCommittedCampaignState();
+    if (!State || ExpectedCampaignId != GetCampaignId())
+    {
+        return false;
+    }
+    OutProgression = State->Progression;
+    return true;
+}
+
+FText UGirlSaviorCampaignSaveSubsystem::GetProgressionPurchaseBlockReason(const UGirlSaviorProgressionRules& Rules,
+    EGirlSaviorProgressionUpgrade Upgrade, FName WeaponId) const
+{
+    const auto* State = GetCommittedCampaignState();
+    if (!State || State->ResumeDestination != EGirlSaviorResumeDestination::Camp || State->PendingExpeditionResultRunId.IsValid())
+    {
+        return LOCTEXT("PurchaseCampaignUnavailable", "Покупки доступны в Лагере после закрытия итогов вылазки.");
+    }
+    if (HasUncertainWrite())
+    {
+        return LOCTEXT("PurchaseWriteUncertain", "Сначала проверьте предыдущую запись кампании.");
+    }
+    FText Error;
+    if (!Rules.ValidatePurchaseCatalog(Error))
+    {
+        return Error;
+    }
+    if (Upgrade == EGirlSaviorProgressionUpgrade::WeaponDamage && !State->UnlockedWeaponIds.Contains(WeaponId))
+    {
+        return LOCTEXT("PurchaseWeaponLocked", "Сначала вынесите это оружие из вылазки.");
+    }
+    const auto* Offer = Rules.FindPurchaseOffer(Upgrade, WeaponId);
+    if (!Offer)
+    {
+        return LOCTEXT("PurchaseOfferUnavailable", "Это улучшение пока недоступно.");
+    }
+    if (State->Progression.GetUpgradeRank(Upgrade, WeaponId) > 0)
+    {
+        return LOCTEXT("PurchaseRankCapped", "Куплен максимальный доступный ранг.");
+    }
+    if (Rules.ExperienceRules.ProjectHeroLevel(State->Progression.BankedExperience).Level < Offer->RequiredHeroLevel)
+    {
+        return FText::Format(LOCTEXT("PurchaseLevelLocked", "Требуется уровень героя {0}."), FText::AsNumber(Offer->RequiredHeroLevel));
+    }
+    for (const auto& Item : Offer->Cost)
+    {
+        if (State->Warehouse.FindRef(Item.MaterialId) < Item.Count)
+        {
+            return LOCTEXT("PurchaseInsufficientMaterials", "Не хватает материалов на складе.");
+        }
+    }
+    return FText::GetEmpty();
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitProgressionPurchase(const UDataTable& WeaponTable,
+    const UGirlSaviorProgressionRules& Rules, const FGirlSaviorProgressionPurchaseRequest& Request, FText& OutError)
+{
+    check(IsInGameThread());
+    const auto* State = GetCommittedCampaignState();
+    if (!State || Request.CampaignId != GetCampaignId())
+    {
+        OutError = LOCTEXT("CampaignChanged", "Кампания не загружена или успела измениться.");
+        return FCommitResult::Rejected;
+    }
+    if (!Request.IsValid())
+    {
+        OutError = LOCTEXT("PurchaseInvalidRequest", "Проверьте выбранное улучшение, текущий ранг и цену.");
+        return FCommitResult::Rejected;
+    }
+    if (const auto* Receipt = State->ProgressionPurchaseReceipts.FindByPredicate([&Request](const auto& Entry)
+        { return Entry.OperationId == Request.OperationId; }))
+    {
+        if (Receipt->HasSameIntent(Request))
+        {
+            OutError = FText::GetEmpty();
+            return FCommitResult::AlreadyApplied;
+        }
+        OutError = LOCTEXT("PurchaseConflictingOperation", "Эта покупка уже подтверждена с другими параметрами.");
+        return FCommitResult::Rejected;
+    }
+    if (StorageState->Pending.IsSet())
+    {
+        const auto& Pending = *StorageState->Pending;
+        const auto* PendingPurchase = Pending.Kind == ECampaignWriteKind::ProgressionPurchase
+            ? &Pending.Candidate.State.ProgressionPurchaseReceipts.Last() : nullptr;
+        const bool bExactRetry = PendingPurchase && PendingPurchase->HasSameIntent(Request);
+        if (PendingPurchase && PendingPurchase->OperationId == Request.OperationId && !bExactRetry)
+        {
+            OutError = LOCTEXT("PurchaseConflictingPending", "Эта покупка ожидает проверки с другими параметрами.");
+            return FCommitResult::Rejected;
+        }
+        if (auto Result = StorageState->ResolvePendingForCommand(WeaponTable, bExactRetry, OutError); Result.IsSet())
+        {
+            return *Result;
+        }
+    }
+    OutError = GetProgressionPurchaseBlockReason(Rules, Request.Upgrade, Request.WeaponId);
+    if (!OutError.IsEmpty())
+    {
+        return FCommitResult::Rejected;
+    }
+    const auto& Offer = *Rules.FindPurchaseOffer(Request.Upgrade, Request.WeaponId);
+    if (!GirlSavior::Progression::ArePurchaseCostsEqual(Offer.Cost, Request.ShownCost))
+    {
+        OutError = LOCTEXT("PurchasePriceChanged", "Цена изменилась. Проверьте стоимость и повторите покупку.");
+        return FCommitResult::Rejected;
+    }
+
+    FBank Candidate;
+    Candidate.CampaignId = Request.CampaignId;
+    Candidate.State = StorageState->GetCommitBase();
+    for (const auto& Item : Offer.Cost)
+    {
+        int32& Count = Candidate.State.Warehouse.FindChecked(Item.MaterialId);
+        Count -= Item.Count;
+        if (Count == 0)
+        {
+            Candidate.State.Warehouse.Remove(Item.MaterialId);
+        }
+    }
+    if (Request.Upgrade == EGirlSaviorProgressionUpgrade::MaximumHealth)
+    {
+        Candidate.State.Progression.PassiveRanks.Add(EGirlSaviorHeroPassiveProgressionLine::MaximumHealth, Request.ExpectedPriorRank + 1);
+    }
+    else
+    {
+        Candidate.State.Progression.WeaponRanks.FindOrAdd(Request.WeaponId).DamageRank = Request.ExpectedPriorRank + 1;
+    }
+    Candidate.State.ProgressionPurchaseReceipts.Add(Request);
+    return ValidateCampaignWeaponContent(WeaponTable, Candidate.State, OutError)
+        ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::ProgressionPurchase, OutError)
+        : FCommitResult::Rejected;
+}
+
 int64 UGirlSaviorCampaignSaveSubsystem::GetGeneration() const
 {
     return GetCommittedCampaignState() ? StorageState->Committed->Generation : 0;
@@ -1227,7 +1375,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
     if (const auto Archived = StorageState->FindArchivedIntent(Request.RunId); Archived.IsSet())
     {
         if (Archived->Kind == GirlSavior::CampaignStorage::EHistoryKind::FullResult
-            && Archived->Digest == GirlSavior::CampaignStorage::HashExpeditionIntentV1(CanonicalRequest))
+            && Archived->Digest == GirlSavior::CampaignStorage::HashExpeditionIntent(CanonicalRequest))
         {
             OutError = FText::GetEmpty();
             return FCommitResult::AlreadyApplied;
@@ -1266,9 +1414,19 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         return FCommitResult::Rejected;
     }
 
+    int64 FinalExperience = CommittedState->Progression.BankedExperience;
+    const auto& Experience = CanonicalRequest.Experience;
+    if (Experience.bHasExperience && (Experience.StartingExperience != FinalExperience
+        || !Experience.TryGetFinalExperience(CanonicalRequest.Objective.bCompleted, FinalExperience)))
+    {
+        OutError = LOCTEXT("ExpeditionExperienceMismatch", "Опыт вылазки не совпадает с текущим прогрессом кампании.");
+        return FCommitResult::Rejected;
+    }
+
     FBank Candidate;
     Candidate.CampaignId = ExpectedCampaignId;
     Candidate.State = StorageState->GetCommitBase();
+    Candidate.State.Progression.BankedExperience = FinalExperience;
     auto& Receipt = Candidate.State.ExpeditionReceipts.AddDefaulted_GetRef();
     Receipt.RunId = Request.RunId;
     Receipt.MissionId = Request.MissionId;
@@ -1276,6 +1434,12 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         ? EGirlSaviorExpeditionOutcome::Defeated : EGirlSaviorExpeditionOutcome::Extracted;
     Receipt.bHasFullReport = true;
     Receipt.Report.Request = MoveTemp(CanonicalRequest);
+    const auto& ReportExperience = Receipt.Report.Request.Experience;
+    if (ReportExperience.bHasExperience)
+    {
+        Receipt.Report.LevelBefore = ReportExperience.Rules.ProjectHeroLevel(ReportExperience.StartingExperience);
+        Receipt.Report.LevelAfter = ReportExperience.Rules.ProjectHeroLevel(FinalExperience);
+    }
     Receipt.Report.RowResults.Reserve(Request.BagRows.Num());
     for (const auto& Row : Request.BagRows)
     {

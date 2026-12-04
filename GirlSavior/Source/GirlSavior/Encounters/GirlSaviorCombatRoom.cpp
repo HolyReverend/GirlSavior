@@ -72,11 +72,16 @@ void AGirlSaviorCombatDoor::BeginPlay()
 // Block immediately. The nav modifier then catches up without rebaking the floor.
 void AGirlSaviorCombatDoor::SetOpen(bool bNewOpen)
 {
+    const bool bChanged = bOpen != bNewOpen;
     bOpen = bNewOpen;
     Visual->SetRelativeScale3D(Bounds->GetUnscaledBoxExtent() / 50.0);
     Bounds->SetCollisionEnabled(bOpen ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
     Visual->SetVisibility(!bOpen, true);
     NavModifier->SetNavigationRelevancy(!bOpen);
+    if (bChanged)
+    {
+        OnOpenChanged.Broadcast();
+    }
 }
 
 // Use the rotated authored volume even when a route still uses a stale nav tile.

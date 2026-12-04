@@ -2,10 +2,18 @@
 
 #include "Algo/Reverse.h"
 #include "Encounters/GirlSaviorWaveSettings.h"
+#include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyGraph.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
+#include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
+#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
 #include "UObject/StrongObjectPtr.h"
 
 using namespace GirlSavior::ExpeditionAssembly;
@@ -16,6 +24,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorAcceptanceConditionalDraw, "GirlSavi
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FGirlSaviorAcceptanceSeedSweep, "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorAcceptanceRestrictedCatalogs, "GirlSavior.ExpeditionRoomSelection.Acceptance.RestrictedCatalogs",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorAcceptancePurchasedRanksReplay, "GirlSavior.ExpeditionRoomSelection.Acceptance.PurchasedRanksReplay",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 namespace
@@ -125,6 +135,10 @@ UGirlSaviorExpeditionAssemblyCatalog* MakeAcceptanceCatalog(const FAcceptancePro
             || ContentType == EAcceptanceContent::Trap || ContentType == EAcceptanceContent::Mixed;
         for (int32 Tier = 1; Tier <= (bTiered ? 3 : 1); ++Tier)
         {
+            if (ContentType == EAcceptanceContent::Puzzle && Tier == 2)
+            {
+                continue;
+            }
             auto& Variant = Catalog->Variants.AddDefaulted_GetRef();
             Variant.FamilyId = FName(TypeNames[TypeIndex]);
             Variant.VariantId = FName(*FString::Printf(TEXT("Fixture.%s.%d"), TypeNames[TypeIndex], Tier));
@@ -141,6 +155,19 @@ UGirlSaviorExpeditionAssemblyCatalog* MakeAcceptanceCatalog(const FAcceptancePro
             if (ContentType == EAcceptanceContent::Puzzle)
             {
                 Variant.PuzzleRole = EGirlSaviorExpeditionPuzzleRole::Side;
+                Variant.AllowedSlotRoles = {AcceptancePocketRole};
+                Variant.PuzzleId = TEXT("Fixture.MusicalPlates");
+                Variant.PuzzleCacheId = TEXT("Fixture.MusicalPlates.Cache");
+                Variant.PuzzleDefinition = TSoftObjectPtr<UDataAsset>(FSoftObjectPath(Tier == 1
+                    ? TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_MusicalPlates_I.DA_Puzzle_MusicalPlates_I")
+                    : TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_MusicalPlates_III.DA_Puzzle_MusicalPlates_III")));
+                auto& Anchors = Variant.PuzzleAnchors;
+                Anchors.PrimaryAction = FTransform(FVector(0, -400, 90));
+                Anchors.SecondaryAction = FTransform(FVector(225, -400, 90));
+                Anchors.Display = FTransform(FVector(0, -485, 0));
+                Anchors.Cache = FTransform(FVector(720, 510, 0));
+                Anchors.Plates = {FTransform(FVector(-225, -125, 0)), FTransform(FVector(225, -125, 0)),
+                    FTransform(FVector(-225, 225, 0)), FTransform(FVector(225, 225, 0))};
             }
             Variant.bHasSafeTrapBypass = ContentType == EAcceptanceContent::Trap;
         }
@@ -176,7 +203,6 @@ UGirlSaviorExpeditionAssemblyCatalog* MakeAcceptanceCatalog(const FAcceptancePro
             Slot.RoleId = AcceptanceFreeRole;
             Slot.GridCenter = FIntPoint(Index * 12, 0);
             Slot.bLateStage = Index >= Length / 2;
-            Slot.bAllowsSidePuzzle = true;
             if (Index == 0) { Slot.RoleId = TEXT("Start"); }
             if (Index == 2) { Slot.RoleId = TEXT("EarlyExit"); }
             if (Index == Length - 1) { Slot.RoleId = TEXT("FinalExit"); }
@@ -222,7 +248,7 @@ UGirlSaviorExpeditionAssemblyCatalog* MakeAcceptanceCatalog(const FAcceptancePro
         auto& Pocket = Shape.Slots.AddDefaulted_GetRef();
         Pocket.SlotId = TEXT("Fixture.Pocket");
         Pocket.RoleId = AcceptancePocketRole;
-        Pocket.RequiredVariantId = ReservedVariantId;
+        Pocket.bAllowsSidePuzzle = true;
         Pocket.GridCenter = FIntPoint(12, 12);
         Shape.PocketSlotId = Pocket.SlotId;
         Shape.Links.Add({TEXT("Fixture.PocketLink"), Shape.PrimaryPath[1], Pocket.SlotId, EAcceptanceInsert::Arch});
@@ -528,6 +554,10 @@ bool FGirlSaviorAcceptanceSeedSweep::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Optional pocket draw follows the profile with a usable catalog"), PocketsRequested == PocketsPlaced &&
         FMath::Abs(double(PocketsPlaced) / AcceptanceSeedCount - (0.2 + 0.3 * ProgressCase.Fraction)) <= 0.05);
+    if (!bRescue)
+    {
+        TestTrue(TEXT("The synthetic profile exercises real side puzzles on optional leaves"), TotalCosts.Puzzles > 0);
+    }
     if (bRescue && ExpectedLengthProbabilities.Contains(12))
     {
         TestTrue(TEXT("A pinned long rescue seed admits the shared Ordinary variant"), FirstLongOrdinarySeed.IsSet());
@@ -636,6 +666,114 @@ bool FGirlSaviorAcceptanceRestrictedCatalogs::RunTest(const FString& Parameters)
     AddInfo(FString::Printf(TEXT("14D impossible seeds=%d admitted=0 attemptsPerSeed=%d rejectionsByReason=%s NoCompatiblePlacement=%d diagnostic=%s"),
         AcceptanceSeedCount, AcceptanceAttempts, *DescribeAcceptanceHistogram(RejectionReasons),
         int32(EGirlSaviorExpeditionAssemblyFailure::NoCompatiblePlacement), *Reason));
+    return true;
+}
+
+bool FGirlSaviorAcceptancePurchasedRanksReplay::RunTest(const FString& Parameters)
+{
+    const auto* Rescue = LoadObject<UGirlSaviorExpeditionDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_Expedition_RescueLiora.DA_Expedition_RescueLiora"));
+    if (!TestNotNull(TEXT("Saved Liora expedition"), Rescue))
+    {
+        return false;
+    }
+
+    FGirlSaviorCampaignState Campaign;
+    const FGirlSaviorExperienceRules Rules;
+    Campaign.Progression.BankedExperience = Rules.ExperiencePerLevel;
+    Campaign.UnlockedWeaponIds.Add(TEXT("Shotgun"));
+    Campaign.ConfirmedLoadout.Slot1 = TEXT("Shotgun");
+    const auto MakeLaunch = [&Campaign, Rescue, &Rules]()
+    {
+        FGirlSaviorExpeditionLaunch Launch;
+        Launch.RunId = FGuid::NewGuid();
+        Launch.MissionSpec = Rescue->MakeSpec();
+        Launch.MissionId = Launch.MissionSpec.MissionId;
+        Launch.ExpeditionMap = Launch.MissionSpec.DestinationMap;
+        Launch.WeaponLoadout = Campaign.ConfirmedLoadout;
+        Launch.PermanentBuild.ExperienceRules = Rules;
+        return Launch;
+    };
+    using EFault = EGirlSaviorGeneratedLaunchFault;
+    constexpr int32 Seed = 0;
+    FText Error;
+    auto Before = MakeLaunch();
+    if (!TestTrue(TEXT("Prepare the saved puzzle catalog before purchases"),
+        TryPrepareGeneratedExpeditionLaunch(Campaign, Seed, {}, EFault::None, Before, Error, true))
+        || !TestTrue(TEXT("Original seed admits a generated layout without a realized puzzle"),
+            Before.AssemblyRecord.IsValid() && !Before.AssemblyRecord->bAuthoredFallback && !Before.AssemblyRecord->Layout.Puzzle.IsSet()))
+    {
+        AddInfo(Error.ToString());
+        return false;
+    }
+    const auto& Original = *Before.AssemblyRecord;
+    const auto& OriginalRequest = Original.Layout.Request;
+    TestEqual(TEXT("Original level comes from banked XP"), OriginalRequest.Budget.Progress.HeroLevel, 2);
+    TestEqual(TEXT("Original raw weapon rank"), OriginalRequest.Budget.Progress.WeaponRankSum, 0);
+    TestEqual(TEXT("Original raw passive rank"), OriginalRequest.Budget.Progress.PassiveRankSum, 0);
+    TestTrue(TEXT("Eligibility retains the acquired weapon"), OriginalRequest.Eligibility.UnlockIds.Contains(TEXT("Shotgun")));
+    const FString RecordPath = GetDevelopmentLayoutRecordPath(Original.RunId);
+    IFileManager& FileManager = IFileManager::Get();
+    const FString RecordDirectory = FPaths::GetPath(RecordPath);
+    ON_SCOPE_EXIT { FileManager.Delete(*RecordPath); };
+    FString OriginalJson;
+    FString RecordError;
+    if (!TestTrue(TEXT("Serialize the pre-purchase record"), TrySerializeLayoutRecord(Original, OriginalJson, RecordError))
+        || !TestTrue(TEXT("Save the isolated replay record"),
+            (FileManager.DirectoryExists(*RecordDirectory) || FileManager.MakeDirectory(*RecordDirectory, true))
+                && FFileHelper::SaveStringToFile(OriginalJson, *RecordPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)))
+    {
+        AddInfo(RecordError);
+        return false;
+    }
+
+    Campaign.Progression.WeaponRanks.FindOrAdd(GirlSavior::Weapons::GetStarterWeaponId()).DamageRank = 1;
+    Campaign.Progression.PassiveRanks.Add(EGirlSaviorHeroPassiveProgressionLine::MaximumHealth, 1);
+    auto After = MakeLaunch();
+    if (!TestTrue(TEXT("Same seed prepares a fresh layout after purchases"),
+        TryPrepareGeneratedExpeditionLaunch(Campaign, Seed, {}, EFault::None, After, Error, true))
+        || !TestTrue(TEXT("Fresh launch still admits generation"), After.AssemblyRecord.IsValid() && !After.AssemblyRecord->bAuthoredFallback))
+    {
+        AddInfo(Error.ToString());
+        return false;
+    }
+    const auto& CurrentRequest = After.AssemblyRecord->Layout.Request;
+    TestEqual(TEXT("Fresh launch retains the same seed"), CurrentRequest.Seed, OriginalRequest.Seed);
+    TestEqual(TEXT("Fresh launch retains the same hero level"), CurrentRequest.Budget.Progress.HeroLevel, OriginalRequest.Budget.Progress.HeroLevel);
+    TestEqual(TEXT("Fresh launch retains the same ownership"),
+        CurrentRequest.Budget.Progress.UnlockedWeaponCount, OriginalRequest.Budget.Progress.UnlockedWeaponCount);
+    TestEqual(TEXT("Fresh launch records Pistol I"), CurrentRequest.Budget.Progress.WeaponRankSum, 1);
+    TestEqual(TEXT("Fresh launch records Health I"), CurrentRequest.Budget.Progress.PassiveRankSum, 1);
+    TestTrue(TEXT("Fresh launch reflects both purchases in the full budget"),
+        FMath::IsNearlyEqual(CurrentRequest.Budget.DifficultyBudget - OriginalRequest.Budget.DifficultyBudget, 0.7 * 8.0 / 360.0, 1.e-12));
+
+    auto Replayed = MakeLaunch();
+    if (!TestTrue(TEXT("Replay pre-purchase record after purchases"),
+        TryPrepareGeneratedExpeditionLaunch(Campaign, Seed, Original.RunId, EFault::None, Replayed, Error, true))
+        || !TestTrue(TEXT("Replay prepares a layout record"), Replayed.AssemblyRecord.IsValid()))
+    {
+        AddInfo(Error.ToString());
+        return false;
+    }
+    auto ReplayRecord = *Replayed.AssemblyRecord;
+    TestEqual(TEXT("Replay is published under the new RunId"), ReplayRecord.RunId, Replayed.RunId);
+    TestNotEqual(TEXT("Replay does not reuse the original RunId"), ReplayRecord.RunId, Original.RunId);
+    ReplayRecord.RunId = Original.RunId;
+    FString ReplayJson;
+    if (TestTrue(TEXT("Serialize the replay record"), TrySerializeLayoutRecord(ReplayRecord, ReplayJson, RecordError)))
+    {
+        TestTrue(TEXT("Replay preserves every recorded layout field"), ReplayJson == OriginalJson);
+    }
+    else
+    {
+        AddInfo(RecordError);
+    }
+
+    auto WrongCatalog = MakeLaunch();
+    AddExpectedMessage(TEXT("Generated replay rejected"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+    TestFalse(TEXT("The standard catalog cannot replay a puzzle catalog record"),
+        TryPrepareGeneratedExpeditionLaunch(Campaign, Seed, Original.RunId, EFault::None, WrongCatalog, Error));
+    TestFalse(TEXT("Wrong catalog publishes no layout record"), WrongCatalog.AssemblyRecord.IsValid());
     return true;
 }
 

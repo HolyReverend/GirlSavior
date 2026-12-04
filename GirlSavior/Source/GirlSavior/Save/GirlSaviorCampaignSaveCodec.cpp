@@ -17,7 +17,9 @@ FCampaignHistoryWork HistoryWork;
 constexpr uint32 CampaignMagic = 0x56415347; // GSAV
 constexpr int32 HeaderWithoutCrcBytes = CampaignHeaderBytes - sizeof(uint32);
 constexpr uint32 HuntSchemaVersion = 7;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == HuntSchemaVersion,
+constexpr uint32 ProgressionSchemaVersion = 8;
+constexpr uint32 ProgressionPurchaseSchemaVersion = 9;
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == ProgressionPurchaseSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -139,7 +141,7 @@ bool HasPositiveCounts(const TMap<FName, int32>& Counts)
     return true;
 }
 
-bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<FName>& Owned)
+bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<FName>& Owned, int64 BankedExperience)
 {
     const auto& Report = Receipt.Report;
     const auto& Request = Report.Request;
@@ -150,6 +152,18 @@ bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<
         || Request.BagRows.Num() != Report.RowResults.Num())
     {
         return false;
+    }
+    if (Request.Experience.bHasExperience)
+    {
+        int64 FinalExperience = 0;
+        const auto& Rules = Request.Experience.Rules;
+        if (!Request.Experience.TryGetFinalExperience(Request.Objective.bCompleted, FinalExperience)
+            || FinalExperience > BankedExperience
+            || Report.LevelBefore != Rules.ProjectHeroLevel(Request.Experience.StartingExperience)
+            || Report.LevelAfter != Rules.ProjectHeroLevel(FinalExperience))
+        {
+            return false;
+        }
     }
 
     FName DeliveredWeaponId;
@@ -177,7 +191,67 @@ bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<
             || (Report.NewlyUnlockedWeaponId == DeliveredWeaponId && Owned.Contains(DeliveredWeaponId)));
 }
 
-bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, uint32 SchemaVersion)
+bool HasValidCampaignProgression(const FGirlSaviorCampaignProgression& Progression, const TSet<FName>& Owned,
+    uint32 SchemaVersion)
+{
+    constexpr int32 MaximumRank = 3;
+    if (Progression.BankedExperience < 0 || (SchemaVersion < ProgressionSchemaVersion
+        && (Progression.BankedExperience != 0 || !Progression.PassiveRanks.IsEmpty() || !Progression.WeaponRanks.IsEmpty())))
+    {
+        return false;
+    }
+    for (const auto& Entry : Progression.PassiveRanks)
+    {
+        if (Entry.Key > EGirlSaviorHeroPassiveProgressionLine::MagicalResistance
+            || Entry.Value < 1 || Entry.Value > MaximumRank)
+        {
+            return false;
+        }
+    }
+    for (const auto& Entry : Progression.WeaponRanks)
+    {
+        const auto& Ranks = Entry.Value;
+        if (!Owned.Contains(Entry.Key)
+            || Ranks.DamageRank < 0 || Ranks.DamageRank > MaximumRank
+            || Ranks.AttackRateRank < 0 || Ranks.AttackRateRank > MaximumRank
+            || (Ranks.DamageRank == 0 && Ranks.AttackRateRank == 0))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool HasValidProgressionPurchaseReceipts(const FGirlSaviorCampaignState& State, FGuid CampaignId, uint32 SchemaVersion)
+{
+    const auto& Receipts = State.ProgressionPurchaseReceipts;
+    if (Receipts.Num() > GirlSavior::Progression::MaximumPilotPurchaseReceipts
+        || (SchemaVersion < ProgressionPurchaseSchemaVersion && !Receipts.IsEmpty()))
+    {
+        return false;
+    }
+
+    TSet<FGuid> OperationIds;
+    TSet<EGirlSaviorProgressionUpgrade> PurchasedLines;
+    for (const auto& Receipt : Receipts)
+    {
+        if (!Receipt.IsValid() || Receipt.CampaignId != CampaignId || OperationIds.Contains(Receipt.OperationId)
+            || PurchasedLines.Contains(Receipt.Upgrade))
+        {
+            return false;
+        }
+        const int32 ResultingRank = State.Progression.GetUpgradeRank(Receipt.Upgrade, Receipt.WeaponId);
+        if (ResultingRank < Receipt.ExpectedPriorRank + 1)
+        {
+            return false;
+        }
+        OperationIds.Add(Receipt.OperationId);
+        PurchasedLines.Add(Receipt.Upgrade);
+    }
+    return true;
+}
+
+bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid CampaignId, uint32 SchemaVersion)
 {
     if (State.ResumeDestination != EGirlSaviorResumeDestination::Camp || !HasPositiveCounts(State.Warehouse))
     {
@@ -217,7 +291,9 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, uint32 Schema
         }
         Owned.Add(WeaponId);
     }
-    if (!Owned.Contains(GirlSavior::Weapons::GetStarterWeaponId()))
+    if (!Owned.Contains(GirlSavior::Weapons::GetStarterWeaponId())
+        || !HasValidCampaignProgression(State.Progression, Owned, SchemaVersion)
+        || !HasValidProgressionPurchaseReceipts(State, CampaignId, SchemaVersion))
     {
         return false;
     }
@@ -286,7 +362,9 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, uint32 Schema
         if (Receipt.bHasFullReport)
         {
             if ((SchemaVersion < HuntSchemaVersion && Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::Hunt)
-                || !HasValidFullReport(Receipt, Owned) || (!Receipt.Report.NewlyUnlockedWeaponId.IsNone()
+                || (SchemaVersion < ProgressionSchemaVersion && Receipt.Report.Request.Experience.bHasExperience)
+                || !HasValidFullReport(Receipt, Owned, State.Progression.BankedExperience)
+                || (!Receipt.Report.NewlyUnlockedWeaponId.IsNone()
                     && PreviouslyDeliveredWeapons.Contains(Receipt.Report.NewlyUnlockedWeaponId)))
             {
                 return false;
@@ -296,7 +374,8 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, uint32 Schema
         else if (Receipt.Report.Request.RunId.IsValid() || !Receipt.Report.Request.MissionId.IsNone()
             || !Receipt.Report.Request.MissionName.IsEmpty() || !Receipt.Report.Request.Objective.ObjectiveId.IsNone()
             || !Receipt.Report.Request.DeathCause.IsEmpty() || !Receipt.Report.Request.BagRows.IsEmpty()
-            || !Receipt.Report.RowResults.IsEmpty() || !Receipt.Report.NewlyUnlockedWeaponId.IsNone())
+            || !Receipt.Report.RowResults.IsEmpty() || !Receipt.Report.NewlyUnlockedWeaponId.IsNone()
+            || Receipt.Report.Request.Experience.bHasExperience)
         {
             return false;
         }
@@ -365,6 +444,41 @@ FBlake3Hash HashExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest&
     return FBlake3::HashBuffer(Bytes.GetData(), Bytes.Num());
 }
 
+TArray<uint8> SerializeExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Request)
+{
+    TArray<uint8> Bytes = SerializeExpeditionIntentV1(Request);
+    if (!Request.Experience.bHasExperience)
+    {
+        return Bytes;
+    }
+
+    // History pages keep the same digest format. Only requests with an XP receipt use the new intent encoding.
+    Bytes[0] = 2;
+    FMemoryWriter Writer(Bytes, true);
+    Writer.Seek(Bytes.Num());
+    const auto Scalar = [&Writer](auto Value) { Writer << Value; };
+    const auto& Experience = Request.Experience;
+    Scalar(Experience.StartingExperience);
+    Scalar(Experience.EarnedExperience.EnemyExperience);
+    Scalar(Experience.EarnedExperience.ObjectiveExperience);
+    Scalar(Experience.Rules.ExperiencePerLevel);
+    Scalar(Experience.Rules.MaximumLevel);
+    Scalar(Experience.Rules.ExperiencePerEnemy);
+    Scalar(Experience.Rules.ExperiencePerObjective);
+    Scalar(Experience.Rules.RankUnlockLevels.Num());
+    for (const int32 UnlockLevel : Experience.Rules.RankUnlockLevels)
+    {
+        Scalar(UnlockLevel);
+    }
+    return Bytes;
+}
+
+FBlake3Hash HashExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Request)
+{
+    const TArray<uint8> Bytes = SerializeExpeditionIntent(Request);
+    return FBlake3::HashBuffer(Bytes.GetData(), Bytes.Num());
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 FCampaignHistoryWork GetCampaignHistoryWorkForTests()
 {
@@ -419,7 +533,7 @@ void CompactExpeditionHistory(FGirlSaviorCampaignState& State)
             ++HistoryWork.ReceiptsArchived;
 #endif
             Archived.RunId = Receipt.RunId;
-            Archived.Digest = Receipt.bHasFullReport ? HashExpeditionIntentV1(Receipt.Report.Request) : HashLegacyCreditsV1(Receipt);
+            Archived.Digest = Receipt.bHasFullReport ? HashExpeditionIntent(Receipt.Report.Request) : HashLegacyCreditsV1(Receipt);
             continue;
         }
         if (Index != WriteIndex)
@@ -483,6 +597,13 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
         return false;
     }
 
+    int64 FinalExperience = 0;
+    if (Request.Experience.bHasExperience
+        && !Request.Experience.TryGetFinalExperience(Objective.bCompleted, FinalExperience))
+    {
+        return false;
+    }
+
     TSet<FName> MaterialIds;
     bool bHasWeaponFind = false;
     for (const auto& Row : Request.BagRows)
@@ -512,7 +633,7 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
 bool EncodeCampaignBank(FBank& Bank)
 {
     if (!Bank.CampaignId.IsValid() || Bank.Generation <= 0
-        || !HasValidCampaignValues(Bank.State, UGirlSaviorCampaignSaveGame::CurrentSchemaVersion)
+        || !HasValidCampaignValues(Bank.State, Bank.CampaignId, UGirlSaviorCampaignSaveGame::CurrentSchemaVersion)
         || int64(Bank.State.ArchivedCreditIntentsV1.Num()) + Bank.State.ArchivedExpeditionIntentsV1.Num() >= IntentsPerPage)
     {
         return false;
@@ -619,11 +740,13 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case 5:
     case 6:
     case HuntSchemaVersion:
+    case ProgressionSchemaVersion:
+    case ProgressionPurchaseSchemaVersion:
         break;
     default:
         return Bank;
     }
-    if (HasValidCampaignValues(Save->Campaign, SchemaVersion))
+    if (HasValidCampaignValues(Save->Campaign, CampaignId, SchemaVersion))
     {
         Bank.State = MoveTemp(Save->Campaign);
         Bank.Status = EBankStatus::Valid;

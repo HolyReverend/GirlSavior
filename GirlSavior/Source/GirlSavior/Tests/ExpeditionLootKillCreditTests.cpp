@@ -100,6 +100,8 @@ bool FGirlSaviorExpeditionLootKillCreditTest::RunTest(const FString& Parameters)
         return false;
     }
     Encounter->RunState = EGirlSaviorRunState::Active;
+    TestFalse(TEXT("Direct encounter has no experience view"), Encounter->GetExperienceView().IsSet());
+    TestTrue(TEXT("Initialize the managed experience ledger"), Encounter->RunExperience.Initialize(Init.RunId, 58, {}));
     Encounter->RefreshHeroRoom();
     TestEqual(TEXT("Hero starts in the award room"), Encounter->GetCurrentRoom(), AwardRoom);
 
@@ -188,6 +190,8 @@ bool FGirlSaviorExpeditionLootKillCreditTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Only three events were awarded"), AwardEvents, 3);
     TestEqual(TEXT("Only three units were awarded by the room"), Room.OrdinaryUnitsAwarded, 3);
     TestEqual(TEXT("Only three material units reached the bag"), Snapshot.Bag.MaterialCounts.FindRef(MaterialId), 3);
+    TestEqual(TEXT("All four credited lethal hits grant experience"), Encounter->RunExperience.GetEarnedExperience().EnemyExperience, int64(4));
+    TestEqual(TEXT("First two kills level up in the live encounter"), Encounter->GetExperienceView()->Level, 2);
     TestFalse(TEXT("Movement and adjacent reinforcements never credit the navigation room"),
         Snapshot.CombatByRoom.Contains(AdjacentRoom->RoomId));
     return true;

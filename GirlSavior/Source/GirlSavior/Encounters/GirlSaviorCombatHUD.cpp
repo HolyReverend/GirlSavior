@@ -10,6 +10,7 @@
 #include "Core/GirlSaviorPlayerController.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatWidgets.h"
+#include "Encounters/GirlSaviorExpeditionExperienceWidget.h"
 #include "Encounters/GirlSaviorExpeditionBagWidget.h"
 #include "Encounters/GirlSaviorExpeditionUpgradeWidgets.h"
 #include "Encounters/GirlSaviorLootFeedWidget.h"
@@ -162,6 +163,7 @@ void AGirlSaviorCombatHUD::ConfigurePresentation(AGirlSaviorCombatEncounter& InE
     OutcomeClass = ResolvedOutcomeClass;
     UpgradeChoiceClass = InUpgradeChoiceClass;
     ActiveUpgradesClass = InActiveUpgradesClass;
+    InEncounter.OnExperienceAwarded.AddUObject(this, &ThisClass::HandleExperienceAwarded);
     InEncounter.OnHeroChanged.AddUObject(this, &ThisClass::BindHero);
     InEncounter.OnRunStateChanged.AddUObject(this, &ThisClass::HandleRunStateChanged);
     InEncounter.OnSupportChanged.AddUObject(this, &ThisClass::RefreshSupportReadouts);
@@ -333,6 +335,7 @@ void AGirlSaviorCombatHUD::UnbindEncounter()
     }
     if (AGirlSaviorCombatEncounter* Current = Encounter.Get())
     {
+        Current->OnExperienceAwarded.RemoveAll(this);
         Current->OnHeroChanged.RemoveAll(this);
         Current->OnRunStateChanged.RemoveAll(this);
         Current->OnSupportChanged.RemoveAll(this);
@@ -394,6 +397,7 @@ void AGirlSaviorCombatHUD::BindHero(AGirlSaviorCharacter* Hero)
     RefreshDash();
     RefreshWeaponView();
     RefreshExpeditionLootBinding();
+    ResetExperienceProjection();
     RefreshSupportReadouts();
     RefreshExpeditionUpgradeStrip();
 }
@@ -450,6 +454,7 @@ void AGirlSaviorCombatHUD::UnbindExpeditionLoot()
 
 void AGirlSaviorCombatHUD::HandleRunLootStateReplaced()
 {
+    ResetExperienceProjection();
     ResetLootFeed();
     if (auto* Widget = GetExpeditionBagWidget())
     {
@@ -492,6 +497,27 @@ void AGirlSaviorCombatHUD::HandleLootCommitted(const FGirlSaviorLootCommit& Comm
     {
         Feed->AddCommit(Commit, *Loot->GetMaterialTable(), Current->GetExpeditionLootWeaponTable());
         ScheduleLootFeedExpiry();
+    }
+}
+
+void AGirlSaviorCombatHUD::ResetExperienceProjection()
+{
+    auto* Widget = VitalsWidget ? VitalsWidget->GetExperienceWidget() : nullptr;
+    if (Widget)
+    {
+        const auto* Current = Encounter.Get();
+        const bool bCanShowProgress = Current && BoundHero.IsValid()
+            && (Current->GetRunState() == EGirlSaviorRunState::Waiting || Current->GetRunState() == EGirlSaviorRunState::Active);
+        Widget->ResetProjection(bCanShowProgress ? Current->GetExperienceView() : TOptional<FGirlSaviorHeroLevelView>());
+    }
+}
+
+void AGirlSaviorCombatHUD::HandleExperienceAwarded(const FGirlSaviorExperienceAward& Award)
+{
+    auto* Widget = VitalsWidget ? VitalsWidget->GetExperienceWidget() : nullptr;
+    if (Widget && BoundHero.IsValid() && Encounter.IsValid() && Encounter->GetRunState() == EGirlSaviorRunState::Active)
+    {
+        Widget->ShowAward(Award);
     }
 }
 
@@ -677,6 +703,7 @@ void AGirlSaviorCombatHUD::RefreshDash()
 
 void AGirlSaviorCombatHUD::HandleRunStateChanged(EGirlSaviorRunState State)
 {
+    ResetExperienceProjection();
     if (State != EGirlSaviorRunState::Active)
     {
         HideExpeditionUpgradeModal();

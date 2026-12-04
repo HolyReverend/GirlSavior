@@ -68,9 +68,10 @@ bool FGirlSaviorGeneratedExpeditionLaunchTest::RunTest(const FString& Parameters
         Destination = Map;
         return true;
     };
-    const auto ResolveRescue = [Rescue](FGirlSaviorExpeditionSelection& Selection, FText&)
+    const auto ResolveRescue = [Rescue, CampDefinition](FGirlSaviorExpeditionSelection& Selection, FText&)
     {
         Selection.Mission = Rescue->MakeSpec();
+        Selection.ProgressionRules = CampDefinition->ProgressionRules;
         return true;
     };
     const auto Launch = [&]()
@@ -117,9 +118,10 @@ bool FGirlSaviorGeneratedExpeditionLaunchTest::RunTest(const FString& Parameters
 
     Session->SetNextDispatchForTest(Capture);
     Session->SetGeneratedLaunchForTest(17, EGirlSaviorGeneratedLaunchFault::UseFallback);
-    const auto MismatchedRescue = [Rescue](FGirlSaviorExpeditionSelection& Selection, FText&)
+    const auto MismatchedRescue = [Rescue, CampDefinition](FGirlSaviorExpeditionSelection& Selection, FText&)
     {
         Selection.Mission = Rescue->MakeSpec();
+        Selection.ProgressionRules = CampDefinition->ProgressionRules;
         Selection.Mission.RescueChargeDurationSeconds += 1.f;
         return true;
     };

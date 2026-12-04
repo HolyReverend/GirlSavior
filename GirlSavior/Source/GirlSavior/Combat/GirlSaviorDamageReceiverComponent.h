@@ -36,8 +36,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Prototype|Damage")
 	bool TryApplyDamage(EGirlSaviorDamageKind Kind, float Amount);
 
-	bool InitializeVitals(const UGirlSaviorVitalsSettings* Settings, EGirlSaviorFaction InFaction);
-	bool InitializeVitals(const FGirlSaviorVitals& Settings, EGirlSaviorFaction InFaction);
+	bool InitializeVitals(const UGirlSaviorVitalsSettings* Settings, EGirlSaviorFaction InFaction,
+		double PermanentMaxHealthMultiplier = 1.0);
+	bool InitializeVitals(const FGirlSaviorVitals& Settings, EGirlSaviorFaction InFaction,
+		double PermanentMaxHealthMultiplier = 1.0);
+	bool TrySetPermanentMaxHealthMultiplier(double Multiplier);
+	bool TryRestoreExpeditionHealth(double PreviouslyBoundHealth);
 	FGirlSaviorDamageResult ResolveDamage(const FGirlSaviorDamageSpec& Spec);
 
 	UFUNCTION(BlueprintPure, Category = "Prototype|Damage")
@@ -50,8 +54,9 @@ public:
 	EGirlSaviorFaction GetFaction() const { return Faction; }
 
 	UFUNCTION(BlueprintPure, Category = "Prototype|Damage")
-	double GetMaxHealth() const { return BaseMaxHealth + ExpeditionMaxHealthBonus; }
+	double GetMaxHealth() const { return PermanentMaxHealth + ExpeditionMaxHealthBonus; }
 	double GetBaseMaxHealth() const { return BaseMaxHealth; }
+	double GetPermanentMaxHealth() const { return PermanentMaxHealth; }
 	double GetBasePhysicalResistance() const { return BasePhysicalResistance; }
 	double GetPhysicalResistance() const { return FMath::Min(1.0, BasePhysicalResistance + ExpeditionPhysicalResistanceBonus); }
 	double GetMagicalResistance() const { return MagicalResistance; }
@@ -110,6 +115,7 @@ private:
 
 	EGirlSaviorFaction Faction = EGirlSaviorFaction::Neutral;
 	double BaseMaxHealth = 0.0;
+	double PermanentMaxHealth = 0.0;
 	double Health = 0.0;
 	double Barrier = 0.0;
 	double InitialBarrier = 0.0;

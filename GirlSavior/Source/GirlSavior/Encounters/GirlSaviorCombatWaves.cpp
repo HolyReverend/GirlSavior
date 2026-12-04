@@ -14,10 +14,64 @@
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
+#if !UE_BUILD_SHIPPING
+#include "Engine/GameInstance.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#endif
 #include "NavigationData.h"
 #include "Navigation/PathFollowingComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorWaves, Log, All);
+
+#if !UE_BUILD_SHIPPING
+AGirlSaviorEnemyCharacter* AGirlSaviorCombatEncounter::SpawnPuzzlePressurePursuerForTest(const FVector& FloorLocation)
+{
+    const TCHAR* CommandLine = FCommandLine::Get();
+    const auto* Campaign = GetGameInstance() ? GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>() : nullptr;
+    const auto* Route = GetBoundExpeditionRoute();
+    auto* Room = GetPhysicalHeroRoom();
+    const auto EnemyRole = EGirlSaviorEnemyRole::Pursuer;
+    const auto Class = EnemyClasses.FindRef(EnemyRole);
+    const auto* Defaults = GetEnemyDefaults(EnemyRole);
+    if (!Campaign || !Campaign->UsesIsolatedCampaignStorage() || !bCampOrigin
+        || !FParse::Param(CommandLine, TEXT("GirlSaviorRescueLivePuzzlePressure"))
+        || !FParse::Param(CommandLine, TEXT("GirlSaviorRescueLiveAttacks"))
+        || RunState != EGirlSaviorRunState::Active || !Hero.IsValid() || IsHeroProtected()
+        || !Route || Route->MissionId != FName(TEXT("Rescue.Liora")) || (!Route->FixedPuzzle && !Route->FixedSidePuzzle)
+        || !Room || Room->bAllowsReinforcements || !Class || !Defaults || !Defaults->Definition)
+    {
+        return nullptr;
+    }
+
+    constexpr double CapsuleFloorGapCm = 2.0;
+    const FVector Center = FloorLocation + FVector(0.0, 0.0, Defaults->Definition->CapsuleHalfHeight + CapsuleFloorGapCm);
+    const FTransform Placement((Hero->GetActorLocation() - Center).GetSafeNormal2D().Rotation(), Center);
+    if (FindRoomAt(Center) != Room || !GirlSaviorWaveSpatial::IsSlotClear(*this, *Defaults, Placement))
+    {
+        return nullptr;
+    }
+    auto* Enemy = GetWorld()->SpawnActorDeferred<AGirlSaviorEnemyCharacter>(
+        Class, Placement, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
+    if (!Enemy)
+    {
+        return nullptr;
+    }
+    Enemy->Encounter = this;
+    Enemy->FinishSpawning(Placement);
+    if (!IsValid(Enemy) || RunState != EGirlSaviorRunState::Active || !RegisterEnemy(*Enemy, Room, Room->RoomId, false, 0))
+    {
+        if (IsValid(Enemy))
+        {
+            Enemy->Destroy();
+        }
+        return nullptr;
+    }
+    ActivateRegisteredEnemy(*Enemy);
+    return Enemy;
+}
+#endif
 
 namespace
 {

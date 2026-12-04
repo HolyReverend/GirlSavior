@@ -68,15 +68,16 @@ bool TryMatchFixedRooms(const FGirlSaviorExpeditionSpec& Spec, const AGirlSavior
 
 bool ValidateFixedGraph(const AGirlSaviorRoomConnectionLayout& Layout, const AGirlSaviorCombatRoom& Entry,
     const AGirlSaviorCombatRoom& EarlyExit, const AGirlSaviorCombatRoom& Fork, const AGirlSaviorCombatRoom& QuietBranch,
-    const AGirlSaviorCombatRoom& RiskBranch, const AGirlSaviorCombatRoom& Approach,
+    const AGirlSaviorCombatRoom& RiskBranch, const AGirlSaviorCombatRoom& Approach, const AGirlSaviorCombatRoom* PostPuzzleApproach,
+    const AGirlSaviorCombatRoom* PuzzlePocket,
     const AGirlSaviorCombatRoom& Rescue, const AGirlSaviorCombatRoom& Final, FText& OutError)
 {
     TSet<const AGirlSaviorCombatRoom*> UnvisitedPrefixRooms;
     for (const AGirlSaviorExpeditionRoomModule* Module : Layout.Rooms)
     {
         const AGirlSaviorCombatRoom* Room = Module->CombatRoom.Get();
-        const bool bJunction = Room == &Fork || Room == &Approach;
-        const bool bEndpoint = Room == &Entry || Room == &Final;
+        const bool bJunction = Room == &Fork || Room == &Approach || (PuzzlePocket && Room == &QuietBranch);
+        const bool bEndpoint = Room == &Entry || Room == &Final || Room == PuzzlePocket;
         const int32 ExpectedDegree = bJunction ? 3 : (bEndpoint ? 1 : 2);
         TSet<const AGirlSaviorCombatRoom*> Neighbors;
         for (const FGirlSaviorRoomLink& Link : Room->Neighbors)
@@ -91,10 +92,20 @@ bool ValidateFixedGraph(const AGirlSaviorRoomConnectionLayout& Layout, const AGi
         UnvisitedPrefixRooms.Add(Room);
     }
 
-    const TPair<const AGirlSaviorCombatRoom*, const AGirlSaviorCombatRoom*> RequiredEdges[] = {
+    TArray<TPair<const AGirlSaviorCombatRoom*, const AGirlSaviorCombatRoom*>> RequiredEdges = {
         {&Fork, &QuietBranch}, {&Fork, &RiskBranch}, {&QuietBranch, &Approach}, {&RiskBranch, &Approach},
-        {&Approach, &Rescue}, {&Rescue, &Final}
+        {&Approach, PostPuzzleApproach ? PostPuzzleApproach : &Rescue}, {&Rescue, &Final}
     };
+    if (PostPuzzleApproach)
+    {
+        RequiredEdges.Emplace(PostPuzzleApproach, &Rescue);
+        UnvisitedPrefixRooms.Remove(PostPuzzleApproach);
+    }
+    if (PuzzlePocket)
+    {
+        RequiredEdges.Emplace(&QuietBranch, PuzzlePocket);
+        UnvisitedPrefixRooms.Remove(PuzzlePocket);
+    }
     for (const auto& Edge : RequiredEdges)
     {
         if (!Edge.Key->IsAdjacentTo(*Edge.Value))
@@ -200,42 +211,42 @@ bool GateBlockerFitsOpening(const UBoxComponent& Bounds, const FVector& ExtentCm
     return true;
 }
 
-bool TryResolveFinalGate(const AGirlSaviorRoomConnectionLayout& Layout, const FRoomModulesById& ModulesById,
-    FName FinalGateId, FName RescueId, FName FinalId, AGirlSaviorCombatDoor*& OutGate, FText& OutError)
+bool TryResolveClosedGate(const AGirlSaviorRoomConnectionLayout& Layout, const FRoomModulesById& ModulesById,
+    FName GateId, FName FromId, FName ToId, FName OtherAllowedGateId, AGirlSaviorCombatDoor*& OutGate, FText& OutError)
 {
     const FGirlSaviorRoomConnection* FinalConnection = nullptr;
     for (const FGirlSaviorRoomConnection& Connection : Layout.Connections)
     {
-        if (Connection.ConnectionId == FinalGateId)
+        if (Connection.ConnectionId == GateId)
         {
             FinalConnection = &Connection;
         }
-        else if (Connection.InsertKind != EGirlSaviorRoomInsert::Arch)
+        else if (Connection.ConnectionId != OtherAllowedGateId && Connection.InsertKind != EGirlSaviorRoomInsert::Arch)
         {
             return FailFixedRoute(OutError, FString::Printf(TEXT("FixedRouteGate: retreat connection %s must be an open arch"),
                 *Connection.ConnectionId.ToString()));
         }
     }
     if (!FinalConnection || FinalConnection->InsertKind != EGirlSaviorRoomInsert::Gate
-        || !((FinalConnection->First.RoomInstanceId == RescueId && FinalConnection->Second.RoomInstanceId == FinalId)
-            || (FinalConnection->First.RoomInstanceId == FinalId && FinalConnection->Second.RoomInstanceId == RescueId)))
+        || !((FinalConnection->First.RoomInstanceId == FromId && FinalConnection->Second.RoomInstanceId == ToId)
+            || (FinalConnection->First.RoomInstanceId == ToId && FinalConnection->Second.RoomInstanceId == FromId)))
     {
         return FailFixedRoute(OutError, FString::Printf(TEXT("FixedRouteGate: connection %s needs to be the gate between %s and %s"),
-            *FinalGateId.ToString(), *RescueId.ToString(), *FinalId.ToString()));
+            *GateId.ToString(), *FromId.ToString(), *ToId.ToString()));
     }
 
     AGirlSaviorCombatDoor* Gate = Cast<AGirlSaviorCombatDoor>(FinalConnection->InsertActor.Get());
     if (!IsValid(Gate) || Gate->bStartsOpen || Gate->IsOpen())
     {
         return FailFixedRoute(OutError, FString::Printf(TEXT("FixedRouteGate: %s needs a door saved closed and currently closed"),
-            *FinalGateId.ToString()));
+            *GateId.ToString()));
     }
     const UBoxComponent* Bounds = Gate->Bounds.Get();
     if (!IsValid(Bounds) || Bounds->GetOwner() != Gate || !Bounds->IsRegistered()
         || !Gate->GetActorEnableCollision() || !Bounds->IsQueryCollisionEnabled()
         || Bounds->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block || Bounds->GetComponentTransform().ContainsNaN())
     {
-        return FailFixedRoute(OutError, FString::Printf(TEXT("FixedRouteGate: %s needs an active blocker for pawns"), *FinalGateId.ToString()));
+        return FailFixedRoute(OutError, FString::Printf(TEXT("FixedRouteGate: %s needs an active blocker for pawns"), *GateId.ToString()));
     }
 
     const FVector ExtentCm = Bounds->GetScaledBoxExtent().GetAbs();
@@ -247,7 +258,7 @@ bool TryResolveFinalGate(const AGirlSaviorRoomConnectionLayout& Layout, const FR
     {
         return FailFixedRoute(OutError, FString::Printf(
             TEXT("FixedRouteGate: %s blocker must cover the full authored aperture within the insert reserves"),
-            *FinalGateId.ToString()));
+            *GateId.ToString()));
     }
     OutGate = Gate;
     return true;
@@ -321,20 +332,49 @@ bool TryResolveFixedRescueRoute(const FGirlSaviorExpeditionSpec& Spec, const FGi
         BoundRoomIds.Add(Binding.Value);
     }
 
+    const bool bHasSidePuzzle = Spec.FixedPlatesDefinition != nullptr;
+    const bool bHasPuzzle = !Spec.FixedPuzzleId.IsNone() && !bHasSidePuzzle;
+    const auto* PostPuzzleStep = Spec.Rooms.FindByPredicate([&Bindings](const FGirlSaviorExpeditionRoomStep& Step)
+    {
+        return Step.RoomId == Bindings.PostPuzzleApproachRoomId;
+    });
+    if (bHasPuzzle != !Bindings.PuzzleGateConnectionId.IsNone() || bHasPuzzle != !Bindings.PostPuzzleApproachRoomId.IsNone()
+        || (bHasPuzzle && (Bindings.PuzzleGateConnectionId == Bindings.FinalGateConnectionId || !PostPuzzleStep
+            || PostPuzzleStep->Rule != ERoomRule::PassThrough || BoundRoomIds.Contains(PostPuzzleStep->RoomId))))
+    {
+        return FailFixedRoute(OutError, TEXT("FixedRoutePuzzle: trusted puzzle requires its own gate and quiet approach"));
+    }
+    const auto* PocketStep = Spec.Rooms.FindByPredicate([&Bindings](const FGirlSaviorExpeditionRoomStep& Step)
+    {
+        return Step.RoomId == Bindings.PuzzlePocketRoomId;
+    });
+    if (bHasSidePuzzle != !Bindings.PuzzlePocketRoomId.IsNone() || (bHasSidePuzzle && (Spec.FixedPuzzleId.IsNone()
+        || !PocketStep || PocketStep->Rule != ERoomRule::PassThrough || BoundRoomIds.Contains(PocketStep->RoomId))))
+    {
+        return FailFixedRoute(OutError, TEXT("FixedRoutePuzzle: side puzzle requires its own pocket on the quiet branch"));
+    }
+
     const auto FindCombatRoom = [&ModulesById](FName RoomId) { return ModulesById.FindChecked(RoomId)->CombatRoom.Get(); };
     AGirlSaviorCombatRoom* EntryRoom = FindCombatRoom(Bindings.EntryRoomId);
     AGirlSaviorCombatRoom* EarlyRoom = FindCombatRoom(Bindings.EarlyExitRoomId);
     AGirlSaviorCombatRoom* RescueRoom = FindCombatRoom(Rescue->RoomId);
     AGirlSaviorCombatRoom* FinalRoom = FindCombatRoom(Final->RoomId);
+    AGirlSaviorCombatRoom* Merge = FindCombatRoom(Bindings.ApproachRoomId);
+    AGirlSaviorCombatRoom* PostPuzzleApproach = bHasPuzzle ? FindCombatRoom(Bindings.PostPuzzleApproachRoomId) : nullptr;
+    AGirlSaviorCombatRoom* PuzzlePocket = bHasSidePuzzle ? FindCombatRoom(Bindings.PuzzlePocketRoomId) : nullptr;
     AGirlSaviorCombatDoor* FinalGate = nullptr;
+    AGirlSaviorCombatDoor* PuzzleGate = nullptr;
     if (!ValidateFixedGraph(*Layout, *EntryRoom, *EarlyRoom, *FindCombatRoom(Bindings.ForkRoomId),
             *FindCombatRoom(Bindings.QuietBranchRoomId), *FindCombatRoom(Bindings.RiskBranchRoomId),
-            *FindCombatRoom(Bindings.ApproachRoomId), *RescueRoom, *FinalRoom, OutError)
-        || !TryResolveFinalGate(*Layout, ModulesById, Bindings.FinalGateConnectionId, Rescue->RoomId, Final->RoomId, FinalGate, OutError))
+            *Merge, PostPuzzleApproach, PuzzlePocket, *RescueRoom, *FinalRoom, OutError)
+        || !TryResolveClosedGate(*Layout, ModulesById, Bindings.FinalGateConnectionId, Rescue->RoomId, Final->RoomId,
+            Bindings.PuzzleGateConnectionId, FinalGate, OutError)
+        || (bHasPuzzle && !TryResolveClosedGate(*Layout, ModulesById, Bindings.PuzzleGateConnectionId, Merge->RoomId,
+            PostPuzzleApproach->RoomId, Bindings.FinalGateConnectionId, PuzzleGate, OutError)))
     {
         return false;
     }
 
-    OutRoute = {EntryRoom, EarlyRoom, RescueRoom, FinalRoom, FinalGate};
+    OutRoute = {EntryRoom, EarlyRoom, RescueRoom, FinalRoom, FinalGate, PuzzleGate, bHasPuzzle ? Merge : nullptr, PuzzlePocket};
     return true;
 }

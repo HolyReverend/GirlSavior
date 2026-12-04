@@ -1,11 +1,9 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
-#include "Engine/DataTable.h"
-#include "Engine/GameInstance.h"
 #include "Misc/AutomationTest.h"
-#include "Save/GirlSaviorCampaignSaveSubsystem.h"
-#include "Save/GirlSaviorWeaponProfileSubsystem.h"
+#include "Progression/GirlSaviorProgressionRules.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
 
 using namespace GirlSavior::ExpeditionSelection;
 using EProfile = EGirlSaviorExpeditionSelectionProfile;
@@ -69,23 +67,76 @@ bool FGirlSaviorExpeditionBudgetTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Invalid negative inputs clamp"), ResolveExpeditionLaunchBudget(EProfile::ResourceGathering,
         { MIN_int32, MIN_int32, -4, -1, -3, -8 }).DifficultyBudget, 1.0);
 
-    auto* Profile = NewObject<UGirlSaviorWeaponProfileSubsystem>(NewObject<UGameInstance>());
-    Profile->SetTestStorage(FGuid::NewGuid(), false, true);
+    FGirlSaviorExperienceRules Rules;
+    Rules.ExperiencePerLevel = 80;
+    FGirlSaviorCampaignState Campaign;
     FGirlSaviorExpeditionProgressInputs Progress;
-    TestFalse(TEXT("Reject unloaded campaign"), TryCaptureExpeditionProgress(*Profile, {}, Progress));
-    const auto* WeaponTable = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DataTables/Weapons/DT_Weapons.DT_Weapons"));
-    FText Error;
-    if (!TestNotNull(TEXT("Saved weapon table"), WeaponTable)
-        || !TestTrue(TEXT("Isolated campaign loads"), Profile->EnsureLoaded(*WeaponTable, Error)))
+    if (!TestTrue(TEXT("Capture starter campaign"), TryCaptureExpeditionProgress(Campaign, Rules, Progress)))
     {
         return false;
     }
-    const FGuid CampaignId = Profile->GetCampaignId();
-    TestFalse(TEXT("Foreign campaign rejected"), TryCaptureExpeditionProgress(*Profile, FGuid::NewGuid(), Progress));
-    TestTrue(TEXT("Capture starter campaign"), TryCaptureExpeditionProgress(*Profile, CampaignId, Progress));
     TestEqual(TEXT("Pistol contributes one unlocked weapon"), Progress.UnlockedWeaponCount, 1);
     TestEqual(TEXT("Fresh campaign has zero rescues"), Progress.RescuedHeroineCount, 0);
-    TestEqual(TEXT("Rank placeholders start at zero"), Progress.WeaponRankSum + Progress.SupportRankSum + Progress.PassiveRankSum, 0);
+    TestEqual(TEXT("Fresh campaign has zero ranks"), Progress.WeaponRankSum + Progress.SupportRankSum + Progress.PassiveRankSum, 0);
+
+    Campaign.Progression.BankedExperience = 8 * Rules.ExperiencePerLevel;
+    Campaign.UnlockedWeaponIds.Add(TEXT("Shotgun"));
+    Campaign.ConfirmedLoadout.Slot1 = TEXT("Shotgun");
+    Campaign.RescuedHeroineIds = {TEXT("Ida"), TEXT("Saira")};
+    if (!TestTrue(TEXT("Capture campaign before purchases"), TryCaptureExpeditionProgress(Campaign, Rules, Progress)))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Hero level uses the launch XP rules"), Progress.HeroLevel, 9);
+    TestEqual(TEXT("Both owned reference weapons contribute"), Progress.UnlockedWeaponCount, 2);
+    TestEqual(TEXT("Both rescued reference heroines contribute"), Progress.RescuedHeroineCount, 2);
+    const auto Before = ResolveExpeditionLaunchBudget(EProfile::Rescue, Progress);
+    TestEqual(TEXT("Pre-purchase progress"), Before.ProgressFraction, 138.0 / 360.0);
+
+    const FName Pistol = GirlSavior::Weapons::GetStarterWeaponId();
+    Campaign.Progression.WeaponRanks.FindOrAdd(Pistol).DamageRank = 1;
+    if (!TestTrue(TEXT("Capture Pistol I purchase"), TryCaptureExpeditionProgress(Campaign, Rules, Progress)))
+    {
+        return false;
+    }
+    const auto WithPistol = ResolveExpeditionLaunchBudget(EProfile::Rescue, Progress);
+    TestEqual(TEXT("Pistol rank contributes while unequipped"), Progress.WeaponRankSum, 1);
+    TestTrue(TEXT("Pistol I adds five progress units"),
+        FMath::IsNearlyEqual(WithPistol.ProgressFraction - Before.ProgressFraction, 5.0 / 360.0, 1.e-12));
+    TestTrue(TEXT("Pistol I increases the Rescue budget"),
+        FMath::IsNearlyEqual(WithPistol.DifficultyBudget - Before.DifficultyBudget, 0.7 * 5.0 / 360.0, 1.e-12));
+    FGirlSaviorExpeditionWaveLimits Limits;
+    Limits.BaseTargetCount = 4;
+    TestEqual(TEXT("Pre-purchase wave target is below the next rounded threshold"),
+        ResolveExpeditionWaveSettings(Before, false, Limits).TargetCount, 5);
+    TestEqual(TEXT("Pistol I crosses the rounded wave target threshold"),
+        ResolveExpeditionWaveSettings(WithPistol, false, Limits).TargetCount, 6);
+
+    Campaign.Progression.PassiveRanks.Add(EGirlSaviorHeroPassiveProgressionLine::MaximumHealth, 1);
+    if (!TestTrue(TEXT("Capture Health I purchase"), TryCaptureExpeditionProgress(Campaign, Rules, Progress)))
+    {
+        return false;
+    }
+    const auto WithBoth = ResolveExpeditionLaunchBudget(EProfile::Rescue, Progress);
+    TestEqual(TEXT("Health rank contributes"), Progress.PassiveRankSum, 1);
+    TestEqual(TEXT("Support ranks have no committed source"), Progress.SupportRankSum, 0);
+    TestTrue(TEXT("Health I adds three progress units"),
+        FMath::IsNearlyEqual(WithBoth.ProgressFraction - WithPistol.ProgressFraction, 3.0 / 360.0, 1.e-12));
+    TestTrue(TEXT("Health I increases the Rescue budget"),
+        FMath::IsNearlyEqual(WithBoth.DifficultyBudget - WithPistol.DifficultyBudget, 0.7 * 3.0 / 360.0, 1.e-12));
+    TestEqual(TEXT("Health I stays within the same rounded wave target"),
+        ResolveExpeditionWaveSettings(WithBoth, false, Limits).TargetCount, 6);
+
+    Campaign.UnlockedWeaponIds.Add(TEXT("ExtraWeapon"));
+    Campaign.RescuedHeroineIds.Add(TEXT("ExtraHeroine"));
+    Campaign.Progression.WeaponRanks.FindOrAdd(TEXT("ExtraWeapon")).DamageRank = 3;
+    Campaign.Progression.WeaponRanks.FindOrAdd(TEXT("Shotgun")).AttackRateRank = 2;
+    Campaign.Progression.PassiveRanks.Add(EGirlSaviorHeroPassiveProgressionLine::WalkSpeed, 2);
+    TestTrue(TEXT("Capture additional committed progression lines"), TryCaptureExpeditionProgress(Campaign, Rules, Progress));
+    TestEqual(TEXT("Weapons outside the balance catalog do not add to the unlock count"), Progress.UnlockedWeaponCount, 2);
+    TestEqual(TEXT("Heroines outside the balance catalog do not add to the rescue count"), Progress.RescuedHeroineCount, 2);
+    TestEqual(TEXT("Every purchased line on owned reference weapons contributes"), Progress.WeaponRankSum, 3);
+    TestEqual(TEXT("Every purchased passive line contributes"), Progress.PassiveRankSum, 3);
     return true;
 }
 
@@ -251,6 +302,50 @@ bool FGirlSaviorExpeditionRepeatCapsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Blocking puzzle is restricted to tier I"), CollectEligibleExpeditionRoomVariants(TArray{ Blocking }, Slot).IsEmpty());
     Mixed.ActiveTrapAreaCount = 2;
     TestTrue(TEXT("A mixed variant cannot bring two active trap areas"), CollectEligibleExpeditionRoomVariants(TArray{ Mixed }, Slot).IsEmpty());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionPuzzleFamilyWeightsTest, "GirlSavior.ExpeditionRoomSelection.PuzzleFamilyWeights",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorExpeditionPuzzleFamilyWeightsTest::RunTest(const FString& Parameters)
+{
+    const auto Budget = ResolveExpeditionLaunchBudget(EProfile::Rescue, {});
+    FGirlSaviorExpeditionRoomSlot Slot;
+    Slot.bAllowsSidePuzzle = true;
+    auto Plates = MakeVariant(EType::Puzzle, TEXT("Plates"), TEXT("Plates.I"));
+    Plates.FamilyId = TEXT("Plates");
+    Plates.PuzzleRole = EGirlSaviorExpeditionPuzzleRole::Side;
+    auto SecondFamily = Plates;
+    SecondFamily.TemplateId = TEXT("OtherRoom");
+    SecondFamily.VariantId = TEXT("Other.I");
+    SecondFamily.FamilyId = TEXT("Other");
+    const TArray Baseline = { Plates, SecondFamily };
+    TArray Expanded = Baseline;
+    for (int32 Index = 0; Index < 12; ++Index)
+    {
+        auto ExtraPlates = Plates;
+        ExtraPlates.TemplateId = FName(*FString::Printf(TEXT("PlateRoom.%d"), Index));
+        ExtraPlates.VariantId = FName(*FString::Printf(TEXT("Plates.I.%d"), Index));
+        Expanded.Add(ExtraPlates);
+        Expanded.Add(ExtraPlates); // Two compatible poses still represent one variant ticket.
+    }
+
+    int32 OtherFamilyCount = 0;
+    for (int32 Seed = 0; Seed < 600; ++Seed)
+    {
+        auto OriginalStream = MakeExpeditionSelectionStream(Seed, EGirlSaviorExpeditionRandomPurpose::Layout);
+        auto ExpandedStream = OriginalStream;
+        const auto Original = SelectExpeditionRoom(Budget, Baseline, Slot, {}, OriginalStream);
+        const auto Draw = SelectExpeditionRoom(Budget, Expanded, Slot, {}, ExpandedStream);
+        if (!Original.IsSet() || !Draw.IsSet() || (Original->VariantId == SecondFamily.VariantId) != (Draw->VariantId == SecondFamily.VariantId))
+        {
+            AddError(FString::Printf(TEXT("Additional puzzle templates or poses altered the family ticket for seed %d."), Seed));
+            return false;
+        }
+        OtherFamilyCount += Draw->VariantId == SecondFamily.VariantId;
+    }
+    TestTrue(TEXT("Both eligible puzzle families retain comparable chances"), OtherFamilyCount > 240 && OtherFamilyCount < 360);
     return true;
 }
 

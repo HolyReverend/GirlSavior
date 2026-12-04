@@ -10,6 +10,42 @@ class UGirlSaviorExpeditionDefinition;
 class UGirlSaviorRoomConnectionStandard;
 class UGirlSaviorWaveProfile;
 
+UENUM(BlueprintType)
+enum class EGirlSaviorExpeditionGatePurpose : uint8
+{
+    None,
+    Objective,
+    Puzzle,
+};
+
+USTRUCT(BlueprintType)
+struct FGirlSaviorExpeditionPuzzleAnchors
+{
+    GENERATED_BODY()
+
+    // Локальное положение просьбы у ворот или точки запуска резонатора.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Puzzle")
+    FTransform PrimaryAction;
+
+    // Локальное положение опрокидываемой вазы или точки подсказки.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Puzzle")
+    FTransform SecondaryAction;
+
+    // Локальное положение отдельного сундука загадки.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Puzzle")
+    FTransform Cache;
+
+    // Локальное положение табло резонатора для боковой загадки.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Puzzle")
+    FTransform Display;
+
+    // Положения плит относительно модуля в порядке: круг, треугольник, квадрат, звезда.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Puzzle")
+    TArray<FTransform> Plates;
+
+    bool IsValidFor(EGirlSaviorExpeditionPuzzleRole Role) const;
+};
+
 USTRUCT(BlueprintType)
 struct FGirlSaviorExpeditionAssemblySlot
 {
@@ -62,6 +98,14 @@ struct FGirlSaviorExpeditionAssemblySlot
     // Этот общий участок поддерживает ворота блокирующей загадки.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     bool bAllowsBlockingPuzzle = false;
+
+    // Обязательная блокировка резервирует единственное место для загадки на маршруте.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bRequiresBlockingPuzzle = false;
+
+    // ID выходного проёма: обычная арка становится запертыми воротами при выборе блокировки.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName PuzzleGateConnectionId;
 };
 
 USTRUCT(BlueprintType)
@@ -84,6 +128,16 @@ struct FGirlSaviorExpeditionAssemblyLink
     // Вставка обычного прохода или общих ворот цели.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     EGirlSaviorRoomInsert InsertKind = EGirlSaviorRoomInsert::Arch;
+
+    // Назначение ворот. У старых схем сохранённые ворота с пустым полем ведут к финалу.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    EGirlSaviorExpeditionGatePurpose GatePurpose = EGirlSaviorExpeditionGatePurpose::None;
+
+    EGirlSaviorExpeditionGatePurpose GetGatePurpose() const
+    {
+        return InsertKind == EGirlSaviorRoomInsert::Gate && GatePurpose == EGirlSaviorExpeditionGatePurpose::None
+            ? EGirlSaviorExpeditionGatePurpose::Objective : GatePurpose;
+    }
 };
 
 USTRUCT(BlueprintType)
@@ -263,6 +317,22 @@ struct FGirlSaviorExpeditionAssemblyVariant
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     EGirlSaviorExpeditionPuzzleRole PuzzleRole = EGirlSaviorExpeditionPuzzleRole::None;
 
+    // Готовая раскладка загадки для выбранного семейства и ступени.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    TSoftObjectPtr<UDataAsset> PuzzleDefinition;
+
+    // Постоянный ID загадки в маршруте и записи запуска.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName PuzzleId;
+
+    // Постоянный ID награды загадки в сумке и при открытии сундука.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName PuzzleCacheId;
+
+    // Проверенное размещение предметов относительно начала модуля.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FGirlSaviorExpeditionPuzzleAnchors PuzzleAnchors;
+
     // Вариант содержит ловушку и расходует её лимит.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     bool bContainsTrap = false;
@@ -274,6 +344,8 @@ struct FGirlSaviorExpeditionAssemblyVariant
     // Число одновременно активных опасных областей.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     int32 ActiveTrapAreaCount = 1;
+
+    bool HasValidPuzzleDefinition() const;
 };
 
 UCLASS(BlueprintType)
@@ -317,6 +389,14 @@ public:
     // Проверенная авторская карточка той же миссии для резерва.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
     TSoftObjectPtr<UGirlSaviorExpeditionDefinition> FallbackDefinition;
+
+    // Разрешённый авторский маршрут, который сохраняет обязательные ворота загадки.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    TSoftObjectPtr<UGirlSaviorExpeditionDefinition> BlockingPuzzleFallbackDefinition;
+
+    // Вариант загадки, которому должна соответствовать раскладка резервного маршрута.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    FName BlockingPuzzleFallbackVariantId;
 
     // Авторские схемы по длинам, допустимым при запуске.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")

@@ -42,6 +42,8 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Combat Door")
     virtual void SetOpen(bool bNewOpen);
 
+    FSimpleMulticastDelegate OnOpenChanged;
+
     bool Crosses(const FVector& Start, const FVector& End, float Radius = 0.f) const;
 
 protected:

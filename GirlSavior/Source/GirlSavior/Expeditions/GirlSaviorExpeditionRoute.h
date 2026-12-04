@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "GameFramework/Actor.h"
 #include "GirlSaviorExpeditionRoute.generated.h"
 
@@ -12,7 +13,10 @@ class AGirlSaviorCombatEncounter;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
 class AGirlSaviorExpeditionCampfire;
-class AGirlSaviorRoomConnectionLayout;
+class AGirlSaviorExpeditionNavigationCue;
+class AGirlSaviorExpeditionPuzzle;
+class AGirlSaviorMusicalPlates;
+class AGirlSaviorMusicalPlatesDisplay;
 class UGirlSaviorExpeditionAssemblyCatalog;
 struct FGirlSaviorResolvedExpeditionLayout;
 class UGirlSaviorExpeditionUpgradeCatalog;
@@ -25,6 +29,13 @@ struct FGirlSaviorRunLootInit;
 struct FGirlSaviorWeaponRow;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorCampfireIgnited, FGuid, FName);
+
+struct FGirlSaviorNavigationJunction
+{
+    FName RoomId;
+    FName QuietNeighborId;
+    FName RiskNeighborId;
+};
 
 enum class EGirlSaviorRescuePhase : uint8
 {
@@ -105,6 +116,15 @@ struct FGirlSaviorFixedRescueRouteBindings
 
     UPROPERTY(EditAnywhere, Category = "Fixed Rescue")
     FName FinalGateConnectionId;
+
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Rescue")
+    FName PuzzleGateConnectionId;
+
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Rescue")
+    FName PostPuzzleApproachRoomId;
+
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Rescue")
+    FName PuzzlePocketRoomId;
 };
 
 UCLASS(Blueprintable)
@@ -121,15 +141,38 @@ public:
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Rescue")
     FGirlSaviorFixedRescueRouteBindings FixedRescueRoute;
 
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Puzzle")
+    TObjectPtr<AGirlSaviorExpeditionPuzzle> FixedPuzzle;
+
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Puzzle")
+    TObjectPtr<AGirlSaviorMusicalPlates> FixedSidePuzzle;
+
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Puzzle")
+    TObjectPtr<AGirlSaviorMusicalPlatesDisplay> SidePuzzleEntrancePreview;
+
     // Каталог, из которого создаются комнаты этой карты.
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Rescue")
     TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedAssemblyCatalog;
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
+    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedPuzzleAssemblyCatalog;
 
     UPROPERTY(Transient)
     TObjectPtr<AGirlSaviorRoomConnectionLayout> GeneratedRescueLayout;
 
     UPROPERTY(Transient)
     TObjectPtr<AGirlSaviorCombatDoor> GeneratedRescueGate;
+
+    UPROPERTY(Transient)
+    TObjectPtr<AGirlSaviorCombatDoor> GeneratedPuzzleGate;
+
+    FGirlSaviorNavigationJunction GeneratedNavigationFork;
+    FGirlSaviorNavigationJunction GeneratedNavigationMerge;
+
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Navigation")
+    TSubclassOf<AGirlSaviorExpeditionNavigationCue> NavigationCueClass;
+
+    void ActivateNavigationCues();
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<AGirlSaviorExpeditionInteractionPoint> WeaponPickup;
@@ -223,6 +266,43 @@ protected:
     virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    TArray<AGirlSaviorExpeditionInteractionPoint*, TInlineAllocator<2>> GetFixedPuzzleActionPoints() const;
+    const AGirlSaviorLootCache* GetFixedPuzzleRewardCache() const;
+    void RefreshSidePuzzlePreview();
+    int32 SidePuzzleTier = 0;
+    TArray<FGirlSaviorMaterialAward> FixedPuzzleAwards;
+    FText PuzzleSolveStatus;
+    double PuzzleSolveStatusUntilSeconds = 0.0;
+
+    struct FNavigationOpeningCue
+    {
+        FGirlSaviorRoomOpeningRef Opening;
+        TWeakObjectPtr<AGirlSaviorCombatRoom> FromRoom;
+        TWeakObjectPtr<AGirlSaviorCombatRoom> ToRoom;
+        TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> Cue;
+        TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> AdditionalCue;
+        FTransform Transform;
+        TOptional<bool> RiskBranch;
+        bool bFromRescueToFinal = false;
+    };
+
+    void InitializeNavigationCues(const AGirlSaviorRoomConnectionLayout& Layout, FName EarlyRoomId, FName FinalRoomId,
+        const FGirlSaviorNavigationJunction& Fork, const FGirlSaviorNavigationJunction& Merge);
+    void RefreshNavigationCues();
+    void ClearNavigationCues();
+
+    TArray<FNavigationOpeningCue> NavigationOpenings;
+    TArray<TWeakObjectPtr<AGirlSaviorCombatDoor>> NavigationDoors;
+    TArray<TWeakObjectPtr<AActor>> NavigationRiskCachePreviews;
+    TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> EarlyDestinationCue;
+    TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> RescueDestinationCue;
+    TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> FinalDestinationCue;
+    TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> MergeLandmarkCue;
+    FName NavigationEarlyRoomId;
+    FName NavigationFinalRoomId;
+    FName NavigationForkRoomId;
+    FName NavigationMergeRoomId;
+
     struct FProgressionGate
     {
         TWeakObjectPtr<AGirlSaviorCombatRoom> CombatRoom;

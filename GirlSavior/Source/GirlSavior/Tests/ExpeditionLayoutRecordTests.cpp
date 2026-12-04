@@ -12,6 +12,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionLayoutRecordRoundTripTest,
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionLayoutRecordMalformedTest,
     "GirlSavior.ExpeditionRoomSelection.Record.Malformed",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionPuzzleLayoutRecordTest,
+    "GirlSavior.ExpeditionRoomSelection.Record.Puzzles",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionLegacyLayoutRecordTest,
+    "GirlSavior.ExpeditionRoomSelection.Record.LegacySchema",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 namespace
 {
@@ -86,9 +92,48 @@ FGirlSaviorExpeditionLayoutRecord MakeLayoutRecord()
 
     Layout.Connections = {
         { TEXT("Start.Pocket"), { TEXT("Start"), TEXT("South") }, { TEXT("Pocket"), TEXT("North") }, EGirlSaviorRoomInsert::Arch },
-        { TEXT("Start.Arena"), { TEXT("Start"), TEXT("East") }, { TEXT("Arena"), TEXT("North") }, EGirlSaviorRoomInsert::Gate },
+        { TEXT("Start.Arena"), { TEXT("Start"), TEXT("East") }, { TEXT("Arena"), TEXT("North") },
+            EGirlSaviorRoomInsert::Gate, EGirlSaviorExpeditionGatePurpose::Objective },
     };
     Layout.WallCaps = { { TEXT("Start"), TEXT("West") }, { TEXT("Arena"), TEXT("East") } };
+    return Record;
+}
+
+FGirlSaviorExpeditionLayoutRecord MakePuzzleLayoutRecord(EGirlSaviorExpeditionPuzzleRole Role)
+{
+    auto Record = MakeLayoutRecord();
+    const bool bBlocking = Role == EGirlSaviorExpeditionPuzzleRole::Blocking;
+    auto& Layout = Record.Layout;
+    Layout.AlgorithmRevision = 2;
+    auto& Puzzle = Layout.Puzzle.Emplace();
+    Puzzle.RoomId = bBlocking ? TEXT("Start") : TEXT("Pocket");
+    Puzzle.PuzzleId = TEXT("Expedition.Puzzle");
+    Puzzle.FamilyId = bBlocking ? TEXT("CapriciousDoor") : TEXT("MusicalPlates");
+    Puzzle.VariantId = TEXT("Puzzle.Variant");
+    Puzzle.Role = Role;
+    Puzzle.Tier = bBlocking ? 1 : 3;
+    Puzzle.Definition = FSoftObjectPath(TEXT("/Game/Data/Puzzle.Puzzle"));
+    Puzzle.CacheId = TEXT("Cache.Puzzle");
+    Puzzle.Awards = {{TEXT("EchoThread"), bBlocking ? 3 : 6}};
+    if (bBlocking)
+    {
+        Puzzle.InputOrder = {TEXT("Puzzle.Primary"), TEXT("Puzzle.Secondary")};
+        auto& Link = Layout.Connections[0];
+        Link.InsertKind = EGirlSaviorRoomInsert::Gate;
+        Link.GatePurpose = EGirlSaviorExpeditionGatePurpose::Puzzle;
+        Puzzle.GateConnectionId = Link.ConnectionId;
+        Layout.Rooms[0].VariantId = Puzzle.VariantId;
+    }
+    else
+    {
+        Puzzle.InputOrder = {TEXT("Square"), TEXT("Star"), TEXT("Triangle"), TEXT("Square"), TEXT("Star"), TEXT("Circle")};
+        Puzzle.Awards.Add({TEXT("ResonancePrism"), 2});
+        Layout.Rooms[2].VariantId = Puzzle.VariantId;
+    }
+    Record.Sources.Add({Puzzle.RoomId, TEXT("Puzzle"), Puzzle.PuzzleId});
+    Record.Sources.Add({Puzzle.RoomId, TEXT("Cache"), Puzzle.CacheId});
+    Record.Sources.Add({Puzzle.RoomId, TEXT("PuzzleAction"), TEXT("Puzzle.Primary")});
+    Record.Sources.Add({Puzzle.RoomId, TEXT("PuzzleAction"), TEXT("Puzzle.Secondary")});
     return Record;
 }
 }
@@ -193,7 +238,7 @@ bool FGirlSaviorExpeditionLayoutRecordMalformedTest::RunTest(const FString& Para
                 !Error.IsEmpty() && Decoded.RunId == FGuid(4, 3, 2, 1));
         }
     };
-    Reject(TEXT("Reject a future schema"), TEXT("\"schemaVersion\":1"), TEXT("\"schemaVersion\":2"));
+    Reject(TEXT("Reject a future schema"), TEXT("\"schemaVersion\":2"), TEXT("\"schemaVersion\":3"));
     Reject(TEXT("Reject a missing field"), TEXT("\"schemaVersion\""), TEXT("\"unrecognizedVersionKey\""));
     Reject(TEXT("Reject a numeric string"), TEXT("\"seed\":-2147483648"), TEXT("\"seed\":\"-2147483648\""));
     Reject(TEXT("Reject an embedded null in a package path"), TEXT("/Game/Maps/Rescue.Rescue"),
@@ -206,6 +251,106 @@ bool FGirlSaviorExpeditionLayoutRecordMalformedTest::RunTest(const FString& Para
     Reject(TEXT("Reject an invalid cardinal rotation"), TEXT("\"yawQuarterTurns\":3"), TEXT("\"yawQuarterTurns\":4"));
     Reject(TEXT("Reject a wrong container type"), TEXT("\"knownThreatIds\":[\"Charger\",\"Shooter\"]"), TEXT("\"knownThreatIds\":{}"));
     Reject(TEXT("Reject an endpoint missing from its room"), TEXT("\"openingId\":\"South\""), TEXT("\"openingId\":\"Unknown\""));
+    return true;
+}
+
+bool FGirlSaviorExpeditionPuzzleLayoutRecordTest::RunTest(const FString& Parameters)
+{
+    FString Json;
+    FString Error;
+    FGirlSaviorExpeditionLayoutRecord Decoded;
+    for (const auto Role : {EGirlSaviorExpeditionPuzzleRole::Side, EGirlSaviorExpeditionPuzzleRole::Blocking})
+    {
+        const auto Record = MakePuzzleLayoutRecord(Role);
+        if (!TestTrue(TEXT("Encode a realized puzzle"), TrySerializeLayoutRecord(Record, Json, Error)))
+        {
+            AddError(Error);
+            return false;
+        }
+        TestTrue(TEXT("Writer uses schema 2"), Json.Contains(TEXT("\"schemaVersion\":2")));
+        if (!TestTrue(TEXT("Read a realized puzzle"), TryDeserializeLayoutRecord(Json, Decoded, Error)))
+        {
+            AddError(Error);
+            return false;
+        }
+        TestTrue(TEXT("Exact assignment and awards survive"), Decoded.Layout.Puzzle == Record.Layout.Puzzle);
+        TestTrue(TEXT("Gate purposes and endpoints survive"),
+            Decoded.Layout.Connections.Contains(Record.Layout.Connections[0])
+            && Decoded.Layout.Connections.Contains(Record.Layout.Connections[1]));
+    }
+
+    const auto Reject = [this, &Json, &Error, &Decoded](const TCHAR* Label, const TCHAR* Before, const TCHAR* After)
+    {
+        const FString Malformed = Json.Replace(Before, After, ESearchCase::CaseSensitive);
+        if (TestTrue(TEXT("The fixture mutation changes JSON"), Malformed != Json))
+        {
+            TestFalse(Label, TryDeserializeLayoutRecord(Malformed, Decoded, Error));
+            TestTrue(TEXT("Invalid puzzle payload reports a cause"), !Error.IsEmpty());
+        }
+    };
+    Reject(TEXT("Reject a missing puzzle field in schema 2"), TEXT("\"puzzle\":"), TEXT("\"unknownPuzzle\":"));
+    Reject(TEXT("Reject a schema-1 downgrade carrying a puzzle"), TEXT("\"schemaVersion\":2"), TEXT("\"schemaVersion\":1"));
+    Reject(TEXT("Reject a gate whose purpose is changed to Objective"), TEXT("\"gatePurpose\":2"), TEXT("\"gatePurpose\":1"));
+    Reject(TEXT("Reject a connection without explicit schema-2 purpose"), TEXT("\"gatePurpose\":2"), TEXT("\"bogusPurpose\":2"));
+    Reject(TEXT("Reject a puzzle bound to the objective gate"), TEXT("\"gateConnectionId\":\"Start.Pocket\""),
+        TEXT("\"gateConnectionId\":\"Start.Arena\""));
+    Reject(TEXT("Reject a blocking tier other than I"), TEXT("\"tier\":1"), TEXT("\"tier\":3"));
+    Reject(TEXT("Reject a gate input unbound to its source"), TEXT("\"inputOrder\":[\"Puzzle.Primary\",\"Puzzle.Secondary\"]"),
+        TEXT("\"inputOrder\":[\"Puzzle.Primary\",\"Puzzle.Other\"]"));
+    Reject(TEXT("Reject an invalid award"), TEXT("\"count\":3"), TEXT("\"count\":0"));
+    Reject(TEXT("Reject an altered cache source binding"), TEXT("\"sourceId\":\"Cache.Puzzle\""),
+        TEXT("\"sourceId\":\"Cache.Other\""));
+    Reject(TEXT("Reject a missing action source"), TEXT("\"kind\":\"PuzzleAction\""), TEXT("\"kind\":\"Other\""));
+
+    if (TestTrue(TEXT("Encode the side sequence again"),
+        TrySerializeLayoutRecord(MakePuzzleLayoutRecord(EGirlSaviorExpeditionPuzzleRole::Side), Json, Error)))
+    {
+        Reject(TEXT("Reject an unknown plate symbol"), TEXT("\"Circle\""), TEXT("\"Hexagon\""));
+        Reject(TEXT("Reject consecutive duplicate symbols"), TEXT("\"Square\",\"Star\""), TEXT("\"Square\",\"Square\""));
+        Reject(TEXT("Reject a short side sequence"), TEXT(",\"Circle\"]"), TEXT("]"));
+    }
+
+    auto DuplicateAwards = MakePuzzleLayoutRecord(EGirlSaviorExpeditionPuzzleRole::Side);
+    const FGirlSaviorMaterialAward RepeatedAward = DuplicateAwards.Layout.Puzzle->Awards[0];
+    DuplicateAwards.Layout.Puzzle->Awards.Add(RepeatedAward);
+    TestFalse(TEXT("Reject duplicate award material IDs on write"), TrySerializeLayoutRecord(DuplicateAwards, Json, Error));
+    auto OrphanPuzzleGate = MakePuzzleLayoutRecord(EGirlSaviorExpeditionPuzzleRole::Blocking);
+    OrphanPuzzleGate.Layout.Puzzle.Reset();
+    TestFalse(TEXT("Reject a puzzle gate with no assignment"), TrySerializeLayoutRecord(OrphanPuzzleGate, Json, Error));
+    return true;
+}
+
+bool FGirlSaviorExpeditionLegacyLayoutRecordTest::RunTest(const FString& Parameters)
+{
+    auto Record = MakeLayoutRecord();
+    FString Json;
+    FString Error;
+    for (const bool bAuthoredFallback : {false, true})
+    {
+        Record.bAuthoredFallback = bAuthoredFallback;
+        Record.FallbackReason = bAuthoredFallback ? TEXT("Legacy fallback") : TEXT("");
+        if (!TestTrue(TEXT("Encode baseline fixture for schema adaptation"), TrySerializeLayoutRecord(Record, Json, Error)))
+        {
+            AddError(Error);
+            return false;
+        }
+        const FString Legacy = Json.Replace(TEXT("\"schemaVersion\":2"), TEXT("\"schemaVersion\":1"))
+            .Replace(TEXT(",\"gatePurpose\":0"), TEXT(""))
+            .Replace(TEXT(",\"gatePurpose\":1"), TEXT(""))
+            .Replace(TEXT(",\"puzzle\":null"), TEXT(""));
+        FGirlSaviorExpeditionLayoutRecord Decoded;
+        if (!TestTrue(TEXT("Read schema-1 objective gate and route"), TryDeserializeLayoutRecord(Legacy, Decoded, Error)))
+        {
+            AddError(Error);
+            return false;
+        }
+        TestEqual(TEXT("Decoded wire schema remains identifiable"), Decoded.SchemaVersion, 1);
+        TestFalse(TEXT("Legacy record has no puzzle"), Decoded.Layout.Puzzle.IsSet());
+        TestTrue(TEXT("Legacy goal gate acquires the Objective purpose"), Decoded.Layout.Connections.Contains(Record.Layout.Connections[1]));
+        FString Canonical;
+        TestTrue(TEXT("A decoded legacy payload can be re-encoded"), TrySerializeLayoutRecord(Decoded, Canonical, Error));
+        TestEqual(TEXT("Migration preserves the canonical payload"), Canonical, Json);
+    }
     return true;
 }
 

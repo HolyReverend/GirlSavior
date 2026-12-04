@@ -60,7 +60,7 @@ bool InstallExpeditionPawnUpgradeStats(AGirlSaviorCharacter& Pawn, const FGirlSa
     bool bGrantAddedHealth)
 {
     auto* Receiver = Pawn.GetDamageReceiver();
-    if (!Receiver->TrySetExpeditionVitalsBonuses(Build.ResolvedMaxHealth - Build.BaseMaxHealth,
+    if (!Receiver->TrySetExpeditionVitalsBonuses(Build.ResolvedMaxHealth - Receiver->GetPermanentMaxHealth(),
         Build.ResolvedPhysicalResistance - Receiver->GetBasePhysicalResistance(), bGrantAddedHealth))
     {
         return false;
@@ -240,7 +240,7 @@ bool AGirlSaviorCombatEncounter::TryApplyExpeditionUpgrade(const FGirlSaviorExpe
     return true;
 }
 
-bool AGirlSaviorCombatEncounter::RestoreExpeditionPawnUpgrades(AGirlSaviorCharacter& Pawn, bool bInitializedVitals)
+bool AGirlSaviorCombatEncounter::RestoreExpeditionPawnUpgrades(AGirlSaviorCharacter& Pawn, bool bGrantAddedHealth)
 {
     if (UpgradeInstalledHero.Get() == &Pawn)
     {
@@ -254,8 +254,9 @@ bool AGirlSaviorCombatEncounter::RestoreExpeditionPawnUpgrades(AGirlSaviorCharac
     }
 
     auto Build = CaptureUpgradePawnVitals(Pawn);
+    Build.ResolvedMaxHealth = Pawn.GetDamageReceiver()->GetPermanentMaxHealth();
     ProjectAcquiredExpeditionCards(*UpgradeRun, Build);
-    if (!InstallExpeditionPawnUpgradeStats(Pawn, Build, bInitializedVitals))
+    if (!InstallExpeditionPawnUpgradeStats(Pawn, Build, bGrantAddedHealth))
     {
         return false;
     }

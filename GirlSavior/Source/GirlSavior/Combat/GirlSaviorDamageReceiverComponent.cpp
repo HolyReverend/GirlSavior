@@ -30,21 +30,25 @@ UGirlSaviorDamageReceiverComponent::UGirlSaviorDamageReceiverComponent()
 }
 
 // Snapshot asset values once. A failed initialization leaves the receiver available for setup.
-bool UGirlSaviorDamageReceiverComponent::InitializeVitals(const UGirlSaviorVitalsSettings* Settings, EGirlSaviorFaction InFaction)
+bool UGirlSaviorDamageReceiverComponent::InitializeVitals(const UGirlSaviorVitalsSettings* Settings, EGirlSaviorFaction InFaction,
+	double PermanentMaxHealthMultiplier)
 {
-	return Settings && InitializeVitals(Settings->GetVitals(), InFaction);
+	return Settings && InitializeVitals(Settings->GetVitals(), InFaction, PermanentMaxHealthMultiplier);
 }
 
-bool UGirlSaviorDamageReceiverComponent::InitializeVitals(const FGirlSaviorVitals& Settings, EGirlSaviorFaction InFaction)
+bool UGirlSaviorDamageReceiverComponent::InitializeVitals(const FGirlSaviorVitals& Settings, EGirlSaviorFaction InFaction,
+	double PermanentMaxHealthMultiplier)
 {
-	if (!IsInGameThread() || bHasVitals || bResolvingDamage || !Settings.IsConfigurationValid() || !IsKnownFaction(InFaction))
+	const double ResolvedMaxHealth = Settings.MaxHealth * PermanentMaxHealthMultiplier;
+	if (!IsInGameThread() || bHasVitals || bResolvingDamage || !Settings.IsConfigurationValid() || !IsKnownFaction(InFaction)
+		|| PermanentMaxHealthMultiplier < 1.0 || !FMath::IsFinite(ResolvedMaxHealth))
 	{
 		return false;
 	}
 
 	Faction = InFaction;
 	BaseMaxHealth = Settings.MaxHealth;
-	Health = BaseMaxHealth;
+	PermanentMaxHealth = Health = ResolvedMaxHealth;
 	InitialBarrier = Barrier = Settings.InitialBarrier;
 	BasePhysicalResistance = Settings.PhysicalResistance;
 	MagicalResistance = Settings.MagicalResistance;
@@ -52,10 +56,36 @@ bool UGirlSaviorDamageReceiverComponent::InitializeVitals(const FGirlSaviorVital
 	return true;
 }
 
+bool UGirlSaviorDamageReceiverComponent::TrySetPermanentMaxHealthMultiplier(double Multiplier)
+{
+	const double ResolvedMaxHealth = BaseMaxHealth * Multiplier;
+	if (!IsInGameThread() || bResolvingDamage || !IsAlive() || Faction != EGirlSaviorFaction::Hero
+		|| Multiplier < 1.0 || !FMath::IsFinite(ResolvedMaxHealth + ExpeditionMaxHealthBonus))
+	{
+		return false;
+	}
+
+	PermanentMaxHealth = ResolvedMaxHealth;
+	Health = FMath::Min(Health, GetMaxHealth());
+	return true;
+}
+
+bool UGirlSaviorDamageReceiverComponent::TryRestoreExpeditionHealth(double PreviouslyBoundHealth)
+{
+	if (!IsInGameThread() || bResolvingDamage || !IsAlive() || Faction != EGirlSaviorFaction::Hero
+		|| !FMath::IsFinite(PreviouslyBoundHealth) || PreviouslyBoundHealth <= 0.0)
+	{
+		return false;
+	}
+
+	Health = FMath::Min(PreviouslyBoundHealth, GetMaxHealth());
+	return true;
+}
+
 bool UGirlSaviorDamageReceiverComponent::TrySetExpeditionVitalsBonuses(double MaxHealthBonus,
 	double PhysicalResistanceBonus, bool bGrantAddedHealth)
 {
-	const double NewMaxHealth = BaseMaxHealth + MaxHealthBonus;
+	const double NewMaxHealth = PermanentMaxHealth + MaxHealthBonus;
 	if (!IsInGameThread() || bResolvingDamage || !IsAlive() || Faction != EGirlSaviorFaction::Hero
 		|| !FMath::IsFinite(NewMaxHealth) || MaxHealthBonus < 0.0
 		|| !FMath::IsFinite(PhysicalResistanceBonus) || PhysicalResistanceBonus < 0.0 || PhysicalResistanceBonus > 1.0)
@@ -79,7 +109,7 @@ void UGirlSaviorDamageReceiverComponent::ClearExpeditionVitalsBonuses()
 	if (ExpeditionMaxHealthBonus != 0.0 || ExpeditionPhysicalResistanceBonus != 0.0)
 	{
 		ExpeditionMaxHealthBonus = ExpeditionPhysicalResistanceBonus = 0.0;
-		Health = FMath::Min(Health, BaseMaxHealth);
+		Health = FMath::Min(Health, PermanentMaxHealth);
 		OnVitalsChanged.Broadcast();
 	}
 }

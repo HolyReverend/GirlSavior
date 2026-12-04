@@ -43,9 +43,9 @@ struct FGirlSaviorExpeditionResultLootView
 struct FGirlSaviorExpeditionResultExperienceView
 {
     FText Heading;
-    int32 Total = 0;
-    int32 Enemies = 0;
-    int32 Objective = 0;
+    int64 Total = 0;
+    int64 Enemies = 0;
+    int64 Objective = 0;
     FText LevelStatus;
     TOptional<float> Progress;
     FText ProgressStatus;

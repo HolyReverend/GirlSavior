@@ -146,6 +146,12 @@ bool ValidateAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Shape, EGir
         {
             return Fail(FirstSlotIndex ? Link.SecondSlotId : Link.FirstSlotId, TEXT("A connection needs two distinct existing slots."));
         }
+        const auto GatePurpose = Link.GetGatePurpose();
+        if ((Link.InsertKind == EGirlSaviorRoomInsert::Arch && GatePurpose != EGirlSaviorExpeditionGatePurpose::None)
+            || (Link.InsertKind == EGirlSaviorRoomInsert::Gate && GatePurpose != EGirlSaviorExpeditionGatePurpose::Objective))
+        {
+            return Fail(Link.FirstSlotId, TEXT("Catalog links declare objective gates or ordinary arches. Puzzle gates resolve from a slot."));
+        }
         ConnectionIds.Add(Link.ConnectionId);
 
         if (*FirstSlotIndex == PocketSlotIndex || *SecondSlotIndex == PocketSlotIndex)
@@ -261,6 +267,48 @@ bool ValidateAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Shape, EGir
             && !(Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch && Slot.RoleId == RequiredEncounterRole))
         {
             ObjectivePathIndices.Add(PathIndex);
+        }
+    }
+
+    TSet<FName> PuzzleGateConnections;
+    int32 ReservedBlockingPuzzleCount = 0;
+    for (const auto& Slot : Shape.Slots)
+    {
+        if (Slot.bAllowsSidePuzzle && Slot.SlotId != Shape.PocketSlotId)
+        {
+            return Fail(Slot.SlotId, TEXT("A side puzzle needs an optional leaf with an open return to its host."));
+        }
+        if (!Slot.bAllowsBlockingPuzzle && !Slot.bRequiresBlockingPuzzle && Slot.PuzzleGateConnectionId.IsNone())
+        {
+            continue;
+        }
+        const int32 ApproachIndex = Shape.PrimaryPath.IndexOfByKey(Slot.SlotId);
+        const auto* Link = Shape.Links.FindByPredicate([&Slot](const auto& Connection)
+        {
+            return Connection.ConnectionId == Slot.PuzzleGateConnectionId;
+        });
+        if (!Slot.bAllowsBlockingPuzzle || Slot.PuzzleGateConnectionId.IsNone() || !Link
+            || Link->InsertKind != EGirlSaviorRoomInsert::Arch
+            || ApproachIndex <= EarlyExitPathIndex || ApproachIndex + 1 >= GateEntryPathIndex
+            || (bHasAlternate && ApproachIndex < MergePathIndex)
+            || ObjectivePathIndices.IsEmpty() || ApproachIndex >= ObjectivePathIndices[0]
+            || PuzzleGateConnections.Contains(Slot.PuzzleGateConnectionId))
+        {
+            return Fail(Slot.SlotId, TEXT("A blocking puzzle needs a unique conditional edge on the shared approach between retreat and the objective."));
+        }
+        const FName NextSlotId = Shape.PrimaryPath[ApproachIndex + 1];
+        // The exact path union and leaf check above make this common suffix a cut.
+        // Closing the next edge still leaves both branches and the early exit on the solution side.
+        if (!((Link->FirstSlotId == Slot.SlotId && Link->SecondSlotId == NextSlotId)
+            || (Link->SecondSlotId == Slot.SlotId && Link->FirstSlotId == NextSlotId)))
+        {
+            return Fail(Slot.SlotId, TEXT("The puzzle gate must close the forward edge immediately after its solution room."));
+        }
+        PuzzleGateConnections.Add(Slot.PuzzleGateConnectionId);
+        ReservedBlockingPuzzleCount += int32(Slot.bRequiresBlockingPuzzle);
+        if (ReservedBlockingPuzzleCount > 1)
+        {
+            return Fail(Slot.SlotId, TEXT("The route-wide puzzle limit allows only one mandatory blocker."));
         }
     }
 

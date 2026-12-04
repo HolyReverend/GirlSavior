@@ -2,6 +2,7 @@
 
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
+#include "Progression/GirlSaviorProgressionItems.h"
 
 struct FGirlSaviorExpeditionAssemblyRequest
 {
@@ -36,7 +37,24 @@ struct FGirlSaviorResolvedExpeditionConnection
     FGirlSaviorRoomOpeningRef First;
     FGirlSaviorRoomOpeningRef Second;
     EGirlSaviorRoomInsert InsertKind = EGirlSaviorRoomInsert::Arch;
+    EGirlSaviorExpeditionGatePurpose GatePurpose = EGirlSaviorExpeditionGatePurpose::None;
     bool operator==(const FGirlSaviorResolvedExpeditionConnection&) const = default;
+};
+
+struct FGirlSaviorResolvedExpeditionPuzzle
+{
+    FName RoomId;
+    FName PuzzleId;
+    FName FamilyId;
+    FName VariantId;
+    FName GateConnectionId;
+    FName CacheId;
+    EGirlSaviorExpeditionPuzzleRole Role = EGirlSaviorExpeditionPuzzleRole::None;
+    int32 Tier = 0;
+    FSoftObjectPath Definition;
+    TArray<FName> InputOrder;
+    TArray<FGirlSaviorMaterialAward> Awards;
+    bool operator==(const FGirlSaviorResolvedExpeditionPuzzle&) const = default;
 };
 
 struct FGirlSaviorResolvedExpeditionLayout
@@ -53,6 +71,7 @@ struct FGirlSaviorResolvedExpeditionLayout
     TArray<FGirlSaviorResolvedExpeditionRoom> Rooms;
     TArray<FGirlSaviorResolvedExpeditionConnection> Connections;
     TArray<FGirlSaviorRoomOpeningRef> WallCaps;
+    TOptional<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
 };
 
 enum class EGirlSaviorExpeditionAssemblyFailure : uint8

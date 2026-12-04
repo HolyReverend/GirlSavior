@@ -239,4 +239,41 @@ bool FGirlSaviorExpeditionAssemblyGraphTopologyTest::RunTest(const FString& Para
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionAssemblyPuzzleGraphTest,
+    "GirlSavior.ExpeditionRoomSelection.Layout.PuzzleGraph", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorExpeditionAssemblyPuzzleGraphTest::RunTest(const FString& Parameters)
+{
+    auto Shape = MakeRescueShape(12);
+    auto& Merge = SlotOnPath(Shape, Shape.PrimaryPath, 8);
+    Merge.bAllowsBlockingPuzzle = true;
+    Merge.bRequiresBlockingPuzzle = true;
+    Merge.PuzzleGateConnectionId = Shape.Links[8].ConnectionId;
+    ExpectGraph(*this, TEXT("Both branches and retreat precede the shared blocker"), Shape, EProfile::Rescue, true);
+
+    auto WrongGate = Shape;
+    SlotOnPath(WrongGate, WrongGate.PrimaryPath, 8).PuzzleGateConnectionId = WrongGate.Links[9].ConnectionId;
+    ExpectGraph(*this, TEXT("The blocker cannot lock a later connection outside its solution room"),
+        WrongGate, EProfile::Rescue, false, Shape.PrimaryPath[8]);
+
+    auto SecondMandatoryGate = Shape;
+    auto& Another = SlotOnPath(SecondMandatoryGate, SecondMandatoryGate.PrimaryPath, 9);
+    Another.bAllowsBlockingPuzzle = true;
+    Another.bRequiresBlockingPuzzle = true;
+    Another.PuzzleGateConnectionId = SecondMandatoryGate.Links[9].ConnectionId;
+    ExpectGraph(*this, TEXT("Two mandatory blockers cannot both consume the sole reservation"),
+        SecondMandatoryGate, EProfile::Rescue, false, Shape.PrimaryPath[9]);
+
+    auto Bypass = Shape;
+    AddLink(Bypass, Bypass.AlternatePath[7], Bypass.PrimaryPath[9]);
+    ExpectGraph(*this, TEXT("An alternate edge cannot bypass the conditional blocker"), Bypass, EProfile::Rescue,
+        false, Shape.AlternatePath[7]);
+
+    auto SideOnThroughRoute = Shape;
+    SlotOnPath(SideOnThroughRoute, SideOnThroughRoute.PrimaryPath, 9).bAllowsSidePuzzle = true;
+    ExpectGraph(*this, TEXT("Side puzzles use a leaf with its exact host as the sole return"),
+        SideOnThroughRoute, EProfile::Rescue, false, Shape.PrimaryPath[9]);
+    return true;
+}
+
 #endif

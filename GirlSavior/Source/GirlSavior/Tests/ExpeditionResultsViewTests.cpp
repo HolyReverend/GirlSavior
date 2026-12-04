@@ -74,6 +74,28 @@ bool FGirlSaviorExpeditionResultsViewTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Empty bag and future sections have no values"), Early.Resources.IsEmpty() && Early.Finds.IsEmpty()
         && Early.Unlocks.IsEmpty() && !Early.Experience.IsSet() && Early.WarehouseStatus.IsEmpty());
 
+    FGirlSaviorExpeditionReceipt XPReceipt = Receipt;
+    auto& XPReport = XPReceipt.Report;
+    auto& SavedXP = XPReport.Request.Experience;
+    SavedXP.bHasExperience = true;
+    SavedXP.EarnedExperience.EnemyExperience = 24;
+    SavedXP.EarnedExperience.ObjectiveExperience = 30;
+    XPReport.LevelBefore.Level = 4;
+    XPReport.LevelAfter.Level = 5;
+    XPReport.LevelAfter.ExperienceIntoLevel = 28;
+    XPReport.LevelAfter.ExperienceForNextLevel = 60;
+    const auto Awarded = MakeExpeditionResultView(XPReceipt, *Camp).Experience;
+    TestTrue(TEXT("Saved projection supplies source split, exact progress and rank hint"),
+        Awarded && Awarded->Total == 54 && Awarded->Enemies == 24 && Awarded->Objective == 30
+        && Awarded->Progress.IsSet() && FMath::IsNearlyEqual(*Awarded->Progress, 28.f/60.f)
+        && Awarded->RankHint.ToString().Contains(TEXT("II")));
+    XPReport.LevelAfter.bIsMaxLevel = true;
+    XPReport.LevelAfter.Level = 10;
+    SavedXP.EarnedExperience.EnemyExperience = int64(MAX_int32) + 1;
+    const auto Capped = MakeExpeditionResultView(XPReceipt, *Camp).Experience;
+    TestTrue(TEXT("Capped result retains 64-bit earnings and replaces the bar with a label"),
+        Capped && Capped->Total == int64(MAX_int32) + 31 && !Capped->Progress.IsSet() && !Capped->ProgressStatus.IsEmpty());
+
     auto* Heroine = NewObject<UGirlSaviorHeroineDefinition>();
     Heroine->HeroineId = TEXT("Liora");
     Heroine->DisplayName = FText::FromString(TEXT("Test heroine name"));

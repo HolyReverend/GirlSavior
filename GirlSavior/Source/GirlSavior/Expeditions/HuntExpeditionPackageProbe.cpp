@@ -519,6 +519,7 @@ private:
             Camp.OpenPreparationPage();
             const auto ResolveSelection = [&Catalog](FGirlSaviorExpeditionSelection& Selection, FText& SelectionError)
             {
+                Selection.ProgressionRules = Catalog.ProgressionRules;
                 return Catalog.ResolveExpedition(HuntMission, Selection.Mission, SelectionError);
             };
             const bool bAccepted = Session.RequestLaunch(World, Catalog.CampMap, Catalog.WeaponTable, ResolveSelection, Error);

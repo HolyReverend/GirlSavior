@@ -17,12 +17,12 @@ struct FValidatedCacheAwards
     TArray<FName> Pool;
 };
 
-bool AreObjectiveAwardRowsAvailable(const UDataTable* Table, TConstArrayView<FGirlSaviorMaterialAward> Awards)
+bool AreMaterialAwardRowsAvailable(const UDataTable* Table, TConstArrayView<FGirlSaviorMaterialAward> Awards)
 {
     return IsValid(Table) && Table->GetRowStruct() == FGirlSaviorMaterialRow::StaticStruct()
         && Algo::AllOf(Awards, [Table](const FGirlSaviorMaterialAward& Award)
         {
-            return Table->FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("ExpeditionObjectiveAward"), false) != nullptr;
+            return Table->FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("ExpeditionMaterialAward"), false) != nullptr;
         });
 }
 
@@ -41,7 +41,7 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
     }
     if (Init.RescueObjectiveId.IsNone() != Init.RescueObjectiveAwards.IsEmpty()
         || (!Init.RescueObjectiveId.IsNone() && (!GirlSavior::Rescue::AreCanonicalAwards(Init.RescueObjectiveAwards)
-            || !AreObjectiveAwardRowsAvailable(Init.CombatLootProfile->MaterialTable, Init.RescueObjectiveAwards))))
+            || !AreMaterialAwardRowsAvailable(Init.CombatLootProfile->MaterialTable, Init.RescueObjectiveAwards))))
     {
         OutError = LOCTEXT("InvalidRescueAwards", "Проверьте цель спасения и состав её награды.");
         return false;
@@ -66,7 +66,7 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
         if (!Algo::AllOf(Init.HuntObjectiveAwards, [&OutHuntAwardTotal](const FGirlSaviorMaterialAward& Award)
             {
                 return GirlSavior::Loot::TryAccumulateMaterialAward(OutHuntAwardTotal, Award);
-            }) || !AreObjectiveAwardRowsAvailable(Init.CombatLootProfile->MaterialTable, OutHuntAwardTotal))
+            }) || !AreMaterialAwardRowsAvailable(Init.CombatLootProfile->MaterialTable, OutHuntAwardTotal))
         {
             OutError = LOCTEXT("InvalidHuntAwardTotal", "Проверьте материалы и общий размер награды за охоту.");
             return false;
@@ -97,6 +97,17 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
         }
     }
 
+    if (Init.PuzzleCacheId.IsNone() != Init.PuzzleCacheAwards.IsEmpty()
+        || (!Init.PuzzleCacheId.IsNone() && (!Init.CacheDefinitions.Contains(Init.PuzzleCacheId)
+            || Init.WeaponGatedCacheIds.Contains(Init.PuzzleCacheId) || Init.RescueGatedCacheIds.Contains(Init.PuzzleCacheId)
+            || Init.HuntGatedCacheIds.Contains(Init.PuzzleCacheId)
+            || !GirlSavior::Rescue::AreCanonicalAwards(Init.PuzzleCacheAwards)
+            || !AreMaterialAwardRowsAvailable(Init.CombatLootProfile->MaterialTable, Init.PuzzleCacheAwards))))
+    {
+        OutError = LOCTEXT("InvalidPuzzleCache", "Проверьте ключ сундука головоломки и состав его награды.");
+        return false;
+    }
+
     for (const auto& Entry : Init.CacheDefinitions)
     {
         const auto* Definition = Entry.Value;
@@ -106,6 +117,16 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
             return false;
         }
         auto& Cache = OutCaches.Add(Entry.Key);
+        if (Entry.Key == Init.PuzzleCacheId)
+        {
+            if (Definition->DisplayName.IsEmptyOrWhitespace())
+            {
+                OutError = LOCTEXT("MissingPuzzleCacheName", "У сундука головоломки должно быть название.");
+                return false;
+            }
+            Cache.Fixed = Init.PuzzleCacheAwards;
+            continue;
+        }
         if (!Definition->TryValidateAwards(*Init.CombatLootProfile->MaterialTable, Cache.Fixed, OutError))
         {
             return false;
@@ -221,7 +242,8 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
     TConstArrayView<FGirlSaviorMaterialAward> HuntAwardTotal, const FGirlSaviorRunLootSnapshot& Snapshot,
     const FGirlSaviorRescueObjectiveReceipt* VerifiedRescueReceipt)
 {
-    if (Snapshot.RunId != Init.RunId || Snapshot.MissionId != Init.MissionId || Snapshot.Caches.Num() != Caches.Num())
+    if (Snapshot.RunId != Init.RunId || Snapshot.MissionId != Init.MissionId || Snapshot.Caches.Num() != Caches.Num()
+        || (!Snapshot.UnlockedPuzzleCacheId.IsNone() && Snapshot.UnlockedPuzzleCacheId != Init.PuzzleCacheId))
     {
         return false;
     }
@@ -250,6 +272,7 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
             || (Cache.bOpened && Init.WeaponGatedCacheIds.Contains(Entry.Key) && Snapshot.Bag.IndividualFinds.IsEmpty())
             || (Cache.bOpened && Init.RescueGatedCacheIds.Contains(Entry.Key) && Snapshot.AppliedRescueObjectiveId.IsNone())
             || (Cache.bOpened && Init.HuntGatedCacheIds.Contains(Entry.Key) && !bHuntAwardsApplied)
+            || (Cache.bOpened && Entry.Key == Init.PuzzleCacheId && Snapshot.UnlockedPuzzleCacheId != Entry.Key)
             || (Cache.bOpened && !TryAddMaterialAwards(ExpectedMaterialCounts, Cache.ResolvedAwards)))
         {
             return false;
@@ -378,6 +401,7 @@ void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& 
     HuntEliteAwards = Init.HuntEliteAwards;
     HuntObjectiveAwards = Init.HuntObjectiveAwards;
     HuntAwardTotal = MoveTemp(InHuntAwardTotal);
+    PuzzleCacheId = Init.PuzzleCacheId;
     State = MoveTemp(Snapshot);
     OnRunLootStateReplaced.Broadcast();
 }
@@ -429,6 +453,16 @@ bool UGirlSaviorExpeditionLootComponent::RecordCreditedOrdinaryKill(FName RoomId
     return true;
 }
 
+bool UGirlSaviorExpeditionLootComponent::TryUnlockPuzzleCache(FName CacheId)
+{
+    if (!HasActiveRun() || CacheId.IsNone() || CacheId != PuzzleCacheId || !State.UnlockedPuzzleCacheId.IsNone())
+    {
+        return false;
+    }
+    State.UnlockedPuzzleCacheId = CacheId;
+    return true;
+}
+
 bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutError)
 {
     auto* Cache = HasActiveRun() ? State.Caches.Find(CacheId) : nullptr;
@@ -436,6 +470,7 @@ bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutE
         || (WeaponGatedCacheIds.Contains(CacheId) && GetCollectedWeaponId(WeaponPickupSourceId).IsNone())
         || (RescueGatedCacheIds.Contains(CacheId) && State.AppliedRescueObjectiveId != RescueObjectiveId)
         || (HuntGatedCacheIds.Contains(CacheId) && State.AppliedHuntObjectiveId != HuntTargetInstanceId)
+        || (CacheId == PuzzleCacheId && State.UnlockedPuzzleCacheId != CacheId)
         || !TryAddRunMaterialAwards(Cache->ResolvedAwards))
     {
         OutError = LOCTEXT("CacheUnavailable", "Не удалось забрать содержимое сундука.");
@@ -480,7 +515,7 @@ EGirlSaviorRescueAwardResult UGirlSaviorExpeditionLootComponent::TryApplyVerifie
     {
         return EGirlSaviorRescueAwardResult::AlreadyApplied;
     }
-    if (!AreObjectiveAwardRowsAvailable(MaterialTable, Receipt.Awards)
+    if (!AreMaterialAwardRowsAvailable(MaterialTable, Receipt.Awards)
         || !TryAddMaterialAwards(State.Bag.MaterialCounts, Receipt.Awards))
     {
         return EGirlSaviorRescueAwardResult::Rejected;
@@ -518,7 +553,7 @@ EGirlSaviorHuntAwardResult UGirlSaviorExpeditionLootComponent::TryCommitHuntAwar
         return EResult::AlreadyApplied;
     }
     if (!State.AppliedHuntEliteId.IsNone() || !State.AppliedHuntObjectiveId.IsNone()
-        || !AreObjectiveAwardRowsAvailable(MaterialTable, HuntAwardTotal)
+        || !AreMaterialAwardRowsAvailable(MaterialTable, HuntAwardTotal)
         || !TryAddMaterialAwards(State.Bag.MaterialCounts, HuntAwardTotal))
     {
         return EResult::Rejected;
@@ -615,6 +650,7 @@ void UGirlSaviorExpeditionLootComponent::ResetRun()
     HuntEliteAwards.Reset();
     HuntObjectiveAwards.Reset();
     HuntAwardTotal.Reset();
+    PuzzleCacheId = NAME_None;
     if (bWasActive)
     {
         OnRunLootStateReplaced.Broadcast();

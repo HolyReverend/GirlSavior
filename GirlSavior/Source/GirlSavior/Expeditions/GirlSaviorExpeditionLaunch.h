@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Progression/GirlSaviorProgressionRules.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "Support/GirlSaviorSupportTypes.h"
 #include "GirlSaviorExpeditionLaunch.generated.h"
@@ -20,6 +21,13 @@ enum class EGirlSaviorAssemblyReadinessTest : uint8
     RemoveGeneratedGate
 };
 
+struct FGirlSaviorResolvedPermanentBuild
+{
+    int64 StartingExperience = 0;
+    FGirlSaviorExperienceRules ExperienceRules;
+    double MaximumHealthMultiplier = 1.0;
+};
+
 // Committed selections cross travel in a snapshot while the URL carries only the run ID.
 USTRUCT()
 struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
@@ -28,6 +36,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
 
     UPROPERTY(Transient)
     FGuid RunId;
+
+    FGirlSaviorResolvedPermanentBuild PermanentBuild;
 
     UPROPERTY(Transient)
     FName MissionId;

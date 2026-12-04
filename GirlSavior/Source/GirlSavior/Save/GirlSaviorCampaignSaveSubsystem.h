@@ -6,6 +6,10 @@
 
 class IGirlSaviorCampaignSlotStorage;
 class UDataTable;
+class UGirlSaviorProgressionRules;
+enum class EGirlSaviorProgressionUpgrade : uint8;
+struct FGirlSaviorCampaignProgression;
+struct FGirlSaviorProgressionPurchaseRequest;
 struct FGirlSaviorCampaignState;
 struct FGirlSaviorCampaignStorageState;
 struct FGirlSaviorExpeditionReceipt;
@@ -74,6 +78,12 @@ public:
     // The view remains valid until the next successful commit or deinitialization.
     const FGirlSaviorCampaignState* GetCommittedCampaignState() const;
     FGuid GetCampaignId() const;
+    bool TryGetBankedExperience(FGuid ExpectedCampaignId, int64& OutExperience) const;
+    bool GetCommittedProgression(FGuid ExpectedCampaignId, FGirlSaviorCampaignProgression& OutProgression) const;
+    FText GetProgressionPurchaseBlockReason(const UGirlSaviorProgressionRules& Rules,
+        EGirlSaviorProgressionUpgrade Upgrade, FName WeaponId) const;
+    EGirlSaviorCampaignCommitResult TryCommitProgressionPurchase(const UDataTable& WeaponTable,
+        const UGirlSaviorProgressionRules& Rules, const FGirlSaviorProgressionPurchaseRequest& Request, FText& OutError);
     bool UsesIsolatedCampaignStorage() const;
     EGirlSaviorCampaignCommitResult TryCommitRescueObjective(const UDataTable& WeaponTable, FGuid CampaignId,
         const FGirlSaviorRescueObjectiveReceipt& Expected, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);

@@ -15,6 +15,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Encounters/GirlSaviorExpeditionExperienceWidget.h"
 #include "Encounters/GirlSaviorExpeditionBagWidget.h"
 #include "Encounters/GirlSaviorExpeditionUpgradeWidgets.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
@@ -189,6 +190,11 @@ TSharedRef<SWidget> UGirlSaviorCombatVitalsWidget::RebuildWidget()
         RefreshBarrierRecharge();
         DashText = MakeText(*WidgetTree, DashStatus, 12, DashColor);
         Column->AddChildToVerticalBox(DashText.Get())->SetPadding(FMargin(0, 10, 0, 0));
+        ExperienceWidget = CreateWidget<UGirlSaviorExpeditionExperienceWidget>(this, UGirlSaviorExpeditionExperienceWidget::StaticClass());
+        if (ExperienceWidget)
+        {
+            Column->AddChildToVerticalBox(ExperienceWidget)->SetPadding(FMargin(0, 7, 0, 0));
+        }
         ExpeditionUpgradeStrip = WidgetTree->ConstructWidget<UHorizontalBox>();
         ExpeditionUpgradeStrip->SetVisibility(ESlateVisibility::Collapsed);
         Column->AddChildToVerticalBox(ExpeditionUpgradeStrip)->SetPadding(FMargin(0, 9, 0, 0));

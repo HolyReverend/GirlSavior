@@ -20,6 +20,7 @@ public:
     bool TryRestoreRunLoot(const FGirlSaviorRunLootInit& Init, const FGirlSaviorRunLootSnapshot& Snapshot, FText& OutError,
         const FGirlSaviorRescueObjectiveReceipt* VerifiedRescueReceipt = nullptr);
     bool RecordCreditedOrdinaryKill(FName RoomId, EGirlSaviorEnemyRole EnemyRole);
+    bool TryUnlockPuzzleCache(FName CacheId);
     bool TryOpenCache(FName CacheId, FText& OutError);
     bool TryCollectWeapon(FName SourceId, FName WeaponId, FText& OutError);
     EGirlSaviorRescueAwardResult TryApplyVerifiedRescueAwards(const FGirlSaviorRescueObjectiveReceipt& Receipt,
@@ -36,6 +37,7 @@ public:
     bool HasActiveRun() const { return State.RunId.IsValid(); }
     bool HasRoom(FName RoomId) const { return RoomIds.Contains(RoomId); }
     bool IsCacheOpened(FName CacheId) const;
+    bool IsPuzzleCacheUnlocked(FName CacheId) const { return HasActiveRun() && !CacheId.IsNone() && State.UnlockedPuzzleCacheId == CacheId; }
     FName GetCollectedWeaponId(FName SourceId) const;
     const FGirlSaviorRunBagState& GetBagState() const { return State.Bag; }
     const UDataTable* GetMaterialTable() const { return MaterialTable; }
@@ -81,4 +83,5 @@ private:
     TArray<FGirlSaviorMaterialAward> HuntEliteAwards;
     TArray<FGirlSaviorMaterialAward> HuntObjectiveAwards;
     TArray<FGirlSaviorMaterialAward> HuntAwardTotal;
+    FName PuzzleCacheId;
 };

@@ -8,6 +8,7 @@
 class UBorder;
 class UButton;
 class UCanvasPanel;
+class UGirlSaviorExpeditionExperienceWidget;
 class UGirlSaviorExpeditionBagWidget;
 class UGirlSaviorExpeditionUpgradeRun;
 class UGirlSaviorLootFeedWidget;
@@ -42,6 +43,9 @@ class GIRLSAVIOR_API UGirlSaviorCombatVitalsWidget : public UUserWidget
     GENERATED_BODY()
 
 public:
+    UFUNCTION(BlueprintPure, Category = "Combat HUD")
+    UGirlSaviorExpeditionExperienceWidget* GetExperienceWidget() const { return ExperienceWidget; }
+
     void SetVitals(double Health, double HealthLimit, double Barrier, double InitialBarrier);
     void SetBarrierRechargeSeconds(TOptional<int64> InSeconds);
     void SetDash(const FText& Status, const FLinearColor& Color);
@@ -120,6 +124,9 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UHorizontalBox> ExpeditionUpgradeStrip;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorExpeditionExperienceWidget> ExperienceWidget;
 
     int32 DisplayedUpgradeIconCount = 0;
     int32 DisplayedUpgradeOverflowCount = 0;

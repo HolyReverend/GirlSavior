@@ -69,6 +69,8 @@ bool EncodeCampaignBank(FBank& Bank);
 void CompactExpeditionHistory(FGirlSaviorCampaignState& State);
 TArray<uint8> SerializeExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest& Request);
 FBlake3Hash HashExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest& Request);
+TArray<uint8> SerializeExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Request);
+FBlake3Hash HashExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Request);
 bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementRequest& Request);
 FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot);
 FBank DecodeLegacyBank(FGirlSaviorSlotRead Slot);

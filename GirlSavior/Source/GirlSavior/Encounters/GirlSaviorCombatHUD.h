@@ -21,6 +21,7 @@ class UGirlSaviorLootFeedWidget;
 enum class EGirlSaviorRunState : uint8;
 struct FGirlSaviorDamageResult;
 struct FGirlSaviorLootCommit;
+struct FGirlSaviorExperienceAward;
 
 UCLASS()
 class GIRLSAVIOR_API AGirlSaviorCombatHUD : public AHUD
@@ -82,6 +83,8 @@ private:
     void RefreshExpeditionBagLayout();
     void HandleLootCommitted(const FGirlSaviorLootCommit& Commit);
     UGirlSaviorLootFeedWidget* GetLootFeedWidget() const;
+    void ResetExperienceProjection();
+    void HandleExperienceAwarded(const FGirlSaviorExperienceAward& Award);
     void ResetLootFeed();
     void ScheduleLootFeedExpiry();
     void ExpireLootFeedRows();

@@ -75,6 +75,9 @@ struct GIRLSAVIOR_API FGirlSaviorRunLootSnapshot
 
     UPROPERTY()
     FName AppliedHuntObjectiveId;
+
+    UPROPERTY()
+    FName UnlockedPuzzleCacheId;
 };
 
 struct FGirlSaviorRunLootInit
@@ -94,6 +97,8 @@ struct FGirlSaviorRunLootInit
     FName HuntTargetInstanceId;
     TArray<FGirlSaviorMaterialAward> HuntEliteAwards;
     TArray<FGirlSaviorMaterialAward> HuntObjectiveAwards;
+    FName PuzzleCacheId;
+    TArray<FGirlSaviorMaterialAward> PuzzleCacheAwards;
 };
 
 enum class EGirlSaviorRescueAwardResult : uint8

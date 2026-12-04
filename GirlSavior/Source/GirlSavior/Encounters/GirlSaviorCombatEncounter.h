@@ -4,6 +4,7 @@
 #include "Combat/GirlSaviorDamageTypes.h"
 #include "Encounters/GirlSaviorWavePolicy.h"
 #include "Progression/GirlSaviorExpeditionSettlementTypes.h"
+#include "Progression/GirlSaviorRunExperience.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "GameFramework/Actor.h"
@@ -110,6 +111,9 @@ public:
     FGirlSaviorEncounterStateChanged OnRunStateChanged;
     FGirlSaviorCombatProjectileRegistered OnProjectileRegistered;
     FGirlSaviorEnemyKillCredited OnEnemyKillCredited;
+    DECLARE_MULTICAST_DELEGATE_OneParam(FOnExperienceAwarded, const FGirlSaviorExperienceAward&);
+    FOnExperienceAwarded OnExperienceAwarded;
+    TOptional<FGirlSaviorHeroLevelView> GetExperienceView() const;
 
     UFUNCTION(BlueprintPure, Category = "Combat")
     EGirlSaviorRunState GetRunState() const { return RunState; }
@@ -119,6 +123,7 @@ public:
 
 #if !UE_BUILD_SHIPPING
     bool GiveAllWeaponsForCheat(FText& OutError);
+    AGirlSaviorEnemyCharacter* SpawnPuzzlePressurePursuerForTest(const FVector& FloorLocation);
 #endif
 
     UFUNCTION(BlueprintPure, Category = "Combat")
@@ -192,6 +197,7 @@ public:
     bool CrossesSafeArea(const FVector& Start, const FVector& End, float Radius = 0.f) const;
     bool CrossesSafeAreaWithCapsule(const FVector& Start, const FVector& End, float Radius, float HalfHeight) const;
     bool CanTraverseCombatSegment(const FVector& Start, const FVector& End, float Radius) const;
+    TConstArrayView<TWeakObjectPtr<const AGirlSaviorCombatDoor>> GetRouteDoors() const { return RouteDoors; }
     void HandleCampfireProtectionChanged(AGirlSaviorSafeArea& Boundary, bool bActive);
     const AGirlSaviorSafeArea* GetActiveCampfireBoundary() const;
     TConstArrayView<TObjectPtr<AActor>> GetCampfireEgressAnchors() const;
@@ -215,6 +221,7 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    friend class AGirlSaviorExpeditionRoute;
     friend class FGirlSaviorExpeditionLayoutMaterializer;
     friend class FGirlSaviorOffensiveSupportTest;
     friend class FGirlSaviorCampSupportMechanicsTest;
@@ -233,6 +240,8 @@ private:
     friend class FGirlSaviorExpeditionCampfireProtectionTest;
     friend class FGirlSaviorExpeditionCampfireWavesTest;
     friend class FGirlSaviorUpgradeStatsAndRebindTest;
+    friend class FGirlSaviorPermanentCombatBuildTest;
+    friend class FGirlSaviorPermanentPowerTest;
 #endif
 
     struct FEnemyRecord
@@ -275,11 +284,13 @@ private:
     bool InitializeCombat(AGirlSaviorCharacter& Pawn);
     bool BindHero(AGirlSaviorCharacter& Pawn);
     void UnbindHero(bool bPreserveWeapons = false);
+    UFUNCTION()
+    void RememberHeroHealthOnEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
     void AttachExpeditionTorch(AGirlSaviorCharacter& Pawn);
     void DetachExpeditionTorch();
     float ResolveExpeditionTorchRadius(float BaseRadiusCm) const;
     bool TryApplyExpeditionUpgrade(const FGirlSaviorExpeditionUpgradeCardDefinition& Card, FText& OutError);
-    bool RestoreExpeditionPawnUpgrades(AGirlSaviorCharacter& Pawn, bool bInitializedVitals);
+    bool RestoreExpeditionPawnUpgrades(AGirlSaviorCharacter& Pawn, bool bGrantAddedHealth);
     void ClearExpeditionPawnUpgrades();
     void CloseExpeditionUpgrades();
     bool InitializeExpeditionUpgrades(FText& OutError);
@@ -309,6 +320,9 @@ private:
     bool TryResolvePendingExtraction(AGirlSaviorCharacter& Pawn);
     FGirlSaviorExpeditionSettlementRequest CaptureSettlement(EGirlSaviorExpeditionEnding Ending);
     bool TryFinishExpedition(EGirlSaviorExpeditionEnding Ending, FText& OutError);
+    void TryAwardCompletedObjectiveExperience();
+    void AwardCreditedEnemyExperience(EGirlSaviorEnemyRole EnemyRole, const FText& AuthoredName = FText::GetEmpty());
+    FGirlSaviorRunExperience RunExperience;
     void TryVerifyActiveRescue();
     bool ApplyVerifiedRescueReceipt(const FGirlSaviorRescueObjectiveReceipt& Receipt, FText& OutError);
     void PublishDeferredRescueAward();
@@ -385,6 +399,8 @@ private:
     TArray<FGirlSaviorResolvedWeaponSlot> RunWeaponSlots;
 
     TWeakObjectPtr<UGirlSaviorFireComponent> SuspendedFire;
+    TOptional<double> SuspendedHeroHealth;
+    double RunPermanentMaxHealthMultiplier = 1.0;
     int32 RunActiveWeaponIndex = INDEX_NONE;
     double RunShotDeadline = 0.0;
 

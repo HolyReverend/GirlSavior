@@ -15,6 +15,9 @@ struct FGirlSaviorResolvedFixedRescueRoute
     AGirlSaviorCombatRoom* RescueRoom = nullptr;
     AGirlSaviorCombatRoom* FinalRoom = nullptr;
     AGirlSaviorCombatDoor* FinalGate = nullptr;
+    AGirlSaviorCombatDoor* PuzzleGate = nullptr;
+    AGirlSaviorCombatRoom* PuzzleRoom = nullptr;
+    AGirlSaviorCombatRoom* SidePuzzleRoom = nullptr;
 };
 
 GIRLSAVIOR_API bool TryResolveFixedRescueRoute(const FGirlSaviorExpeditionSpec& Spec,

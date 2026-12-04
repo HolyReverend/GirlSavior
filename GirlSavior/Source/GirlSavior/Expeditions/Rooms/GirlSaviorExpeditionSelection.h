@@ -3,12 +3,13 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelectionTypes.h"
 #include "Math/RandomStream.h"
 
-class UGirlSaviorWeaponProfileSubsystem;
+struct FGirlSaviorCampaignState;
+struct FGirlSaviorExperienceRules;
 
 namespace GirlSavior::ExpeditionSelection
 {
-GIRLSAVIOR_API bool TryCaptureExpeditionProgress(const UGirlSaviorWeaponProfileSubsystem& Profile,
-    FGuid ExpectedCampaignId, FGirlSaviorExpeditionProgressInputs& OutProgress);
+GIRLSAVIOR_API bool TryCaptureExpeditionProgress(const FGirlSaviorCampaignState& VerifiedCampaignState,
+    const FGirlSaviorExperienceRules& Rules, FGirlSaviorExpeditionProgressInputs& OutProgress);
 GIRLSAVIOR_API FGirlSaviorExpeditionLaunchBudget ResolveExpeditionLaunchBudget(EGirlSaviorExpeditionSelectionProfile Profile,
     const FGirlSaviorExpeditionProgressInputs& Progress);
 

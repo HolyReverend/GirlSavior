@@ -10,6 +10,7 @@ CATALOG = "/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLiora"
 FORK_TAG = "GeneratedRescue.Cue.Fork"
 MERGE_TAG = "GeneratedRescue.Cue.Merge"
 STAGING_Z = -14000
+SUPERSEDED_CUES = tuple(f"Rescue.Liora.Cue.{name}" for name in ("Return", "QuietArrow", "QuietLead", "RiskArrow", "RiskLead"))
 levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 assert not levels.is_in_play_in_editor()
@@ -20,19 +21,18 @@ for actor in actors.get_all_level_actors():
     label = actor.get_actor_label()
     if not isinstance(actor, unreal.StaticMeshActor) or not label.startswith("Rescue.Liora.Cue."):
         continue
+    if label.startswith(SUPERSEDED_CUES):
+        continue
     position = actor.get_actor_location()
     rotation = actor.get_actor_rotation()
     tag = FORK_TAG
-    if "ReturnApproach" in label:
-        position -= unreal.Vector(2400, 2400, 0)
-        tag = MERGE_TAG
-    elif "ReturnFork" in label:
-        position = unreal.Vector(-position.y, position.x, position.z)
-        rotation.yaw += 90
     mesh = actor.static_mesh_component
+    tags = [tag]
+    if actor.actor_has_tag("RescueNavigation.RiskCachePreview"):
+        tags.append("RescueNavigation.RiskCachePreview")
     cues.append((label, position + unreal.Vector(0, 0, STAGING_Z), rotation,
-                 actor.get_actor_scale3d(), mesh.static_mesh, mesh.get_material(0), tag))
-assert cues and any(cue[-1] == MERGE_TAG for cue in cues)
+                 actor.get_actor_scale3d(), mesh.static_mesh, mesh.get_material(0), tags))
+assert cues
 assert levels.load_level(MAP, unreal.LevelEditorUnsavedChangesPolicy.DISCARD)
 catalog = unreal.EditorAssetLibrary.load_asset(CATALOG)
 assert catalog and not list(catalog.get_assembly_validation_errors())
@@ -40,15 +40,18 @@ routes = [actor for actor in actors.get_all_level_actors()
           if isinstance(actor, unreal.GirlSaviorExpeditionRoute)]
 assert len(routes) == 1
 routes[0].set_editor_property("generated_assembly_catalog", catalog)
+for actor in actors.get_all_level_actors():
+    if isinstance(actor, unreal.StaticMeshActor) and actor.get_actor_label().startswith(SUPERSEDED_CUES):
+        assert actors.destroy_actor(actor)
 existing_cues = {actor.get_actor_label() for actor in actors.get_all_level_actors()
                  if actor.actor_has_tag(FORK_TAG) or actor.actor_has_tag(MERGE_TAG)}
-for label, position, rotation, scale, shape, material, tag in cues:
+for label, position, rotation, scale, shape, material, tags in cues:
     if label in existing_cues:
         continue
     actor = actors.spawn_actor_from_class(unreal.StaticMeshActor, position, rotation)
     assert actor
     actor.set_actor_label(label)
-    actor.set_editor_property("tags", [tag])
+    actor.set_editor_property("tags", tags)
     actor.set_actor_scale3d(scale)
     mesh = actor.static_mesh_component
     mesh.set_mobility(unreal.ComponentMobility.MOVABLE)

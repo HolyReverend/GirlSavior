@@ -1,8 +1,8 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 
 #include "Algo/AllOf.h"
-#include "Save/GirlSaviorCampaignSaveSubsystem.h"
-#include "Save/GirlSaviorWeaponProfileSubsystem.h"
+#include "Progression/GirlSaviorProgressionRules.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Weapons/GirlSaviorWeaponLoadout.h"
 
 namespace GirlSavior::ExpeditionSelection
@@ -126,28 +126,40 @@ int32 DrawWeightedIndex(TConstArrayView<double> Weights, FRandomStream& Random)
 }
 }
 
-bool TryCaptureExpeditionProgress(const UGirlSaviorWeaponProfileSubsystem& Profile, FGuid ExpectedCampaignId,
-    FGirlSaviorExpeditionProgressInputs& OutProgress)
+bool TryCaptureExpeditionProgress(const FGirlSaviorCampaignState& VerifiedCampaignState,
+    const FGirlSaviorExperienceRules& Rules, FGirlSaviorExpeditionProgressInputs& OutProgress)
 {
-    const auto* Campaign = Profile.GetCampaignSave();
-    const auto& Weapons = Profile.GetUnlockedWeaponIds();
-    const FName Starter = GirlSavior::Weapons::GetStarterWeaponId();
-    TSet<FName> RescuedHeroines;
-    if (!Campaign || Profile.HasUncertainWrite() || !Weapons.Contains(Starter)
-        || !Campaign->GetRescuedHeroineIds(ExpectedCampaignId, RescuedHeroines))
+    const auto& OwnedWeapons = VerifiedCampaignState.UnlockedWeaponIds;
+    const FName StarterWeaponId = GirlSavior::Weapons::GetStarterWeaponId();
+    if (!OwnedWeapons.Contains(StarterWeaponId))
     {
         return false;
     }
 
     // These identities define the first balance catalog. Later catalogs can version the projection.
-    static const FName Shotgun(TEXT("Shotgun"));
-    static const FName AssaultRifle(TEXT("AssaultRifle"));
+    static const FName ReferenceWeaponIds[] = {StarterWeaponId, TEXT("Shotgun"), TEXT("AssaultRifle")};
     static const FName Liora(TEXT("Liora"));
     static const FName Ida(TEXT("Ida"));
     static const FName Saira(TEXT("Saira"));
+    const auto& SavedProgression = VerifiedCampaignState.Progression;
+    const auto& RescuedHeroines = VerifiedCampaignState.RescuedHeroineIds;
     FGirlSaviorExpeditionProgressInputs Progress;
-    Progress.UnlockedWeaponCount += Weapons.Contains(Shotgun) + Weapons.Contains(AssaultRifle);
+    Progress.HeroLevel = Rules.ProjectHeroLevel(SavedProgression.BankedExperience).Level;
+    Progress.UnlockedWeaponCount = 0;
+    for (FName WeaponId : ReferenceWeaponIds)
+    {
+        if (OwnedWeapons.Contains(WeaponId))
+        {
+            ++Progress.UnlockedWeaponCount;
+            const auto Ranks = SavedProgression.WeaponRanks.FindRef(WeaponId);
+            Progress.WeaponRankSum += Ranks.DamageRank + Ranks.AttackRateRank;
+        }
+    }
     Progress.RescuedHeroineCount = RescuedHeroines.Contains(Liora) + RescuedHeroines.Contains(Ida) + RescuedHeroines.Contains(Saira);
+    for (const auto& Passive : SavedProgression.PassiveRanks)
+    {
+        Progress.PassiveRankSum += Passive.Value;
+    }
     OutProgress = Progress;
     return true;
 }
@@ -319,11 +331,26 @@ TOptional<FGirlSaviorExpeditionRoomChoice> SelectExpeditionRoom(const FGirlSavio
     }
     const EType ChosenType = TypeWeights[DrawWeightedIndex(Weights, Random)].Type;
 
+    FName ChosenPuzzleFamily;
+    if (ChosenType == EType::Puzzle)
+    {
+        TArray<FName> Families;
+        for (int32 Index : Eligible)
+        {
+            if (Variants[Index].Type == EType::Puzzle)
+            {
+                Families.AddUnique(Variants[Index].FamilyId);
+            }
+        }
+        Families.Sort(FNameLexicalLess());
+        ChosenPuzzleFamily = Families[Random.RandHelper(Families.Num())];
+    }
+
     TMap<FName, TArray<FName>> VariantsByTemplate;
     for (int32 Index : Eligible)
     {
         const auto& Variant = Variants[Index];
-        if (Variant.Type == ChosenType)
+        if (Variant.Type == ChosenType && (ChosenPuzzleFamily.IsNone() || Variant.FamilyId == ChosenPuzzleFamily))
         {
             VariantsByTemplate.FindOrAdd(Variant.TemplateId).AddUnique(Variant.VariantId);
         }

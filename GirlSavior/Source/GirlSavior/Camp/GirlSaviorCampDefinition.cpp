@@ -1,4 +1,6 @@
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Progression/GirlSaviorProgressionRules.h"
+#include "Camp/GirlSaviorCampUpgradeWidget.h"
 
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
@@ -139,6 +141,10 @@ bool UGirlSaviorCampDefinition::ValidateSupportRoster(FText& OutError) const
 
 bool UGirlSaviorCampDefinition::ValidateLaunchSettings(FText& OutError) const
 {
+    if (ProgressionRules && !ProgressionRules->ExperienceRules.IsValid())
+    {
+        return Fail(*this, TEXT("ProgressionRules"), LOCTEXT("InvalidProgressionRules", "Проверьте правила опыта."), OutError);
+    }
     if (!IsValid(WeaponTable))
     {
         return Fail(*this, TEXT("WeaponTable"), LOCTEXT("MissingWeaponTable", "Таблица оружия недоступна."), OutError);
@@ -365,6 +371,10 @@ bool UGirlSaviorCampDefinition::ResolveLaunchPair(FName FirstId, FName SecondId,
 EDataValidationResult UGirlSaviorCampDefinition::IsDataValid(FDataValidationContext& Context) const
 {
     TArray<FText> Errors = GatherExpeditionValidationErrors();
+    if (ProgressionRules && (!ProgressionWidgetClass || ProgressionWidgetClass->HasAnyClassFlags(CLASS_Abstract)))
+    {
+        Errors.Add(LOCTEXT("MissingProgressionWidget", "Назначьте экран покупки рангов лагеря."));
+    }
     FText Error;
     if (!ValidateSupportRoster(Error))
     {

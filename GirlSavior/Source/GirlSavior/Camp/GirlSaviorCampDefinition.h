@@ -6,6 +6,8 @@
 
 class UGirlSaviorExpeditionCatalog;
 class UGirlSaviorHeroineDefinition;
+class UGirlSaviorProgressionRules;
+class UGirlSaviorCampUpgradeWidget;
 class UGirlSaviorSupportAbilityDefinition;
 class UDataTable;
 class UWorld;
@@ -35,6 +37,14 @@ public:
     // Список вылазок для Стола. Пустая ссылка оставляет прежний боевой маршрут.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mission")
     TObjectPtr<UGirlSaviorExpeditionCatalog> ExpeditionCatalog;
+
+    // Условия начисления опыта и открытия рангов для вылазок с сохранением итогов.
+    UPROPERTY(EditAnywhere, Category="Progression")
+    TObjectPtr<UGirlSaviorProgressionRules> ProgressionRules;
+
+    // Экран покупки ранга у костра и в мастерской.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Progression")
+    TSubclassOf<UGirlSaviorCampUpgradeWidget> ProgressionWidgetClass;
 
     // Постоянный идентификатор тестовой вылазки для проверки выбора и передачи в боевой маршрут.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mission")

@@ -69,6 +69,8 @@ const FName SettlementTrialMission(TEXT("Playtest.ExpeditionSettlement"));
 constexpr const TCHAR* SettlementTrialMap = TEXT("/Game/Maps/TestMaps/ExpeditionSettlementTrial");
 const FName ShotgunId(TEXT("Shotgun"));
 const FName RifleId(TEXT("AssaultRifle"));
+const FName TrainingCacheId(TEXT("SupplyVault.TrainingCache"));
+const FName PracticeStoneId(TEXT("PracticeStone"));
 
 enum class EProbeMode : uint8 { Write, Read, Edges, LegacyWrite, LegacyRead };
 enum class EScenario : uint8 { Final, EarlyEmpty, DefeatWithWeapon, EarlyWithWeapon };
@@ -76,6 +78,8 @@ enum class EStep : uint8
 {
     CampArrival, TablePrompt, Cards, Loadout, Preparation, PendingLaunch, Entry, CheckBagInput, ClearRoom,
     CheckLockedCache, LockedCachePressed, Pickup, PickupPressed, OpenCache, CachePressed, RetryCache, CacheRepeated,
+    CheckLockedTrainingCache, LockedTrainingCachePressed, OpenTrainingCache, TrainingCachePressed,
+    RetryTrainingCache, TrainingCacheRepeated,
     CacheFirePressed, CacheDashing, CheckFullBag, RestoreBagView, CheckLootFeed,
     VerifyLootBacktrack, RevisitCache, WalkToExit, ExitPressed, Outcome
 };
@@ -163,6 +167,8 @@ public:
             && (bVerifyFeed || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestCombatLoot")));
         bVerifyCaches = (Mode == EProbeMode::Write || Mode == EProbeMode::Edges)
             && (bVerifyFeed || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestLootCache")));
+        bVerifyTrainingCache = Mode == EProbeMode::Write
+            && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestTrainingCache"));
         bVerifyBag = Mode == EProbeMode::Write
             && (bVerifyFeed || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestExpeditionBag")));
         if (bVerifyBag)
@@ -878,13 +884,11 @@ private:
                 if (ShouldProbeCache(Search))
                 {
                     const auto Snapshot = Loot.CaptureRunLoot();
-                    const FName CacheId = bTrial ? FName(TEXT("SettlementTrial.FinalCache"))
-                        : (Search.MissionId == ShotgunMission ? FName(TEXT("SupplyVault.FinalCache"))
-                            : FName(TEXT("AbandonedGuardroom.FinalCache")));
-                    const auto* Cache = Snapshot.Caches.Find(CacheId);
-                    if (!Check(Snapshot.Caches.Num() == 1 && Cache && !Cache->bOpened && Cache->ResolvedAwards.Num() == 1
+                    const auto* Cache = Snapshot.Caches.Find(GetFinalCacheId(Search));
+                    const int32 ExpectedCacheCount = Search.MissionId == ShotgunMission ? 2 : 1;
+                    if (!Check(Snapshot.Caches.Num() == ExpectedCacheCount && Cache && !Cache->bOpened && Cache->ResolvedAwards.Num() == 1
                         && Cache->ResolvedAwards[0].Count == 1 && Loot.GetBagState().IndividualFinds.IsEmpty(),
-                        TEXT("The route starts with one closed cache and a preselected reward")))
+                        TEXT("The final cache starts closed with its original preselected reward")))
                     {
                         return;
                     }
@@ -946,6 +950,14 @@ private:
         case EStep::RevisitCache:
             TickCacheProbe(World, Player, Hero, *Encounter, *Route, Search);
             break;
+        case EStep::CheckLockedTrainingCache:
+        case EStep::LockedTrainingCachePressed:
+        case EStep::OpenTrainingCache:
+        case EStep::TrainingCachePressed:
+        case EStep::RetryTrainingCache:
+        case EStep::TrainingCacheRepeated:
+            TickTrainingCache(World, Player, Hero, *Encounter, *Route, Search);
+            break;
         case EStep::CheckFullBag:
         case EStep::RestoreBagView:
             TickBagLayoutProbe(World, Player, *Encounter, Hero, Search);
@@ -972,7 +984,7 @@ private:
                     && Profile.GetUnlockedWeaponIds().Contains(Search.RewardId) && IsLoadoutUnchanged(Profile),
                     TEXT("Pressing E at the old pickup creates no weapon find and retains the owned weapon")))
                 {
-                    Advance(EStep::OpenCache);
+                    Advance(ShouldProbeTrainingCache(Search) ? EStep::OpenTrainingCache : EStep::OpenCache);
                 }
                 break;
             }
@@ -988,6 +1000,11 @@ private:
             if (bVerifyFeed && SearchIndex == 0 && !CheckWeaponFeed(Player, *Encounter))
             {
                 return;
+            }
+            if (ShouldProbeTrainingCache(Search))
+            {
+                Advance(EStep::OpenTrainingCache);
+                break;
             }
             if (ShouldProbeCache(Search))
             {
@@ -1174,7 +1191,8 @@ private:
                     }
                 }
                 Advance(bTrial ? EStep::OpenCache
-                    : (ShouldProbeCache(Search) && !Search.bReplayForResources ? EStep::CheckLockedCache : EStep::Pickup));
+                    : (!Search.bReplayForResources && ShouldProbeTrainingCache(Search) ? EStep::CheckLockedTrainingCache
+                        : (ShouldProbeCache(Search) && !Search.bReplayForResources ? EStep::CheckLockedCache : EStep::Pickup)));
             }
             return;
         }
@@ -1242,6 +1260,90 @@ private:
             || (bVerifyCaches && Search.Scenario == EScenario::DefeatWithWeapon);
     }
 
+    bool ShouldProbeTrainingCache(const FSearch& Search) const
+    {
+        return bVerifyTrainingCache && Search.MissionId == ShotgunMission && Search.Scenario == EScenario::Final;
+    }
+
+    FName GetFinalCacheId(const FSearch& Search) const
+    {
+        return bTrial ? FName(TEXT("SettlementTrial.FinalCache"))
+            : (Search.MissionId == ShotgunMission ? FName(TEXT("SupplyVault.FinalCache")) : FName(TEXT("AbandonedGuardroom.FinalCache")));
+    }
+
+    static AGirlSaviorLootCache* FindRouteCache(const AGirlSaviorExpeditionRoute& Route, FName CacheId)
+    {
+        const auto* Cache = Route.LootCaches.FindByPredicate([CacheId](const TObjectPtr<AGirlSaviorLootCache>& Entry)
+        {
+            return IsValid(Entry) && Entry->CacheId == CacheId;
+        });
+        return Cache ? Cache->Get() : nullptr;
+    }
+
+    void TickTrainingCache(UWorld& World, AGirlSaviorPlayerController& Player, AGirlSaviorCharacter& Hero,
+        const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorExpeditionRoute& Route, const FSearch& Search)
+    {
+        const auto* Cache = FindRouteCache(Route, TrainingCacheId);
+        if (!Cache || !Cache->bRequiresObjective || Cache->RequiredRoomId != TEXT("Supply.Cache"))
+        {
+            Check(false, TEXT("The mapped route must bind the objective-gated training cache"));
+            return;
+        }
+        const auto& Loot = Encounter.GetExpeditionLoot();
+        const int32 Stones = Loot.GetBagState().MaterialCounts.FindRef(PracticeStoneId);
+        switch (Step)
+        {
+        case EStep::CheckLockedTrainingCache:
+        case EStep::OpenTrainingCache:
+        {
+            const FVector Approach = Cache->InteractionVolume->GetComponentLocation();
+            if (MoveTo(World, Hero, Approach, 20.0) && Cache->IsPawnInReach(Hero)
+                && SendViewportKey(Player, EKeys::E, IE_Pressed))
+            {
+                Advance(Step == EStep::CheckLockedTrainingCache ? EStep::LockedTrainingCachePressed : EStep::TrainingCachePressed);
+            }
+            break;
+        }
+        case EStep::LockedTrainingCachePressed:
+            SendViewportKey(Player, EKeys::E, IE_Released);
+            if (Check(Stones == 0 && !Loot.IsCacheOpened(TrainingCacheId), TEXT("The training cache gives nothing before weapon pickup")))
+            {
+                Advance(ShouldProbeCache(Search) ? EStep::CheckLockedCache : EStep::Pickup);
+            }
+            break;
+        case EStep::TrainingCachePressed:
+            SendViewportKey(Player, EKeys::E, IE_Released);
+            if (Check(Stones == 3 && Loot.IsCacheOpened(TrainingCacheId),
+                TEXT("Mapped E opens the training cache for exactly three stones")))
+            {
+                Advance(EStep::RetryTrainingCache);
+            }
+            break;
+        case EStep::RetryTrainingCache:
+            if (SendViewportKey(Player, EKeys::E, IE_Pressed))
+            {
+                Advance(EStep::TrainingCacheRepeated);
+            }
+            break;
+        case EStep::TrainingCacheRepeated:
+            SendViewportKey(Player, EKeys::E, IE_Released);
+            if (Check(Stones == 3 && Loot.IsCacheOpened(TrainingCacheId), TEXT("Repeated E cannot grant a second training cache award")))
+            {
+                if (ShouldProbeCache(Search))
+                {
+                    Advance(EStep::OpenCache);
+                }
+                else
+                {
+                    FinishPickup(Hero, Search);
+                }
+            }
+            break;
+        default:
+            checkNoEntry();
+        }
+    }
+
     void FinishPickup(AGirlSaviorCharacter& Hero, const FSearch& Search)
     {
         if (Search.Scenario == EScenario::DefeatWithWeapon)
@@ -1281,10 +1383,10 @@ private:
     void TickCacheProbe(UWorld& World, AGirlSaviorPlayerController& Player, AGirlSaviorCharacter& Hero,
         const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorExpeditionRoute& Route, const FSearch& Search)
     {
-        auto* Cache = Route.LootCaches.Num() == 1 ? Route.LootCaches[0].Get() : nullptr;
+        auto* Cache = FindRouteCache(Route, GetFinalCacheId(Search));
         if (!IsValid(Cache))
         {
-            Check(false, TEXT("The route has its single authored cache"));
+            Check(false, TEXT("The route binds its identified final cache"));
             return;
         }
         const auto* Hinge = FindObjectFast<USceneComponent>(Cache, TEXT("LidHinge"));
@@ -1990,6 +2092,8 @@ private:
             && (!bTrial || (Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::CombatClear
                 && Receipt.Report.Request.Objective.bCompleted == (Search.Scenario != EScenario::EarlyEmpty))),
             TEXT("Camp report, exit kind, durable weapon ownership and saved slots agree"))
+            && (!ShouldProbeTrainingCache(Search) || Check(Receipt.ResourceCredits.FindRef(PracticeStoneId) == 3,
+                TEXT("Camp settlement deposits all three training stones from the cache")))
             && (!Search.bReplayForResources || VerifyReplaySettlement(Search));
     }
 
@@ -2016,6 +2120,7 @@ private:
     bool bVerifyCombatLoot = false;
     bool bVerifyResourceReplay = false;
     bool bVerifyCaches = false;
+    bool bVerifyTrainingCache = false;
     bool bVerifyBag = false;
     EBagInputStep BagInputStep = EBagInputStep::InitialPress;
     TStrongObjectPtr<UInputMappingContext> BagOverrideContext;

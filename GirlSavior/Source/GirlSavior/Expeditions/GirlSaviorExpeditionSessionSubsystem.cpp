@@ -10,6 +10,9 @@
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
+#include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDefinition.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Kismet/GameplayStatics.h"
@@ -51,6 +54,49 @@ bool CanOpenMap(const TSoftObjectPtr<UWorld>& Map)
 FString AbilityList(const TArray<FName>& Ids)
 {
     return FString::JoinBy(Ids, TEXT(","), [](FName Id) { return Id.ToString(); });
+}
+
+bool TryResolvePermanentBuild(const FGirlSaviorCampaignProgression& Progression, const UGirlSaviorProgressionRules* Rules,
+    TArray<FGirlSaviorResolvedWeaponSlot>& WeaponSlots, FGirlSaviorResolvedPermanentBuild& OutBuild, FText& OutError)
+{
+    OutBuild.StartingExperience = Progression.BankedExperience;
+    if (IsValid(Rules))
+    {
+        OutBuild.ExperienceRules = Rules->ExperienceRules;
+    }
+
+    const FName Pistol = GirlSavior::Weapons::GetStarterWeaponId();
+    const bool bHasHealthRank = Progression.GetUpgradeRank(EGirlSaviorProgressionUpgrade::MaximumHealth, NAME_None) > 0;
+    const bool bHasPistolRank = Progression.GetUpgradeRank(EGirlSaviorProgressionUpgrade::WeaponDamage, Pistol) > 0;
+    if (!bHasHealthRank && !bHasPistolRank)
+    {
+        return true;
+    }
+    if (!IsValid(Rules))
+    {
+        OutError = LOCTEXT("UpgradeRulesUnavailable", "Не удалось загрузить правила купленных улучшений.");
+        return false;
+    }
+    if (!Rules->ValidatePurchaseCatalog(OutError))
+    {
+        return false;
+    }
+
+    if (bHasHealthRank)
+    {
+        OutBuild.MaximumHealthMultiplier = Rules->FindPurchaseOffer(
+            EGirlSaviorProgressionUpgrade::MaximumHealth, NAME_None)->EffectMultiplier;
+    }
+    if (bHasPistolRank)
+    {
+        if (auto* PistolSlot = WeaponSlots.FindByPredicate([Pistol](const auto& Slot) { return Slot.WeaponId == Pistol; }))
+        {
+            PistolSlot->Row.DamagePerProjectile *= Rules->FindPurchaseOffer(
+                EGirlSaviorProgressionUpgrade::WeaponDamage, Pistol)->EffectMultiplier;
+            return PistolSlot->Row.Validate(OutError);
+        }
+    }
+    return true;
 }
 }
 
@@ -267,9 +313,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
         OutError = LOCTEXT("WeaponsUnavailable", "Набор оружия недоступен.");
         return false;
     }
-    TArray<FGirlSaviorResolvedWeaponSlot> WeaponSlots;
-    if (!Profile->EnsureLoaded(*WeaponTable, OutError)
-        || !Profile->ValidateLoadout(*WeaponTable, Profile->GetConfirmedLoadout(), WeaponSlots, OutError))
+    if (!Profile->EnsureLoaded(*WeaponTable, OutError))
     {
         return false;
     }
@@ -278,7 +322,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
         OutError = LOCTEXT("LoadoutWritePending", "Сначала проверьте сохранение набора оружия.");
         return false;
     }
-    if (const auto* Campaign = Profile->GetCampaignSave(); Campaign && Campaign->GetPendingExpeditionResult())
+    const auto* Campaign = Profile->GetCampaignSave();
+    const FGuid CampaignId = Profile->GetCampaignId();
+    if (Campaign && Campaign->GetPendingExpeditionResult())
     {
         OutError = LOCTEXT("ExpeditionResultPending", "Сначала закройте итоги предыдущей вылазки.");
         return false;
@@ -294,16 +340,29 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
         return false;
     }
     auto& SelectedExpedition = Selection.Mission;
-    const FGuid CampaignId = Profile->GetCampaignId();
-    const auto* Campaign = Profile->GetCampaignSave();
+    const auto* VerifiedCampaign = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+    if (!VerifiedCampaign || !CampaignId.IsValid() || Campaign != Profile->GetCampaignSave()
+        || CampaignId != Campaign->GetCampaignId() || Campaign->HasUncertainWrite()
+        || VerifiedCampaign->PendingExpeditionResultRunId.IsValid())
+    {
+        OutError = LOCTEXT("LaunchCampaignUnavailable", "Не удалось подтвердить данные этой кампании для вылазки.");
+        return false;
+    }
+    const auto* Rules = Selection.ProgressionRules;
+    if (SelectedExpedition.Mode != EGirlSaviorExpeditionMode::LegacyCombat
+        && (!IsValid(Rules) || !Rules->ExperienceRules.IsValid()))
+    {
+        OutError = LOCTEXT("ExperienceUnavailable", "Не удалось загрузить опыт героя или правила его начисления.");
+        return false;
+    }
     if (SelectedExpedition.Mode == EGirlSaviorExpeditionMode::Hunt
-        && (!Campaign || !Campaign->HasCommittedHeroineRescue(CampaignId, SelectedExpedition.Hunt.RequiredRescuedHeroineId)))
+        && !Campaign->HasCommittedHeroineRescue(CampaignId, SelectedExpedition.Hunt.RequiredRescuedHeroineId))
     {
         OutError = LOCTEXT("HuntRequiresRescue", "Для Охоты нужно подтверждённое спасение героини.");
         return false;
     }
     const bool bRewardOwned = SelectedExpedition.Mode == EGirlSaviorExpeditionMode::WeaponSearch
-        && Profile->GetUnlockedWeaponIds().Contains(SelectedExpedition.RewardWeaponId);
+        && VerifiedCampaign->UnlockedWeaponIds.Contains(SelectedExpedition.RewardWeaponId);
     if (bRewardOwned && !SelectedExpedition.CanReplayForResources())
     {
         OutError = LOCTEXT("RewardAlreadyOwned", "Это оружие уже вынесено.");
@@ -312,6 +371,15 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
     if (!CanOpenMap(SelectedExpedition.DestinationMap))
     {
         OutError = LOCTEXT("RouteUnavailable", "Карта боевого маршрута недоступна.");
+        return false;
+    }
+
+    const auto WeaponLoadout = VerifiedCampaign->ConfirmedLoadout;
+    TArray<FGirlSaviorResolvedWeaponSlot> WeaponSlots;
+    FGirlSaviorResolvedPermanentBuild PermanentBuild;
+    if (!Profile->ValidateLoadout(*WeaponTable, WeaponLoadout, WeaponSlots, OutError)
+        || !TryResolvePermanentBuild(VerifiedCampaign->Progression, Rules, WeaponSlots, PermanentBuild, OutError))
+    {
         return false;
     }
 
@@ -325,6 +393,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
 #endif
     LaunchCampaignId = CampaignId;
     Launch.MissionId = SelectedExpedition.MissionId;
+    Launch.PermanentBuild = MoveTemp(PermanentBuild);
     Launch.bReplayForResources = bRewardOwned;
     TSet<FName> RescuedHeroineIds;
     if (!Campaign || !Campaign->GetRescuedHeroineIds(LaunchCampaignId, RescuedHeroineIds))
@@ -372,7 +441,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
         Launch = {};
         return false;
     }
-    Launch.WeaponLoadout = Profile->GetConfirmedLoadout();
+    Launch.WeaponLoadout = WeaponLoadout;
     Launch.WeaponSlots = MoveTemp(WeaponSlots);
     Launch.WeaponTable = WeaponTable;
     Launch.CampMap = CampMap;
@@ -381,7 +450,26 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     if (Launch.MissionId == TEXT("Rescue.Liora") && Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue)
     {
-        bool bGenerate = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"));
+        const bool bGeneratePuzzles = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzles"));
+        const bool bHighPuzzleBudget = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzleProgressIII"));
+        bool bGenerate = bGeneratePuzzles || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"));
+        TArray<FString> CommandLineTokens;
+        TArray<FString> CommandLineSwitches;
+        FCommandLine::Parse(FCommandLine::Get(), CommandLineTokens, CommandLineSwitches);
+        constexpr FStringView FixedPuzzleSwitchName(TEXT("GirlSaviorFixedRescuePuzzle"));
+        int32 FixedPuzzleSwitchCount = 0;
+        FString FixedPuzzleOption;
+        for (const FString& Switch : CommandLineSwitches)
+        {
+            const FStringView SwitchText(Switch);
+            if (SwitchText.StartsWith(FixedPuzzleSwitchName, ESearchCase::IgnoreCase)
+                && (SwitchText.Len() == FixedPuzzleSwitchName.Len() || SwitchText[FixedPuzzleSwitchName.Len()] == TEXT('=')))
+            {
+                ++FixedPuzzleSwitchCount;
+                FixedPuzzleOption = Switch.Mid(FixedPuzzleSwitchName.Len() + 1);
+                FixedPuzzleOption.TrimQuotesInline();
+            }
+        }
         TOptional<int32> TestSeed;
         auto Fault = EGirlSaviorGeneratedLaunchFault::None;
 #if WITH_EDITOR
@@ -394,6 +482,73 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
             GeneratedFaultForTest = EGirlSaviorGeneratedLaunchFault::None;
         }
 #endif
+        if (FixedPuzzleSwitchCount > 0)
+        {
+            const int32 SideTier = FixedPuzzleOption == TEXT("SideI") ? 1 : FixedPuzzleOption == TEXT("SideIII") ? 3 : 0;
+            const bool bGateFixture = FixedPuzzleOption == TEXT("GateI");
+            const auto* Fixture = FixedPuzzleSwitchCount == 1 && !bGenerate
+                && (bGateFixture || SideTier > 0) && Campaign->UsesIsolatedCampaignStorage()
+                ? LoadObject<UGirlSaviorExpeditionDefinition>(nullptr, bGateFixture
+                    ? TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Expedition_RescueLioraPuzzleGate.DA_Expedition_RescueLioraPuzzleGate")
+                    : TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Expedition_RescueLioraPuzzleSide.DA_Expedition_RescueLioraPuzzleSide"))
+                : nullptr;
+            FGirlSaviorExpeditionProgressInputs Progress;
+            const auto& Spec = Launch.MissionSpec;
+            if (!Fixture || !Fixture->ValidateDefinition(OutError) || Fixture->MissionId != Spec.MissionId
+                || Fixture->Mode != Spec.Mode || Fixture->RouteTopology != Spec.RouteTopology
+                || Fixture->RescuedHeroineId != Spec.RescuedHeroineId || Fixture->RescueObjectiveAwards != Spec.RescueObjectiveAwards
+                || Fixture->RescueChargeDurationSeconds != Spec.RescueChargeDurationSeconds || Fixture->CombatLootProfile != Spec.CombatLootProfile
+                || !IsValid(Fixture->CombatLootProfile) || Fixture->CombatLootProfile->OrdinaryMaterialId != TEXT("EchoThread")
+                || !CanOpenMap(Fixture->DestinationMap)
+                || !GirlSavior::ExpeditionSelection::TryCaptureExpeditionProgress(
+                    *VerifiedCampaign, Launch.PermanentBuild.ExperienceRules, Progress))
+            {
+                ClearRun();
+                OutError = LOCTEXT("InvalidFixedPuzzleFixture", "Для тестовой загадки выберите её карту и отдельное сохранение.");
+                return false;
+            }
+            if (SideTier == 3)
+            {
+                // This fixture exercises tier III from a fresh isolated campaign without granting progress.
+                Progress.HeroLevel = FMath::Max(Progress.HeroLevel, 7);
+            }
+            const auto Budget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(
+                EGirlSaviorExpeditionSelectionProfile::Rescue, Progress);
+            if (SideTier > 0)
+            {
+                const auto* Plates = LoadObject<UGirlSaviorMusicalPlatesDefinition>(nullptr, SideTier == 1
+                    ? TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_MusicalPlates_I.DA_Puzzle_MusicalPlates_I")
+                    : TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_MusicalPlates_III.DA_Puzzle_MusicalPlates_III"));
+                if (!Plates || Plates->Tier != SideTier || !Plates->IsValidDefinition(OutError)
+                    || GirlSavior::ExpeditionSelection::ResolveExpeditionContentTier(Budget, false) < SideTier)
+                {
+                    ClearRun();
+                    OutError = LOCTEXT("InvalidFixedPlates", "Не удалось подготовить выбранную раскладку Музыкальных плит.");
+                    return false;
+                }
+                Launch.MissionSpec.FixedPlatesDefinition = Plates;
+            }
+            const bool bRewardReady = bGateFixture
+                ? GirlSavior::Puzzles::TryResolveGateReward(Budget.DifficultyBudget, *Fixture->CombatLootProfile, Launch.MissionSpec.FixedPuzzleAwards)
+                : GirlSavior::Puzzles::TryResolveSidePuzzleReward(Budget.DifficultyBudget, SideTier, *Fixture->CombatLootProfile,
+                    Launch.MissionSpec.FixedPuzzleAwards);
+            if (!bRewardReady)
+            {
+                ClearRun();
+                OutError = LOCTEXT("InvalidFixedPuzzleAwards", "Не удалось подготовить награду загадки.");
+                return false;
+            }
+            Launch.MissionSpec.FixedPuzzleId = bGateFixture ? TEXT("Rescue.Liora.CapriciousDoor.Vase.I")
+                : TEXT("Rescue.Liora.MusicalPlates");
+            Launch.ExpeditionMap = Fixture->DestinationMap;
+            Launch.MissionSpec.DestinationMap = Fixture->DestinationMap;
+            Launch.MissionSpec.Rooms = Fixture->Rooms;
+            if (!GirlSavior::ExpeditionAssembly::TryRecordFixedPuzzleWitness(*Fixture, Budget, Launch, OutError))
+            {
+                ClearRun();
+                return false;
+            }
+        }
         if (bGenerate)
         {
             FString SeedText;
@@ -402,7 +557,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
             const bool bHasSeed = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionSeed="), SeedText);
             const bool bHasReplay = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionReplay="), ReplayText);
             const bool bHasFault = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionFault="), FaultText);
-            if ((bHasSeed || bHasReplay || bHasFault || TestSeed.IsSet()) && !Campaign->UsesIsolatedCampaignStorage())
+            if ((bHasSeed || bHasReplay || bHasFault || bHighPuzzleBudget || TestSeed.IsSet())
+                && !Campaign->UsesIsolatedCampaignStorage())
             {
                 ClearRun();
                 OutError = LOCTEXT("GenerationRequiresTestProfile", "Для заданной раскладки используйте отдельное тестовое сохранение.");
@@ -423,13 +579,15 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
             }
             if ((bHasSeed && !LexTryParseString(Seed, *SeedText))
                 || (bHasReplay && (!FGuid::ParseExact(ReplayText, EGuidFormats::Digits, ReplayRunId) || !ReplayRunId.IsValid()))
-                || (bHasFault && Fault == EGirlSaviorGeneratedLaunchFault::None) || (bHasReplay && bHasFault))
+                || (bHasFault && Fault == EGirlSaviorGeneratedLaunchFault::None) || (bHasReplay && bHasFault)
+                || (bHighPuzzleBudget && !bGeneratePuzzles))
             {
                 ClearRun();
                 OutError = LOCTEXT("InvalidAssemblyFixture", "Проверьте параметры тестового маршрута.");
                 return false;
             }
-            if (!GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*Profile, CampaignId, Seed, ReplayRunId, Fault, Launch, OutError)
+            if (!GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedCampaign, Seed, ReplayRunId, Fault,
+                    Launch, OutError, bGeneratePuzzles, bHighPuzzleBudget)
                 || !CanOpenMap(Launch.ExpeditionMap))
             {
                 ClearRun();
@@ -495,7 +653,7 @@ EGirlSaviorExpeditionClaim UGirlSaviorExpeditionSessionSubsystem::ClaimLaunch(UW
         && IncomingId.IsValid() && IncomingId == Launch.RunId;
     FText ValidationError;
     if (!bTrustedDestination || !bMatchingToken || !Launch.ValidateMission(ValidationError)
-        || !ValidateLaunchCampaignHuntAccess(ValidationError) || !Launch.ValidateAbilities(ValidationError)
+        || !ValidateLaunchCampaignAccess(ValidationError) || !Launch.ValidateAbilities(ValidationError)
         || !Launch.ValidateWeapons(ValidationError))
     {
         OutError = LOCTEXT("RejectedClaim", "Не удалось подтвердить данные вылазки.");
@@ -523,7 +681,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
     if (Phase != EPhase::LaunchPending || ExpeditionWorld.Get() != &World || !OwnsWorld(World)
         || bTravelFailed || !RunId.IsValid() || Launch.RunId != RunId
         || (Launch.IsGeneratedLayout() && (!bGeneratedLayoutReady || !IsGeneratedLayoutPending(World, RunId)))
-        || !Launch.ValidateMission(OutError) || !ValidateLaunchCampaignHuntAccess(OutError) || !Launch.ValidateAbilities(OutError)
+        || !Launch.ValidateMission(OutError) || !ValidateLaunchCampaignAccess(OutError) || !Launch.ValidateAbilities(OutError)
         || !Launch.ValidateWeapons(OutError))
     {
         if (OutError.IsEmpty())
@@ -585,15 +743,17 @@ bool UGirlSaviorExpeditionSessionSubsystem::ShouldHoldGeneratedInput(const UWorl
     return GirlSavior::ExpeditionAssembly::IsGeneratedExpeditionShell(World) && !IsExpeditionActive(World, Launch.RunId);
 }
 
-bool UGirlSaviorExpeditionSessionSubsystem::ValidateLaunchCampaignHuntAccess(FText& OutError) const
+bool UGirlSaviorExpeditionSessionSubsystem::ValidateLaunchCampaignAccess(FText& OutError) const
 {
-    if (Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::Hunt)
-    {
-        return true;
-    }
     const auto* Profile = GetWeaponProfile();
     const auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
-    if (Campaign && Campaign->HasCommittedHeroineRescue(LaunchCampaignId, Launch.MissionSpec.Hunt.RequiredRescuedHeroineId))
+    if (!Campaign || !LaunchCampaignId.IsValid() || Campaign->GetCampaignId() != LaunchCampaignId)
+    {
+        OutError = LOCTEXT("LaunchCampaignChanged", "Кампания изменилась во время перехода на вылазку.");
+        return false;
+    }
+    if (Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::Hunt
+        || Campaign->HasCommittedHeroineRescue(LaunchCampaignId, Launch.MissionSpec.Hunt.RequiredRescuedHeroineId))
     {
         return true;
     }
@@ -684,6 +844,8 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
                 : bHunt ? EGirlSaviorExpeditionResultRunType::Hunt : EGirlSaviorExpeditionResultRunType::CombatClear);
     if (!IsExpeditionActive(World, Request.RunId) || Request.MissionId != Launch.MissionId
         || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
+        || !Request.Experience.bHasExperience || Request.Experience.StartingExperience != Launch.PermanentBuild.StartingExperience
+        || Request.Experience.Rules != Launch.PermanentBuild.ExperienceRules
         || (bHunt && Request.Objective.ObjectiveId != Launch.MissionSpec.Hunt.TargetInstanceId)
         || (ExpectedRunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
             && Request.Objective.ObjectiveId != Launch.MissionSpec.RescuedHeroineId)

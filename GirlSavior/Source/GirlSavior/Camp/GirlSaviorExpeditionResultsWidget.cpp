@@ -4,6 +4,7 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Encounters/GirlSaviorExpeditionExperienceWidget.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/GridPanel.h"
@@ -66,7 +67,7 @@ FText ResourceHeading(int32 Column)
     }
 }
 
-FText Number(int32 Count)
+FText Number(int64 Count)
 {
     FNumberFormattingOptions Options;
     Options.SetMaximumFractionalDigits(0);
@@ -190,6 +191,31 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
         View.OutcomeTitle = LOCTEXT("Defeated", "Герой погиб");
         View.DeathCause = Request.DeathCause;
         break;
+    }
+    if (Request.Experience.bHasExperience)
+    {
+        auto& Experience = View.Experience.Emplace();
+        Experience.Heading = Request.Ending == EGirlSaviorExpeditionEnding::Defeated
+            ? LOCTEXT("SavedExperience", "Сохранённый опыт") : LOCTEXT("RunExperience", "Опыт за вылазку");
+        Experience.Enemies = Request.Experience.EarnedExperience.EnemyExperience;
+        Experience.Objective = Request.Experience.EarnedExperience.ObjectiveExperience;
+        Experience.Total = Experience.Enemies + Experience.Objective;
+        const auto& Before = Report.LevelBefore;
+        const auto& After = Report.LevelAfter;
+        Experience.LevelStatus = Before.Level == After.Level
+            ? FText::Format(LOCTEXT("Level", "Уровень {0}"), ResultUI::Number(After.Level))
+            : FText::Format(LOCTEXT("LevelChange", "Уровень {0} → {1}"), ResultUI::Number(Before.Level), ResultUI::Number(After.Level));
+        if (After.bIsMaxLevel)
+        {
+            Experience.ProgressStatus = LOCTEXT("MaxLevel", "Максимальный уровень");
+        }
+        else if (After.ExperienceForNextLevel > 0)
+        {
+            Experience.Progress = static_cast<float>(double(After.ExperienceIntoLevel) / After.ExperienceForNextLevel);
+            Experience.ProgressStatus = FText::Format(LOCTEXT("LevelProgress", "Прогресс уровня {0} / {1}"),
+                ResultUI::Number(After.ExperienceIntoLevel), ResultUI::Number(After.ExperienceForNextLevel));
+        }
+        Experience.RankHint = FormatGirlSaviorRankUnlockHint(Request.Experience.Rules.GetLastUnlockedRank(Before.Level, After.Level));
     }
     View.MissionName = Request.MissionName;
     switch (Request.RunType)
@@ -560,7 +586,8 @@ TSharedRef<SWidget> UGirlSaviorExpeditionResultsWidget::RebuildWidget()
 bool UGirlSaviorExpeditionResultsWidget::HasRequiredControls() const
 {
     return OutcomeTitle && DeathCause && MissionName && MissionType && ObjectivePanel && ResultsScroll
-        && ResourceRows && FindRows && EmptyBagText && FooterStatus && ReturnToCampButton && ReturnToCampLabel;
+        && ResourceRows && FindRows && EmptyBagText && FooterStatus && ReturnToCampButton && ReturnToCampLabel
+        && (!View.Experience || ExperiencePanel);
 }
 
 void UGirlSaviorExpeditionResultsWidget::NativeConstruct()
@@ -652,9 +679,11 @@ void UGirlSaviorExpeditionResultsWidget::RenderResultView()
         {
             const auto& Experience = *View.Experience;
             ExperiencePanel->AddChildToVerticalBox(ResultUI::MakeText(Tree, Experience.Heading, 27, ResultUI::Amber));
-            ExperiencePanel->AddChildToVerticalBox(ResultUI::MakeText(Tree, FText::Format(
+            auto* Split = ResultUI::MakeText(Tree, FText::Format(
                 LOCTEXT("ExperienceSplit", "Всего {0} · за врагов {1} · за цель {2}"),
-                ResultUI::Number(Experience.Total), ResultUI::Number(Experience.Enemies), ResultUI::Number(Experience.Objective))));
+                ResultUI::Number(Experience.Total), ResultUI::Number(Experience.Enemies), ResultUI::Number(Experience.Objective)));
+            Split->SetAutoWrapText(true);
+            ExperiencePanel->AddChildToVerticalBox(Split);
             for (const FText* Text : { &Experience.LevelStatus, &Experience.ProgressStatus, &Experience.RankHint })
             {
                 if (!Text->IsEmpty())
@@ -730,12 +759,12 @@ void UGirlSaviorExpeditionResultsWidget::ArrangeBody(bool bStacked)
     Body->SetColumnFill(1, bStacked ? 0.f : 0.60f);
     auto* LootSlot = CastChecked<UGridSlot>(LootPanel->Slot);
     LootSlot->SetColumn(bStacked ? 0 : 1);
-    LootSlot->SetRow(bStacked ? 1 : 0);
+    LootSlot->SetRow(bStacked ? 2 : 0);
     LootSlot->SetRowSpan(bStacked ? 1 : 3);
     LootSlot->SetPadding(bStacked ? FMargin(0.f, 18.f, 12.f, 0.f) : FMargin(16.f, 0.f, 12.f, 0.f));
     LootSlot->SetVerticalAlignment(VAlign_Top);
     auto* ExperienceSlot = CastChecked<UGridSlot>(ExperiencePanel->Slot);
-    ExperienceSlot->SetRow(bStacked ? 2 : 1);
+    ExperienceSlot->SetRow(1);
     ExperienceSlot->SetPadding(FMargin(0.f, 18.f, 0.f, 0.f));
     auto* UnlocksSlot = CastChecked<UGridSlot>(UnlocksPanel->Slot);
     UnlocksSlot->SetRow(bStacked ? 3 : 2);

@@ -3,9 +3,11 @@
 #if !UE_BUILD_SHIPPING
 
 #include "Algo/AllOf.h"
+#include "Algo/Count.h"
 #include "Algo/Reverse.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camera/GirlSaviorPlayerCameraManager.h"
+#include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorCampHeroine.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
@@ -27,6 +29,7 @@
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Encounters/GirlSaviorCombatWidgets.h"
 #include "Encounters/GirlSaviorWaveSettings.h"
+#include "Encounters/GirlSaviorWaveSpatial.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "EnhancedPlayerInput.h"
@@ -38,10 +41,15 @@
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
+#include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
+#include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
@@ -59,6 +67,7 @@
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "UnrealClient.h"
 #include "Save/GirlSaviorWeaponProfileSubsystem.h"
+#include "Weapons/GirlSaviorWeaponDefinition.h"
 
 namespace
 {
@@ -70,19 +79,37 @@ const FName FixedForkRoom(TEXT("Rescue.Liora.Fork"));
 const FName FixedQuietRoom(TEXT("Rescue.Liora.QuietBranch"));
 const FName FixedRiskRoom(TEXT("Rescue.Liora.RiskBranch"));
 const FName FixedMergeRoom(TEXT("Rescue.Liora.Approach"));
+const FName FixedPlatePocketRoom(TEXT("Rescue.Liora.PlatePocket"));
 enum class ERescueProbeMode
 {
     Success, Abort, DefeatAfter, RetryExit, EarlyAfter, DefeatBefore, DefeatPending, InterruptAfter, Campfire, FixedBranches,
-    EarlyExit, BranchAbort
+    EarlyExit, BranchAbort, PuzzleGate, MusicalPlates
 };
 
 enum class EFixedRescueBranch : uint8 { None, Quiet, Risk, Loop };
+enum class EPuzzleGateProbeLeg : uint8
+{
+    Approach, ClosedGate, Retreat, Reapproach, Request, Vase, Cross, ReturnToCacheRoom, Claim, RepeatClaim
+};
+
+enum class EMusicalPlatesProbeLeg : uint8
+{
+    Approach, Show, WaitForShow, EnterPlate, InterruptRetreat, InterruptReturn, Hint, Leave, Revisit, Claim, RepeatClaim
+};
+
+struct FMusicalPlatesProbeStep
+{
+    EGirlSaviorMusicalPlateSymbol Symbol;
+    bool bWrong = false;
+};
 
 class FRescueProbe
 {
 public:
-    explicit FRescueProbe(ERescueProbeMode InMode, EFixedRescueBranch InFixedBranch, int32 InGeneratedPathLength)
-        : Mode(InMode), FixedBranch(InFixedBranch), ExpectedGeneratedPathLength(InGeneratedPathLength), Deadline(FPlatformTime::Seconds()
+    explicit FRescueProbe(ERescueProbeMode InMode, EFixedRescueBranch InFixedBranch, int32 InGeneratedPathLength,
+        int32 InMusicalPlatesTier, bool bInGeneratedPuzzleCatalog)
+        : Mode(InMode), FixedBranch(InFixedBranch), ExpectedGeneratedPathLength(InGeneratedPathLength),
+          bGeneratedPuzzleCatalog(bInGeneratedPuzzleCatalog), MusicalPlatesTier(InMusicalPlatesTier), Deadline(FPlatformTime::Seconds()
             + (bLiveAttacks ? 1200.0 : InFixedBranch != EFixedRescueBranch::None ? 240.0
                 : InMode == ERescueProbeMode::FixedBranches ? 180.0 : 90.0))
     {
@@ -107,6 +134,7 @@ public:
         FTSTicker::RemoveTicker(CampfireUpgradeTicker);
         UnbindLiveShots();
         UnbindGeneratedDamage();
+        UnbindLivePuzzleTelemetry();
 #if WITH_DEV_AUTOMATION_TESTS
         FTSTicker::RemoveTicker(CampfireSavePauseTicker);
         UnbindObjectiveAwards();
@@ -114,6 +142,25 @@ public:
     }
 
 private:
+    bool IsLivePuzzleRun() const
+    {
+        return bLiveAttacks && (Mode == ERescueProbeMode::PuzzleGate || Mode == ERescueProbeMode::MusicalPlates);
+    }
+
+    bool MeasuresLivePacing() const
+    {
+        return IsLivePuzzleRun() || (bLiveAttacks && bMeasurePacing
+            && (Mode == ERescueProbeMode::Success || (bComparePriorStock && Mode == ERescueProbeMode::EarlyExit)));
+    }
+
+    const TCHAR* GetLiveMeasurementRole() const
+    {
+        return Mode == ERescueProbeMode::PuzzleGate ? TEXT("Gate")
+            : Mode == ERescueProbeMode::MusicalPlates ? TEXT("Plates")
+            : Mode == ERescueProbeMode::EarlyExit ? TEXT("Early")
+            : MusicalPlatesTier > 0 ? TEXT("Skip") : TEXT("Control");
+    }
+
     bool ExpectsRescue() const
     {
         return Mode != ERescueProbeMode::Abort && Mode != ERescueProbeMode::Campfire
@@ -134,10 +181,55 @@ private:
         FTSTicker::RemoveTicker(CampfireUpgradeTicker);
         UnbindLiveShots();
         UnbindGeneratedDamage();
+        UnbindLivePuzzleTelemetry();
 #if WITH_DEV_AUTOMATION_TESTS
         FTSTicker::RemoveTicker(CampfireSavePauseTicker);
         UnbindObjectiveAwards();
 #endif
+        if (IsLivePuzzleRun())
+        {
+            UE_LOG(LogRescueProbe, Display,
+                TEXT("15E LIVE PUZZLE RESULT %s role=%s run=%s pressure=%d controlled=%d denied=%d interrupted=%d warnings=%d attacks=%d shots=%d pistol_kills=%d hits=%d health_lost=%.2f"),
+                bPassed ? TEXT("PASS") : TEXT("FAIL"), Mode == ERescueProbeMode::PuzzleGate ? TEXT("Gate") : TEXT("Plates"),
+                *LivePuzzleRunId.ToString(), bLivePuzzlePressure, LivePuzzleControlledEntries, bLivePuzzleGateDenied, bLivePuzzleShowInterrupted,
+                LivePuzzleWarnings.Num(), LivePuzzleAttacks.Num(), LiveShots, LivePuzzlePistolKills, LivePuzzleHits, LivePuzzleHealthLost);
+        }
+        if (MeasuresLivePacing())
+        {
+            UE_LOG(LogRescueProbe, Display,
+                TEXT("15E EXPEDITION RESULT %s role=%s run=%s rooms=%d move_s=%.3f dangerous_s=%.3f shots=%d pistol_kills=%d hits=%d health_lost=%.2f"),
+                bPassed ? TEXT("PASS") : TEXT("FAIL"), GetLiveMeasurementRole(), *LivePuzzleRunId.ToString(),
+                LivePuzzleVisitedRooms.Num(), LivePuzzleMovementSeconds, LivePuzzleDangerousAttackSeconds,
+                LiveShots, LivePuzzlePistolKills, LivePuzzleHits, LivePuzzleHealthLost);
+        }
+        if (bComparePriorStock && LivePuzzleRunId.IsValid())
+        {
+            UE_LOG(LogRescueProbe, Display,
+                TEXT("16E RESCUE outcome=%s run=%s active_s=%.3f dangerous_s=%.3f shots=%d hits=%d health_lost=%.2f"),
+                bPassed ? TEXT("PASS") : TEXT("FAIL"), *LivePuzzleRunId.ToString(),
+                LivePuzzleTerminalTime >= 0.0 ? LivePuzzleTerminalTime - LivePuzzleStartTime : -1.0,
+                LivePuzzleDangerousAttackSeconds, LiveShots, LivePuzzleHits, LivePuzzleHealthLost);
+        }
+        if (Mode == ERescueProbeMode::PuzzleGate)
+        {
+            UE_LOG(LogRescueProbe, Display, TEXT("15B PUZZLE GATE RESULT %s leg=%d %s"),
+                bPassed ? TEXT("PASS") : TEXT("FAIL"), int32(PuzzleGateLeg), Description);
+        }
+        if (MusicalPlatesTier > 0 && (Mode == ERescueProbeMode::MusicalPlates || Mode == ERescueProbeMode::Success))
+        {
+            UE_LOG(LogRescueProbe, Display, TEXT("15C MUSICAL PLATES RESULT %s tier=%d skipped=%d leg=%d step=%d %s"),
+                bPassed ? TEXT("PASS") : TEXT("FAIL"), MusicalPlatesTier, bVerifiedMusicalPlatesSkip,
+                int32(MusicalPlatesLeg), MusicalPlatesStepIndex, Description);
+        }
+        if (bGeneratedPuzzleCatalog)
+        {
+            const auto& Puzzle = GeneratedRecord.Layout.Puzzle;
+            const TCHAR* Role = !Puzzle.IsSet() ? TEXT("None")
+                : Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Blocking ? TEXT("Blocking") : TEXT("Side");
+            UE_LOG(LogRescueProbe, Display, TEXT("15D GENERATED PUZZLE RESULT %s role=%s path=%d tier=%d skipped=%d %s"),
+                bPassed ? TEXT("PASS") : TEXT("FAIL"), Role, GeneratedRecord.Layout.PathLength,
+                Puzzle.IsSet() ? Puzzle->Tier : 0, bVerifiedMusicalPlatesSkip, Description);
+        }
         UE_LOG(LogRescueProbe, Display, TEXT("LIORA RESCUE RESULT %s mode=%d %s"),
             bPassed ? TEXT("PASS") : TEXT("FAIL"), int32(Mode), Description);
         FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 1);
@@ -208,6 +300,11 @@ private:
         const bool bReusePendingReport = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueReuseReport"));
         const bool bConsumePendingReport = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueConsumeReport"));
         auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+        if ((MeasuresLivePacing() || bComparePriorStock) && (!Campaign || !Campaign->UsesIsolatedCampaignStorage()))
+        {
+            Finish(false, TEXT("live measurements require actual isolated campaign storage"));
+            return;
+        }
         const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
         if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueCheckRestart")) && State)
         {
@@ -224,6 +321,15 @@ private:
         if (Controller.GetCurrentPage() == EGirlSaviorCampPage::Results && (bRescueLaunched || bReusePendingReport))
         {
             const auto* Result = Campaign ? Campaign->GetPendingExpeditionResult() : nullptr;
+            if (bComparePriorStock && !bCapturedResults)
+            {
+                if (!Result || !State || !CheckProgressionReceipt(*State, *Result))
+                {
+                    Finish(false, TEXT("16E receipt, campaign stock or XP delta differs from the verified launch"));
+                    return;
+                }
+                LogProgressionReceipt(*Result);
+            }
             if (bLiveAttacks && Result && Result->MissionId == RescueMissionId
                 && Result->Report.Request.Ending == EGirlSaviorExpeditionEnding::Defeated)
             {
@@ -241,7 +347,7 @@ private:
                 {
                     if (bVerifyRoomConnections || FixedBranch != EFixedRescueBranch::None)
                     {
-                        if (!State || State->ExpeditionReceipts.Num() != 1)
+                        if (!State || (!bComparePriorStock && State->ExpeditionReceipts.Num() != 1))
                         {
                             Finish(false, TEXT("Camp must publish one terminal result for the rescue"));
                             return;
@@ -256,6 +362,19 @@ private:
                             }
                             const double Minutes = (GeneratedExtractionTime - GeneratedStartTime) / 60.0;
                             UE_LOG(LogRescueProbe, Display, TEXT("14D GENERATED settled run=%s materials=%lld materials_per_minute=%.2f"),
+                                *Result->RunId.ToString(), TotalMaterials, Minutes > 0.0 ? TotalMaterials / Minutes : 0.0);
+                        }
+                        if (MeasuresLivePacing() && LivePuzzleExtractionTime >= LivePuzzleStartTime)
+                        {
+                            int64 TotalMaterials = 0;
+                            for (const auto& [MaterialId, Count] : Result->ResourceCredits)
+                            {
+                                TotalMaterials += Count;
+                                UE_LOG(LogRescueProbe, Display, TEXT("15E PUZZLE settled_material run=%s material=%s count=%d"),
+                                    *Result->RunId.ToString(), *MaterialId.ToString(), Count);
+                            }
+                            const double Minutes = (LivePuzzleExtractionTime - LivePuzzleStartTime) / 60.0;
+                            UE_LOG(LogRescueProbe, Display, TEXT("15E PUZZLE settled run=%s materials=%lld materials_per_minute=%.2f"),
                                 *Result->RunId.ToString(), TotalMaterials, Minutes > 0.0 ? TotalMaterials / Minutes : 0.0);
                         }
                     }
@@ -343,6 +462,32 @@ private:
                 Finish(false, TEXT("could not prepare the rescue mission"));
                 return;
             }
+            if (bComparePriorStock)
+            {
+                const TActorIterator<AGirlSaviorExpeditionTable> Table(&World);
+                FGirlSaviorExpeditionSpec Spec;
+                if (Campaign->GetPendingExpeditionResult() || !Table || !Table->GetCatalog()
+                    || !Table->GetCatalog()->ResolveExpedition(RescueMissionId, Spec, Error) || !Spec.CombatLootProfile)
+                {
+                    Finish(false, TEXT("16E requires the Rescue Table loot profile and no pending report"));
+                    return;
+                }
+                if (State)
+                {
+                    WarehouseAtLaunch = State->Warehouse;
+                    ExperienceAtLaunch = State->Progression.BankedExperience;
+                    for (const auto& Receipt : State->ExpeditionReceipts)
+                    {
+                        ReceiptIdsAtLaunch.Add(Receipt.RunId);
+                    }
+                }
+                const auto& Loadout = Controller.GetWeaponDraft();
+                UE_LOG(LogRescueProbe, Display,
+                    TEXT("16E RESCUE baseline campaign=%s xp=%lld receipts=%d stock_types=%d cap=%d ordinary=%s loadout=%s,%s,%s"),
+                    *Campaign->GetCampaignId().ToString(), ExperienceAtLaunch, ReceiptIdsAtLaunch.Num(), WarehouseAtLaunch.Num(),
+                    Spec.CombatLootProfile->OrdinaryUnitsPerRoom, *Spec.CombatLootProfile->OrdinaryMaterialId.ToString(),
+                    *Loadout.Slot1.ToString(), *Loadout.Slot2.ToString(), *Loadout.Slot3.ToString());
+            }
             bRescueLaunched = true;
             Controller.RequestLaunch();
             return;
@@ -416,17 +561,69 @@ private:
         bCampAssignmentChecked = true;
     }
 
+    bool CheckProgressionReceipt(const FGirlSaviorCampaignState& State, const FGirlSaviorExpeditionReceipt& Result) const
+    {
+        const auto& Request = Result.Report.Request;
+        int64 FinalExperience = 0;
+        if (!bRescueLaunched || Result.RunId != LivePuzzleRunId || Result.MissionId != RescueMissionId
+            || !Result.bHasFullReport || ReceiptIdsAtLaunch.Contains(Result.RunId)
+            || State.ExpeditionReceipts.Num() != ReceiptIdsAtLaunch.Num() + 1
+            || Request.Experience.StartingExperience != ExperienceAtLaunch
+            || !Request.Experience.TryGetFinalExperience(Request.Objective.bCompleted, FinalExperience)
+            || FinalExperience != State.Progression.BankedExperience)
+        {
+            return false;
+        }
+        TSet<FGuid> ExpectedReceiptIds = ReceiptIdsAtLaunch;
+        ExpectedReceiptIds.Add(Result.RunId);
+        for (const auto& Receipt : State.ExpeditionReceipts)
+        {
+            if (!ExpectedReceiptIds.Remove(Receipt.RunId))
+            {
+                return false;
+            }
+        }
+        TMap<FName, int32> ExpectedWarehouse = WarehouseAtLaunch;
+        for (const auto& [MaterialId, Count] : Result.ResourceCredits)
+        {
+            ExpectedWarehouse.FindOrAdd(MaterialId) += Count;
+        }
+        return ExpectedWarehouse.OrderIndependentCompareEqual(State.Warehouse);
+    }
+
+    void LogProgressionReceipt(const FGirlSaviorExpeditionReceipt& Result) const
+    {
+        const auto& Request = Result.Report.Request;
+        const auto* MaterialTable = ProgressionMaterialTable.Get();
+        for (const auto& Row : Request.BagRows)
+        {
+            const auto* Material = MaterialTable && !Row.MaterialId.IsNone()
+                ? MaterialTable->FindRow<FGirlSaviorMaterialRow>(Row.MaterialId, TEXT("16E rescue receipt"), false) : nullptr;
+            UE_LOG(LogRescueProbe, Display,
+                TEXT("16E RESCUE material run=%s id=%s group=%d tier=%d bag=%d credited=%d"),
+                *Result.RunId.ToString(), *Row.MaterialId.ToString(),
+                Material ? int32(Material->Group) : INDEX_NONE, Material ? int32(Material->Tier) : INDEX_NONE,
+                Row.OriginalCount, Result.ResourceCredits.FindRef(Row.MaterialId));
+        }
+        UE_LOG(LogRescueProbe, Display,
+            TEXT("16E RESCUE receipt run=%s ending=%d objective=%d xp_start=%lld xp_enemy=%lld xp_objective=%lld xp_per_enemy=%d level_before=%d level_after=%d"),
+            *Result.RunId.ToString(), int32(Request.Ending), Request.Objective.bCompleted,
+            Request.Experience.StartingExperience, Request.Experience.EarnedExperience.EnemyExperience,
+            Request.Experience.EarnedExperience.ObjectiveExperience, Request.Experience.Rules.ExperiencePerEnemy,
+            Result.Report.LevelBefore.Level, Result.Report.LevelAfter.Level);
+    }
+
     bool CheckRescueResult(const UGirlSaviorCampaignSaveSubsystem& Campaign, const FGirlSaviorExpeditionReceipt& Result) const
     {
         const auto* State = Campaign.GetCommittedCampaignState();
         const bool bCompleted = ExpectsRescue();
-        const auto Ending = Mode == ERescueProbeMode::Success ? EGirlSaviorExpeditionEnding::FinalExit
+        const auto Ending = Mode == ERescueProbeMode::Success || IsLivePuzzleRun() ? EGirlSaviorExpeditionEnding::FinalExit
             : ExpectsDefeat() ? EGirlSaviorExpeditionEnding::Defeated : EGirlSaviorExpeditionEnding::EarlyExit;
         const auto& Request = Result.Report.Request;
         if (!State || !Result.bHasFullReport || Result.MissionId != RescueMissionId || Request.Ending != Ending
             || Request.Objective.bCompleted != bCompleted || Request.Objective.ObjectiveId != LioraId
             || State->RescueObjectiveReceipts.Num() != (bCompleted ? 1 : 0)
-            || !State->Warehouse.OrderIndependentCompareEqual(Result.ResourceCredits))
+            || (!bComparePriorStock && !State->Warehouse.OrderIndependentCompareEqual(Result.ResourceCredits)))
         {
             return false;
         }
@@ -465,7 +662,7 @@ private:
         {
             ExpectedBag.FindChecked(TEXT("BuildingMaterials")) += 4 + RiskAward;
         }
-        if (Mode == ERescueProbeMode::Success)
+        if (Mode == ERescueProbeMode::Success || IsLivePuzzleRun())
         {
             FName UniqueAwardId = FinalCacheAwardId;
             FString ExpectedAwardArg;
@@ -931,6 +1128,15 @@ private:
         return Hit;
     }
 
+    static void ClearProbeEnemy(AGirlSaviorEnemyCharacter& Enemy)
+    {
+        FGirlSaviorDamageSpec FixtureHit;
+        FixtureHit.Physical = 10000.f;
+        FixtureHit.Magical = 10000.f;
+        FixtureHit.Delivery = EGirlSaviorDamageDelivery::Area;
+        Enemy.GetDamageReceiver()->ResolveDamage(FixtureHit);
+    }
+
     void WalkToward(AGirlSaviorCharacter& Hero, const FVector& Goal, FName Leg)
     {
         const FVector Position = Hero.GetActorLocation();
@@ -979,15 +1185,13 @@ private:
                         SidestepTarget = Position + BestDirection * (BestClearance - 5.0);
                         SidestepEndTime = Now + 1.25;
                     }
-                    else if (bVerifyCampfireBeforeFinalRescue && bClearPinnedGateFixture && Leg == TEXT("ForwardGate"))
+                    else if (bClearPinnedGateFixture && ((bVerifyCampfireBeforeFinalRescue && Leg == TEXT("ForwardGate"))
+                        || (!bLiveAttacks && (Mode == ERescueProbeMode::PuzzleGate || Mode == ERescueProbeMode::MusicalPlates
+                            || (MusicalPlatesTier > 0 && (Leg == TEXT("ForwardGate") || Leg == TEXT("FinalExit")))))))
                     {
                         // This traversal fixture suppresses attacks and has no weapon input to clear a pin.
-                        FGirlSaviorDamageSpec FixtureHit;
-                        FixtureHit.Physical = 10000.f;
-                        FixtureHit.Magical = 10000.f;
-                        FixtureHit.Delivery = EGirlSaviorDamageDelivery::Area;
                         const FName EnemyName = Enemy->GetFName();
-                        Enemy->GetDamageReceiver()->ResolveDamage(FixtureHit);
+                        ClearProbeEnemy(*Enemy);
                         UE_LOG(LogRescueProbe, Display, TEXT("Rescue gate fixture cleared blocking enemy %s clearance=%.1f"),
                             *EnemyName.ToString(), BestClearance);
                         return;
@@ -1463,7 +1667,7 @@ private:
         return true;
     }
 
-    TArray<FName> FindGeneratedPath(FName Start, FName End, EFixedRescueBranch Branch) const
+    TArray<FName> FindGeneratedPath(FName Start, FName End, EFixedRescueBranch Branch, bool bPuzzleGateOpen = false) const
     {
         const auto& Layout = GeneratedRecord.Layout;
         TArray<FName> Queue{Start};
@@ -1473,7 +1677,8 @@ private:
             const FName Current = Queue[Index];
             for (const auto& Link : Layout.Connections)
             {
-                if (Link.InsertKind == EGirlSaviorRoomInsert::Gate)
+                if (Link.InsertKind == EGirlSaviorRoomInsert::Gate
+                    && !(bPuzzleGateOpen && Link.GatePurpose == EGirlSaviorExpeditionGatePurpose::Puzzle))
                 {
                     continue;
                 }
@@ -1512,10 +1717,12 @@ private:
         const FGuid RunId = Encounter.GetCampRunId();
         FString Json;
         FString Error;
-        if (!RunId.IsValid() || !Route.GeneratedRescueLayout || !Route.GeneratedAssemblyCatalog || !Route.GetRescueRoom()
+        const auto* Catalog = bGeneratedPuzzleCatalog ? Route.GeneratedPuzzleAssemblyCatalog.Get() : Route.GeneratedAssemblyCatalog.Get();
+        if (!RunId.IsValid() || !Route.GeneratedRescueLayout || !Catalog || !Route.GetRescueRoom()
             || !FFileHelper::LoadFileToString(Json, *GirlSavior::ExpeditionAssembly::GetDevelopmentLayoutRecordPath(RunId))
             || !GirlSavior::ExpeditionAssembly::TryDeserializeLayoutRecord(Json, GeneratedRecord, Error)
             || GeneratedRecord.RunId != RunId || GeneratedRecord.bAuthoredFallback
+            || GeneratedRecord.Catalog != FSoftObjectPath(Catalog)
             || GeneratedRecord.Layout.PathLength != ExpectedGeneratedPathLength
             || GeneratedRecord.Layout.Rooms.Num() != Encounter.Rooms.Num())
         {
@@ -1525,7 +1732,7 @@ private:
         const auto& Rooms = GeneratedRecord.Layout.Rooms;
         for (const auto& Row : Rooms)
         {
-            const auto* Variant = Route.GeneratedAssemblyCatalog->Variants.FindByPredicate(
+            const auto* Variant = Catalog->Variants.FindByPredicate(
                 [&Row](const auto& Candidate) { return Candidate.VariantId == Row.VariantId; });
             if (Variant && Variant->Type == EGirlSaviorExpeditionRoomContentType::Ordinary)
             {
@@ -1554,8 +1761,14 @@ private:
         GeneratedEarlyRoomId = Early->SlotId;
         const EFixedRescueBranch FirstBranch = FixedBranch == EFixedRescueBranch::Risk ? EFixedRescueBranch::Risk : EFixedRescueBranch::Quiet;
         const FName Arena = Route.GetRescueRoom()->RoomId;
+        if (bGeneratedPuzzleCatalog && !PrepareGeneratedPuzzleTraversal(Encounter, Route, FirstBranch))
+        {
+            return false;
+        }
+        const bool bSolvePuzzle = Mode == ERescueProbeMode::PuzzleGate || Mode == ERescueProbeMode::MusicalPlates;
         const FName FirstEnd = Mode == ERescueProbeMode::EarlyExit ? GeneratedEarlyRoomId
-            : (Mode == ERescueProbeMode::BranchAbort ? GeneratedRiskCacheRoomId : GeneratedApproachRoomId);
+            : Mode == ERescueProbeMode::BranchAbort ? GeneratedRiskCacheRoomId
+            : bSolvePuzzle ? GeneratedRecord.Layout.Puzzle->RoomId : GeneratedApproachRoomId;
         GeneratedApproachPath = FindGeneratedPath(GeneratedRecord.EntryRoomId, FirstEnd,
             Mode == ERescueProbeMode::BranchAbort ? EFixedRescueBranch::Risk : FirstBranch);
         if (const auto* Pocket = Rooms.FindByPredicate([](const auto& Row) { return Row.RoleId == TEXT("Pocket"); });
@@ -1587,13 +1800,15 @@ private:
                 GeneratedApproachPath.Add(RiskReturn[Index]);
             }
         }
-        if (Mode != ERescueProbeMode::EarlyExit && Mode != ERescueProbeMode::BranchAbort)
+        if (Mode != ERescueProbeMode::EarlyExit && Mode != ERescueProbeMode::BranchAbort && !bSolvePuzzle)
         {
             GeneratedApproachPath.Add(Arena);
         }
-        GeneratedRetreatPath = FindGeneratedPath(Mode == ERescueProbeMode::BranchAbort ? FirstEnd : Arena,
-            GeneratedEarlyRoomId, FixedBranch == EFixedRescueBranch::Quiet && Mode != ERescueProbeMode::BranchAbort
-                ? EFixedRescueBranch::Quiet : EFixedRescueBranch::Risk);
+        const bool bReturnFromApproach = Mode == ERescueProbeMode::BranchAbort || bSolvePuzzle;
+        const EFixedRescueBranch RetreatBranch = bSolvePuzzle ? FirstBranch
+            : FixedBranch == EFixedRescueBranch::Quiet && Mode != ERescueProbeMode::BranchAbort
+                ? EFixedRescueBranch::Quiet : EFixedRescueBranch::Risk;
+        GeneratedRetreatPath = FindGeneratedPath(bReturnFromApproach ? FirstEnd : Arena, GeneratedEarlyRoomId, RetreatBranch);
         if (GeneratedApproachPath.Num() < 2 || GeneratedRetreatPath.Num() < 2)
         {
             Finish(false, TEXT("14D could not derive both traversal legs from the admitted openings."));
@@ -1614,6 +1829,86 @@ private:
         UE_LOG(LogRescueProbe, Display, TEXT("14D GENERATED admitted run=%s seed=%d path=%d placements=%d branch=%d attacks=%d pocket=%d"),
             *RunId.ToString(), GeneratedRecord.Layout.Request.Seed, ExpectedGeneratedPathLength, Rooms.Num(),
             int32(FixedBranch), bLiveAttacks, GeneratedRecord.Layout.bHasPocket);
+        return true;
+    }
+
+    bool PrepareGeneratedPuzzleTraversal(const AGirlSaviorCombatEncounter& Encounter,
+        const AGirlSaviorExpeditionRoute& Route, EFixedRescueBranch Branch)
+    {
+        using ERole = EGirlSaviorExpeditionPuzzleRole;
+        using EPurpose = EGirlSaviorExpeditionGatePurpose;
+        const auto& Layout = GeneratedRecord.Layout;
+        const auto& Puzzle = Layout.Puzzle;
+        const auto* FinalLink = Route.FinalExtraction ? FindForwardRescueLink(Route) : nullptr;
+        const auto* FinalDoor = FinalLink ? FinalLink->Door.Get() : nullptr;
+        const int32 ObjectiveGates = Algo::CountIf(Layout.Connections,
+            [](const auto& Link) { return Link.GatePurpose == EPurpose::Objective; });
+        const int32 PuzzleGates = Algo::CountIf(Layout.Connections,
+            [](const auto& Link) { return Link.GatePurpose == EPurpose::Puzzle; });
+        const bool bBlocking = Puzzle.IsSet() && Puzzle->Role == ERole::Blocking;
+        const bool bSide = Puzzle.IsSet() && Puzzle->Role == ERole::Side;
+        if (!IsValid(FinalDoor) || FinalDoor->IsOpen() || ObjectiveGates != 1 || PuzzleGates != int32(bBlocking)
+            || (Mode == ERescueProbeMode::PuzzleGate && (!bBlocking || ExpectedGeneratedPathLength != 12))
+            || (Mode == ERescueProbeMode::MusicalPlates && (!bSide || ExpectedGeneratedPathLength != 11))
+            || (Mode == ERescueProbeMode::Success && bBlocking))
+        {
+            Finish(false, TEXT("the generated record must assign the requested puzzle and one separate closed objective gate"));
+            return false;
+        }
+        if (!Puzzle.IsSet())
+        {
+            return true;
+        }
+        const auto* Room = FindFixedRoom(Encounter, Puzzle->RoomId);
+        if (!Room || Room->bAllowsReinforcements || Room->Profile || !Room->Entrances.IsEmpty())
+        {
+            Finish(false, TEXT("the generated puzzle room must have no local wave recipe or entrances"));
+            return false;
+        }
+        if (bSide)
+        {
+            const auto& Side = Route.FixedSidePuzzle;
+            if (!Side || Side->PuzzleId != Puzzle->PuzzleId || Side->RoomId != Puzzle->RoomId
+                || !Side->RewardCache || Side->RewardCache->CacheId != Puzzle->CacheId || Route.FixedPuzzle
+                || Room->Neighbors.Num() != 1 || !Room->Neighbors[0].Room || Room->Neighbors[0].Door
+                || (Puzzle->Tier != 1 && Puzzle->Tier != 3))
+            {
+                Finish(false, TEXT("the generated side puzzle, cache and one open return must match its record"));
+                return false;
+            }
+            MusicalPlatesTier = Puzzle->Tier;
+            GeneratedPocketHostRoomId = Room->Neighbors[0].Room->RoomId;
+        }
+        else if (bBlocking)
+        {
+            const auto& Gate = Route.FixedPuzzle;
+            const auto* PuzzleLink = Layout.Connections.FindByPredicate([&Puzzle](const auto& Link)
+                { return Link.ConnectionId == Puzzle->GateConnectionId && Link.GatePurpose == EPurpose::Puzzle; });
+            if (!Gate || Gate->PuzzleId != Puzzle->PuzzleId || Gate->RoomId != Puzzle->RoomId
+                || Gate->GateConnectionId != Puzzle->GateConnectionId || !Gate->RewardCache
+                || Gate->RewardCache->CacheId != Puzzle->CacheId || Route.FixedSidePuzzle || !PuzzleLink
+                || !IsValid(Route.GeneratedPuzzleGate) || Route.GeneratedPuzzleGate.Get() == FinalDoor
+                || Route.GeneratedPuzzleGate->IsOpen())
+            {
+                Finish(false, TEXT("the generated blocking puzzle must own its recorded gate, independent of rescue"));
+                return false;
+            }
+            GeneratedPuzzleCrossingRoomId = PuzzleLink->First.RoomInstanceId == Puzzle->RoomId
+                ? PuzzleLink->Second.RoomInstanceId : PuzzleLink->First.RoomInstanceId;
+            const auto* CrossingRoom = FindFixedRoom(Encounter, GeneratedPuzzleCrossingRoomId);
+            if (!CrossingRoom || !Room->Neighbors.ContainsByPredicate([&Route, CrossingRoom](const auto& Link)
+                    { return Link.Room.Get() == CrossingRoom && Link.Door == Route.GeneratedPuzzleGate; })
+                || !FindGeneratedPath(Puzzle->RoomId, Route.GetRescueRoom()->RoomId, EFixedRescueBranch::None).IsEmpty()
+                || FindGeneratedPath(Puzzle->RoomId, GeneratedEarlyRoomId, Branch).IsEmpty())
+            {
+                Finish(false, TEXT("the generated puzzle gate must block the arena while keeping the early exit reachable"));
+                return false;
+            }
+        }
+        UE_LOG(LogRescueProbe, Display,
+            TEXT("15D GENERATED PUZZLE admitted room=%s puzzle=%s variant=%s tier=%d cache=%s objective_gates=1 puzzle_gates=%d waves=0"),
+            *Puzzle->RoomId.ToString(), *Puzzle->PuzzleId.ToString(), *Puzzle->VariantId.ToString(),
+            Puzzle->Tier, *Puzzle->CacheId.ToString(), PuzzleGates);
         return true;
     }
 
@@ -1641,6 +1936,11 @@ private:
         }
         Path.Append({TEXT("Rescue.Liora.RepeatShooter"), TEXT("Rescue.Liora.RepeatCharger"), FixedForkRoom,
             FixedBranch == EFixedRescueBranch::Risk ? FixedRiskRoom : FixedQuietRoom});
+        if (Mode == ERescueProbeMode::MusicalPlates)
+        {
+            Path.Add(FixedPlatePocketRoom);
+            return Path;
+        }
         if (Mode != ERescueProbeMode::BranchAbort)
         {
             Path.Add(FixedMergeRoom);
@@ -1648,7 +1948,10 @@ private:
             {
                 Path.Append({FixedRiskRoom, FixedForkRoom, FixedRiskRoom, FixedMergeRoom});
             }
-            Path.Add(TEXT("Supply.Storage"));
+            if (Mode != ERescueProbeMode::PuzzleGate)
+            {
+                Path.Add(TEXT("Supply.Storage"));
+            }
         }
         return Path;
     }
@@ -1859,6 +2162,1124 @@ private:
         bFixedWaypointReached = false;
     }
 
+    bool TapPuzzleInteraction(AGirlSaviorPlayerController& Controller)
+    {
+        const auto* Player = Controller.GetLocalPlayer();
+        auto* Viewport = Player && Player->ViewportClient ? Player->ViewportClient->Viewport : nullptr;
+        if (!Viewport || Controller.GetExpeditionInteractionKeyText().IsEmpty())
+        {
+            Finish(false, TEXT("the puzzle probe requires the local mapped expedition interaction"));
+            return false;
+        }
+        if (!PuzzleInteractionPressFrame.IsSet())
+        {
+            PuzzleInteractionPressFrame = GFrameCounter;
+            Controller.InputKey(FInputKeyEventArgs(Viewport, INPUTDEVICEID_NONE, EKeys::E, IE_Pressed, FPlatformTime::Cycles64()));
+        }
+        else if (GFrameCounter > PuzzleInteractionPressFrame.GetValue() && !bPuzzleInteractionReleased)
+        {
+            Controller.InputKey(FInputKeyEventArgs(Viewport, INPUTDEVICEID_NONE, EKeys::E, IE_Released, FPlatformTime::Cycles64()));
+            bPuzzleInteractionReleased = true;
+            PuzzleInteractionPressFrame = GFrameCounter;
+        }
+        else if (GFrameCounter > PuzzleInteractionPressFrame.GetValue())
+        {
+            PuzzleInteractionPressFrame.Reset();
+            bPuzzleInteractionReleased = false;
+            return true;
+        }
+        return false;
+    }
+
+    static bool ClearReachablePuzzleFixtureEnemy(AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorCharacter& Hero,
+        const TCHAR* FixtureLabel)
+    {
+        const auto Doors = Encounter.GetRouteDoors();
+        const FVector HeroCenter = Hero.GetActorLocation();
+        const float HeroHalfHeight = Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        for (auto* Enemy : Encounter.GetLivingEnemies())
+        {
+            if (!IsValid(Enemy) || !IsValid(Enemy->Definition) || !Enemy->GetDamageReceiver()->IsAlive()
+                || !Encounter.CanEnemyEngage(*Enemy))
+            {
+                continue;
+            }
+            TArray<FVector> Path;
+            double LengthCm = 0.0;
+            const auto* Capsule = Enemy->GetCapsuleComponent();
+            const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+            const FVector TargetCenter = HeroCenter + FVector(0, 0, HalfHeight - HeroHalfHeight);
+            if (!GirlSaviorWaveSpatial::FindApproachPath(Encounter, Doors, *Enemy, Enemy->GetActorLocation(),
+                HeroCenter, 30.f, Path, LengthCm)
+                || !GirlSaviorWaveSpatial::IsSegmentOpen(Encounter, Doors, Path.Last(), TargetCenter,
+                    Capsule->GetScaledCapsuleRadius(), HalfHeight))
+            {
+                continue;
+            }
+            const FName EnemyName = Enemy->GetFName();
+            ClearProbeEnemy(*Enemy);
+            UE_LOG(LogRescueProbe, Display, TEXT("%s enemy=%s path_cm=%.1f"), FixtureLabel, *EnemyName.ToString(), LengthCm);
+            return true;
+        }
+        return false;
+    }
+
+    void MarkLivePuzzlePhase(const AGirlSaviorCharacter& Hero, FName Phase)
+    {
+        if (!MeasuresLivePacing() || LivePuzzlePhases.Contains(Phase))
+        {
+            return;
+        }
+        LivePuzzlePhases.Add(Phase);
+        const double Now = Hero.GetWorld()->GetTimeSeconds();
+        UE_LOG(LogRescueProbe, Display,
+            TEXT("15E PUZZLE phase=%s role=%s run=%s t=%.3f elapsed=%.3f rooms=%d warnings=%d attacks=%d shots=%d pistol_kills=%d hits=%d hp=%.2f"),
+            *Phase.ToString(), GetLiveMeasurementRole(), *LivePuzzleRunId.ToString(),
+            Now, Now - LivePuzzleStartTime, LivePuzzleVisitedRooms.Num(), LivePuzzleWarnings.Num(), LivePuzzleAttacks.Num(),
+            LiveShots, LivePuzzlePistolKills, LivePuzzleHits, Hero.GetDamageReceiver()->GetHealth());
+    }
+
+    void UnbindLivePuzzleTelemetry()
+    {
+        for (const auto& [WeakAttack, Handle] : LivePuzzleAttackHandles)
+        {
+            if (auto* Attack = WeakAttack.Get())
+            {
+                Attack->OnNativeAttackCue.Remove(Handle);
+            }
+        }
+        LivePuzzleAttackHandles.Reset();
+        if (auto* Encounter = LivePuzzleEncounter.Get())
+        {
+            Encounter->OnEnemyKillCredited.Remove(LivePuzzleKillHandle);
+            Encounter->GetExpeditionLoot().OnLootCommitted.Remove(LivePuzzleLootHandle);
+        }
+        if (auto* Receiver = LivePuzzleHeroReceiver.Get())
+        {
+            Receiver->OnDamagePresentation.Remove(LivePuzzleDamageHandle);
+        }
+        if (auto* Receiver = LivePressureReceiver.Get())
+        {
+            Receiver->OnDamagePresentation.Remove(LivePressureDamageHandle);
+        }
+        LivePuzzleEncounter.Reset();
+        LivePuzzleHeroReceiver.Reset();
+        LivePressureReceiver.Reset();
+        LivePressureDamageHandle.Reset();
+        LivePuzzleKillHandle.Reset();
+        LivePuzzleLootHandle.Reset();
+        LivePuzzleDamageHandle.Reset();
+    }
+
+    void ObserveLivePuzzleTelemetry(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        AGirlSaviorCharacter& Hero, float DeltaSeconds)
+    {
+        if (!MeasuresLivePacing() || Encounter.GetRunState() != EGirlSaviorRunState::Active
+            || (bComparePriorStock && LivePuzzleRunId.IsValid() && Encounter.GetCampRunId() != LivePuzzleRunId))
+        {
+            return;
+        }
+        if (!LivePuzzleEncounter.IsValid())
+        {
+            LivePuzzleEncounter = &Encounter;
+            LivePuzzleHeroReceiver = Hero.GetDamageReceiver();
+            LivePuzzleRunId = Encounter.GetCampRunId();
+            LivePuzzleStartTime = Hero.GetWorld()->GetTimeSeconds();
+            if (bComparePriorStock)
+            {
+                ProgressionMaterialTable = Encounter.GetExpeditionLoot().GetMaterialTable();
+                const auto* Fire = Hero.FindComponentByClass<UGirlSaviorFireComponent>();
+                const auto* Weapon = Fire ? Fire->GetConfiguredWeaponDefinition() : nullptr;
+                UE_LOG(LogRescueProbe, Display,
+                    TEXT("16E RESCUE encounter run=%s map=%s health=%.2f max_health=%.2f weapon=%s configured_damage=%.3f"),
+                    *LivePuzzleRunId.ToString(), *Hero.GetWorld()->GetMapName(), Hero.GetDamageReceiver()->GetHealth(),
+                    Hero.GetDamageReceiver()->GetMaxHealth(),
+                    Fire ? *Fire->GetWeaponSlotId(Fire->GetActiveWeaponSlot()).ToString() : TEXT("None"),
+                    Weapon ? Weapon->DamagePerProjectile : 0.0);
+            }
+            LivePuzzleKillHandle = Encounter.OnEnemyKillCredited.AddLambda(
+                [this](FName RoomId, EGirlSaviorEnemyRole Role, const FGirlSaviorDamageResult& Result)
+                {
+                    if (Result.Spec.SourceFaction == EGirlSaviorFaction::Hero && Result.Spec.WeaponId == TEXT("Pistol"))
+                    {
+                        ++LivePuzzlePistolKills;
+                    }
+                    if (bComparePriorStock)
+                    {
+                        const auto* Combat = LivePuzzleEncounter.Get();
+                        const auto Loot = Combat->GetExpeditionLoot().CaptureRunLoot();
+                        const auto* Counts = Loot.CombatByRoom.Find(RoomId);
+                        UE_LOG(LogRescueProbe, Display,
+                            TEXT("16E RESCUE kill run=%s t=%.3f room=%s role=%d source=%s weapon=%s group_t=%.3f room_kills=%d room_drops=%d physical=%.3f"),
+                            *LivePuzzleRunId.ToString(), Combat->GetWorld()->GetTimeSeconds(), *RoomId.ToString(), int32(Role),
+                            *Result.Spec.SourceId.ToString(), *Result.Spec.WeaponId.ToString(), Combat->GetLastCommittedGroupTime(),
+                            Counts ? Counts->CreditedOrdinaryKills : 0, Counts ? Counts->OrdinaryUnitsAwarded : 0, Result.Spec.Physical);
+                    }
+                });
+            LivePuzzleDamageHandle = Hero.GetDamageReceiver()->OnDamagePresentation.AddLambda(
+                [this](AActor& DamagedHero, const FGirlSaviorDamageResult& Result)
+                {
+                    if (Result.Spec.SourceFaction == EGirlSaviorFaction::Enemy && Result.Outcome == EGirlSaviorDamageOutcome::Applied)
+                    {
+                        ++LivePuzzleHits;
+                        LivePuzzleHealthLost += Result.HealthLost;
+                        if (bComparePriorStock && Result.bKilled)
+                        {
+                            LivePuzzleTerminalTime = DamagedHero.GetWorld()->GetTimeSeconds();
+                        }
+                    }
+                });
+            LivePuzzleLootHandle = Encounter.GetExpeditionLoot().OnLootCommitted.AddLambda([this](const FGirlSaviorLootCommit& Commit)
+            {
+                if (bLivePuzzleCacheClaimInFlight && Commit.SourceKind == EGirlSaviorLootSourceKind::Cache && Commit.RunId == LivePuzzleRunId)
+                {
+                    ++LivePuzzleCacheCommitCount;
+                    LivePuzzleCacheAwards = Commit.MaterialAwards;
+                }
+            });
+            MarkLivePuzzlePhase(Hero, TEXT("run_start"));
+        }
+        if (const auto* Room = Encounter.GetPhysicalHeroRoom())
+        {
+            LivePuzzleVisitedRooms.Add(Room->RoomId);
+            const FName PuzzleRoomId = Mode == ERescueProbeMode::PuzzleGate && Route.FixedPuzzle
+                ? Route.FixedPuzzle->RoomId : Route.FixedSidePuzzle ? Route.FixedSidePuzzle->RoomId : NAME_None;
+            if (Room->RoomId == PuzzleRoomId)
+            {
+                MarkLivePuzzlePhase(Hero, TEXT("enter"));
+            }
+        }
+        if (Hero.GetCharacterMovement()->Velocity.SizeSquared2D() > FMath::Square(15.0))
+        {
+            LivePuzzleMovementSeconds += DeltaSeconds;
+        }
+        if (Encounter.HasDangerousAttack())
+        {
+            LivePuzzleDangerousAttackSeconds += DeltaSeconds;
+        }
+        for (auto* Enemy : Encounter.GetLivingEnemies())
+        {
+            auto* Attack = Enemy->GetAttackComponent();
+            if (!LivePuzzleAttackHandles.Contains(Attack))
+            {
+                LivePuzzleAttackHandles.Add(Attack, Attack->OnNativeAttackCue.AddRaw(this, &FRescueProbe::RecordLivePuzzleAttack));
+            }
+        }
+        for (auto It = LivePuzzleAttackHandles.CreateIterator(); It; ++It)
+        {
+            if (!It.Key().IsValid())
+            {
+                It.RemoveCurrent();
+            }
+        }
+    }
+
+    void RecordLivePuzzleAttack(AGirlSaviorEnemyCharacter& Enemy, const FGirlSaviorAttackCue& Cue)
+    {
+        if (Cue.AttackId <= 0)
+        {
+            return;
+        }
+        const bool bPressureAttack = LivePuzzlePressureStart >= 0.0 && Cue.PhaseStart >= LivePuzzlePressureStart
+            && (LivePuzzleControlledEntries == 0 || &Enemy == LivePuzzlePressureEnemy.Get());
+        if (Cue.Phase == EGirlSaviorEnemyAttackPhase::Preparation)
+        {
+            LivePuzzleWarnings.Add(Cue.AttackId);
+            if (bPressureAttack && !bCapturedPuzzlePressureWarning)
+            {
+                bCapturedPuzzlePressureWarning = true;
+                Capture(TEXT("15E-PuzzlePressureWarning.png"));
+            }
+        }
+        else if (Cue.Phase == EGirlSaviorEnemyAttackPhase::Active)
+        {
+            LivePuzzleAttacks.Add(Cue.AttackId);
+            if (bPressureAttack)
+            {
+                bLivePuzzlePressureAttackObserved = true;
+                if (const auto* Encounter = LivePuzzleEncounter.Get(); Encounter && Encounter->GetHero())
+                {
+                    MarkLivePuzzlePhase(*Encounter->GetHero(), TEXT("pressure_attack"));
+                }
+            }
+        }
+    }
+
+    bool BeginLivePuzzlePressure(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorCharacter& Hero, bool bAllowNaturalThreat)
+    {
+        LivePuzzlePressureStart = Hero.GetWorld()->GetTimeSeconds();
+        LivePuzzleKillsBeforePressure = LivePuzzlePistolKills;
+        if (!(bAllowNaturalThreat && AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero)))
+        {
+            const FVector Reference = Hero.GetActorLocation()
+                - FVector(0.0, 0.0, Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+            const auto* Camera = Cast<APlayerController>(Hero.GetController());
+            const FVector ViewForward = Camera && Camera->PlayerCameraManager
+                ? Camera->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() : FVector::ForwardVector;
+            for (const double Yaw : {0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0})
+            {
+                const FVector Direction = ViewForward.RotateAngleAxis(Yaw, FVector::UpVector);
+                if (!SweepWalkPath(Hero, Direction, 265.0).bBlockingHit)
+                {
+                    LivePuzzlePressureEnemy = Encounter.SpawnPuzzlePressurePursuerForTest(Reference + Direction * 265.0);
+                    if (LivePuzzlePressureEnemy.IsValid())
+                    {
+                        break;
+                    }
+                }
+            }
+            if (!LivePuzzlePressureEnemy.IsValid())
+            {
+                Finish(false, TEXT("could not admit a real controlled pursuer near the puzzle"));
+                return false;
+            }
+            ++LivePuzzleControlledEntries;
+            LivePressureReceiver = LivePuzzlePressureEnemy->GetDamageReceiver();
+            LivePressureDamageHandle = LivePressureReceiver->OnDamagePresentation.AddLambda(
+                [this](AActor& Enemy, const FGirlSaviorDamageResult& Result)
+                {
+                    if (Result.bKilled && Result.Spec.SourceFaction == EGirlSaviorFaction::Hero && Result.Spec.WeaponId == TEXT("Pistol"))
+                    {
+                        bControlledPressureEnemyKilledByPistol = true;
+                        UE_LOG(LogRescueProbe, Display, TEXT("15E PUZZLE controlled_enemy_pistol_kill=%s"), *Enemy.GetName());
+                    }
+                });
+        }
+        UE_LOG(LogRescueProbe, Display, TEXT("15E PUZZLE pressure_source=%s enemy=%s"),
+            LivePuzzlePressureEnemy.IsValid() ? TEXT("controlled_spawn") : TEXT("naturally_reachable"),
+            *GetNameSafe(LivePuzzlePressureEnemy.Get()));
+        MarkLivePuzzlePhase(Hero, TEXT("pressure_enter"));
+        return true;
+    }
+
+    bool WaitForLivePuzzleThreatToClear(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorCharacter& Hero)
+    {
+        if (Hero.GetWorld()->GetTimeSeconds() - LivePuzzlePressureStart > 30.0)
+        {
+            Finish(false, TEXT("live pressure did not produce an attack and clear through mapped pistol combat within the sample window"));
+            return false;
+        }
+        const bool bPistolClearedPressure = LivePuzzleControlledEntries > 0
+            ? bControlledPressureEnemyKilledByPistol : LivePuzzlePistolKills > LivePuzzleKillsBeforePressure;
+        if (!bLivePuzzlePressureAttackObserved || !bPistolClearedPressure
+            || AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero))
+        {
+            return false;
+        }
+        MarkLivePuzzlePhase(Hero, TEXT("pressure_clear"));
+        return true;
+    }
+
+    bool VerifyLivePuzzleClaim(TConstArrayView<FGirlSaviorMaterialAward> Expected) const
+    {
+        return LivePuzzleCacheCommitCount == 1 && LivePuzzleCacheAwards.Num() == Expected.Num()
+            && Algo::AllOf(Expected, [this](const auto& Award) { return LivePuzzleCacheAwards.Contains(Award); });
+    }
+
+    bool WalkAwayFromLiveWarning(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorCharacter& Hero,
+        const AGirlSaviorExpeditionRoute& Route)
+    {
+        if (!MeasuresLivePacing() || Encounter.GetRunState() != EGirlSaviorRunState::Active
+            || (bLivePuzzlePressure && LivePuzzlePressureStart >= 0.0 && !bLivePuzzlePressureAttackObserved))
+        {
+            return false;
+        }
+        const double Now = Hero.GetWorld()->GetTimeSeconds();
+        const FVector Position = Hero.GetActorLocation();
+        if (Now < LiveEvasionUntil && FVector::DistSquared2D(Position, LiveEvasionTarget) > FMath::Square(30.0))
+        {
+            return InjectRescueWalkInput(Hero, (LiveEvasionTarget - Position).GetSafeNormal2D());
+        }
+
+        const float Radius = Hero.GetCapsuleComponent()->GetScaledCapsuleRadius() + 12.f;
+        const auto* ChargeZone = Route.GetRescuePhase() == EGirlSaviorRescuePhase::Charging && Route.RescuePortal
+            ? Route.RescuePortal->InteractionVolume.Get() : nullptr;
+        const FVector ChargeExtent = ChargeZone ? ChargeZone->GetUnscaledBoxExtent() : FVector::ZeroVector;
+        constexpr double ResponseDistanceCm = 210.0;
+        for (const auto* Enemy : Encounter.GetLivingEnemies())
+        {
+            const auto Cue = Enemy->GetAttackComponent()->GetAttackCue();
+            if (Cue.Phase != EGirlSaviorEnemyAttackPhase::Preparation || Cue.PhaseEnd - Now > 0.55)
+            {
+                continue;
+            }
+            const auto Threatens = [&Cue, Radius](const FVector& Center)
+            {
+                if (!Cue.FloorPolygon.IsEmpty())
+                {
+                    return Cue.DoesFloorPolygonOverlapDisc(Center, Radius);
+                }
+                if (Cue.FloorStart.Equals(Cue.FloorEnd))
+                {
+                    return false;
+                }
+                const FVector FloorCenter(Center.X, Center.Y, Cue.FloorStart.Z);
+                return FMath::PointDistToSegmentSquared(FloorCenter, Cue.FloorStart, Cue.FloorEnd)
+                    <= FMath::Square(Radius + Cue.HalfWidth);
+            };
+            if (!Threatens(Position))
+            {
+                continue;
+            }
+            const FVector Side = FVector::CrossProduct(FVector::UpVector, Cue.Direction.GetSafeNormal2D());
+            const FVector Away = (Position - Cue.Origin).GetSafeNormal2D();
+            for (const FVector Direction : {Side, -Side, Away, (Away + Side).GetSafeNormal2D(), (Away - Side).GetSafeNormal2D()})
+            {
+                if (Direction.IsNearlyZero() || SweepWalkPath(Hero, Direction, ResponseDistanceCm).bBlockingHit)
+                {
+                    continue;
+                }
+                const FVector Target = Position + Direction * ResponseDistanceCm;
+                if (Threatens(Target) || (ChargeZone && !FBox(-ChargeExtent, ChargeExtent).IsInsideOrOn(
+                    ChargeZone->GetComponentTransform().InverseTransformPosition(Target))))
+                {
+                    continue;
+                }
+                LiveEvasionTarget = Target;
+                LiveEvasionUntil = Now + 0.55;
+                return InjectRescueWalkInput(Hero, Direction);
+            }
+        }
+        return false;
+    }
+
+    void WalkInsideChargeZone(AGirlSaviorCharacter& Hero, const AGirlSaviorExpeditionRoute& Route)
+    {
+        const auto* Zone = Route.RescuePortal->InteractionVolume.Get();
+        const FVector Extent = Zone->GetUnscaledBoxExtent() * 0.55;
+        const FVector LocalCorners[] = {{Extent.X, Extent.Y, 0}, {-Extent.X, Extent.Y, 0},
+            {-Extent.X, -Extent.Y, 0}, {Extent.X, -Extent.Y, 0}};
+        const auto& Transform = Zone->GetComponentTransform();
+        const FVector Position = Hero.GetActorLocation();
+        if (FVector::DistSquared2D(Position, Transform.TransformPosition(LocalCorners[LiveChargeCorner])) < FMath::Square(75.0))
+        {
+            LiveChargeCorner = (LiveChargeCorner + 1) % UE_ARRAY_COUNT(LocalCorners);
+        }
+        const FVector Corner = Transform.TransformPosition(LocalCorners[LiveChargeCorner]);
+        InjectRescueWalkInput(Hero, (Corner - Position).GetSafeNormal2D());
+    }
+
+    void BeginTimedPuzzleRescue(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        AGirlSaviorCharacter& Hero)
+    {
+        bLivePuzzleCacheClaimInFlight = false;
+        const auto* Current = Encounter.GetPhysicalHeroRoom();
+        const auto* Rescue = Route.GetRescueRoom();
+        if (!Current || !Rescue || LiveShots == 0 || LivePuzzleWarnings.IsEmpty() || LivePuzzleAttacks.IsEmpty()
+            || (bLivePuzzlePressure && ((Mode == ERescueProbeMode::PuzzleGate && !bLivePuzzleGateDenied)
+                || (Mode == ERescueProbeMode::MusicalPlates && !bLivePuzzleShowInterrupted))))
+        {
+            Finish(false, TEXT("the puzzle sample did not prove actual combat pressure and its expected state transition"));
+            return;
+        }
+        TArray<FName> Path;
+        if (ExpectedGeneratedPathLength != 0)
+        {
+            Path = FindGeneratedPath(Current->RoomId, Rescue->RoomId, FixedBranch, Mode == ERescueProbeMode::PuzzleGate);
+        }
+        else if (Mode == ERescueProbeMode::PuzzleGate)
+        {
+            Path = {Current->RoomId, Route.FixedRescueRoute.PostPuzzleApproachRoomId, Rescue->RoomId};
+        }
+        else
+        {
+            Path = {Current->RoomId, FixedQuietRoom, FixedMergeRoom, Rescue->RoomId};
+        }
+        if (Path.IsEmpty())
+        {
+            Finish(false, TEXT("the timed solve has no onward walking path to the rescue"));
+            return;
+        }
+        bLivePuzzleValidationComplete = true;
+        SetFixedWalkPath(MoveTemp(Path));
+        UE_LOG(LogRescueProbe, Display, TEXT("15E PUZZLE CHECK PASS role=%s tier=%d controlled=%d actor_t=%.3f"),
+            GetLiveMeasurementRole(), Mode == ERescueProbeMode::PuzzleGate ? 1 : MusicalPlatesTier,
+            LivePuzzleControlledEntries, Hero.GetWorld()->GetTimeSeconds());
+    }
+
+    void RunFixedPuzzleGate(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        AGirlSaviorCharacter& Hero)
+    {
+        const auto& Bindings = Route.FixedRescueRoute;
+        const auto* Puzzle = Route.FixedPuzzle.Get();
+        const auto* GateConnection = IsValid(Bindings.Layout) ? Bindings.Layout->Connections.FindByPredicate(
+            [&Bindings](const FGirlSaviorRoomConnection& Connection)
+            {
+                return Connection.ConnectionId == Bindings.PuzzleGateConnectionId;
+            }) : nullptr;
+        const auto* Gate = bGeneratedPuzzleCatalog ? Route.GeneratedPuzzleGate.Get()
+            : GateConnection ? Cast<AGirlSaviorCombatDoor>(GateConnection->InsertActor.Get()) : nullptr;
+        const FName PuzzleRoomId = bGeneratedPuzzleCatalog ? GeneratedRecord.Layout.Puzzle->RoomId : FixedMergeRoom;
+        const FName CrossingRoomId = bGeneratedPuzzleCatalog ? GeneratedPuzzleCrossingRoomId : Bindings.PostPuzzleApproachRoomId;
+        const auto* RescueLink = Route.FinalExtraction ? FindForwardRescueLink(Route) : nullptr;
+        auto* Controller = Cast<AGirlSaviorPlayerController>(Hero.GetController());
+        if (!bRescueLaunched || !Encounter.GetCampRunId().IsValid()
+            || !Hero.GetWorld()->GetMapName().EndsWith(bGeneratedPuzzleCatalog
+                ? TEXT("RescueLioraGenerated") : TEXT("RescueLioraPuzzleGate"))
+            || !IsValid(Puzzle) || Puzzle->RoomId != PuzzleRoomId || !IsValid(Puzzle->RequestPoint)
+            || !IsValid(Puzzle->VasePoint) || !IsValid(Puzzle->RewardCache) || !IsValid(Gate) || !IsValid(Gate->Bounds)
+            || !RescueLink || !IsValid(RescueLink->Door) || RescueLink->Door.Get() == Gate || RescueLink->Door->IsOpen()
+            || !Controller)
+        {
+            Finish(false, TEXT("expected the Table-launched Gate I fixture and a separate closed rescue gate"));
+            return;
+        }
+        Controller->SetAllowBackgroundViewportInputForTest(true);
+        const auto RunState = Encounter.GetRunState();
+        if (RunState != EGirlSaviorRunState::Active
+            && !(RunState == EGirlSaviorRunState::Waiting && PuzzleGateLeg == EPuzzleGateProbeLeg::Approach))
+        {
+            Finish(false, TEXT("the puzzle fixture left the active run before traversal and loot checks finished"));
+            return;
+        }
+
+        static const FName RewardId(TEXT("EchoThread"));
+        const auto& Cache = *Puzzle->RewardCache;
+        const auto& Loot = Encounter.GetExpeditionLoot();
+        const int32 BagUnits = Loot.GetBagState().MaterialCounts.FindRef(RewardId);
+        const bool bMustBeUnsolved = PuzzleGateLeg <= EPuzzleGateProbeLeg::Vase && !PuzzleInteractionPressFrame.IsSet();
+        if ((bMustBeUnsolved && (Puzzle->IsSolved() || Gate->IsOpen() || !Cache.IsHidden()))
+            || (PuzzleGateLeg < EPuzzleGateProbeLeg::Claim && (Loot.IsCacheOpened(Cache.CacheId) || (!IsLivePuzzleRun() && BagUnits != 0))))
+        {
+            Finish(false, TEXT("the gate or optional cache advanced without its expected action"));
+            return;
+        }
+        if (PuzzleGateLeg == EPuzzleGateProbeLeg::Approach && FixedWalkPath.IsEmpty())
+        {
+            const auto Snapshot = Loot.CaptureRunLoot();
+            const auto* CacheState = Snapshot.Caches.Find(Cache.CacheId);
+            if (!CacheState || CacheState->ResolvedAwards.Num() != 1
+                || CacheState->ResolvedAwards[0].MaterialId != RewardId || CacheState->ResolvedAwards[0].Count <= 0
+                || (bGeneratedPuzzleCatalog && CacheState->ResolvedAwards != GeneratedRecord.Layout.Puzzle->Awards))
+            {
+                Finish(false, TEXT("Gate I fixture has no exact positive recorded EchoThread award"));
+                return;
+            }
+            PuzzleGateRewardUnits = CacheState->ResolvedAwards[0].Count;
+            SetFixedWalkPath(MakeFixedPath());
+            UE_LOG(LogRescueProbe, Display, TEXT("15B PUZZLE GATE admitted map=%s branch=%d attacks=%d enemy_clear_fixture=%d run=%s"),
+                *Hero.GetWorld()->GetMapName(), int32(FixedBranch), bLiveAttacks, bClearPinnedGateFixture,
+                *Encounter.GetCampRunId().ToString());
+        }
+
+        const FName BranchRoom = FixedBranch == EFixedRescueBranch::Quiet ? FixedQuietRoom : FixedRiskRoom;
+        switch (PuzzleGateLeg)
+        {
+        case EPuzzleGateProbeLeg::Approach:
+            if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("puzzle approach"), IsLivePuzzleRun()))
+            {
+                PuzzleGateLeg = EPuzzleGateProbeLeg::ClosedGate;
+            }
+            break;
+        case EPuzzleGateProbeLeg::ClosedGate:
+        {
+            const auto* Room = FindFixedRoom(Encounter, Puzzle->RoomId);
+            const auto* NextRoom = FindFixedRoom(Encounter, CrossingRoomId);
+            if (!Room || !NextRoom || Encounter.GetPhysicalHeroRoom() != Room)
+            {
+                Finish(false, TEXT("the hero must remain on the approach side of the unsolved puzzle gate"));
+                return;
+            }
+            const FVector Goal = NextRoom->Volume->GetComponentLocation();
+            const FHitResult Hit = SweepWalkPath(Hero, (Goal - Hero.GetActorLocation()).GetSafeNormal2D(), 90.0);
+            if (Hit.GetActor() != Gate || Hit.Distance > 12.0)
+            {
+                PuzzleGateBlockedSince.Reset();
+            }
+            else if (!PuzzleGateBlockedSince.IsSet())
+            {
+                PuzzleGateBlockedSince = Hero.GetWorld()->GetTimeSeconds();
+            }
+            else if (Hero.GetWorld()->GetTimeSeconds() - PuzzleGateBlockedSince.GetValue() >= 0.3)
+            {
+                if (!VerifyBoundGateSegment(Encounter, *Gate, Hero))
+                {
+                    Finish(false, TEXT("the closed puzzle gate did not block the bound combat segment"));
+                    return;
+                }
+                UE_LOG(LogRescueProbe, Display, TEXT("15B PUZZLE GATE blocked_walk=1 puzzle_gate_closed=1 rescue_gate_closed=1"));
+                Capture(bGeneratedPuzzleCatalog ? TEXT("15D-PuzzleGateClosed.png") : TEXT("15B-PuzzleGateClosed.png"));
+                if (IsLivePuzzleRun())
+                {
+                    PuzzleGateLeg = EPuzzleGateProbeLeg::Request;
+                    return;
+                }
+                if (bGeneratedPuzzleCatalog)
+                {
+                    TArray<FName> Retreat = GeneratedRetreatPath;
+                    Retreat.Insert(PuzzleRoomId, 0);
+                    SetFixedWalkPath(MoveTemp(Retreat));
+                }
+                else
+                {
+                    SetFixedWalkPath({FixedMergeRoom, BranchRoom, FixedForkRoom, TEXT("Rescue.Liora.RepeatCharger"),
+                        TEXT("Rescue.Liora.RepeatShooter"), FixedEarlyExitRoom});
+                }
+                PuzzleGateLeg = EPuzzleGateProbeLeg::Retreat;
+                return;
+            }
+            WalkToward(Hero, Goal, TEXT("ClosedPuzzleGate"));
+            break;
+        }
+        case EPuzzleGateProbeLeg::Retreat:
+            if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("puzzle retreat"), false))
+            {
+                if (bGeneratedPuzzleCatalog)
+                {
+                    UE_LOG(LogRescueProbe, Display, TEXT("15D PUZZLE GATE retreated_unsolved=1 branch=%d destination=%s"),
+                        int32(FixedBranch), *GeneratedEarlyRoomId.ToString());
+                    SetFixedWalkPath(FindGeneratedPath(GeneratedEarlyRoomId, PuzzleRoomId, FixedBranch));
+                }
+                else
+                {
+                    UE_LOG(LogRescueProbe, Display, TEXT("15B PUZZLE GATE retreated_unsolved=1 via=%s destination=%s"),
+                        *BranchRoom.ToString(), *FixedEarlyExitRoom.ToString());
+                    SetFixedWalkPath({TEXT("Rescue.Liora.RepeatShooter"), TEXT("Rescue.Liora.RepeatCharger"),
+                        FixedForkRoom, BranchRoom, FixedMergeRoom});
+                }
+                PuzzleGateLeg = EPuzzleGateProbeLeg::Reapproach;
+            }
+            break;
+        case EPuzzleGateProbeLeg::Reapproach:
+            if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("puzzle reapproach"), false))
+            {
+                PuzzleGateLeg = EPuzzleGateProbeLeg::Request;
+            }
+            break;
+        case EPuzzleGateProbeLeg::Request:
+            if (PuzzleInteractionPressFrame.IsSet() || WalkToFixedPoint(Hero, *Puzzle->RequestPoint))
+            {
+                MarkLivePuzzlePhase(Hero, TEXT("request"));
+                const auto View = Route.GetInteractionView(Hero);
+                const FText RequestPrompt = Puzzle->GetActionPrompt(*Puzzle->RequestPoint);
+                if (RequestPrompt.IsEmpty() || !View.Prompt.ToString().EndsWith(RequestPrompt.ToString()) || View.Status.IsEmpty())
+                {
+                    Finish(false, TEXT("the marked request did not expose its prompt and clue in reach"));
+                    return;
+                }
+                if (TapPuzzleInteraction(*Controller))
+                {
+                    UE_LOG(LogRescueProbe, Display, TEXT("15B PUZZLE GATE request_mapped_e=1 returned_unsolved=1"));
+                    Capture(bGeneratedPuzzleCatalog ? TEXT("15D-PuzzleRequest.png") : TEXT("15B-PuzzleRequest.png"));
+                    PuzzleGateLeg = EPuzzleGateProbeLeg::Vase;
+                }
+            }
+            break;
+        case EPuzzleGateProbeLeg::Vase:
+            if (!(PuzzleInteractionPressFrame.IsSet() || WalkToFixedPoint(Hero, *Puzzle->VasePoint)))
+            {
+                break;
+            }
+            MarkLivePuzzlePhase(Hero, TEXT("first_solve_action"));
+            if (bLivePuzzlePressure && !bLivePuzzleGateDenied && !PuzzleInteractionPressFrame.IsSet()
+                && (LivePuzzlePressureStart < 0.0 || (!LivePuzzlePressureEnemy.IsValid()
+                    && !AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero))))
+            {
+                if (!BeginLivePuzzlePressure(Encounter, Hero, true))
+                {
+                    return;
+                }
+            }
+            if (bLivePuzzlePressure && bLivePuzzleGateDenied && !PuzzleInteractionPressFrame.IsSet()
+                && !WaitForLivePuzzleThreatToClear(Encounter, Hero))
+            {
+                break;
+            }
+            if (IsLivePuzzleRun() && !PuzzleInteractionPressFrame.IsSet())
+            {
+                bVasePressedUnderThreat = AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero);
+            }
+            if (TapPuzzleInteraction(*Controller))
+            {
+                if (IsLivePuzzleRun() && !Puzzle->IsSolved() && !Gate->IsOpen() && Cache.IsHidden()
+                    && bVasePressedUnderThreat)
+                {
+                    if (!bLivePuzzleGateDenied)
+                    {
+                        bLivePuzzleGateDenied = true;
+                        MarkLivePuzzlePhase(Hero, TEXT("gate_denied"));
+                        Capture(TEXT("15E-PuzzleGateDenied.png"));
+                    }
+                    return;
+                }
+                if (!Puzzle->IsSolved() && bClearPinnedGateFixture && !bLiveAttacks
+                    && !Puzzle->GetActionStatus(*Puzzle->VasePoint, Hero).IsEmpty()
+                    && ClearReachablePuzzleFixtureEnemy(Encounter, Hero, TEXT("15B PUZZLE GATE fixture cleared reachable vase threat")))
+                {
+                    return;
+                }
+                if (bLivePuzzlePressure && !bLivePuzzleGateDenied)
+                {
+                    Finish(false, TEXT("the pressure run opened the puzzle gate without observing a rejected mapped vase action"));
+                    return;
+                }
+                MarkLivePuzzlePhase(Hero, TEXT("solve"));
+                if (!Puzzle->IsSolved() || !Gate->IsOpen() || Cache.IsHidden() || !VerifyBoundGateSegment(Encounter, *Gate, Hero))
+                {
+                    Finish(false, TEXT("mapped vase interaction did not open the puzzle gate and reveal the optional cache"));
+                    return;
+                }
+                UE_LOG(LogRescueProbe, Display, TEXT("15B PUZZLE GATE solved_mapped_e=1 puzzle_gate_open=1 cache_opened=0 award=0"));
+                SetFixedWalkPath({PuzzleRoomId, CrossingRoomId});
+                PuzzleGateLeg = EPuzzleGateProbeLeg::Cross;
+            }
+            break;
+        case EPuzzleGateProbeLeg::Cross:
+            if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("puzzle crossed with cache closed"), false))
+            {
+                UE_LOG(LogRescueProbe, Display, TEXT("15B PUZZLE GATE crossed_on_foot=1 before_claim=1 rescue_gate_closed=1"));
+                MarkLivePuzzlePhase(Hero, TEXT("cross"));
+                Capture(bGeneratedPuzzleCatalog ? TEXT("15D-PuzzleGateCrossed.png") : TEXT("15B-PuzzleGateCrossed.png"));
+                SetFixedWalkPath({PuzzleRoomId});
+                PuzzleGateLeg = EPuzzleGateProbeLeg::ReturnToCacheRoom;
+            }
+            break;
+        case EPuzzleGateProbeLeg::ReturnToCacheRoom:
+            if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("puzzle returned for cache"), false))
+            {
+                PuzzleGateLeg = EPuzzleGateProbeLeg::Claim;
+            }
+            break;
+        case EPuzzleGateProbeLeg::Claim:
+            if (PuzzleInteractionPressFrame.IsSet() || WalkToFixedPoint(Hero, Cache))
+            {
+                bLivePuzzleCacheClaimInFlight = IsLivePuzzleRun();
+                if (!TapPuzzleInteraction(*Controller))
+                {
+                    return;
+                }
+                if (!Loot.IsCacheOpened(Cache.CacheId)
+                    || (IsLivePuzzleRun()
+                        ? !VerifyLivePuzzleClaim(TArray<FGirlSaviorMaterialAward>{{RewardId, PuzzleGateRewardUnits}})
+                        : BagUnits != PuzzleGateRewardUnits))
+                {
+                    Finish(false, TEXT("the first mapped cache interaction did not grant the recorded EchoThread amount"));
+                    return;
+                }
+                MarkLivePuzzlePhase(Hero, TEXT("claim"));
+                PuzzleGateLeg = EPuzzleGateProbeLeg::RepeatClaim;
+            }
+            break;
+        case EPuzzleGateProbeLeg::RepeatClaim:
+            if (TapPuzzleInteraction(*Controller))
+            {
+                if (!Loot.IsCacheOpened(Cache.CacheId)
+                    || (IsLivePuzzleRun()
+                        ? !VerifyLivePuzzleClaim(TArray<FGirlSaviorMaterialAward>{{RewardId, PuzzleGateRewardUnits}})
+                        : BagUnits != PuzzleGateRewardUnits))
+                {
+                    Finish(false, TEXT("the repeated mapped cache interaction changed its recorded award"));
+                    return;
+                }
+                UE_LOG(LogRescueProbe, Display, TEXT("15B PUZZLE GATE cache=%s material=%s expected=%d credited=%d repeat_award=0"),
+                    *Cache.CacheId.ToString(), *RewardId.ToString(), PuzzleGateRewardUnits, IsLivePuzzleRun() ? PuzzleGateRewardUnits : BagUnits);
+                Capture(bGeneratedPuzzleCatalog ? TEXT("15D-PuzzleCacheOpened.png") : TEXT("15B-PuzzleCacheOpened.png"));
+                if (IsLivePuzzleRun())
+                {
+                    BeginTimedPuzzleRescue(Encounter, Route, Hero);
+                }
+                else
+                {
+                    Finish(true, TEXT("mapped Table launch, closed gate and retreat, vase, crossing before claim, exact one-time award"));
+                }
+            }
+            break;
+        }
+    }
+
+    bool InitializeMusicalPlatesProbe(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorLootCache& Cache)
+    {
+        const auto Snapshot = Encounter.GetExpeditionLoot().CaptureRunLoot();
+        const auto* CacheState = Snapshot.Caches.Find(Cache.CacheId);
+        if (Snapshot.RunId != Encounter.GetCampRunId() || !CacheState || CacheState->ResolvedAwards.IsEmpty()
+            || !Algo::AllOf(CacheState->ResolvedAwards, [](const FGirlSaviorMaterialAward& Award)
+                { return !Award.MaterialId.IsNone() && Award.Count > 0; })
+            || (bGeneratedPuzzleCatalog && CacheState->ResolvedAwards != GeneratedRecord.Layout.Puzzle->Awards))
+        {
+            Finish(false, TEXT("the side cache has no positive launch-resolved award in the current run"));
+            return false;
+        }
+        MusicalPlatesAwards = CacheState->ResolvedAwards;
+        const auto& Counts = Snapshot.Bag.MaterialCounts;
+        for (const auto& Award : MusicalPlatesAwards)
+        {
+            MusicalPlatesPreClaimCounts.Add(Award.MaterialId, Counts.FindRef(Award.MaterialId));
+        }
+        using Symbol = EGirlSaviorMusicalPlateSymbol;
+        const TArray<FMusicalPlatesProbeStep> TierThreeMelody = {
+            {Symbol::Square}, {Symbol::Star}, {Symbol::Triangle}, {Symbol::Square}, {Symbol::Star}, {Symbol::Circle}};
+        if (MusicalPlatesTier == 1)
+        {
+            MusicalPlatesSteps = {{Symbol::Circle}, {Symbol::Triangle, true}, {Symbol::Circle}, {Symbol::Star}};
+        }
+        else
+        {
+            MusicalPlatesSteps = {{Symbol::Circle, true}};
+            MusicalPlatesSteps.Append(TierThreeMelody);
+            MusicalPlatesSteps.Last() = {Symbol::Triangle, true};
+            MusicalPlatesSteps.Append(TierThreeMelody);
+        }
+        SetFixedWalkPath(MakeFixedPath());
+        UE_LOG(LogRescueProbe, Display, TEXT("15C MUSICAL PLATES admitted tier=%d run=%s enemy_clear_fixture=%d"),
+            MusicalPlatesTier, *Snapshot.RunId.ToString(), bClearPinnedGateFixture);
+        return true;
+    }
+
+    void WalkMusicalPlateStep(AGirlSaviorCharacter& Hero, const AGirlSaviorMusicalPlates& Puzzle,
+        const AGirlSaviorCombatRoom& Pocket)
+    {
+        using Phase = EGirlSaviorMusicalPlatesPhase;
+        const auto& Step = MusicalPlatesSteps[MusicalPlatesStepIndex];
+        const auto* Target = Puzzle.Plates.FindByPredicate([&Step](const auto& Plate) { return Plate->Symbol == Step.Symbol; });
+        if (!Target)
+        {
+            Finish(false, TEXT("the expected musical plate symbol is missing"));
+            return;
+        }
+        if (!bMusicalPlatesAtBypass)
+        {
+            const FVector Center = Pocket.Volume->GetComponentLocation();
+            const bool bOnPlate = Puzzle.Plates.ContainsByPredicate([&Hero](const auto& Plate)
+                { return Plate->ContainsHeroAtFloor(Hero); });
+            if (Puzzle.GetPhase() != Phase::AcceptingInput || Puzzle.GetEnteredCount() != MusicalPlatesEnteredCount
+                || Puzzle.GetErrorCount() != MusicalPlatesErrors)
+            {
+                Finish(false, TEXT("musical input changed while returning to the clear bypass"));
+                return;
+            }
+            if (!bOnPlate && Hero.GetCharacterMovement()->IsMovingOnGround()
+                && FVector::DistSquared2D(Hero.GetActorLocation(), Center) <= FMath::Square(75.0))
+            {
+                InjectRescueWalkInput(Hero, FVector::ZeroVector);
+                bMusicalPlatesAtBypass = true;
+            }
+            else
+            {
+                WalkToward(Hero, Center, TEXT("MusicalPlatesBypass"));
+            }
+            return;
+        }
+        const bool bLastStep = MusicalPlatesStepIndex + 1 == MusicalPlatesSteps.Num();
+        const int32 ExpectedErrors = MusicalPlatesErrors + (Step.bWrong ? 1 : 0);
+        const int32 ExpectedEnteredCount = Step.bWrong ? 0 : MusicalPlatesEnteredCount + 1;
+        const bool bEntryEvaluated = Puzzle.IsSolved() || Puzzle.GetErrorCount() != MusicalPlatesErrors
+            || Puzzle.GetEnteredCount() != MusicalPlatesEnteredCount;
+        if (!bEntryEvaluated && Puzzle.GetPhase() == Phase::AcceptingInput)
+        {
+            WalkToward(Hero, (*Target)->GetActorLocation(), (*Target)->GetFName());
+            return;
+        }
+        if (!(*Target)->ContainsHeroAtFloor(Hero) || !Hero.GetCharacterMovement()->IsMovingOnGround()
+            || Puzzle.GetErrorCount() != ExpectedErrors
+            || (bLastStep ? !Puzzle.IsSolved()
+                : Puzzle.GetPhase() != Phase::AcceptingInput || Puzzle.GetEnteredCount() != ExpectedEnteredCount))
+        {
+            Finish(false, TEXT("a grounded plate step did not produce the expected progress, immediate reset, or solve"));
+            return;
+        }
+        InjectRescueWalkInput(Hero, FVector::ZeroVector);
+        bMusicalPlatesAtBypass = false;
+        MusicalPlatesEnteredCount = ExpectedEnteredCount;
+        MusicalPlatesErrors = ExpectedErrors;
+        ++MusicalPlatesStepIndex;
+        UE_LOG(LogRescueProbe, Display, TEXT("15C MUSICAL PLATES walked step=%d symbol=%d entered=%d errors=%d solved=%d"),
+            MusicalPlatesStepIndex, int32(Step.Symbol), Puzzle.GetEnteredCount(), MusicalPlatesErrors, Puzzle.IsSolved());
+        if (MusicalPlatesTier == 1 && MusicalPlatesStepIndex == 1)
+        {
+            SetFixedWalkPath({bGeneratedPuzzleCatalog ? GeneratedPocketHostRoomId : FixedQuietRoom});
+            MusicalPlatesLeg = EMusicalPlatesProbeLeg::InterruptRetreat;
+        }
+        else if (Step.bWrong && MusicalPlatesErrors == 2)
+        {
+            if (!Puzzle.IsHintAvailable() || Puzzle.IsHintRevealed())
+            {
+                Finish(false, TEXT("the second error must make an explicit hint available"));
+                return;
+            }
+            SetFixedWalkPath({Pocket.RoomId});
+            MusicalPlatesLeg = EMusicalPlatesProbeLeg::Hint;
+        }
+    }
+
+    void RunMusicalPlates(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        AGirlSaviorCharacter& Hero)
+    {
+        using Leg = EMusicalPlatesProbeLeg;
+        using Phase = EGirlSaviorMusicalPlatesPhase;
+        const auto* Puzzle = Route.FixedSidePuzzle.Get();
+        const FName PocketRoomId = bGeneratedPuzzleCatalog ? GeneratedRecord.Layout.Puzzle->RoomId : FixedPlatePocketRoom;
+        const FName HostRoomId = bGeneratedPuzzleCatalog ? GeneratedPocketHostRoomId : FixedQuietRoom;
+        const auto* Pocket = FindFixedRoom(Encounter, PocketRoomId);
+        const auto* FinalLink = Route.FinalExtraction ? FindForwardRescueLink(Route) : nullptr;
+        auto* Controller = Cast<AGirlSaviorPlayerController>(Hero.GetController());
+        if (!bRescueLaunched || !Encounter.GetCampRunId().IsValid()
+            || !Hero.GetWorld()->GetMapName().EndsWith(bGeneratedPuzzleCatalog
+                ? TEXT("RescueLioraGenerated") : TEXT("RescueLioraPuzzleSide"))
+            || !IsValid(Puzzle) || Puzzle->RoomId != PocketRoomId || !Pocket || !IsValid(Pocket->Volume)
+            || !IsValid(Puzzle->ShowPoint) || !IsValid(Puzzle->HintPoint) || !IsValid(Puzzle->RewardCache)
+            || Puzzle->Plates.Num() != 4 || !Algo::AllOf(Puzzle->Plates, [](const auto& Plate) { return IsValid(Plate); })
+            || !FinalLink || !IsValid(FinalLink->Door) || FinalLink->Door->IsOpen() || !Controller)
+        {
+            Finish(false, TEXT("expected the Table-launched musical pocket with four plates and a separate closed rescue gate"));
+            return;
+        }
+        Controller->SetAllowBackgroundViewportInputForTest(true);
+        const auto RunState = Encounter.GetRunState();
+        if (RunState != EGirlSaviorRunState::Active
+            && !(RunState == EGirlSaviorRunState::Waiting && MusicalPlatesLeg == Leg::Approach))
+        {
+            Finish(false, TEXT("the musical fixture left the active run before traversal and loot checks finished"));
+            return;
+        }
+        const auto& Cache = *Puzzle->RewardCache;
+        const auto& Loot = Encounter.GetExpeditionLoot();
+        if (MusicalPlatesAwards.IsEmpty() && !InitializeMusicalPlatesProbe(Encounter, Cache))
+        {
+            return;
+        }
+        const auto& Counts = Loot.GetBagState().MaterialCounts;
+        if (MusicalPlatesLeg < Leg::Claim
+            && (Loot.IsCacheOpened(Cache.CacheId) || (!IsLivePuzzleRun() && !Algo::AllOf(MusicalPlatesPreClaimCounts, [&Counts](const auto& Count)
+                { return Counts.FindRef(Count.Key) == Count.Value; }))))
+        {
+            Finish(false, TEXT("the optional cache paid before the mapped claim"));
+            return;
+        }
+        if (Puzzle->IsSolved() != Loot.IsPuzzleCacheUnlocked(Cache.CacheId)
+            || (!Puzzle->IsSolved() && !Cache.IsHidden()))
+        {
+            Finish(false, TEXT("musical solve state, cache unlock and closed-cache visibility disagree"));
+            return;
+        }
+        switch (MusicalPlatesLeg)
+        {
+        case Leg::Approach:
+            if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical pocket approach"), IsLivePuzzleRun()))
+            {
+                MusicalPlatesLeg = Leg::Show;
+            }
+            break;
+        case Leg::Show:
+            if (bClearingMusicalApproachThreat)
+            {
+                if (AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero))
+                {
+                    if (const auto* Host = FindFixedRoom(Encounter, HostRoomId))
+                    {
+                        WalkToward(Hero, Host->Volume->GetComponentLocation(), TEXT("MusicalPlates.ClearApproachThreat"));
+                    }
+                    return;
+                }
+                bClearingMusicalApproachThreat = false;
+            }
+            if (PuzzleInteractionPressFrame.IsSet() || WalkToFixedPoint(Hero, *Puzzle->ShowPoint))
+            {
+                if (IsLivePuzzleRun() && !PuzzleInteractionPressFrame.IsSet()
+                    && AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero))
+                {
+                    MarkLivePuzzlePhase(Hero, TEXT("approach_threat"));
+                    bClearingMusicalApproachThreat = true;
+                    return;
+                }
+                if (!PuzzleInteractionPressFrame.IsSet() && bClearPinnedGateFixture && !bLiveAttacks
+                    && ClearReachablePuzzleFixtureEnemy(Encounter, Hero, TEXT("15C MUSICAL PLATES fixture cleared reachable threat")))
+                {
+                    return;
+                }
+                if (TapPuzzleInteraction(*Controller))
+                {
+                    if (Puzzle->GetPhase() != Phase::Showing || Puzzle->GetRoomStatus(Hero).IsEmpty())
+                    {
+                        if (IsLivePuzzleRun() && Puzzle->GetPhase() == Phase::AwaitShow
+                            && AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero))
+                        {
+                            return;
+                        }
+                        Finish(false, TEXT("mapped Show did not start a visible sequence"));
+                        return;
+                    }
+                    MarkLivePuzzlePhase(Hero, TEXT("show"));
+                    Capture(bGeneratedPuzzleCatalog ? TEXT("15D-MusicalPlatesShow.png") : TEXT("15C-MusicalPlatesShow.png"));
+                    MusicalPlatesLeg = Leg::WaitForShow;
+                }
+            }
+            break;
+        case Leg::WaitForShow:
+            if (bLivePuzzlePressure && !bLivePuzzleShowInterrupted && LivePuzzlePressureStart < 0.0 && Puzzle->GetPhase() == Phase::Showing)
+            {
+                BeginLivePuzzlePressure(Encounter, Hero, false);
+                return;
+            }
+            if (bLivePuzzlePressure && LivePuzzlePressureStart >= 0.0 && !bLivePuzzlePressureCleared)
+            {
+                if (Puzzle->GetPhase() == Phase::AwaitShow && Puzzle->GetEnteredCount() == 0 && !bLivePuzzleShowInterrupted)
+                {
+                    if (Encounter.GetPhysicalHeroRoom() != Pocket || !AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero))
+                    {
+                        Finish(false, TEXT("the cancelled melody must be observed inside the pocket with a reachable threat"));
+                        return;
+                    }
+                    bLivePuzzleShowInterrupted = true;
+                    MarkLivePuzzlePhase(Hero, TEXT("show_interrupted"));
+                    Capture(TEXT("15E-MusicalPlatesInterrupted.png"));
+                }
+                if (bLivePuzzleShowInterrupted && WaitForLivePuzzleThreatToClear(Encounter, Hero))
+                {
+                    bLivePuzzlePressureCleared = true;
+                    MusicalPlatesLeg = Leg::Show;
+                    MarkLivePuzzlePhase(Hero, TEXT("retry_ready"));
+                }
+                else if (Hero.GetWorld()->GetTimeSeconds() - LivePuzzlePressureStart > 18.0 && !bLivePuzzleShowInterrupted)
+                {
+                    Finish(false, TEXT("the reachable pursuer did not cancel the active melody show"));
+                }
+                break;
+            }
+            MarkLivePuzzlePhase(Hero, TEXT("first_solve_action"));
+            if (Puzzle->GetPhase() == Phase::AcceptingInput && Puzzle->GetEnteredCount() == 0)
+            {
+                MarkLivePuzzlePhase(Hero, TEXT("input_ready"));
+                MusicalPlatesLeg = Leg::EnterPlate;
+            }
+            else if (Puzzle->GetPhase() != Phase::Showing)
+            {
+                Finish(false, TEXT("the show ended without enabling empty sequence input"));
+            }
+            break;
+        case Leg::EnterPlate:
+            if (MusicalPlatesStepIndex == MusicalPlatesSteps.Num())
+            {
+                if (Cache.IsHidden())
+                {
+                    Finish(false, TEXT("solving the melody did not reveal the unopened chest"));
+                    return;
+                }
+                UE_LOG(LogRescueProbe, Display, TEXT("15C MUSICAL PLATES solved=1 mapped_show=1 walked=1 hint=%d cache_opened=0"),
+                    Puzzle->IsHintRevealed());
+                MarkLivePuzzlePhase(Hero, TEXT("solve"));
+                Capture(bGeneratedPuzzleCatalog ? TEXT("15D-MusicalPlatesSolved.png") : TEXT("15C-MusicalPlatesSolved.png"));
+                SetFixedWalkPath({HostRoomId});
+                MusicalPlatesLeg = Leg::Leave;
+                break;
+            }
+            WalkMusicalPlateStep(Hero, *Puzzle, *Pocket);
+            break;
+        case Leg::InterruptRetreat:
+            if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical interrupted retreat"), false))
+            {
+                if (Puzzle->GetPhase() != Phase::AwaitShow || Puzzle->GetEnteredCount() != 0 || Puzzle->GetErrorCount() != 0)
+                {
+                    Finish(false, TEXT("walking out with a partial melody did not reset the unfinished attempt"));
+                    return;
+                }
+                MusicalPlatesEnteredCount = 0;
+                UE_LOG(LogRescueProbe, Display, TEXT("15C MUSICAL PLATES partial_input_room_exit_reset=1"));
+                SetFixedWalkPath({PocketRoomId});
+                MusicalPlatesLeg = Leg::InterruptReturn;
+            }
+            break;
+        case Leg::InterruptReturn:
+            if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical interrupted return"), false))
+            {
+                MusicalPlatesLeg = Leg::Show;
+            }
+            break;
+        case Leg::Hint:
+        {
+            // Return to the neutral aisle before approaching the Hint point from the wrong plate.
+            if (!bMusicalPlatesAtBypass)
+            {
+                bMusicalPlatesAtBypass = WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical hint bypass"), false);
+                break;
+            }
+            const bool bAtHint = PuzzleInteractionPressFrame.IsSet() || WalkToFixedPoint(Hero, *Puzzle->HintPoint);
+            if (bGeneratedPuzzleCatalog && !bCapturedAvailablePuzzleHint && bAtHint)
+            {
+                Capture(TEXT("15D-MusicalPlatesHintAvailable.png"));
+                bCapturedAvailablePuzzleHint = true;
+                break;
+            }
+            if (bAtHint && TapPuzzleInteraction(*Controller))
+            {
+                if (!Puzzle->IsHintRevealed() || Puzzle->GetPhase() != Phase::AcceptingInput || Puzzle->GetEnteredCount() != 0)
+                {
+                    Finish(false, TEXT("mapped Hint did not reveal the clue during the uninterrupted attempt"));
+                    return;
+                }
+                UE_LOG(LogRescueProbe, Display, TEXT("15C MUSICAL PLATES hint_mapped_e=1 errors=2"));
+                Capture(bGeneratedPuzzleCatalog ? TEXT("15D-MusicalPlatesHint.png") : TEXT("15C-MusicalPlatesHint.png"));
+                bMusicalPlatesAtBypass = false;
+                MusicalPlatesLeg = Leg::EnterPlate;
+            }
+            break;
+        }
+        case Leg::Leave:
+            if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical solved pocket exit"), false))
+            {
+                SetFixedWalkPath({PocketRoomId});
+                MusicalPlatesLeg = Leg::Revisit;
+            }
+            break;
+        case Leg::Revisit:
+            if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical solved pocket revisit"), false))
+            {
+                const auto Snapshot = Loot.CaptureRunLoot();
+                const auto* CacheState = Snapshot.Caches.Find(Cache.CacheId);
+                if (!Puzzle->IsSolved() || Cache.IsHidden() || Snapshot.RunId != Encounter.GetCampRunId()
+                    || !CacheState || CacheState->bOpened || CacheState->ResolvedAwards != MusicalPlatesAwards)
+                {
+                    Finish(false, TEXT("revisiting the solved pocket changed its unopened chest or launch-resolved award"));
+                    return;
+                }
+                MusicalPlatesExpectedClaimCounts = MusicalPlatesPreClaimCounts;
+                for (const auto& Award : MusicalPlatesAwards)
+                {
+                    MusicalPlatesExpectedClaimCounts.FindChecked(Award.MaterialId) += Award.Count;
+                }
+                MusicalPlatesLeg = Leg::Claim;
+            }
+            break;
+        case Leg::Claim:
+        case Leg::RepeatClaim:
+            if (MusicalPlatesLeg == Leg::RepeatClaim || PuzzleInteractionPressFrame.IsSet() || WalkToFixedPoint(Hero, Cache))
+            {
+                bLivePuzzleCacheClaimInFlight = IsLivePuzzleRun();
+                if (!TapPuzzleInteraction(*Controller))
+                {
+                    return;
+                }
+                if (!Loot.IsCacheOpened(Cache.CacheId) || (IsLivePuzzleRun() ? !VerifyLivePuzzleClaim(MusicalPlatesAwards)
+                    : !Algo::AllOf(MusicalPlatesExpectedClaimCounts, [&Counts](const auto& Count)
+                        { return Counts.FindRef(Count.Key) == Count.Value; })))
+                {
+                    Finish(false, TEXT("the mapped cache interactions must grant the recorded amounts exactly once"));
+                    return;
+                }
+                if (MusicalPlatesLeg == Leg::Claim)
+                {
+                    MarkLivePuzzlePhase(Hero, TEXT("claim"));
+                    MusicalPlatesLeg = Leg::RepeatClaim;
+                    return;
+                }
+                for (const auto& Award : MusicalPlatesAwards)
+                {
+                    UE_LOG(LogRescueProbe, Display, TEXT("15C MUSICAL PLATES cache=%s material=%s resolved=%d repeat_award=0"),
+                        *Cache.CacheId.ToString(), *Award.MaterialId.ToString(), Award.Count);
+                }
+                Capture(bGeneratedPuzzleCatalog ? TEXT("15D-MusicalPlatesCacheOpened.png") : TEXT("15C-MusicalPlatesCacheOpened.png"));
+                if (IsLivePuzzleRun())
+                {
+                    BeginTimedPuzzleRescue(Encounter, Route, Hero);
+                }
+                else
+                {
+                    Finish(true, TEXT("mapped Show, grounded melody with immediate retry, pocket revisit and one-time cache award"));
+                }
+            }
+            break;
+        }
+    }
+
     void RequestFixedExit(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         AGirlSaviorCharacter& Hero, const AGirlSaviorExpeditionInteractionPoint& Point)
     {
@@ -1873,6 +3294,12 @@ private:
         {
             Finish(false, *Error.ToString());
             return;
+        }
+        if (MeasuresLivePacing())
+        {
+            LivePuzzleExtractionTime = Hero.GetWorld()->GetTimeSeconds();
+            LivePuzzleTerminalTime = LivePuzzleExtractionTime;
+            MarkLivePuzzlePhase(Hero, TEXT("extract"));
         }
         UE_LOG(LogRescueProbe, Display, TEXT("13D LIORA exit=%s room=%s objective=%d charge=%.4f t=%.3f run=%s"),
             *Point.SourceId.ToString(), Room ? *Room->RoomId.ToString() : TEXT("none"), Route.IsObjectiveComplete(),
@@ -2010,14 +3437,16 @@ private:
         {
             const auto* Campaign = Hero.GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
             const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
-            if (!bObservedClosedGateReinforcement || !bFixedChargeFrozen || !bVerifiedPause
+            if ((!MeasuresLivePacing() && (!bObservedClosedGateReinforcement || !bFixedChargeFrozen || !bVerifiedPause
+                    || Encounter.GetLivingEnemies().IsEmpty()))
                 || !State || State->RescueObjectiveReceipts.Num() != 1
                 || State->RescueObjectiveReceipts[0].RunId != Encounter.GetCampRunId() || !Gate.IsOpen()
-                || Route.GetActiveRescueWaveProfile(*Route.GetRescueRoom()) || Encounter.GetLivingEnemies().IsEmpty())
+                || Route.GetActiveRescueWaveProfile(*Route.GetRescueRoom()))
             {
                 Finish(false, TEXT("verified rescue must publish one receipt, open the gate and return to quiet waves with an enemy alive"));
                 return;
             }
+            MarkLivePuzzlePhase(Hero, TEXT("rescue_verified"));
             UE_LOG(LogRescueProbe, Display, TEXT("13D LIORA evacuation verified gate=open live=%d t=%.3f run=%s"),
                 Encounter.GetLivingEnemies().Num(), Hero.GetWorld()->GetTimeSeconds(), *Encounter.GetCampRunId().ToString());
             Capture(TEXT("RescueDeparture.png"));
@@ -2123,8 +3552,26 @@ private:
             Finish(false, TEXT("fixed rescue requires a real Table launch with gates, waves and interactions bound"));
             return;
         }
+        if (Mode == ERescueProbeMode::Success && MusicalPlatesTier > 0)
+        {
+            const auto* Puzzle = Route.FixedSidePuzzle.Get();
+            const auto* HeroRoom = Encounter.GetPhysicalHeroRoom();
+            const auto& Loot = Encounter.GetExpeditionLoot();
+            const FName PocketRoomId = bGeneratedPuzzleCatalog ? GeneratedRecord.Layout.Puzzle->RoomId : FixedPlatePocketRoom;
+            if (!Hero.GetWorld()->GetMapName().EndsWith(bGeneratedPuzzleCatalog
+                    ? TEXT("RescueLioraGenerated") : TEXT("RescueLioraPuzzleSide"))
+                || !IsValid(Puzzle) || Puzzle->RoomId != PocketRoomId || !IsValid(Puzzle->RewardCache)
+                || (HeroRoom && HeroRoom->RoomId == PocketRoomId) || GeneratedVisitedRooms.Contains(PocketRoomId)
+                || Puzzle->IsSolved() || !Puzzle->RewardCache->IsHidden()
+                || Loot.IsPuzzleCacheUnlocked(Puzzle->RewardCache->CacheId) || Loot.IsCacheOpened(Puzzle->RewardCache->CacheId))
+            {
+                Finish(false, TEXT("the side-puzzle skip must rescue Liora without entering or opening the musical pocket"));
+                return;
+            }
+        }
         if (Route.IsObjectiveComplete())
         {
+            bVerifiedMusicalPlatesSkip = Mode == ERescueProbeMode::Success && MusicalPlatesTier > 0;
             CompleteFixedRescue(Encounter, Route, Hero, *ForwardLink->Door);
             return;
         }
@@ -2184,9 +3631,18 @@ private:
             }
             bPortalStarted = true;
             RescueActivationTime = Hero.GetWorld()->GetTimeSeconds();
+            MarkLivePuzzlePhase(Hero, TEXT("charge"));
             for (const auto* Enemy : Encounter.GetLivingEnemies())
             {
                 ObservedRescueEnemies.Emplace(Enemy);
+            }
+            return;
+        }
+        if (MeasuresLivePacing())
+        {
+            if (Route.GetRescuePhase() == EGirlSaviorRescuePhase::Charging)
+            {
+                WalkInsideChargeZone(Hero, Route);
             }
             return;
         }
@@ -2353,6 +3809,25 @@ private:
     void RunRescueRoute(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         AGirlSaviorCharacter& Hero)
     {
+        if (bGeneratedPuzzleCatalog && !GeneratedRecord.RunId.IsValid() && !PrepareGeneratedJourney(Encounter, Route, Hero))
+        {
+            return;
+        }
+        if (bLivePuzzleValidationComplete)
+        {
+            RunFixedJourney(Encounter, Route, Hero);
+            return;
+        }
+        if (Mode == ERescueProbeMode::PuzzleGate)
+        {
+            RunFixedPuzzleGate(Encounter, Route, Hero);
+            return;
+        }
+        if (Mode == ERescueProbeMode::MusicalPlates)
+        {
+            RunMusicalPlates(Encounter, Route, Hero);
+            return;
+        }
         if (Mode == ERescueProbeMode::FixedBranches)
         {
             RunFixedBranches(Encounter, Route, Hero);
@@ -2713,8 +4188,13 @@ private:
                 TrackGeneratedJourney(**It, *Route, *It->GetHero(), DeltaSeconds);
                 if (bLiveAttacks)
                 {
+                    ObserveLivePuzzleTelemetry(**It, *Route, *It->GetHero(), DeltaSeconds);
                     ObserveFixedCombat(**It, *It->GetHero());
                     DriveLiveCombat(**It, *It->GetHero());
+                    if (WalkAwayFromLiveWarning(**It, *It->GetHero(), *Route))
+                    {
+                        return;
+                    }
                 }
                 else if (It->bWavesEnabled && It->GetRunState() == EGirlSaviorRunState::Active)
                 {
@@ -2830,7 +4310,8 @@ private:
                 EKeys::LeftMouseButton, Event, FPlatformTime::Cycles64()));
         };
         const double Now = Hero.GetWorld()->GetTimeSeconds();
-        const bool bCanFight = Encounter.GetRunState() == EGirlSaviorRunState::Active && Hero.GetDamageReceiver()->IsAlive();
+        const bool bAllowFire = !bLivePuzzlePressure || LivePuzzlePressureStart < 0.0 || bLivePuzzlePressureAttackObserved;
+        const bool bCanFight = Encounter.GetRunState() == EGirlSaviorRunState::Active && Hero.GetDamageReceiver()->IsAlive() && bAllowFire;
         if (bLiveFireHeld && (!bCanFight || Now >= LiveFireReleaseAt))
         {
             SendFire(IE_Released);
@@ -2843,7 +4324,8 @@ private:
         const auto* Room = Encounter.GetPhysicalHeroRoom();
         const FVector Origin = Hero.GetActorLocation();
         FVector2D TargetPixel = FVector2D::ZeroVector;
-        double TargetDistanceSquared = FMath::Square(1400.0);
+        const double ShotRangeSquared = FMath::Square(1400.0);
+        double BestAimPriority = ShotRangeSquared;
         for (const auto* Enemy : Encounter.GetLivingEnemies())
         {
             const FVector Destination = Enemy->GetActorLocation();
@@ -2867,10 +4349,15 @@ private:
                 UE_LOG(LogRescueProbe, Display, TEXT("13D LIORA introduction visible room=%s role=%d t=%.3f"),
                     *Room->RoomId.ToString(), int32(Enemy->Definition->Role), Hero.GetWorld()->GetTimeSeconds());
             }
-            const double DistanceSquared = FVector::DistSquared2D(Origin, Destination);
-            if (DistanceSquared < TargetDistanceSquared)
+            double AimPriority = FVector::DistSquared2D(Origin, Destination);
+            if (MeasuresLivePacing() && AimPriority < ShotRangeSquared && Enemy->Definition
+                && Enemy->Definition->Role == EGirlSaviorEnemyRole::Shooter)
             {
-                TargetDistanceSquared = DistanceSquared;
+                AimPriority *= 0.55;
+            }
+            if (AimPriority < BestAimPriority)
+            {
+                BestAimPriority = AimPriority;
                 TargetPixel = Pixel;
             }
         }
@@ -2890,12 +4377,16 @@ private:
     ERescueProbeMode Mode;
     const EFixedRescueBranch FixedBranch;
     const int32 ExpectedGeneratedPathLength;
+    const bool bGeneratedPuzzleCatalog;
+    int32 MusicalPlatesTier;
     FGirlSaviorExpeditionLayoutRecord GeneratedRecord;
     TArray<FName> GeneratedApproachPath;
     TArray<FName> GeneratedRetreatPath;
     FName GeneratedApproachRoomId;
     FName GeneratedEarlyRoomId;
     FName GeneratedRiskCacheRoomId;
+    FName GeneratedPocketHostRoomId;
+    FName GeneratedPuzzleCrossingRoomId;
     TSet<FName> GeneratedOrdinaryRoomIds;
     FName GeneratedSharedOrdinaryRoomId;
     const bool bRequireGeneratedOrdinarySample = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueObserveOrdinaryRoom"));
@@ -2931,6 +4422,22 @@ private:
     int32 FixedWalkIndex = 0;
     int32 FixedRiskCacheCheckedAt = INDEX_NONE;
     bool bFixedWaypointReached = false;
+    EPuzzleGateProbeLeg PuzzleGateLeg = EPuzzleGateProbeLeg::Approach;
+    TOptional<uint64> PuzzleInteractionPressFrame;
+    bool bPuzzleInteractionReleased = false;
+    TOptional<double> PuzzleGateBlockedSince;
+    int32 PuzzleGateRewardUnits = 0;
+    EMusicalPlatesProbeLeg MusicalPlatesLeg = EMusicalPlatesProbeLeg::Approach;
+    TArray<FMusicalPlatesProbeStep> MusicalPlatesSteps;
+    int32 MusicalPlatesStepIndex = 0;
+    int32 MusicalPlatesEnteredCount = 0;
+    int32 MusicalPlatesErrors = 0;
+    bool bMusicalPlatesAtBypass = false;
+    bool bCapturedAvailablePuzzleHint = false;
+    bool bVerifiedMusicalPlatesSkip = false;
+    TArray<FGirlSaviorMaterialAward> MusicalPlatesAwards;
+    TMap<FName, int32> MusicalPlatesPreClaimCounts;
+    TMap<FName, int32> MusicalPlatesExpectedClaimCounts;
     bool bFixedApproachWalked = false;
     bool bFixedRetreatStarted = false;
     bool bFixedChargeFrozen = false;
@@ -2938,6 +4445,53 @@ private:
     bool bOpenedFixedConstructionCache = false;
     bool bOpenedFixedRiskCache = false;
     const bool bLiveAttacks = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueLiveAttacks"));
+    const bool bLivePuzzlePressure = bLiveAttacks && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueLivePuzzlePressure"));
+    const bool bMeasurePacing = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueMeasurePacing"));
+    const bool bComparePriorStock = FParse::Param(FCommandLine::Get(), TEXT("GirlSavior16EComparePriorStock"));
+    TMap<FName, int32> WarehouseAtLaunch;
+    TSet<FGuid> ReceiptIdsAtLaunch;
+    int64 ExperienceAtLaunch = 0;
+    TWeakObjectPtr<const UDataTable> ProgressionMaterialTable;
+    TWeakObjectPtr<AGirlSaviorCombatEncounter> LivePuzzleEncounter;
+    TWeakObjectPtr<UGirlSaviorDamageReceiverComponent> LivePuzzleHeroReceiver;
+    TWeakObjectPtr<UGirlSaviorDamageReceiverComponent> LivePressureReceiver;
+    TWeakObjectPtr<AGirlSaviorEnemyCharacter> LivePuzzlePressureEnemy;
+    TMap<TWeakObjectPtr<UGirlSaviorEnemyAttackComponent>, FDelegateHandle> LivePuzzleAttackHandles;
+    FDelegateHandle LivePuzzleKillHandle;
+    FDelegateHandle LivePuzzleLootHandle;
+    FDelegateHandle LivePuzzleDamageHandle;
+    FDelegateHandle LivePressureDamageHandle;
+    TSet<FName> LivePuzzlePhases;
+    TSet<FName> LivePuzzleVisitedRooms;
+    TSet<int64> LivePuzzleWarnings;
+    TSet<int64> LivePuzzleAttacks;
+    TArray<FGirlSaviorMaterialAward> LivePuzzleCacheAwards;
+    FGuid LivePuzzleRunId;
+    int32 LivePuzzlePistolKills = 0;
+    int32 LivePuzzleKillsBeforePressure = 0;
+    int32 LivePuzzleControlledEntries = 0;
+    int32 LivePuzzleHits = 0;
+    int32 LivePuzzleCacheCommitCount = 0;
+    double LivePuzzleStartTime = 0.0;
+    double LivePuzzleExtractionTime = -1.0;
+    double LivePuzzleTerminalTime = -1.0;
+    double LivePuzzlePressureStart = -1.0;
+    double LivePuzzleHealthLost = 0.0;
+    double LivePuzzleMovementSeconds = 0.0;
+    double LivePuzzleDangerousAttackSeconds = 0.0;
+    FVector LiveEvasionTarget = FVector::ZeroVector;
+    double LiveEvasionUntil = 0.0;
+    int32 LiveChargeCorner = 0;
+    bool bControlledPressureEnemyKilledByPistol = false;
+    bool bVasePressedUnderThreat = false;
+    bool bCapturedPuzzlePressureWarning = false;
+    bool bLivePuzzlePressureAttackObserved = false;
+    bool bLivePuzzlePressureCleared = false;
+    bool bLivePuzzleGateDenied = false;
+    bool bLivePuzzleShowInterrupted = false;
+    bool bClearingMusicalApproachThreat = false;
+    bool bLivePuzzleCacheClaimInFlight = false;
+    bool bLivePuzzleValidationComplete = false;
     const bool bPrepareLoopWaveBudget = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescuePrepareLoopWaveBudget"));
     const bool bWaitForLiveIntroductions = bLiveAttacks && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueTeachRoles"));
     TSet<FName> ObservedLiveIntroRooms;
@@ -3039,6 +4593,7 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
         {TEXT("Success"), ERescueProbeMode::Success}, {TEXT("Abort"), ERescueProbeMode::Abort},
         {TEXT("EarlyExit"), ERescueProbeMode::EarlyExit}, {TEXT("BranchAbort"), ERescueProbeMode::BranchAbort},
         {TEXT("Campfire"), ERescueProbeMode::Campfire}, {TEXT("FixedBranches"), ERescueProbeMode::FixedBranches},
+        {TEXT("PuzzleGate"), ERescueProbeMode::PuzzleGate}, {TEXT("MusicalPlates"), ERescueProbeMode::MusicalPlates},
         {TEXT("DefeatBefore"), ERescueProbeMode::DefeatBefore}, {TEXT("DefeatAfter"), ERescueProbeMode::DefeatAfter},
         {TEXT("EarlyAfter"), ERescueProbeMode::EarlyAfter}, {TEXT("InterruptAfter"), ERescueProbeMode::InterruptAfter},
 #if WITH_DEV_AUTOMATION_TESTS
@@ -3057,7 +4612,8 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
             Branch = Branches.FindRef(BranchName);
             if (Branch == EFixedRescueBranch::None || (*RunMode != ERescueProbeMode::Success && Branch == EFixedRescueBranch::Loop)
                 || (*RunMode != ERescueProbeMode::Success && *RunMode != ERescueProbeMode::Abort
-                    && *RunMode != ERescueProbeMode::EarlyExit && *RunMode != ERescueProbeMode::BranchAbort))
+                    && *RunMode != ERescueProbeMode::EarlyExit && *RunMode != ERescueProbeMode::BranchAbort
+                    && *RunMode != ERescueProbeMode::PuzzleGate && *RunMode != ERescueProbeMode::MusicalPlates))
             {
                 UE_LOG(LogRescueProbe, Error, TEXT("LIORA RESCUE RESULT FAIL unsupported fixed route %s for %s"), *BranchName, *Mode);
                 FPlatformMisc::RequestExitWithStatus(false, 1);
@@ -3070,16 +4626,47 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
         {
             Branch = EFixedRescueBranch::Quiet;
         }
+        FString PuzzleFixture;
+        FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorFixedRescuePuzzle="), PuzzleFixture);
+        const int32 MusicalPlatesTier = PuzzleFixture == TEXT("SideI") ? 1 : PuzzleFixture == TEXT("SideIII") ? 3 : 0;
+        const bool bGeneratedPuzzleCatalog = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzles"));
+        const bool bGeneratedCatalog = bGeneratedPuzzleCatalog || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"));
         int32 GeneratedPathLength = 0;
-        if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRescueGeneratedPath="), GeneratedPathLength)
+        const bool bHasGeneratedPath = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRescueGeneratedPath="), GeneratedPathLength);
+        if (bGeneratedPuzzleCatalog && (!PuzzleFixture.IsEmpty() || !bHasGeneratedPath
+            || (*RunMode == ERescueProbeMode::PuzzleGate && GeneratedPathLength != 12)
+            || (*RunMode == ERescueProbeMode::MusicalPlates && (GeneratedPathLength != 11 || Branch != EFixedRescueBranch::Quiet))))
+        {
+            UE_LOG(LogRescueProbe, Error, TEXT("15D GENERATED PUZZLE RESULT FAIL requires length 12 for Gate or 11 and Quiet for Plates"));
+            FPlatformMisc::RequestExitWithStatus(false, 1);
+            return;
+        }
+        if (!bGeneratedPuzzleCatalog && *RunMode == ERescueProbeMode::PuzzleGate)
+        {
+            if (Branch == EFixedRescueBranch::None || PuzzleFixture != TEXT("GateI")
+                || bGeneratedCatalog)
+            {
+                UE_LOG(LogRescueProbe, Error, TEXT("15B PUZZLE GATE RESULT FAIL requires GateI and an explicit fixed Quiet or Risk branch"));
+                FPlatformMisc::RequestExitWithStatus(false, 1);
+                return;
+            }
+        }
+        if (!bGeneratedPuzzleCatalog && *RunMode == ERescueProbeMode::MusicalPlates
+            && (Branch != EFixedRescueBranch::Quiet || MusicalPlatesTier == 0 || bGeneratedCatalog))
+        {
+            UE_LOG(LogRescueProbe, Error, TEXT("15C MUSICAL PLATES RESULT FAIL requires SideI or SideIII and an explicit fixed Quiet branch"));
+            FPlatformMisc::RequestExitWithStatus(false, 1);
+            return;
+        }
+        if (bHasGeneratedPath
             && ((GeneratedPathLength != 11 && GeneratedPathLength != 12) || Branch == EFixedRescueBranch::None
-                || !FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"))))
+                || !bGeneratedCatalog))
         {
             UE_LOG(LogRescueProbe, Error, TEXT("LIORA RESCUE RESULT FAIL generated traversal requires an opted-in fixed probe mode and path 11 or 12"));
             FPlatformMisc::RequestExitWithStatus(false, 1);
             return;
         }
-        RescueProbe = MakeUnique<FRescueProbe>(*RunMode, Branch, GeneratedPathLength);
+        RescueProbe = MakeUnique<FRescueProbe>(*RunMode, Branch, GeneratedPathLength, MusicalPlatesTier, bGeneratedPuzzleCatalog);
     }
     else
     {

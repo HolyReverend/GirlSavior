@@ -1,0 +1,155 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDefinition.h"
+#include "GameFramework/Actor.h"
+#include "GirlSaviorMusicalPlates.generated.h"
+
+class AGirlSaviorCharacter;
+class AGirlSaviorCombatEncounter;
+class AGirlSaviorCombatRoom;
+class AGirlSaviorExpeditionInteractionPoint;
+class AGirlSaviorLootCache;
+class AGirlSaviorMusicalPlatesDisplay;
+class UAudioComponent;
+class UGirlSaviorExpeditionLootComponent;
+class UInstancedStaticMeshComponent;
+
+enum class EGirlSaviorMusicalPlatesPhase : uint8
+{
+    AwaitShow,
+    Showing,
+    AcceptingInput,
+    Solved
+};
+
+enum class EGirlSaviorMusicalPlatesStep : uint8
+{
+    Ignored,
+    Correct,
+    Wrong,
+    Complete
+};
+
+class FGirlSaviorMusicalPlatesAttempt
+{
+public:
+    void StartShow(const UGirlSaviorMusicalPlatesDefinition& Definition, double GameSeconds);
+    bool AdvanceShow(const UGirlSaviorMusicalPlatesDefinition& Definition, double GameSeconds);
+    bool SampleGroundedEntry(TOptional<EGirlSaviorMusicalPlateSymbol> OccupiedPlate, bool bGrounded);
+    EGirlSaviorMusicalPlatesStep EnterPlate(const UGirlSaviorMusicalPlatesDefinition& Definition, EGirlSaviorMusicalPlateSymbol Symbol);
+    bool TryRevealHint();
+    void ResetAttempt();
+    void ApplySolvedState(bool bSolved);
+
+    EGirlSaviorMusicalPlatesPhase GetPhase() const { return Phase; }
+    int32 GetActiveShowIndex() const { return bShowingSignal ? ShowIndex : INDEX_NONE; }
+    int32 GetEnteredCount() const { return EnteredCount; }
+    int32 GetErrorStep() const { return ErrorStep; }
+    int32 GetErrorCount() const { return ErrorCount; }
+    bool IsHintAvailable() const { return ErrorCount >= 2; }
+    bool IsHintRevealed() const { return bHintRevealed; }
+    TOptional<EGirlSaviorMusicalPlateSymbol> GetWrongSymbol() const { return WrongSymbol; }
+
+private:
+    EGirlSaviorMusicalPlatesPhase Phase = EGirlSaviorMusicalPlatesPhase::AwaitShow;
+    TOptional<EGirlSaviorMusicalPlateSymbol> WrongSymbol;
+    double ShowSegmentEndSeconds = 0.0;
+    int32 ShowIndex = INDEX_NONE;
+    int32 EnteredCount = 0;
+    int32 ErrorStep = INDEX_NONE;
+    int32 ErrorCount = 0;
+    bool bShowingSignal = false;
+    bool bWasOnGroundedBypass = false;
+    bool bHintRevealed = false;
+};
+
+UCLASS(Blueprintable)
+class GIRLSAVIOR_API AGirlSaviorMusicalPlates : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    AGirlSaviorMusicalPlates();
+    virtual void Tick(float DeltaSeconds) override;
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Musical Plates")
+    FName PuzzleId;
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Musical Plates")
+    FName RoomId;
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Musical Plates")
+    TObjectPtr<AGirlSaviorExpeditionInteractionPoint> ShowPoint;
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Musical Plates")
+    TObjectPtr<AGirlSaviorExpeditionInteractionPoint> HintPoint;
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Musical Plates")
+    TObjectPtr<AGirlSaviorLootCache> RewardCache;
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Musical Plates")
+    TArray<TObjectPtr<AGirlSaviorMusicalPlate>> Plates;
+
+    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Musical Plates")
+    TObjectPtr<AGirlSaviorMusicalPlatesDisplay> Display;
+
+    bool BindPuzzle(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorCombatRoom& Room,
+        const UGirlSaviorMusicalPlatesDefinition& Definition, FText& OutError);
+    bool OwnsPoint(const AGirlSaviorExpeditionInteractionPoint& Point) const;
+    FText GetActionPrompt(const AGirlSaviorExpeditionInteractionPoint& Point) const;
+    FText GetActionStatus(const AGirlSaviorExpeditionInteractionPoint& Point, const AGirlSaviorCharacter& Hero) const;
+    FText GetRoomStatus(const AGirlSaviorCharacter& Hero) const;
+    bool TryUsePuzzleAction(FName SourceId, AGirlSaviorCharacter& Hero, UGirlSaviorExpeditionLootComponent& Loot, FText& OutStatus);
+    void ApplySolvedState(bool bSolved);
+
+    UFUNCTION(BlueprintPure, Category = "Musical Plates")
+    bool IsSolved() const { return Attempt.GetPhase() == EGirlSaviorMusicalPlatesPhase::Solved; }
+
+    int32 GetErrorCount() const { return Attempt.GetErrorCount(); }
+    EGirlSaviorMusicalPlatesPhase GetPhase() const { return Attempt.GetPhase(); }
+    int32 GetEnteredCount() const { return Attempt.GetEnteredCount(); }
+    bool IsHintAvailable() const { return Attempt.IsHintAvailable(); }
+    bool IsHintRevealed() const { return Attempt.IsHintRevealed(); }
+
+protected:
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+    UFUNCTION(BlueprintImplementableEvent, Category = "Musical Plates")
+    void OnFirstWrongPlate();
+
+    UFUNCTION(BlueprintImplementableEvent, Category = "Musical Plates")
+    void OnPuzzleSolved();
+
+private:
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+    friend class FGirlSaviorMusicalPlatesBindingTest;
+#endif
+
+    bool IsActiveHeroInRoom(const AGirlSaviorCharacter& Hero) const;
+    bool HasBoundPresentation() const;
+    bool CheckThreat(const AGirlSaviorCharacter& Hero, bool bForceRefresh) const;
+    AGirlSaviorMusicalPlate* FindOccupiedPlate(const AGirlSaviorCharacter& Hero) const;
+    AGirlSaviorMusicalPlate* FindPlate(EGirlSaviorMusicalPlateSymbol Symbol) const;
+    void ProcessPlateEntry(AGirlSaviorMusicalPlate& Plate, UGirlSaviorExpeditionLootComponent& Loot);
+    void CancelAttempt();
+    void UpdateShowSound();
+    void StopShowSound();
+    void RefreshPresentation();
+    void RefreshRewardGuide();
+
+    UPROPERTY()
+    TObjectPtr<const UGirlSaviorMusicalPlatesDefinition> BoundDefinition;
+
+    UPROPERTY()
+    TObjectPtr<UInstancedStaticMeshComponent> RewardGuide;
+
+    TWeakObjectPtr<AGirlSaviorCombatEncounter> BoundEncounter;
+    TWeakObjectPtr<AGirlSaviorCombatRoom> BoundRoom;
+    TWeakObjectPtr<AGirlSaviorCharacter> AttemptHero;
+    TWeakObjectPtr<UAudioComponent> ActiveShowSound;
+    FGirlSaviorMusicalPlatesAttempt Attempt;
+    mutable double NextThreatCheckSeconds = 0.0;
+    mutable bool bThreatAtPuzzle = false;
+    bool bCacheUnavailable = false;
+};

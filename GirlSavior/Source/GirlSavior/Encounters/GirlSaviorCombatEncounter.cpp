@@ -114,7 +114,8 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
     {
         LayoutMaterializer = MakeShared<FGirlSaviorExpeditionLayoutMaterializer>();
         GeneratedReadinessDeadlineSeconds = FPlatformTime::Seconds() + 10.0;
-        if (!IsValid(ExpeditionRoute) || ExpeditionRoute->GeneratedAssemblyCatalog != Launch.AssemblyCatalog
+        if (!IsValid(ExpeditionRoute) || (ExpeditionRoute->GeneratedAssemblyCatalog != Launch.AssemblyCatalog
+                && ExpeditionRoute->GeneratedPuzzleAssemblyCatalog != Launch.AssemblyCatalog)
             || !LayoutMaterializer->Begin(Launch.AssemblyRecord->Layout, *Launch.AssemblyCatalog, *this, *ExpeditionRoute, Error))
         {
             EnterCampRecovery(Pawn.GetController(), Error.IsEmpty()
@@ -224,6 +225,12 @@ bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSavio
             return false;
         }
         bSettlementRouteBound = bSettlementRoute;
+        if (bSettlementRoute && !RunExperience.Initialize(CampRunId, Launch.PermanentBuild.StartingExperience,
+            Launch.PermanentBuild.ExperienceRules))
+        {
+            EnterCampRecovery(Pawn.GetController(), LOCTEXT("InvalidRunExperience", "Не удалось подготовить опыт вылазки."));
+            return false;
+        }
         MissionName = Launch.MissionSpec.DisplayName;
         ResultRunType = Launch.bReplayForResources ? EGirlSaviorExpeditionResultRunType::ResourceReplay
             : (bWeaponSearch ? EGirlSaviorExpeditionResultRunType::Weapon
@@ -264,6 +271,7 @@ bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSavio
                 ExpeditionRoute->BindLoot(*ExpeditionLoot);
             }
         }
+        RunPermanentMaxHealthMultiplier = Launch.PermanentBuild.MaximumHealthMultiplier;
         RunWeaponSlots = MoveTemp(Launch.WeaponSlots);
         if (!Launch.SupportSlots.IsEmpty())
         {
@@ -301,6 +309,10 @@ bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSavio
     }
     if (bCampOrigin)
     {
+        if (bSettlementRouteBound)
+        {
+            ExpeditionRoute->ActivateNavigationCues();
+        }
         UE_LOG(LogGirlSaviorEncounter, Display, TEXT("Camp support attached: run=%s mission=%s count=%d map=%s"),
             *CampRunId.ToString(), *Launch.MissionId.ToString(), Launch.SupportSlots.Num(), *GetWorld()->GetPackage()->GetName());
     }
@@ -402,7 +414,9 @@ bool AGirlSaviorCombatEncounter::BindHero(AGirlSaviorCharacter& Pawn)
             return false;
         }
     }
-    if (auto* PreviousFire = SuspendedFire.Get(); PreviousFire && PreviousFire != Fire)
+    auto* PreviousFire = SuspendedFire.Get();
+    const TOptional<double> CarriedHealth = PreviousFire != Fire ? SuspendedHeroHealth : TOptional<double>();
+    if (PreviousFire && PreviousFire != Fire)
     {
         PreviousFire->SetCombatEncounter(nullptr);
     }
@@ -414,12 +428,13 @@ bool AGirlSaviorCombatEncounter::BindHero(AGirlSaviorCharacter& Pawn)
     const bool bHadVitals = Receiver->HasVitals();
     if (bHadVitals
         ? Receiver->GetFaction() != EGirlSaviorFaction::Hero || !Receiver->IsAlive()
-        : !Receiver->InitializeVitals(Pawn.CombatVitals, EGirlSaviorFaction::Hero))
+            || (bCampOrigin && !Receiver->TrySetPermanentMaxHealthMultiplier(RunPermanentMaxHealthMultiplier))
+        : !Receiver->InitializeVitals(Pawn.CombatVitals, EGirlSaviorFaction::Hero, RunPermanentMaxHealthMultiplier))
     {
         Pawn.GetFireComponent()->SetCombatEncounter(nullptr);
         return false;
     }
-    if (!RestoreExpeditionPawnUpgrades(Pawn, !bHadVitals))
+    if (!RestoreExpeditionPawnUpgrades(Pawn, !bHadVitals && !CarriedHealth.IsSet()))
     {
         Fire->SetCombatEncounter(nullptr);
         return false;
@@ -438,9 +453,11 @@ bool AGirlSaviorCombatEncounter::BindHero(AGirlSaviorCharacter& Pawn)
     }
 
     if (!Controller->RegisterWeaponInput()
-        || (bSettlementRouteBound && !Controller->RegisterExpeditionInteractionInput(*ExpeditionRoute)))
+        || (bSettlementRouteBound && !Controller->RegisterExpeditionInteractionInput(*ExpeditionRoute))
+        || (CarriedHealth.IsSet() && !Receiver->TryRestoreExpeditionHealth(CarriedHealth.GetValue())))
     {
         Controller->RemoveWeaponInput();
+        Controller->RemoveExpeditionInteractionInput();
         if (SupportRun)
         {
             SupportRun->Detach();
@@ -451,6 +468,11 @@ bool AGirlSaviorCombatEncounter::BindHero(AGirlSaviorCharacter& Pawn)
     }
 
     Hero = &Pawn;
+    SuspendedHeroHealth.Reset();
+    if (bCampOrigin)
+    {
+        Pawn.OnEndPlay.AddUniqueDynamic(this, &ThisClass::RememberHeroHealthOnEndPlay);
+    }
     RunActiveWeaponIndex = Fire->GetActiveWeaponSlot();
     Fire->OnWeaponChanged.AddUObject(this, &ThisClass::RememberWeaponSelection);
     Fire->OnWeaponShot.AddUObject(this, &ThisClass::RememberWeaponDeadline);
@@ -466,6 +488,15 @@ bool AGirlSaviorCombatEncounter::BindHero(AGirlSaviorCharacter& Pawn)
     AttachExpeditionTorch(Pawn);
     OnHeroChanged.Broadcast(&Pawn);
     return true;
+}
+
+void AGirlSaviorCombatEncounter::RememberHeroHealthOnEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason)
+{
+    // The pawn can be destroyed before the possession change is polled.
+    if (EndPlayReason == EEndPlayReason::Destroyed || EndPlayReason == EEndPlayReason::RemovedFromWorld)
+    {
+        SuspendedHeroHealth = CastChecked<AGirlSaviorCharacter>(Actor)->GetDamageReceiver()->GetHealth();
+    }
 }
 
 void AGirlSaviorCombatEncounter::RememberWeaponSelection(int32 SlotIndex)
@@ -490,6 +521,14 @@ void AGirlSaviorCombatEncounter::UnbindHero(bool bPreserveWeapons)
     }
     if (AGirlSaviorCharacter* Previous = Hero.Get())
     {
+        if (bCampOrigin)
+        {
+            Previous->OnEndPlay.RemoveDynamic(this, &ThisClass::RememberHeroHealthOnEndPlay);
+            if (bPreserveWeapons)
+            {
+                SuspendedHeroHealth = Previous->GetDamageReceiver()->GetHealth();
+            }
+        }
         if (auto* Controller = Cast<AGirlSaviorPlayerController>(Previous->GetController()))
         {
             Controller->RemoveWeaponInput();
@@ -513,6 +552,7 @@ void AGirlSaviorCombatEncounter::UnbindHero(bool bPreserveWeapons)
     }
     if (!bPreserveWeapons)
     {
+        SuspendedHeroHealth.Reset();
         ClearExpeditionPawnUpgrades();
         if (auto* Fire = SuspendedFire.Get())
         {
@@ -838,6 +878,7 @@ bool AGirlSaviorCombatEncounter::ApplyVerifiedRescueReceipt(const FGirlSaviorRes
             {
                 DeferredRescueAward = MoveTemp(Commit);
             }
+            TryAwardCompletedObjectiveExperience();
             return true;
         }
     }
@@ -876,6 +917,10 @@ FGirlSaviorExpeditionSettlementRequest AGirlSaviorCombatEncounter::CaptureSettle
             ? LOCTEXT("UnknownLethalCause", "Смертельное попадание") : DefeatResult.Spec.Cause;
     }
     Request.Objective.bCompleted = Route.IsObjectiveComplete();
+    Request.Experience.bHasExperience = RunExperience.IsActive();
+    Request.Experience.StartingExperience = RunExperience.GetStartingExperience();
+    Request.Experience.EarnedExperience = RunExperience.GetEarnedExperience();
+    Request.Experience.Rules = RunExperience.GetRules();
     if (ResultRunType == EGirlSaviorExpeditionResultRunType::Hunt)
     {
         Request.Objective.ObjectiveId = Route.GetHuntTargetInstanceId();
@@ -975,6 +1020,7 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
             }
             if (Result == FResult::NoChange)
             {
+                TryAwardCompletedObjectiveExperience();
                 PendingExtractionSave = CaptureSettlement(Ending);
             }
         }
@@ -1600,6 +1646,43 @@ void AGirlSaviorCombatEncounter::UnregisterEnemy(AGirlSaviorEnemyCharacter* Enem
     }
 }
 
+TOptional<FGirlSaviorHeroLevelView> AGirlSaviorCombatEncounter::GetExperienceView() const
+{
+    return RunExperience.IsActive() ? TOptional<FGirlSaviorHeroLevelView>(RunExperience.GetLevelView()) : TOptional<FGirlSaviorHeroLevelView>();
+}
+
+void AGirlSaviorCombatEncounter::AwardCreditedEnemyExperience(EGirlSaviorEnemyRole EnemyRole, const FText& AuthoredName)
+{
+    FText EnemyName = AuthoredName;
+    if (EnemyName.IsEmpty())
+    {
+        switch (EnemyRole)
+        {
+        case EGirlSaviorEnemyRole::Pursuer: EnemyName = LOCTEXT("ExperiencePursuer", "Преследователь"); break;
+        case EGirlSaviorEnemyRole::Shooter: EnemyName = LOCTEXT("ExperienceShooter", "Стрелок"); break;
+        case EGirlSaviorEnemyRole::Charger: EnemyName = LOCTEXT("ExperienceCharger", "Таранщик"); break;
+        case EGirlSaviorEnemyRole::Stonebreaker: EnemyName = LOCTEXT("ExperienceStonebreaker", "Камнелом"); break;
+        }
+    }
+    if (const auto Award = RunExperience.TryAwardEnemy(EnemyName))
+    {
+        OnExperienceAwarded.Broadcast(Award.GetValue());
+    }
+}
+
+void AGirlSaviorCombatEncounter::TryAwardCompletedObjectiveExperience()
+{
+    const auto* Route = GetBoundExpeditionRoute();
+    if ((RunState == EGirlSaviorRunState::Active || RunState == EGirlSaviorRunState::ExtractionSavePending)
+        && Route && Route->IsObjectiveComplete())
+    {
+        if (const auto Award = RunExperience.TryAwardObjective())
+        {
+            OnExperienceAwarded.Broadcast(Award.GetValue());
+        }
+    }
+}
+
 void AGirlSaviorCombatEncounter::NotifyEnemyKilled(AGirlSaviorEnemyCharacter& Enemy, const FGirlSaviorDamageResult& Result)
 {
     FEnemyRecord* Record = LiveEnemies.Find(&Enemy);
@@ -1628,11 +1711,20 @@ void AGirlSaviorCombatEncounter::NotifyEnemyKilled(AGirlSaviorEnemyCharacter& En
             }
             // The route and the bag agree before any reward observers run.
             Route->ApplyCommittedHuntTargetKill();
+            AwardCreditedEnemyExperience(EnemyRole, Route->GetHuntTargetDisplayName());
+            TryAwardCompletedObjectiveExperience();
             RollEliteUpgradeReward(CampRunId, Route->GetHuntTargetInstanceId(), Route->GetHuntTargetDisplayName());
             ExpeditionLoot->PublishHuntAwards(Commits);
             OnEnemyKillCredited.Broadcast(LootRoomId, EnemyRole, Result);
             return;
         }
+    }
+    if (bCredited)
+    {
+        AwardCreditedEnemyExperience(EnemyRole);
+    }
+    if (auto* Route = GetBoundExpeditionRoute())
+    {
         Route->NotifyRequiredEnemyKilled(Enemy);
     }
     if (bCredited)

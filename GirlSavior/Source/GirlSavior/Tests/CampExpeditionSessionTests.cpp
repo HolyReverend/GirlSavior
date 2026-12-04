@@ -311,6 +311,12 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
         Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
     Catalog->Expeditions = OriginalEntries;
 
+    {
+        TGuardValue MissingRules(CampDefinition->ProgressionRules, decltype(CampDefinition->ProgressionRules){});
+        TestFalse(TEXT("Managed launch requires the authored progression rules"),
+            Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
+    }
+
     FString Options;
     TSoftObjectPtr<UWorld> DispatchedMap;
     const auto CaptureDispatch = [&Options, &DispatchedMap](
@@ -353,6 +359,8 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
     WeaponRequest.MissionName = Claim.MissionSpec.DisplayName;
     WeaponRequest.Ending = EGirlSaviorExpeditionEnding::EarlyExit;
     WeaponRequest.Objective = {TEXT("FindWeapon"), EGirlSaviorExpeditionObjectiveKind::WeaponPickup, true};
+    WeaponRequest.Experience = {true, Claim.PermanentBuild.StartingExperience,
+        {0, Claim.PermanentBuild.ExperienceRules.ExperiencePerObjective}, Claim.PermanentBuild.ExperienceRules};
     auto& WeaponRow = WeaponRequest.BagRows.AddDefaulted_GetRef();
     WeaponRow.Find = {FGuid::NewGuid(), EGirlSaviorRunFindKind::Weapon, ShotgunId, TEXT("Supply.Pickup")};
     WeaponRow.DisplayName = FText::FromName(ShotgunId);
@@ -440,6 +448,8 @@ bool FGirlSaviorWeaponSearchSessionTest::RunTest(const FString& Parameters)
     ReplayRequest.RunType = EGirlSaviorExpeditionResultRunType::ResourceReplay;
     ReplayRequest.Ending = EGirlSaviorExpeditionEnding::FinalExit;
     ReplayRequest.Objective = {TEXT("ClearRequiredEnemies"), EGirlSaviorExpeditionObjectiveKind::CombatClear, true, 1, 1};
+    ReplayRequest.Experience = {true, Claim.PermanentBuild.StartingExperience,
+        {1, Claim.PermanentBuild.ExperienceRules.ExperiencePerObjective}, Claim.PermanentBuild.ExperienceRules};
     auto& MaterialRow = ReplayRequest.BagRows.AddDefaulted_GetRef();
     MaterialRow.MaterialId = ShotgunSearch->CombatLootProfile->OrdinaryMaterialId;
     MaterialRow.OriginalCount = 2;
@@ -641,6 +651,7 @@ bool FGirlSaviorHuntSessionTest::RunTest(const FString& Parameters)
     Request.RunType = EGirlSaviorExpeditionResultRunType::Hunt;
     Request.Ending = EGirlSaviorExpeditionEnding::EarlyExit;
     Request.Objective = {TargetId, EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat, false, 0, 1};
+    Request.Experience = {true, Claim.PermanentBuild.StartingExperience, {}, Claim.PermanentBuild.ExperienceRules};
     auto InvalidRequest = Request;
     InvalidRequest.Objective.ObjectiveId = TEXT("ClearRequiredEnemies");
     TestEqual(TEXT("A different objective cannot settle a Hunt"),
@@ -681,6 +692,8 @@ bool FGirlSaviorHuntSessionTest::RunTest(const FString& Parameters)
     Request.Ending = EGirlSaviorExpeditionEnding::FinalExit;
     Request.Objective.bCompleted = true;
     Request.Objective.CurrentCount = 1;
+    Request.Experience = {true, Claim.PermanentBuild.StartingExperience,
+        {1, Claim.PermanentBuild.ExperienceRules.ExperiencePerObjective}, Claim.PermanentBuild.ExperienceRules};
     const FName CoreId(TEXT("HardenedCore"));
     Request.BagRows.Add({CoreId, 4, {}, FText::FromString(TEXT("Hardened Core"))});
     Profile->SetTestWriteFailure(true);
@@ -700,6 +713,184 @@ bool FGirlSaviorHuntSessionTest::RunTest(const FString& Parameters)
     {
         AddError(TEXT("The successful Hunt settlement must have a verified receipt."));
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorPermanentBuildLaunchTest, "GirlSavior.Progression.Combat.LaunchSnapshot",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorPermanentBuildLaunchTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionSessionTests;
+    using FCommit = EGirlSaviorCampaignCommitResult;
+    const auto* Catalog = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+    if (!TestTrue(TEXT("The saved Camp supplies weapons and progression offers"),
+        Catalog && Catalog->WeaponTable && Catalog->ProgressionRules))
+    {
+        return false;
+    }
+
+    const auto& Weapons = *Catalog->WeaponTable;
+    const auto& Rules = *Catalog->ProgressionRules;
+    const FName Pistol = GirlSavior::Weapons::GetStarterWeaponId();
+    const FName Shotgun(TEXT("Shotgun"));
+    const auto* PistolRow = Weapons.FindRow<FGirlSaviorWeaponRow>(Pistol, TEXT("PermanentBuildLaunchTest"));
+    const auto* ShotgunRow = Weapons.FindRow<FGirlSaviorWeaponRow>(Shotgun, TEXT("PermanentBuildLaunchTest"));
+    if (!TestTrue(TEXT("Both authored weapon rows exist"), PistolRow && ShotgunRow))
+    {
+        return false;
+    }
+    const float AuthoredPistolDamage = PistolRow->DamagePerProjectile;
+    const float AuthoredShotgunDamage = ShotgunRow->DamagePerProjectile;
+    auto* Instance = NewObject<UGameInstance>();
+    auto* Profile = NewObject<UGirlSaviorWeaponProfileSubsystem>(Instance);
+    Profile->SetTestStorage(FGuid::NewGuid(), true, true);
+    FText Error;
+    FGirlSaviorWeaponLoadout Loadout;
+    Loadout.Slot1 = NAME_None;
+    Loadout.Slot2 = Pistol;
+    Loadout.Slot3 = Shotgun;
+    if (!TestTrue(TEXT("Confirm Pistol in slot two with an empty first slot"), Profile->TryConfirmLoadout(Weapons, Loadout, Error)))
+    {
+        return false;
+    }
+
+    auto* Save = Profile->GetCampaignSave();
+    const FGuid CampaignId = Profile->GetCampaignId();
+    FGirlSaviorExpeditionSettlementRequest Supply;
+    Supply.RunId = FGuid::NewGuid();
+    Supply.MissionId = TEXT("WeaponSearch.Shotgun");
+    Supply.MissionName = FText::FromString(TEXT("Permanent build fixture"));
+    Supply.Objective.ObjectiveId = Shotgun;
+    Supply.Experience = {true, 0, {60, 0}, Rules.ExperienceRules};
+    TSet<FName> MaterialIds;
+    for (const auto& Offer : Rules.PurchaseOffers)
+    {
+        for (const auto& Material : Offer.Cost)
+        {
+            MaterialIds.Add(Material.MaterialId);
+            auto& BagRow = Supply.BagRows.AddDefaulted_GetRef();
+            BagRow.MaterialId = Material.MaterialId;
+            BagRow.OriginalCount = Material.Count;
+            BagRow.DisplayName = FText::FromName(Material.MaterialId);
+        }
+    }
+    if (!TestEqual(TEXT("Bank level two and stock in the isolated profile"),
+            Save->TryCommitExpeditionResult(Weapons, CampaignId, Supply, MaterialIds, Error), FCommit::Applied)
+        || !TestEqual(TEXT("Close the funding report"),
+            Save->TryAcknowledgeExpeditionResult(Weapons, CampaignId, Supply.RunId, Error), FCommit::Applied))
+    {
+        return false;
+    }
+
+    UWorld* Camp = MakeSessionWorld(*Instance, Catalog->CampMap);
+    FGirlSaviorCampPreparation Draft;
+    Draft.Begin(*Catalog);
+    FGirlSaviorExpeditionSpec Spec;
+    if (!TestTrue(TEXT("The ordinary Camp Table resolves its weapon search"), Camp
+        && Catalog->ResolveExpedition(Supply.MissionId, Spec, Error)))
+    {
+        if (Camp) { Camp->DestroyWorld(false); }
+        return false;
+    }
+    UWorld* Route = MakeSessionWorld(*Instance, Spec.DestinationMap);
+    ON_SCOPE_EXIT
+    {
+        if (Route) { Route->DestroyWorld(false); }
+        Camp->DestroyWorld(false);
+    };
+    if (!TestNotNull(TEXT("The synthetic destination can claim Camp travel"), Route)
+        || !TestTrue(TEXT("Select the saved search through the Camp draft"), Draft.SelectMission(Supply.MissionId, *Catalog, Error)))
+    {
+        return false;
+    }
+
+    FString Options;
+    const auto Queue = [&](UGirlSaviorExpeditionSessionSubsystem& Session)
+    {
+        Session.SetWeaponProfileForTest(Profile);
+        Session.SetNextDispatchForTest([&Options](UWorld&, const TSoftObjectPtr<UWorld>&, const FString& LaunchOptions)
+        {
+            Options = TEXT("?") + LaunchOptions;
+            return true;
+        });
+        return Draft.RequestExpeditionLaunch(*Camp, *Catalog, Session, Error);
+    };
+    auto* BeforePurchase = NewObject<UGirlSaviorExpeditionSessionSubsystem>(Instance);
+    if (!TestTrue(TEXT("Queue a level-two launch before purchasing"), Queue(*BeforePurchase)))
+    {
+        return false;
+    }
+    for (const auto& Offer : Rules.PurchaseOffers)
+    {
+        const FGirlSaviorProgressionPurchaseRequest Purchase{
+            CampaignId, FGuid::NewGuid(), Offer.Upgrade, Offer.WeaponId, 0, Offer.Cost
+        };
+        if (!TestEqual(TEXT("Buy the authored rank through the verified campaign"),
+            Save->TryCommitProgressionPurchase(Weapons, Rules, Purchase, Error), FCommit::Applied))
+        {
+            return false;
+        }
+    }
+    FGirlSaviorExpeditionLaunch Before;
+    if (!TestEqual(TEXT("Claim the launch queued before purchase"),
+        BeforePurchase->ClaimLaunch(*Route, Options, Before, Error), EGirlSaviorExpeditionClaim::Claimed))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Buying after dispatch leaves the older frozen shot unchanged"),
+        Before.WeaponSlots[1].Row.DamagePerProjectile, AuthoredPistolDamage);
+    TestEqual(TEXT("Level two without a purchased rank leaves maximum health at the authored value"),
+        Before.PermanentBuild.MaximumHealthMultiplier, 1.0);
+
+    auto* AfterPurchase = NewObject<UGirlSaviorExpeditionSessionSubsystem>(Instance);
+    FGirlSaviorExpeditionLaunch After;
+    if (!TestTrue(TEXT("Queue a launch from the same campaign after purchasing"), Queue(*AfterPurchase))
+        || !TestEqual(TEXT("Claim the new launch"),
+            AfterPurchase->ClaimLaunch(*Route, Options, After, Error), EGirlSaviorExpeditionClaim::Claimed))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Pistol damage increases by five percent in slot two"),
+        FMath::IsNearlyEqual(After.WeaponSlots[1].Row.DamagePerProjectile, AuthoredPistolDamage * 1.05f));
+    TestTrue(TEXT("The new launch freezes the verified health bonus and the same banked XP"),
+        FMath::IsNearlyEqual(After.PermanentBuild.MaximumHealthMultiplier, 1.05, 0.0001)
+        && After.PermanentBuild.StartingExperience == 60
+        && After.PermanentBuild.StartingExperience == Before.PermanentBuild.StartingExperience);
+    TestTrue(TEXT("The copied loadout keeps the hole and the shotgun damage"),
+        After.WeaponSlots[0].WeaponId.IsNone() && After.WeaponSlots[2].Row.DamagePerProjectile == AuthoredShotgunDamage);
+    TestEqual(TEXT("The weapon table remains authored"), PistolRow->DamagePerProjectile, AuthoredPistolDamage);
+
+    FGirlSaviorExpeditionSettlementRequest Return;
+    Return.RunId = After.RunId;
+    Return.MissionId = After.MissionId;
+    Return.MissionName = After.MissionSpec.DisplayName;
+    Return.RunType = EGirlSaviorExpeditionResultRunType::ResourceReplay;
+    Return.Objective = {TEXT("ClearRequiredEnemies"), EGirlSaviorExpeditionObjectiveKind::CombatClear, false, 0, 1};
+    Return.Experience = {true, After.PermanentBuild.StartingExperience, {}, After.PermanentBuild.ExperienceRules};
+    AfterPurchase->SetNextDispatchForTest([](UWorld&, const TSoftObjectPtr<UWorld>&, const FString&) { return true; });
+    if (!TestTrue(TEXT("Admit the purchased run"), AfterPurchase->CommitLaunch(*Route, After.RunId, Error))
+        || !TestEqual(TEXT("Settle its early exit"), AfterPurchase->TryCommitExpeditionResult(*Route, Return, Error), FCommit::Applied)
+        || !TestTrue(TEXT("Return to the same Camp session"), AfterPurchase->RequestReturn(*Route, Error)))
+    {
+        return false;
+    }
+    AfterPurchase->NotifyCampReady(*Camp);
+
+    Profile = NewObject<UGirlSaviorWeaponProfileSubsystem>(Instance);
+    Profile->SetTestStorage(FGuid::NewGuid(), true, true);
+    FGirlSaviorExpeditionLaunch RankZero;
+    if (!TestTrue(TEXT("Confirm the same loadout and depart on a fresh isolated campaign"),
+            Profile->TryConfirmLoadout(Weapons, Loadout, Error) && Profile->GetCampaignId() != CampaignId && Queue(*AfterPurchase))
+        || !TestEqual(TEXT("Claim the next launch using the same session owner"),
+            AfterPurchase->ClaimLaunch(*Route, Options, RankZero, Error), EGirlSaviorExpeditionClaim::Claimed))
+    {
+        return false;
+    }
+    TestTrue(TEXT("The next campaign receives only its own XP and unmodified stats"),
+        RankZero.PermanentBuild.StartingExperience == 0 && RankZero.PermanentBuild.MaximumHealthMultiplier == 1.0
+        && RankZero.WeaponSlots[1].Row.DamagePerProjectile == AuthoredPistolDamage);
     return true;
 }
 

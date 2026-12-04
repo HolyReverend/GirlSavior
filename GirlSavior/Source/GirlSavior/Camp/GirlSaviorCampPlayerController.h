@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Camp/GirlSaviorCampPreparation.h"
+#include "Camp/GirlSaviorCampUpgradeStation.h"
+#include "Progression/GirlSaviorProgressionRules.h"
 #include "Core/GirlSaviorPlayerController.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -32,7 +34,8 @@ enum class EGirlSaviorCampPage : uint8
     CampEntryRecovery,
     CampEntryStatus,
     Results,
-    ResultsPause
+    ResultsPause,
+    Progression
 };
 
 UCLASS(Blueprintable)
@@ -57,6 +60,8 @@ public:
     void PlaceSelectedWeapon(int32 SlotIndex);
     void RemoveWeapon(int32 SlotIndex);
     void ConfirmWeapons();
+    void OpenProgressionStation(EGirlSaviorCampProgressionStation Station);
+    void ConfirmProgressionPurchase();
     void ConfirmCampaignRecovery();
 
     EGirlSaviorCampPage GetCurrentPage() const { return Page; }
@@ -129,6 +134,11 @@ private:
     void ResetResultModals();
     const UGirlSaviorCampDefinition* ResolveAuthoredCampCatalog() const;
     UGirlSaviorCampaignSaveSubsystem* GetCampaignSave() const;
+    void RefreshProgressionStation(const FText& Status = FText::GetEmpty());
+    EGirlSaviorCampProgressionStation CurrentStation = EGirlSaviorCampProgressionStation::Campfire;
+    TOptional<FGirlSaviorProgressionPurchaseRequest> PresentedPurchase;
+    TOptional<FGirlSaviorProgressionPurchaseRequest> PendingPurchase;
+    bool bPurchasing = false;
     void ResetPanel();
     void ResetCamp();
     UGirlSaviorExpeditionSessionSubsystem* GetExpeditionSession() const;

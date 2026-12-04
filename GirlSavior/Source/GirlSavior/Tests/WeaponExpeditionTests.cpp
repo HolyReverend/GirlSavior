@@ -135,6 +135,7 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
     Encounter->CampRunId = FGuid::NewGuid();
     Encounter->ExpeditionRoute = Route;
     Encounter->bSettlementRouteBound = true;
+    TestTrue(TEXT("Initialize experience for the weapon route"), Encounter->RunExperience.Initialize(Encounter->CampRunId, 0, {}));
 
     const auto MoveTo = [&](const AGirlSaviorExpeditionInteractionPoint& Point)
     {
@@ -173,6 +174,7 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("A repeated kill cannot open the gate"), Gate->IsOpen());
     Route->NotifyRequiredEnemyKilled(*SecondEnemy);
     TestTrue(TEXT("The final distinct kill opens the gate"), Gate->IsOpen());
+    TestEqual(TEXT("An open weapon gate does not grant objective XP"), Encounter->RunExperience.GetEarnedExperience().ObjectiveExperience, int64(0));
 
     MoveTo(*Route->FinalExtraction);
     TestFalse(TEXT("The final exit is blocked until the weapon is picked up"), Route->TryInteract(*Hero, Error));
@@ -180,6 +182,7 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The pickup stages the selected reward"), Route->TryInteract(*Hero, Error));
     TestEqual(TEXT("The pending weapon is the selected reward"), Route->GetPendingWeaponId(), Spec.RewardWeaponId);
     TestFalse(TEXT("A collected pickup cannot be used again"), Route->TryInteract(*Hero, Error));
+    TestEqual(TEXT("Picking up the weapon awards the objective once"), Encounter->RunExperience.GetEarnedExperience().ObjectiveExperience, int64(30));
     MoveTo(*Route->FinalExtraction);
     TestTrue(TEXT("The final exit can now stage a request"), Route->TryInteract(*Hero, Error));
     {
@@ -312,6 +315,9 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
     }
     Encounter->RunState = EGirlSaviorRunState::Active;
     Encounter->ExpeditionRoute = CombatClearRoute;
+    Encounter->RunExperience = {};
+    Encounter->CampRunId = FGuid::NewGuid();
+    TestTrue(TEXT("Initialize experience for Combat Clear"), Encounter->RunExperience.Initialize(Encounter->CampRunId, 0, {}));
     MoveTo(*CombatClearRoute->FinalExtraction);
     TestFalse(TEXT("Combat Clear final exit stays closed with an outstanding fight"),
         CombatClearRoute->TryInteract(*Hero, Error));
@@ -323,6 +329,7 @@ bool FGirlSaviorWeaponExpeditionRouteTest::RunTest(const FString& Parameters)
         CombatClearRoute->GetDefeatedRequiredEnemyCount(), 1);
     CombatClearRoute->NotifyRequiredEnemyKilled(*SecondEnemy);
     TestTrue(TEXT("Combat Clear completes when its required fight is cleared"), CombatClearRoute->IsObjectiveComplete());
+    TestEqual(TEXT("Clearing the required fight awards objective XP"), Encounter->RunExperience.GetEarnedExperience().ObjectiveExperience, int64(30));
     TestTrue(TEXT("Early exit is still available after the objective"), CombatClearRoute->TryInteract(*Hero, Error));
     CombatClearRoute->CancelExtractionRequest();
     MoveTo(*CombatClearRoute->FinalExtraction);

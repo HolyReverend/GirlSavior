@@ -1,0 +1,90 @@
+#include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
+
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+AGirlSaviorPuzzleInteractionPoint::AGirlSaviorPuzzleInteractionPoint()
+{
+    InteractionKind = EGirlSaviorExpeditionInteractionKind::PuzzleAction;
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+
+    RequestSign = CreateDefaultSubobject<USceneComponent>(TEXT("RequestSign"));
+    RequestSign->SetupAttachment(GetRootComponent());
+    IntactVase = CreateDefaultSubobject<USceneComponent>(TEXT("IntactVase"));
+    IntactVase->SetupAttachment(GetRootComponent());
+    BrokenVase = CreateDefaultSubobject<USceneComponent>(TEXT("BrokenVase"));
+    BrokenVase->SetupAttachment(GetRootComponent());
+
+    const auto AddPiece = [this](const FName Name, USceneComponent* Parent, UStaticMesh* Mesh,
+        const FVector& CenterCm, const FVector& SizeCm, const FRotator& Rotation, bool bCrack = false)
+    {
+        auto* Piece = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+        Piece->SetupAttachment(Parent);
+        Piece->SetStaticMesh(Mesh);
+        Piece->SetRelativeTransform(FTransform(Rotation, CenterCm, SizeCm / 100.0));
+        Piece->SetCollisionProfileName(TEXT("NoCollision"));
+        Piece->SetCanEverAffectNavigation(false);
+        (bCrack ? CrackPieces : ClayPieces).Add(Piece);
+    };
+
+    AddPiece(TEXT("RequestPlaque"), RequestSign, Cube.Object, FVector(0, 0, 5), FVector(70, 56, 10), FRotator::ZeroRotator);
+    AddPiece(TEXT("RequestCrackTop"), RequestSign, Cube.Object, FVector(-13, 3, 11), FVector(24, 7, 3), FRotator(0, 25, 0), true);
+    AddPiece(TEXT("RequestCrackMiddle"), RequestSign, Cube.Object, FVector(0, 0, 11), FVector(21, 7, 3), FRotator(0, -57, 0), true);
+    AddPiece(TEXT("RequestCrackBottom"), RequestSign, Cube.Object, FVector(13, -3, 11), FVector(24, 7, 3), FRotator(0, 25, 0), true);
+
+    AddPiece(TEXT("VaseBody"), IntactVase, Sphere.Object, FVector(0, 0, 36), FVector(69, 69, 70), FRotator::ZeroRotator);
+    AddPiece(TEXT("VaseNeck"), IntactVase, Cylinder.Object, FVector(0, 0, 66), FVector(24, 24, 25), FRotator::ZeroRotator);
+    AddPiece(TEXT("VaseRim"), IntactVase, Cylinder.Object, FVector(0, 0, 80), FVector(36, 36, 8), FRotator::ZeroRotator);
+    AddPiece(TEXT("VaseMouth"), IntactVase, Cylinder.Object, FVector(0, 0, 84), FVector(20, 20, 2), FRotator::ZeroRotator, true);
+    AddPiece(TEXT("VaseCrackTop"), IntactVase, Cube.Object, FVector(-19, 17, 61), FVector(19, 7, 5), FRotator(25, 36, 0), true);
+    AddPiece(TEXT("VaseCrackMiddle"), IntactVase, Cube.Object, FVector(-26, 18, 53), FVector(19, 7, 5), FRotator(67, -20, 0), true);
+    AddPiece(TEXT("VaseCrackBottom"), IntactVase, Cube.Object, FVector(-30, 17, 43), FVector(17, 7, 5), FRotator(60, 33, 0), true);
+
+    AddPiece(TEXT("BrokenNeck"), BrokenVase, Cylinder.Object, FVector(23, 12, 14), FVector(24, 24, 40), FRotator(72, -24, 0));
+    AddPiece(TEXT("BrokenBodyLeft"), BrokenVase, Cube.Object, FVector(-25, 15, 11), FVector(35, 18, 11), FRotator(15, -29, 11));
+    AddPiece(TEXT("BrokenBodyRight"), BrokenVase, Cube.Object, FVector(4, -26, 9), FVector(27, 21, 10), FRotator(7, 26, 16));
+    AddPiece(TEXT("BrokenBodyChip"), BrokenVase, Cube.Object, FVector(-32, -19, 5), FVector(14, 12, 6), FRotator(-7, 49, 15));
+}
+
+void AGirlSaviorPuzzleInteractionPoint::OnConstruction(const FTransform& Transform)
+{
+    Super::OnConstruction(Transform);
+    ApplyPuzzleVisual(false);
+}
+
+FVector AGirlSaviorPuzzleInteractionPoint::GetFloorCueLocation() const
+{
+    return GetActorLocation() + FVector(0, 0, FloorOffsetFromPointCm);
+}
+
+void AGirlSaviorPuzzleInteractionPoint::ApplyPuzzleVisual(bool bPuzzleSolved)
+{
+    const FVector OffsetFromAnchor(0, 0, FloorOffsetFromPointCm);
+    RequestSign->SetRelativeLocation(OffsetFromAnchor);
+    IntactVase->SetRelativeLocation(OffsetFromAnchor);
+    BrokenVase->SetRelativeLocation(OffsetFromAnchor);
+    RequestSign->SetVisibility(!bMarkedVase && !bPuzzleSolved, true);
+    IntactVase->SetVisibility(bMarkedVase && !bPuzzleSolved, true);
+    BrokenVase->SetVisibility(bMarkedVase && bPuzzleSolved, true);
+
+    const auto Tint = [](const TArray<TObjectPtr<UStaticMeshComponent>>& Pieces, FLinearColor Color)
+    {
+        for (UStaticMeshComponent* Piece : Pieces)
+        {
+            if (!Cast<UMaterialInstanceDynamic>(Piece->GetMaterial(0)))
+            {
+                if (auto* Material = Piece->CreateDynamicMaterialInstance(0))
+                {
+                    Material->SetVectorParameterValue(TEXT("Color"), Color);
+                }
+            }
+        }
+    };
+    Tint(ClayPieces, FLinearColor(0.78f, 0.31f, 0.13f));
+    Tint(CrackPieces, FLinearColor(0.025f, 0.019f, 0.014f));
+}

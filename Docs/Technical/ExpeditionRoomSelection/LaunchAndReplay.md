@@ -36,6 +36,8 @@
 
 In an isolated test campaign, pass `-GirlSaviorExpeditionReplay=<RunId>` and place the exported file in that instance's `Saved/ExpeditionRoomSelection/14C/`. Start Liora from the same Table flow. The replay validates the record and current catalog, rebuilds from the recorded layout, and exports under a fresh RunId. An unresolved template, variant or incompatible revision returns a diagnostic. A fallback replay validates its record against the saved authored world before travel. The planner runs for seeded launches. Replay uses the resolved record directly.
 
+For a replay test with a realized puzzle, use the admitted run's export. Preflight prepares the puzzle choice, and destination admission records the actual actor, action and cache sources. After a later purchase, replay still uses the recorded budget and those source IDs. The new pawn receives the current campaign's committed build. [16D verification](../HeroWeaponProgression/Acceptance.md#16d-execution-record)
+
 Step 17 uses this record as the layout part of its snapshot, then adds the actual checkpoint entry opening, current gate/claim state, live encounter, objective, loot, equipment and cooldown state. Current campaign schema 7 and terminal writes stay as they are for Step 14. A Step 17 restore must rebuild the record first, apply the checkpoint state under the same RunId, and release play only when both are ready. [Checkpoint capture](../SaveSystem/GameplayIntegration.md#expedition-checkpoint-capture-in-step-17) · [Current campaign codec](../../../GirlSavior/Source/GirlSavior/Save/GirlSaviorCampaignSaveCodec.cpp)
 
 ## Running the 14C checks

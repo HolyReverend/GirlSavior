@@ -40,6 +40,8 @@ using EPhase = EGirlSaviorEnemyAttackPhase;
 using ECue = EGirlSaviorFeedbackCue;
 constexpr double FallSeconds = 0.32;
 constexpr double HeroHurtSeconds = 0.15;
+constexpr double LevelUpSweepSeconds = 0.95;
+const FName LevelUpProgressParameter(TEXT("SweepProgress"));
 constexpr double HeroHurtPitchDegrees = 6.0;
 constexpr double CorpseMinimum = 3.0;
 constexpr double CorpseFadeStart = 9.15;
@@ -98,6 +100,7 @@ void AGirlSaviorCombatFeedbackPresenter::BeginPlay()
     AddTickPrerequisiteActor(Encounter);
     Encounter->OnHeroChanged.AddUObject(this, &ThisClass::HandleHeroChanged);
     Encounter->OnRunStateChanged.AddUObject(this, &ThisClass::HandleRunState);
+    Encounter->OnExperienceAwarded.AddUObject(this, &ThisClass::HandleExperienceAward);
     Encounter->OnSupportCue.AddUObject(this, &ThisClass::HandleSupportCue);
     Encounter->OnProjectileRegistered.AddUObject(this, &ThisClass::BindProjectile);
     Encounter->OnEnemyRegistered.AddUniqueDynamic(this, &ThisClass::BindEnemy);
@@ -169,6 +172,7 @@ void AGirlSaviorCombatFeedbackPresenter::ConfigureHUD()
 
 void AGirlSaviorCombatFeedbackPresenter::UnbindHero()
 {
+    ClearLevelUpCue();
     if (auto* Controller = ListeningController.Get())
     {
         Controller->ClearAudioListenerAttenuationOverride();
@@ -531,6 +535,10 @@ void AGirlSaviorCombatFeedbackPresenter::HandleChargeStop(const FVector& Positio
 
 void AGirlSaviorCombatFeedbackPresenter::HandleRunState(EGirlSaviorRunState State)
 {
+    if (State != EGirlSaviorRunState::Active)
+    {
+        ClearLevelUpCue();
+    }
     SetSupportVisualsVisible(State == EGirlSaviorRunState::Active || State == EGirlSaviorRunState::Waiting);
     if (State == EGirlSaviorRunState::ExtractionSavePending)
     {
@@ -557,6 +565,59 @@ void AGirlSaviorCombatFeedbackPresenter::HandleRunState(EGirlSaviorRunState Stat
         }
         Sounds.Reset();
     }
+}
+
+void AGirlSaviorCombatFeedbackPresenter::HandleExperienceAward(const FGirlSaviorExperienceAward& Award)
+{
+    auto* Pawn = Hero.Get();
+    if (Award.After.Level <= Award.Before.Level || !Pawn || !IsValid(Encounter)
+        || Encounter->GetRunState() != EGirlSaviorRunState::Active || !Pawn->GetDamageReceiver()->IsAlive())
+    {
+        return;
+    }
+
+    ClearLevelUpCue();
+    LevelUpAudio = PlayCue(ECue::HeroLevelUp, HeroLevelUpSound, Pawn->GetActorLocation());
+    LevelUpStartedAt = GetWorld()->GetTimeSeconds();
+    if (auto* Body = Pawn->FindBodyMesh(); Body && HeroLevelUpOverlay)
+    {
+        ActiveLevelUpOverlay = UMaterialInstanceDynamic::Create(HeroLevelUpOverlay, this);
+        LevelUpBody = Body;
+        PreviousBodyOverlay = Body->GetOverlayMaterial();
+        ActiveLevelUpOverlay->SetScalarParameterValue(LevelUpProgressParameter, 0.f);
+        Body->SetOverlayMaterial(ActiveLevelUpOverlay);
+    }
+}
+
+void AGirlSaviorCombatFeedbackPresenter::UpdateLevelUpCue(double Now)
+{
+    if (!ActiveLevelUpOverlay)
+    {
+        return;
+    }
+    const double Progress = (Now - LevelUpStartedAt) / LevelUpSweepSeconds;
+    if (Progress >= 1. || !LevelUpBody.IsValid())
+    {
+        ClearLevelUpCue();
+        return;
+    }
+    ActiveLevelUpOverlay->SetScalarParameterValue(LevelUpProgressParameter, static_cast<float>(Progress));
+}
+
+void AGirlSaviorCombatFeedbackPresenter::ClearLevelUpCue()
+{
+    if (auto* Body = LevelUpBody.Get(); Body && ActiveLevelUpOverlay && Body->GetOverlayMaterial() == ActiveLevelUpOverlay)
+    {
+        Body->SetOverlayMaterial(PreviousBodyOverlay);
+    }
+    if (auto* Audio = LevelUpAudio.Get())
+    {
+        Audio->Stop();
+    }
+    LevelUpBody.Reset();
+    LevelUpAudio.Reset();
+    ActiveLevelUpOverlay = nullptr;
+    PreviousBodyOverlay = nullptr;
 }
 
 void AGirlSaviorCombatFeedbackPresenter::ClearWarnings()
@@ -764,6 +825,25 @@ void AGirlSaviorCombatFeedbackPresenter::DrawCosmetics(double Now)
             }
         }
     }
+    if (const UMeshComponent* Body = LevelUpBody.Get())
+    {
+        const double Progress = FMath::Clamp((Now - LevelUpStartedAt) / LevelUpSweepSeconds, 0., 1.);
+        const auto& Bounds = Body->Bounds;
+        const double Height = FMath::Lerp(-0.88, 0.88, Progress) * Bounds.BoxExtent.Z;
+        const double Radius = FMath::Min(Bounds.BoxExtent.X, Bounds.BoxExtent.Y) * 1.04;
+        const float Width = 4.5f * FMath::SmoothStep(0., 0.12, Progress)
+            * (1. - FMath::SmoothStep(0.75, 1., Progress));
+        const FVector Center = Bounds.Origin + FVector::UpVector * Height;
+        constexpr int32 Segments = 32;
+        for (int32 Index = 0; Index < Segments; ++Index)
+        {
+            const double A = Index * UE_TWO_PI / Segments;
+            const double B = (Index + 1) * UE_TWO_PI / Segments;
+            Batch.Emplace(Center + FVector(FMath::Cos(A), FMath::Sin(A), 0.) * Radius,
+                Center + FVector(FMath::Cos(B), FMath::Sin(B), 0.) * Radius,
+                FLinearColor(1.f, 0.67f, 0.19f), 0.f, FMath::Max(Width, 0.01f), SDPG_World);
+        }
+    }
     AppendSupportReadability(Now, Batch);
     AppendTurretRoundTrails(Now, Batch);
     Lines->Flush();
@@ -903,6 +983,7 @@ void AGirlSaviorCombatFeedbackPresenter::Tick(float DeltaSeconds)
     Sounds.RemoveAllSwap([](const auto& Sound) { return !Sound.IsValid(); }, EAllowShrinking::No);
     UpdateWeapon(Now);
     UpdateBodies(Now, DeltaSeconds);
+    UpdateLevelUpCue(Now);
     UpdateSupportVisuals(Now);
     DrawCosmetics(Now);
 }
@@ -917,6 +998,7 @@ void AGirlSaviorCombatFeedbackPresenter::EndPlay(const EEndPlayReason::Type EndP
     {
         Encounter->OnHeroChanged.RemoveAll(this);
         Encounter->OnRunStateChanged.RemoveAll(this);
+        Encounter->OnExperienceAwarded.RemoveAll(this);
         Encounter->OnSupportCue.RemoveAll(this);
         Encounter->OnProjectileRegistered.RemoveAll(this);
         Encounter->OnEnemyRegistered.RemoveDynamic(this, &ThisClass::BindEnemy);

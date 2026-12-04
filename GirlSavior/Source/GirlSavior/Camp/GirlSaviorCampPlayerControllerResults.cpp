@@ -135,22 +135,35 @@ void AGirlSaviorCampPlayerController::PresentCampEntryStatus(const FText& Status
 bool AGirlSaviorCampPlayerController::PresentExpeditionResult(const FGirlSaviorExpeditionReceipt& Receipt,
     const UGirlSaviorCampDefinition& Catalog, FGuid CampaignId)
 {
-    auto* Widget = ExpeditionResultsWidgetClass
-        ? CreateWidget<UGirlSaviorExpeditionResultsWidget>(this, ExpeditionResultsWidgetClass) : nullptr;
-    if (Widget)
-    {
-        Widget->SetResultView(MakeExpeditionResultView(Receipt, Catalog));
-    }
     UUserWidget* Previous = ModalWidget;
-    if (!PresentModal(Widget, EGirlSaviorCampPage::Results) || !Widget->HasRequiredControls())
+    const EGirlSaviorCampPage PreviousPage = Page;
+    const auto View = MakeExpeditionResultView(Receipt, Catalog);
+    const auto TryPresent = [&](TSubclassOf<UGirlSaviorExpeditionResultsWidget> Class)
     {
-        UE_LOG(LogGirlSaviorCampResults, Error, TEXT("Run %s could not present its configured results class %s."),
-            *Receipt.RunId.ToString(), *GetNameSafe(ExpeditionResultsWidgetClass.Get()));
-        if (Widget)
+        auto* Candidate = CreateWidget<UGirlSaviorExpeditionResultsWidget>(this, Class);
+        if (Candidate)
         {
-            Widget->RemoveFromParent();
+            Candidate->SetResultView(View);
+            if (PresentModal(Candidate, EGirlSaviorCampPage::Results) && Candidate->HasRequiredControls())
+            {
+                return Candidate;
+            }
+            Candidate->RemoveFromParent();
         }
         ModalWidget = Previous;
+        Page = PreviousPage;
+        return static_cast<UGirlSaviorExpeditionResultsWidget*>(nullptr);
+    };
+    const auto NativeClass = UGirlSaviorExpeditionResultsWidget::StaticClass();
+    auto* Widget = ExpeditionResultsWidgetClass ? TryPresent(ExpeditionResultsWidgetClass) : nullptr;
+    if (!Widget && ExpeditionResultsWidgetClass != NativeClass)
+    {
+        Widget = TryPresent(NativeClass);
+    }
+    if (!Widget)
+    {
+        UE_LOG(LogGirlSaviorCampResults, Error, TEXT("Run %s could not present results with class %s or its fallback."),
+            *Receipt.RunId.ToString(), *GetNameSafe(ExpeditionResultsWidgetClass.Get()));
         return false;
     }
     if (SecondaryModal)
