@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Интерактивная модель прокачки и экспедиций GirlSavior по текущему ГД.">
+  <meta name="theme-color" content="#141218">
+  <title>Стол экспедиций · GirlSavior</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="progression.css">
+  <script src="progression-help.js" defer></script>
+  <script src="progression.js" defer></script>
+</head>
+<body class="progression-page" id="top">
+  <a class="skip-link" href="#content">К содержанию</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="wordmark" href="index.html">GirlSavior</a>
+      <nav aria-label="Разделы страницы">
+        <a href="#build">Сборка</a>
+        <a href="#expeditions">Экспедиции</a>
+        <a href="#formulas">Формулы</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content">
+    <section class="table-banner" aria-labelledby="page-title">
+      <img src="../Arts/Visions/Camp/AbyssCamp-Chibi-v1.png" width="1672" height="941" fetchpriority="high" alt="">
+      <div class="container banner-content">
+        <p class="eyebrow">Лагерь у Костра</p>
+        <h1 id="page-title">Стол экспедиций</h1>
+        <p>Настройте две сборки и сравните, как меняются маршрут, ступень врагов и волны в одной вылазке.</p>
+        <a class="primary-link" href="#build">Настроить сборку <span aria-hidden="true">↓</span></a>
+      </div>
+    </section>
+
+    <div class="container calculator">
+      <noscript><p class="panel">Для пересчёта результатов включите JavaScript в браузере.</p></noscript>
+      <div class="calculator-grid">
+        <section class="panel build" id="build" aria-labelledby="build-title">
+          <div class="panel-heading">
+            <h2 id="build-title">Сборка героя</h2>
+            <span class="rank-status" data-help="rankCap" data-help-label="доступные ранги"><span id="rank-cap" class="status-pill"></span></span>
+          </div>
+          <div class="build-switch" role="group" aria-label="Какую сборку редактировать">
+            <button type="button" data-build="0" aria-pressed="true"><strong>Сборка A</strong><small id="build-level-0"></small></button>
+            <button type="button" data-build="1" aria-pressed="false"><strong>Сборка B</strong><small id="build-level-1"></small></button>
+          </div>
+          <div class="presets" role="group" aria-label="Готовые сборки для выбранного слота">
+            <button type="button" data-preset="start" aria-pressed="true">Старт</button>
+            <button type="button" data-preset="example" aria-pressed="false">Пример ГД</button>
+            <button type="button" data-preset="max" aria-pressed="false">Максимум</button>
+            <button type="button" id="copy-build">Копировать в B</button>
+          </div>
+          <p class="sr-only" id="build-action" role="status"></p>
+          <div class="tabs" role="tablist" aria-label="Виды прокачки">
+            <button type="button" id="tab-hero" role="tab" aria-selected="true" aria-controls="hero" data-tab="hero">Герой</button>
+            <button type="button" id="tab-weapons" role="tab" aria-selected="false" aria-controls="weapons" data-tab="weapons" tabindex="-1">Оружие</button>
+            <button type="button" id="tab-support" role="tab" aria-selected="false" aria-controls="support" data-tab="support" tabindex="-1">Умения</button>
+          </div>
+
+          <div class="tab-panel" id="hero" role="tabpanel" aria-labelledby="tab-hero">
+            <div class="level-control">
+              <span class="field-title" data-help="heroLevel"><label for="hero-level">Уровень героя</label></span>
+              <output id="level-value" for="hero-level">1</output>
+              <input id="hero-level" type="range" min="1" max="10" value="1" aria-describedby="rank-conditions">
+              <div class="level-scale" aria-hidden="true"><span>1</span><span>10</span></div>
+            </div>
+            <p class="small" id="rank-conditions">Ранги I / II / III открываются на уровнях 2 / 5 / 10. При снижении уровня калькулятор убирает недоступные ранги.</p>
+            <div id="hero-ranks"></div>
+            <p class="small">Цена одного ранга пассивки: I — 3 обычных материала, II — 6 обычных + 1 особый, III — 9 обычных + 3 особых.</p>
+          </div>
+
+          <div class="tab-panel" id="weapons" role="tabpanel" aria-labelledby="tab-weapons" hidden>
+            <p class="small">Отметьте оружие, вынесенное из Бездны, и задайте ранг урона и темпа для каждого вида.</p>
+            <div id="weapon-ranks"></div>
+            <p class="small">Расчёт урона/с предполагает полный урон и попадание всех снарядов. Индекс сравнивает оружие и пассивки со стартовым пистолетом. Цель баланса — до ×2. Дробовик с залпом раз в 0,70 с превышает цель уже на базовом ранге.</p>
+            <p class="small">Цена для плейтеста за один ранг I / II / III: 8 / 10 / 12 осколков, 0 / 2 / 4 сердечника и 1 деталь оружия.</p>
+          </div>
+
+          <div class="tab-panel" id="support" role="tabpanel" aria-labelledby="tab-support" hidden>
+            <p class="small">Спасение открывает обе способности на ранге 0. Личная просьба открывает покупку рангов. В Unreal проверены базовые умения, покупка рангов I–III запланирована.</p>
+            <div id="support-ranks"></div>
+            <p class="small">Цена для плейтеста за один ранг I / II / III: 8 / 10 / 12 нитей эха, 0 / 2 / 4 призмы резонанса и 1 уникальный ресурс умения.</p>
+          </div>
+        </section>
+
+        <section class="panel expedition" id="expeditions" aria-labelledby="expedition-title">
+          <div class="panel-heading">
+            <h2 id="expedition-title">Экспедиции</h2>
+            <span class="status-pill">Модель по ГД</span>
+          </div>
+          <p class="small" id="overview-hint">Выберите тип вылазки для сравнения A и B. Сводка по пяти типам показывает значения <strong id="overview-build"></strong>.</p>
+          <div class="progress-overview">
+            <div class="progress-title"><span data-help="campaign">Прогресс кампании <code>P</code></span><strong class="calculated" id="progress-value">0%</strong></div>
+            <div class="progress-track" id="progress-track" aria-hidden="true"></div>
+          </div>
+
+          <fieldset class="comparison">
+            <legend class="sr-only">Тип экспедиции для подробного расчёта</legend>
+            <div class="comparison-grid comparison-head">
+              <span data-help="missionType">Тип вылазки</span><span data-help="budget">Бюджет</span><span data-help="path">Путь</span><span data-help="total">Всего</span><span data-help="enemyTier">Враги</span>
+            </div>
+            <div id="mission-list"></div>
+          </fieldset>
+
+          <section class="build-comparison" aria-labelledby="comparison-title">
+            <div class="comparison-heading">
+              <h3 id="comparison-title">Сравнение сборок</h3>
+              <span class="status-pill" id="comparison-mission"></span>
+            </div>
+            <p class="mission-goal" id="mission-goal"></p>
+            <p class="small mission-context"><span data-help="missionMultiplier">Множитель миссии <code>M</code></span> <strong class="calculated" id="mission-multiplier"></strong></p>
+            <p class="small comparison-note"><a href="#expedition-conditions">Условия вылазки</a> общие для обеих сборок. Параметры волн относятся к обычной боевой комнате. <strong class="calculated">Голубые значения</strong> пересчитываются.</p>
+            <table class="build-results" aria-describedby="comparison-title">
+              <caption class="sr-only" id="comparison-caption"></caption>
+              <thead><tr>
+                <th scope="col">Параметр</th>
+                <th scope="col" data-build-column="0">Сборка A</th>
+                <th scope="col" data-build-column="1">Сборка B</th>
+                <th scope="col"><span data-help="buildDifference">B − A</span></th>
+              </tr></thead>
+              <tbody id="comparison-rows"></tbody>
+            </table>
+          </section>
+
+          <section class="scenario" id="expedition-conditions" aria-labelledby="conditions-title">
+            <h3 id="conditions-title">Условия вылазки</h3>
+            <div class="scenario-grid">
+              <div class="scenario-field">
+                <span data-help="stage"><label for="stage">Участок</label></span>
+                <select id="stage"><option value="late">Поздний</option><option value="middle">Середина</option></select>
+              </div>
+              <div class="scenario-field">
+                <span data-help="lengthDelta"><label for="delta">Вариант длины, Δ</label></span>
+                <select id="delta"><option value="-1">−1 · 20%</option><option value="0" selected>0 · 60%</option><option value="1">+1 · 20%</option></select>
+              </div>
+              <div class="scenario-field">
+                <span data-help="routeMinimum"><label for="min-route">Минимум комнат</label></span>
+                <select id="min-route"><option value="9">9 · общая модель</option><option value="10">10</option><option value="11">11 · схема Лиоры</option><option value="12">12</option></select>
+              </div>
+              <div class="scenario-field">
+                <span data-help="capacity"><label for="capacity">Лимит врагов в комнате</label></span>
+                <select id="capacity"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option selected>8</option></select>
+              </div>
+            </div>
+            <div class="switches">
+              <span data-help="branches"><label class="toggle"><input id="branches" type="checkbox" checked> Две ветки</label></span>
+              <span data-help="risk"><label class="toggle"><input id="risk" type="checkbox"> Рискованная ветка</label></span>
+              <span data-help="pocket"><label class="toggle"><input id="pocket" type="checkbox"> Добавить боковой карман</label></span>
+            </div>
+            <p class="small">Настройки применяются ко всем строкам. Генератор проверен в игровом маршруте спасения Лиоры, остальные профили подбора проверены на тестовых каталогах.</p>
+          </section>
+
+          <div class="route-block">
+            <h3>Длина маршрута</h3>
+            <p class="small" id="room-detail-build"></p>
+            <dl class="route-summary">
+              <div><dt><span data-help="path">Один полный путь</span></dt><dd class="calculated" id="route-length"></dd></div>
+              <div><dt><span data-help="branchRooms">Вторая ветка</span></dt><dd class="calculated" id="route-branches"></dd></div>
+              <div><dt><span data-help="pocketRooms">Боковой карман</span></dt><dd class="calculated" id="route-pocket"></dd></div>
+            </dl>
+            <p class="small"><span data-help="lengthChance">Вероятности длины пути</span></p>
+            <div id="length-chances" class="bars" aria-label="Вероятность длины одного пути"></div>
+            <p class="small"><span data-help="pocketChance">Шанс попытки добавить карман</span> <strong class="calculated" id="pocket-chance"></strong></p>
+          </div>
+
+          <div class="route-block">
+            <h3>Наполнение свободных комнат</h3>
+            <div id="room-weights" class="bars"></div>
+            <p class="small">Веса до проверки каталога. Старт, выходы, цели и обязательные места резервируются заранее. Недоступные типы исключаются, их вес распределяется между остальными.</p>
+            <p class="small">Головоломка на основном пути всегда I ступени. Для боковых загадок, ловушек и дополнительных элит ступень комнаты задаёт потолок. Параметры знакомства с врагом и боя у Жертвенника задаются отдельно.</p>
+          </div>
+          <p class="sr-only" id="live-result" role="status" aria-atomic="true"></p>
+        </section>
+      </div>
+
+      <section class="panel formulas" id="formulas" aria-labelledby="formula-title">
+        <div class="panel-heading"><h2 id="formula-title">Формулы прогрессии</h2></div>
+        <div class="formula-grid">
+          <div>
+            <h3><span data-help="xp">Уровень героя</span></h3>
+            <pre><code>XP = засчитанные убийства + 30 × выполненные цели вылазок
+Уровень = min(10, 1 + floor(XP / 60))
+Порог уровня L = 60 × (L − 1)</code></pre>
+            <p id="level-formula-example"></p>
+            <p class="small">Опыт за цель даётся один раз за вылазку, за убийства поддержкой тоже начисляется опыт. Опыт сохраняется при гибели. Уровень открывает покупки, бонус появляется после покупки ранга.</p>
+            <h3><span data-help="power">Сила постоянной сборки</span></h3>
+            <pre><code>Сила = (урон/с ÷ 40) × живучесть × (скорость ÷ 5)
+Живучесть = (здоровье ÷ 100) ÷ (1 − большее сопротивление)</code></pre>
+            <p class="small">Для оружия берётся больший множитель урона/с в проверке на одной цели и на группе. На странице — расчёт по базовым циклам из ГД, без карт вылазки и поддержки.</p>
+          </div>
+          <div>
+            <h3>Прогресс кампании и бюджет вылазки</h3>
+            <pre><code>P = 0,30L + 0,10W + 0,10H + 0,25Rw + 0,15Rs + 0,10Rp
+D = M × (1 + 0,35 × P)</code></pre>
+            <dl id="contribution-list" class="contributions"></dl>
+            <p class="small">В расчёте участвуют все открытые виды оружия, спасённые героини и купленные ранги. Экипировка, состав поддержки и временные карты бюджет не меняют. Настройки фиксируются при старте вылазки.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="wordmark" href="index.html">GirlSavior</a>
+      <nav aria-label="Документы ГД">
+        <a href="../Docs/GameDesign/Mechanics/Progression/HeroProgression.md">Прокачка героя</a>
+        <a href="../Docs/GameDesign/Mechanics/Weapons/Weapons.md#сравнение-урона">Оружие</a>
+        <a href="../Docs/GameDesign/Mechanics/Heroines/HeroineSupport.md#постоянные-улучшения-способностей">Поддержка</a>
+        <a href="../Docs/GameDesign/Mechanics/Progression/UpgradeResources.md">Цены рангов</a>
+        <a href="../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md">Подбор комнат</a>
+        <a href="../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomTuning.md">Настройки встреч</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
