@@ -62,6 +62,7 @@
 - [Структура и генерация экспедиций](Mechanics/Expeditions/ExpeditionRouteVision.md) — схема маршрута, сцепка готовых комнат, варианты наполнения и проверки сборки. [Пример спасения с двумя ветками](Mechanics/Expeditions/ExpeditionRescueRouteExample.md).
 - [Навигация в процедурных экспедициях](Mechanics/Expeditions/ExpeditionNavigation.md) — язык окружения и выбор пути. [Сборка маршрутов и ориентиры](Mechanics/Expeditions/ExpeditionNavigationLayout.md) · [Отклики окружения](Mechanics/Expeditions/ExpeditionNavigationFeedback.md).
 - [Стандарт сцепки комнат](Mechanics/Expeditions/ExpeditionRoomConnections.md) — форма и разметка проёмов, совмещение модулей, двери и стеновые вставки.
+- [Типовой размер комнат](Mechanics/Expeditions/ExpeditionRoomDimensions.md) — единый контур, места появления за кадром и время свободного прохода.
 - [Подбор комнат](Mechanics/Expeditions/ExpeditionRoomSelection.md) — длина маршрута, бюджет сложности и веса вариантов. [Настройки наполнения](Mechanics/Expeditions/ExpeditionRoomTuning.md) — параметры волн и ступени испытаний.
 - [Головоломки](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) — шесть вариантов, обязательные и боковые загадки, автоматический подбор и расчёт сундуков.
 - [Ловушки](Mechanics/Expeditions/Traps/ExpeditionTraps.md) — пять вариантов, правила обхода, смешанные встречи и призовые испытания.
