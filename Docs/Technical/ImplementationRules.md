@@ -36,3 +36,9 @@ Before implementing, auditing, or refactoring, read the lessons that apply to th
 ## Manual PIE checks
 
 When a manual PIE check requires the user, give the steps and expected result. Ask whether it passed, failed with details, or is deferred. Keep dependent acceptance pending until the user answers.
+
+## Test build cleanup after roadmap acceptance
+
+- Keep each step's packaged test builds and intermediate cook and staging outputs in step-specific directories under `GirlSavior/Saved/`. Record the output paths and build commands in the step's execution record. Store acceptance evidence and reusable test fixtures outside directories that will be deleted. Link the acceptance results to the retained evidence.
+- Once the implementation is complete and acceptance is recorded, delete that step's local test builds and their cook and staging copies, including superseded attempts. Do this during the same closeout and verify that the build files are gone. Use the latest acceptance record when the roadmap summary lags behind. For a shared output path, verify that its current build files belong to the accepted step before deleting them.
+- Keep build fingerprints, logs, test results, captures, and save fixtures needed for later checks. If a compatibility or other regression check needs an exact old build, record its path, purpose, and removal condition in the open item. Delete the build when that dependency ends.

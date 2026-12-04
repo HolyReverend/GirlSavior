@@ -15,6 +15,8 @@ For a new mechanic or a full roadmap step, put `ImplementationPlan.md` and three
 - **`ImplementationPlan.md`** owns the goal, scope, links to design and roadmap, a short architecture summary, dependencies, delivery order and integrated acceptance criteria. For each pass, state what it delivers, link directly to the companion file or section with the instructions, and give the check required before dependent work starts.
 - **Companion files** own detailed contracts and steps for their topics. Typical topics include architecture and lifecycle, gameplay and data, integration with existing systems, and Unreal authoring and presentation. Put each contract in one place and link to it from other documents.
 
+When verification uses a packaged test build, include [test build cleanup after roadmap acceptance](../Docs/Technical/ImplementationRules.md#test-build-cleanup-after-roadmap-acceptance) in the closeout.
+
 ## Specify how the systems fit and how to build them
 
 - Identify which C++ class, component, subsystem, or asset owns each rule and piece of state. Describe who reads or changes it, the data flow, and the points where systems connect. Name the real entry points and the order of calls or events where it matters. Cover initialization, cleanup, and failure or retry paths relevant to the feature.
