@@ -1,6 +1,6 @@
 # Чек-лист реализации механик
 
-Сводка по записям приёмки до 3 декабря 2026 года включительно. Указанные проверки относятся к конкретным картам и настройкам. Подробности игрового дизайна и проверок хранятся по ссылкам.
+Сводка по записям приёмки до 4 декабря 2026 года включительно. Указанные проверки относятся к конкретным картам и настройкам. Подробности игрового дизайна и проверок хранятся по ссылкам.
 
 ## Готово
 
@@ -47,7 +47,7 @@
 - [Главное меню, пауза и настройки](Mechanics/Interface/GameMenus.md)
 - [Сохранение и продолжение в лагере, вылазке и визуальной новелле](Mechanics/Progression/SaveProgress.md)
 
-В проверенных вылазках после перезапуска восстанавливаются состояние кампании и непоказанные итоги уже завершённой вылазки. Возобновление активной вылазки с чекпоинта запланировано на шаг 17, продолжение с реплики относится к сохранениям визуальной новеллы. [Проверки сохранения](../Technical/SaveSystem/ImplementationPlan.md#persistent-sessions-and-deferred-reset--2026-11-29)
+После перезапуска восстанавливаются данные кампании и непоказанные итоги завершённой вылазки. В шаге 17 принято продолжение активной вылазки через Стол Лагеря. После холодного запуска проверили возврат к «Старту» с авторским и сгенерированным маршрутом Лиоры и авторским резервом головоломки. Часть сложных состояний проверена Automation и ждёт холодного прогона, включая зарядку портала, цель поиска оружия и полученную, но не выбранную карту. Полное главное меню и продолжение сцены ВН относятся к следующим шагам. [Сохранения кампании](../Technical/SaveSystem/Acceptance.md#persistent-sessions-and-deferred-reset--2026-11-29) · [Приёмка 17E](../Technical/ExpeditionCheckpoints/Acceptance.md#17e-integrated-acceptance) · [GS-022](../OpenItems/GS-022-SaveProgressPlaytest.md)
 
 ### Спасение и поддержка
 
@@ -61,7 +61,7 @@
 
 ### Факел и малые костры
 
-На маршруте Лиоры проверены оба тестовых радиуса Факела, однократный розжиг малого костра, защита и возобновление угрозы при угасании. Покупка постоянных улучшений Факела и восстановление очага из чекпоинта остаются в плане. Целевой художественный свет ждёт собственной приёмки. [Приёмка Факела и костров](../Technical/TorchAndCampfires/Acceptance.md) · [Сцены проверки света](Mechanics/Lighting/LightingAcceptance.md)
+На маршруте Лиоры проверены оба тестовых радиуса Факела, однократный розжиг малого костра, защита и возобновление угрозы при угасании. Постоянные улучшения Факела остаются в плане. Восстановление очага и открытого выбора карты требует отдельного холодного прогона. Целевой художественный свет ждёт собственной приёмки. [Приёмка Факела и костров](../Technical/TorchAndCampfires/Acceptance.md) · [Сцены проверки света](Mechanics/Lighting/LightingAcceptance.md)
 
 ### Временные усиления
 
@@ -72,29 +72,37 @@
 
 ### Маршруты и сцепка комнат
 
-Шаги 12–14 проверили общие стыки, авторский маршрут спасения с двумя ветками и запуск короткой и длинной сборок Лиоры со Стола. В 14D воспроизвели готовые раскладки по записи запуска. Продолжение активной вылазки остаётся задачей шага 17. Ручная приёмка 14D выявила, что неясны указатели отхода на развилке и при слиянии. Расширение каталога, темп обычного прохождения и новый дизайн навигации требуют проверок. [Сцепка 12D](../Technical/ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02) · [Маршрут 13D](../Technical/FixedTwoBranchRescue/Acceptance.md#13d-execution-record--2026-12-02) · [Сборка 14D](../Technical/ExpeditionRoomSelection/Acceptance.md#14d-execution-record) · [GS-006](../OpenItems/GS-006-ExpeditionPacing.md) · [GS-036](../OpenItems/GS-036-ExpeditionRoomSelection.md)
+Шаги 12–14 проверили общие стыки, авторский маршрут спасения с двумя ветками и запуск короткой и длинной сборок Лиоры со Стола. В 14D воспроизвели готовые раскладки по записи запуска. Ручная приёмка 14D выявила, что неясны указатели отхода на развилке и при слиянии. В шаге 15 добавили указатели возвращения на развилке и при слиянии. Расширение каталога, темп обычного прохождения и остальные элементы целевой навигации требуют проверок. [Сцепка 12D](../Technical/ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02) · [Маршрут 13D](../Technical/FixedTwoBranchRescue/Acceptance.md#13d-execution-record--2026-12-02) · [Сборка 14D](../Technical/ExpeditionRoomSelection/Acceptance.md#14d-execution-record) · [GS-006](../OpenItems/GS-006-ExpeditionPacing.md) · [GS-036](../OpenItems/GS-036-ExpeditionRoomSelection.md)
 
 - [Структура маршрута](Mechanics/Expeditions/ExpeditionRouteVision.md) · [Стандарт сцепки](Mechanics/Expeditions/ExpeditionRoomConnections.md) · [Подбор комнат](Mechanics/Expeditions/ExpeditionRoomSelection.md)
+
+### Головоломки
+
+В 15D игрок подтвердил прохождение сгенерированных «Капризной двери» и «Музыкальных плит III». В 15E приняты проверки этих загадок под боевым давлением. «Музыкальные плиты I» входят в проверочные сценарии. Первый контакт, живая атака во время частичного ввода, баланс и восстановление из чекпоинта остаются открытыми. [Приёмка 15E](../Technical/ExpeditionPuzzles/Acceptance.md#15e-execution-record) · [GS-037](../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md)
 
 ### Добыча
 
 - [Ресурсы для прокачки и их получение](Mechanics/Progression/UpgradeResources.md)
 - [Сумка вылазки и лента добычи](Mechanics/Interface/ExpeditionInventory.md)
 
-На обоих оружейных маршрутах работают добыча с врагов, сундуки, сумка, лента добычи и повторные заходы за ресурсами. Перенос добычи на склад, потери при гибели и отчёт в Лагере проверены на оружейных вылазках и тестовом боевом маршруте. Над отчётом работает пауза Лагеря. Восстановление сумки в активной вылазке, главное меню и настройки ещё предстоят. [Добыча в экспедиции](../Technical/ExpeditionLoot/ImplementationPlan.md) · [Проверки возврата и итогов](../Technical/ExpeditionSettlement/ImplementationPlan.md#execution-record--2026-11-29)
+На обоих оружейных маршрутах работают добыча с врагов, сундуки, сумка, лента добычи и повторные заходы за ресурсами. Перенос добычи на склад, потери при гибели и отчёт в Лагере проверены на оружейных вылазках и тестовом боевом маршруте. Над отчётом работает пауза Лагеря. Холодная проверка сумки со свежими незаписанными изменениями, главное меню и настройки ещё предстоят. [Добыча в экспедиции](../Technical/ExpeditionLoot/ImplementationPlan.md) · [Проверки возврата и итогов](../Technical/ExpeditionSettlement/ImplementationPlan.md#execution-record--2026-11-29)
+
+### Постоянная прокачка
+
+В шаге 16 приняты начисление опыта и уровней, покупка «Здоровья I» и первого ранга урона пистолета в Лагере, применение рангов в следующей вылазке и вклад покупок в бюджет новой сборки. Игрок подтвердил доработанные подсказку и эффект повышения уровня. Остальные ранги, темп роста, экономика и баланс ×2 остаются открытыми. [Приёмка 16E](../Technical/HeroWeaponProgression/Acceptance.md#manual-acceptance) · [Правила прокачки](Mechanics/Progression/HeroProgression.md) · [Опыт на HUD](Mechanics/Interface/ExpeditionExperience.md) · [GS-016](../OpenItems/GS-016-HeroProgressionPlaytest.md)
 
 ### Атаки противников
 
-- [Ближний удар Преследователя](Mechanics/Ememies/Pursuer/MeleeSwipe.md)
-- [Прицельный выстрел Стрелка](Mechanics/Ememies/Shooter/StraightShot.md)
-- [Таран Таранщика](Mechanics/Ememies/Charger/Charge.md)
+- [Ближний удар Преследователя](Mechanics/Enemies/Pursuer/MeleeSwipe.md)
+- [Прицельный выстрел Стрелка](Mechanics/Enemies/Shooter/StraightShot.md)
+- [Таран Таранщика](Mechanics/Enemies/Charger/Charge.md)
 
 ### Элиты и Охота
 
 На шаге 11 приняли первую повторяемую Охоту на Камнелома, включая его атаки, открытие финального выхода и вынос награды. Ткач разломов остаётся в разделе «Не реализовано». [Приёмка шага 11](../Technical/EliteHunt/Acceptance.md#player-acceptance--2026-12-02) · [GS-033](../OpenItems/GS-033-EliteEnemiesPlaytest.md)
 
 - [Правила элитных встреч](Mechanics/Encounters/EliteEnemies.md) · [Облик и сигналы элит](Mechanics/Encounters/EliteEnemyPresentation.md)
-- [Поведение Камнелома](Mechanics/Ememies/Stonebreaker/Behavior.md) · [Удар плитой](Mechanics/Ememies/Stonebreaker/SlabStrike.md) · [Каменная волна](Mechanics/Ememies/Stonebreaker/StoneWave.md)
+- [Поведение Камнелома](Mechanics/Enemies/Stonebreaker/Behavior.md) · [Удар плитой](Mechanics/Enemies/Stonebreaker/SlabStrike.md) · [Каменная волна](Mechanics/Enemies/Stonebreaker/StoneWave.md)
 
 ## Не реализовано
 
@@ -102,28 +110,25 @@
 
 ### Способности и поведение противников
 
-- [Ритуал призыва](Mechanics/Ememies/Summoner/SummonRitual.md)
-- [Ближний удар Щитоносца](Mechanics/Ememies/Shieldbearer/MeleeSwipe.md)
-- [Защита щитом](Mechanics/Ememies/Shieldbearer/FrontGuard.md)
-- [Ближний удар Подкопника](Mechanics/Ememies/Burrower/MeleeSwipe.md)
-- [Выход из-под земли](Mechanics/Ememies/Burrower/Emergence.md)
-- [Поведение Ткача разломов](Mechanics/Ememies/RiftWeaver/Behavior.md)
-- [Шов Бездны](Mechanics/Ememies/RiftWeaver/AbyssSeam.md)
-- [Шаг через разлом](Mechanics/Ememies/RiftWeaver/RiftStep.md)
+- [Ритуал призыва](Mechanics/Enemies/Summoner/SummonRitual.md)
+- [Ближний удар Щитоносца](Mechanics/Enemies/Shieldbearer/MeleeSwipe.md)
+- [Защита щитом](Mechanics/Enemies/Shieldbearer/FrontGuard.md)
+- [Ближний удар Подкопника](Mechanics/Enemies/Burrower/MeleeSwipe.md)
+- [Выход из-под земли](Mechanics/Enemies/Burrower/Emergence.md)
+- [Поведение Ткача разломов](Mechanics/Enemies/RiftWeaver/Behavior.md)
+- [Шов Бездны](Mechanics/Enemies/RiftWeaver/AbyssSeam.md)
+- [Шаг через разлом](Mechanics/Enemies/RiftWeaver/RiftStep.md)
 
 ### Вылазки
 
 - [Художественное оформление комнат Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) · [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md)
-- [Новый дизайн навигации в процедурных экспедициях](Mechanics/Expeditions/ExpeditionNavigation.md)
+- [Остальные элементы целевой навигации](Mechanics/Expeditions/ExpeditionNavigation.md) после указателей шага 15.
 - [Ловушки в экспедициях](Mechanics/Expeditions/Traps/ExpeditionTraps.md)
 
-### Головоломки
+### Остальной каталог головоломок
 
-- [Головоломки в экспедициях](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md)
-- [Капризная дверь](Mechanics/Expeditions/Puzzles/CapriciousDoor.md)
 - [Магические зеркала](Mechanics/Expeditions/Puzzles/MagicMirrors.md)
 - [Магический тир](Mechanics/Expeditions/Puzzles/MagicShootingGallery.md)
-- [Музыкальные плиты](Mechanics/Expeditions/Puzzles/MusicalPlates.md)
 - [Сбежавший ключ](Mechanics/Expeditions/Puzzles/RunawayKey.md)
 - [Три сундука](Mechanics/Expeditions/Puzzles/ThreeChests.md)
 
@@ -139,8 +144,3 @@
 - [Режим визуальной новеллы](Mechanics/VisualNovel/VisualNovel.md) — чтение, диалоги с выбором, сюжетные итоги, сохранение сцены и постановка спрайтов.
 
 Первый рабочий разговор запланирован на шаг 21, после спасения Лиоры. [Проверка ВН](../OpenItems/GS-021-VisualNovelPlaytest.md)
-
-### Прокачка, интерфейс и сохранения
-
-- [Уровень, пассивки героя и ранги оружия](Mechanics/Progression/HeroProgression.md)
-- [Показ опыта и повышения уровня в вылазке](Mechanics/Interface/ExpeditionExperience.md)

@@ -35,7 +35,7 @@ Expose a typed `FGirlSaviorPuzzleRunState` with the admitted puzzle ID, solved f
 
 ## 15B record
 
-The fixed Development fixture prepares Gate I's reward from the launch budget and the trusted Support material profile. The normal cache owner rejects direct collection before puzzle unlock. After unlock, `TryOpenCache` applies the stored award batch and publishes one positive loot commit. The actor reads the same unlock state on initial binding or in-memory replacement and projects door, props and cache visibility without playing the solve effect. Tests cover exact thresholds, blocked and repeated claims, failed capacity checks, inconsistent snapshots and clear solved/unsolved projections. The durable checkpoint and selector record belong to later passes. [Automation](../../../GirlSavior/Saved/ExpeditionPuzzles/15B/Integrated02/index.json)
+The fixed Development fixture prepares Gate I's reward from the launch budget and the trusted Support material profile. The normal cache owner rejects direct collection before puzzle unlock. After unlock, `TryOpenCache` applies the stored award batch and publishes one positive loot commit. The actor reads the same unlock state on initial binding or in-memory replacement and projects door, props and cache visibility without playing the solve effect. Tests cover exact thresholds, blocked and repeated claims, failed capacity checks, inconsistent snapshots and clear solved/unsolved projections. The durable checkpoint and selector record belong to later passes. Automation (`GirlSavior/Saved/ExpeditionPuzzles/15B/Integrated02/index.json`)
 
 ## 15C record
 

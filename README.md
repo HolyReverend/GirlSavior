@@ -6,4 +6,4 @@ GirlSavior — экшен-роглайт для взрослой аудитор�
 
 [Мир GirlSavior — иллюстрированная HTML-страница](About/index.html)
 
-Игра разрабатывается на **Unreal Engine 5.9** с использованием **C++**. В репозитории находятся [проект Unreal](GirlSavior/), [концепт игры](Docs/GameDesign/ConceptDesign.md) и [концепт-арты](Arts/README.md).
+Игра разрабатывается на **Unreal Engine 5.9** с использованием **C++**. В репозитории находятся [проект Unreal](GirlSavior/), [документация проекта](Docs/README.md) и [концепт-арты](Arts/README.md).

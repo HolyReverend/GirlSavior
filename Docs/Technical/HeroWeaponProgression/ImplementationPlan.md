@@ -8,7 +8,7 @@
 
 **Stack** — Unreal Engine 5.9 Preview, native C++ rules, authored Data Assets, placed Camp interactables and UMG. [Current architecture](../Architecture.md) · [Implementation rules](../ImplementationRules.md)
 
-**Design** — [Roadmap Step 16](../DevelopmentRoadmap.md#step-16-hero-and-weapon-progression) · [Hero progression](../../GameDesign/Mechanics/Progression/HeroProgression.md) · [Upgrade prices](../../GameDesign/Mechanics/Progression/UpgradeResources.md) · [Experience HUD](../../GameDesign/Mechanics/Interface/ExpeditionExperience.md) · [Camp interactions](../../GameDesign/Mechanics/Camp/CampInteraction.md) · [Selection formula](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md) · [Loot balance](../../GameDesign/Mechanics/Progression/UpgradeLootBalance.md)
+**Design** — [Roadmap Step 16](../Roadmap/PlayableBaseline.md#c-progress-between-expeditions) · [Hero progression](../../GameDesign/Mechanics/Progression/HeroProgression.md) · [Upgrade prices](../../GameDesign/Mechanics/Progression/UpgradeResources.md) · [Experience HUD](../../GameDesign/Mechanics/Interface/ExpeditionExperience.md) · [Camp interactions](../../GameDesign/Mechanics/Camp/CampInteraction.md) · [Selection formula](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md) · [Loot balance](../../GameDesign/Mechanics/Progression/UpgradeLootBalance.md)
 
 ## Scope and dependencies
 

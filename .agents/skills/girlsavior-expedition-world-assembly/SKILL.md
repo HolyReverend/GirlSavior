@@ -7,7 +7,7 @@ metadata:
 
 # GirlSavior expedition world assembly
 
-Start with the [room connection standard](../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md), [room assembly steps 12–14](../../../Docs/Technical/DevelopmentRoadmap.md#expedition-room-assembly) and [Unreal implementation rules](../../../Docs/Technical/ImplementationRules.md). Use the [level-design skill](../level-design/SKILL.md) for the route, room roles and pacing. Its [extraction rules and graph checks](../level-design/references/girlsavior-expeditions.md#extraction-checks) define what the playable assembly must preserve.
+Start with the [room connection standard](../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md), [room assembly steps 12–14](../../../Docs/Technical/Roadmap/PlayableBaseline.md#expedition-room-assembly) and [Unreal implementation rules](../../../Docs/Technical/ImplementationRules.md). Use the [level-design skill](../level-design/SKILL.md) for the route, room roles and pacing. Its [extraction rules and graph checks](../level-design/references/girlsavior-expeditions.md#extraction-checks) define what the playable assembly must preserve.
 
 ## Choose the room representation
 
@@ -29,7 +29,7 @@ Keep the existing Camp travel and expedition session handoff for steps 12–14. 
 
 ## Reproduce and resume
 
-For a generated route, record the seed, resolved room instance and template IDs, transforms, paired opening IDs and content variants. In step 17, rebuild that exact layout, then restore the checkpoint entry marker, doors, objective and other saved gameplay state before releasing the player. Apply the same admission checks after restore. Compare a short and a long assembly, and exercise a missing room package, a mismatched join and a blocked retreat in a test build. [Step 17 and checkpoint acceptance](../../../Docs/Technical/DevelopmentRoadmap.md#c-progress-between-expeditions) · [Room connection playtest](../../../Docs/OpenItems/GS-035-ExpeditionRoomConnections.md)
+For a generated route, use the [checkpoint route contract](../../../Docs/Technical/ExpeditionCheckpoints/RouteAndObjectives.md) for saved layout and restore order. Apply the same route admission checks after restore. Compare a short and a long assembly, and exercise a missing room package, a mismatched join and a blocked retreat in a test build. [Checkpoint acceptance](../../../Docs/Technical/ExpeditionCheckpoints/Acceptance.md) · [Room connection playtest](../../../Docs/OpenItems/GS-035-ExpeditionRoomConnections.md)
 
 ## Engine references
 

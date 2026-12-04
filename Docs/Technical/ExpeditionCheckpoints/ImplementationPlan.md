@@ -2,15 +2,15 @@
 
 **Goal** — Resume the same active expedition after closing the game. Restore the last verified marker and the run state recorded there, then let the player continue from a paused world.
 
-**Baseline** — Unreal Engine 5.9 Preview, native C++ rules, authored room and mission assets, and UMG. Step 16 is accepted, and the campaign codec currently writes v9 and accepts only Camp as a durable destination. Route replay, loot restore and rescue receipts supply parts of the solution. [Current architecture](../Architecture.md) · [Implementation rules](../ImplementationRules.md) · [Step 16 evidence](../HeroWeaponProgression/Acceptance.md)
+**Baseline** — Unreal Engine 5.9 Preview, native C++ rules, authored room and mission assets, and UMG. Step 16 is accepted, and the pre-step campaign codec wrote v9 and accepted Camp as its only durable destination. Route replay, loot restore and rescue receipts supply parts of the solution. [Current architecture](../Architecture.md) · [Implementation rules](../ImplementationRules.md) · [Step 16 evidence](../HeroWeaponProgression/Acceptance.md)
 
-**Design** — [Roadmap Step 17](../DevelopmentRoadmap.md#step-17-expedition-checkpoints) · [Save and resume](../../GameDesign/Mechanics/Progression/SaveProgress.md#что-сохраняется-в-вылазке) · [Puzzle resume](../../GameDesign/Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md#возврат-и-продолжение) · [Menus](../../GameDesign/Mechanics/Interface/GameMenus.md#меню-паузы) · [GS-022](../../OpenItems/GS-022-SaveProgressPlaytest.md)
+**Design** — [Roadmap Step 17](../Roadmap/PlayableBaseline.md#c-progress-between-expeditions) · [Save and resume](../../GameDesign/Mechanics/Progression/SaveProgress.md#что-сохраняется-в-вылазке) · [Puzzle resume](../../GameDesign/Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md#возврат-и-продолжение) · [Menus](../../GameDesign/Mechanics/Interface/GameMenus.md#меню-паузы) · [GS-022](../../OpenItems/GS-022-SaveProgressPlaytest.md)
 
 ## Scope and dependencies
 
 - Cover campaigns launched through the Expedition Table. The current content includes both Weapon Searches and their resource replays, fixed and generated Liora rescue, and Stonebreaker Hunt. Exercise Combat Clear where an existing trusted fixture admits it. Isolated direct combat maps retain their own lifecycle. [Mission admission and saved bindings](RouteAndObjectives.md)
 - Write at initial launch, first accepted room entry, before rescue activation, and on the transition to main objective completion. The captured layout, doors, objectives, loot, XP and combat share one bank generation. The schedule and arbitration have one owner. [Checkpoint transactions](CampaignTransactions.md#capture-boundaries)
-- Use a Continue action at the existing Camp Expedition Table and a small expedition pause/exit surface. The full title menu, settings, New Game and story resume are scheduled in Step 24. [Travel and presentation](ResumeAndAcceptance.md#player-entry-and-pause)
+- Use a Continue action at the existing Camp Expedition Table and a small expedition pause/exit surface. Step 21 adds the saved scene resume path. Step 24 connects it and expedition Continue to the full title menu, settings and New Game. [Travel and presentation](ResumeAndAcceptance.md#player-entry-and-pause)
 - Use the rescue phase and prerequisites already present in fixed and generated Liora routes. Steps 26, 28 and 29 add their selected interiors, trap state and altar liberation to typed owner records under the same checkpoint boundary. Resource Gathering gets its objective in Step 18. [Roadmap](../DevelopmentRoadmap.md)
 
 ## Ownership

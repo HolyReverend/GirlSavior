@@ -1,6 +1,6 @@
 # Weapon expedition route, pickup and extraction
 
-This document records the original first-time weapon pickup path. The [repeat-run contract](../ExpeditionLoot/RepeatRuns.md) adds shared loot sources, combat-gated resource replays and warehouse settlement on both maps.
+This document records the original E2/E3 weapon-search maps and first-time pickup path. Use the [repeat-run contract](../ExpeditionLoot/RepeatRuns.md) for current loot and replay admission, [managed return](../ExpeditionSettlement/ReturnFlow.md) for current outcome and travel, and [checkpoint acceptance](../ExpeditionCheckpoints/Acceptance.md) for active resume.
 
 ## Destination setup
 
@@ -52,4 +52,4 @@ Track extraction request separately from run state and consume it once in the en
 
 The weapon facade forwards the extracted weapon, campaign ID, `RunId` and mission ID to the campaign writer. A single verified commit adds ownership and the expedition receipt and preserves the exact `ConfirmedLoadout`. The same receipt can be acknowledged without a write after restart. A different mission or weapon under that run ID is rejected. [Commit contract](../SaveSystem/Storage.md#commit-once)
 
-The encounter submits a weapon-search settlement when the active route resolves an exit or defeat. The session checks the phase, world, run ID, `WeaponSearch` mode and exact reward in the retained launch. Defeat commits its receipt before return and can retry the same settlement from the outcome screen. If Camp travel fails after a commit, the result screen retries only the transition. The next Camp session loads the receipt and campaign ownership. Active-run and full result-screen restoration remain later work. [Save design](../../GameDesign/Mechanics/Progression/SaveProgress.md)
+The encounter submits a weapon-search settlement when the active route resolves an exit or defeat. The session checks the phase, world, run ID, `WeaponSearch` mode and exact reward in the retained launch. Defeat commits its receipt before return and can retry the same settlement from the outcome screen. If Camp travel fails after a commit, the result screen retries only the transition. The next Camp session loads the receipt and campaign ownership. This launch path predates the shared itemized result and active-run restore. [Save design](../../GameDesign/Mechanics/Progression/SaveProgress.md)

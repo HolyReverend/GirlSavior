@@ -4,11 +4,11 @@
 
 ## Камнелом
 
-Камнелом наступает и заставляет менять дистанцию. [Карточка врага](../Ememies/Stonebreaker/README.md) · [Поведение](../Ememies/Stonebreaker/Behavior.md) · [Удар плитой](../Ememies/Stonebreaker/SlabStrike.md) · [Каменная волна](../Ememies/Stonebreaker/StoneWave.md)
+Камнелом наступает и заставляет менять дистанцию. [Карточка врага](../Enemies/Stonebreaker/README.md) · [Поведение](../Enemies/Stonebreaker/Behavior.md) · [Удар плитой](../Enemies/Stonebreaker/SlabStrike.md) · [Каменная волна](../Enemies/Stonebreaker/StoneWave.md)
 
 ## Ткач разломов
 
-Ткач ограничивает обходы на средней дистанции и уходит через разлом при сближении героя. [Карточка врага](../Ememies/RiftWeaver/README.md) · [Поведение](../Ememies/RiftWeaver/Behavior.md) · [Шов Бездны](../Ememies/RiftWeaver/AbyssSeam.md) · [Шаг через разлом](../Ememies/RiftWeaver/RiftStep.md)
+Ткач ограничивает обходы на средней дистанции и уходит через разлом при сближении героя. [Карточка врага](../Enemies/RiftWeaver/README.md) · [Поведение](../Enemies/RiftWeaver/Behavior.md) · [Шов Бездны](../Enemies/RiftWeaver/AbyssSeam.md) · [Шаг через разлом](../Enemies/RiftWeaver/RiftStep.md)
 
 ## Как поставить встречу
 

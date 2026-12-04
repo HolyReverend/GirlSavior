@@ -6,7 +6,7 @@
 
 **Engine** — Unreal Engine 5.9 Preview, native gameplay C++, authored Data Asset and UMG. [Current architecture](../Architecture.md) · [Implementation rules](../ImplementationRules.md)
 
-**Design inputs** — [Roadmap step 10](../DevelopmentRoadmap.md#b-decisions-during-an-expedition) · [Upgrade rules](../../GameDesign/Mechanics/Progression/ExpeditionUpgrades.md) · [Starter cards](../../GameDesign/Mechanics/Progression/ExpeditionUpgradeCards.md) · [Choice screen](../../GameDesign/Mechanics/Interface/ExpeditionUpgradeChoice.md) · [Active upgrades](../../GameDesign/Mechanics/Interface/ExpeditionActiveUpgrades.md) · [GS-032](../../OpenItems/GS-032-ExpeditionUpgradesPlaytest.md)
+**Design inputs** — [Roadmap step 10](../Roadmap/PlayableBaseline.md#b-decisions-during-an-expedition) · [Upgrade rules](../../GameDesign/Mechanics/Progression/ExpeditionUpgrades.md) · [Starter cards](../../GameDesign/Mechanics/Progression/ExpeditionUpgradeCards.md) · [Choice screen](../../GameDesign/Mechanics/Interface/ExpeditionUpgradeChoice.md) · [Active upgrades](../../GameDesign/Mechanics/Interface/ExpeditionActiveUpgrades.md) · [GS-032](../../OpenItems/GS-032-ExpeditionUpgradesPlaytest.md)
 
 ## Scope and dependencies
 

@@ -1,10 +1,10 @@
 # Trusted resume, player controls and acceptance
 
-[Step 17 plan](ImplementationPlan.md) · [Save resume contract](../SaveSystem/GameplayIntegration.md#expedition-restore-in-step-17) · [Menu design](../../GameDesign/Mechanics/Interface/GameMenus.md#меню-паузы)
+[Step 17 plan](ImplementationPlan.md) · [Save resume contract](../SaveSystem/Storage.md#commit-once) · [Menu design](../../GameDesign/Mechanics/Interface/GameMenus.md#меню-паузы)
 
 ## Player entry and pause
 
-Use the supported Camp map launch argument for Step 17. Provide an **Open Camp** shortcut with the packaged playtest so the player can use the same entry for a cold restart. Set its target to the packaged executable with `/Game/Maps/TestMaps/CampPrototype` as the map argument and reuse the isolated player profile on each launch. This scope starts at Camp. The current default boot map is Demo. [Existing Camp entry](../Architecture.md#integration-contracts)
+Use the supported Camp map launch argument for Step 17. Provide an **Open Camp** shortcut with the packaged playtest so the player can use the same entry for a cold restart. Set its target to the packaged executable with `/Game/Maps/TestMaps/CampPrototype` as the map argument and reuse the isolated player profile on each launch. This scope starts at Camp. The current default boot map is Demo. [Existing Camp entry](../Architecture/EntryPoints.md#camp-and-expedition-table)
 
 The normal Expedition Table interaction presents «Продолжить» and the committed checkpoint name when the current campaign has an active expedition. Bind in the Camp controller and existing Table widget. Prevent fresh route starts and conflicting campaign edits while that run is active. Preserve the existing recovery offer and failure text when load or validation fails. Keep the resume action callable by the Step 24 main menu.
 

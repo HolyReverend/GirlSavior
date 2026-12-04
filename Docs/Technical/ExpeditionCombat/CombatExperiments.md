@@ -1,6 +1,6 @@
 # Combat tuning playtests
 
-Use isolated Development fixtures to compare the two proposals from the [combat audit](../../GameDesign/CombatDesignUEDelta.md). Run them independently of [step 7 acceptance](Acceptance.md). Promote a candidate into the ordinary game only after a decision is recorded in its design and playtest card.
+Isolated Development protocols for two proposals from the [combat audit](../../GameDesign/CombatDesignUEDelta.md). These comparisons have their own results and decisions, outside [Step 7 acceptance](Acceptance.md).
 
 ## Required skills
 
@@ -21,7 +21,11 @@ Use `girlsavior-combat-design` for the shared firing deadline and tuning compari
 
 **Owners** — `DT_Weapons`, `Combat/GirlSaviorFireComponent.*` and `Tests/WeaponCombatTests.cpp`. [Weapon tuning](../Weapons/WeaponDataAndCombat.md) · [Design comparison](../../GameDesign/Mechanics/Weapons/Weapons.md#сравнение-урона)
 
+On December 4 the player chose to keep the 0.70 s interval. The 16E control measured both intervals on a single target, on a group and after a switch to the pistol. Permanent build balance and the broader live weapon checks remain open. [16E result and decision](../HeroWeaponProgression/Acceptance.md#permanent-power-control) · [GS-016](../../OpenItems/GS-016-HeroProgressionPlaytest.md) · [GS-017](../../OpenItems/GS-017-WeaponPlaytest.md)
+
+### Original comparison protocol
+
 - [ ] Use the current weapon playtest route and a disposable profile. The existing `-GirlSaviorWeaponCombatTest` flag selects the default test loadout. Add a test-only candidate override on a fresh `FGirlSaviorResolvedWeaponSlot` copy before `ConfigureExpeditionWeapons` and before any shot. Set only the copy’s shotgun `ShotsPerSecond` to `1 / 2.26`. Compare with `1 / 0.70` at identical settings. Keep five pellets, damage 20, fan step 6°, full damage to 300 cm, then falloff to zero at 800 cm. Record the resolved cadence for both runs from the same map and player position. [Existing loadout fixture](../Weapons/ImplementationPlan.md#w2-fixture)
 - [ ] In `GirlSavior.Weapons.Combat.SwitchSchedule`, add the candidate 2.26 s deadline and the following 0.25 s pistol interval to the schedule assertions. In rendered PIE, fire the shotgun, switch before its deadline, try holding fire from before the switch, then issue a fresh press before readiness. Confirm switching clears old input, a fresh held press can fire at the first eligible tick, and a press released entirely before readiness is discarded. The first pistol shot respects the committed shotgun deadline and starts its next interval on actual discharge. Re-run `GirlSavior.Weapons.Combat.ShotgunFan` and `GirlSavior.Weapons.Combat.DamageFalloff`.
 - [ ] Compare time to first kill, time to clear and damage taken in a close single-target fight, a close group fight and a middle-distance fight. Include a far Shooter for the pistol baseline and a shotgun-to-pistol switch after the opening blast. Log actual shot times. Compare rank-0 weapons without support or cards first, then repeat the close fight with Saira. Use the same movement paths and enemy setups in both variants.
-- [ ] Record the full-rank upper estimate separately from runtime evidence. Using all five contacts and multipliers of 1.15 damage and 1.10 rate, `100 × 1.15 × 1.10 / 2.26 ≈ 55.97 damage/s` against a design ceiling of 56. The rank-0 playtest measures whether the pause still gives the shotgun a useful close-range role. Step 16 owns the real purchased-rank check. Record the comparison and decision in [GS-016](../../OpenItems/GS-016-HeroProgressionPlaytest.md) and [GS-017](../../OpenItems/GS-017-WeaponPlaytest.md), and retain the saved 0.70 s value until the tuning decision.
+- [ ] Record the full-rank estimate separately from runtime evidence. The original control assumed five hits, ×1.15 damage and ×1.10 rate, giving `100 × 1.15 × 1.10 / 2.26 ≈ 55.97 damage/s`. The rank-0 playtest checks the shotgun's close-range role. Step 16 owns the purchased-rank check. [Design comparison](../../GameDesign/Mechanics/Weapons/Weapons.md#сравнение-урона)

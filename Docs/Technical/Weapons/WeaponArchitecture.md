@@ -6,7 +6,7 @@ This document specifies the target architecture for Unreal Engine 5.9 Preview. W
 
 An expedition can start with any confirmed set of one to three distinct, owned weapons. The default set is `Pistol / None / None`. Equip the first populated slot at entry. The three playable rows are `Pistol`, `Shotgun`, and `AssaultRifle`. Numeric keys select slots in their saved order. The selected weapon supplies the next shot's behavior, visual, sound, and HUD identity.
 
-This delivery includes first-blocking-hit projectiles, range and damage falloff, held fire, switching, the table editor, a durable weapon profile, feedback and checks. The current route and Camp support pair remain the playable integration points. [Camp and expedition integration](WeaponLoadout.md) defines how to play all three on the existing maps and how the future rescue routes grant ownership. Weapons have unlimited ammunition. Ranks, upgrades, reloads, full expedition checkpoints and a new inventory are outside this delivery.
+W1–W4 delivered first-blocking-hit projectiles with range and falloff, held fire, switching, Table loadouts, the weapon profile and presentation. [Weapon loadout](WeaponLoadout.md) owns the current handoff. [Progression](../HeroWeaponProgression/LaunchAndCombat.md), [temporary upgrades](../ExpeditionUpgrades/CardEffects.md) and [checkpoints](../ExpeditionCheckpoints/CombatAndRunState.md) are later integrations. [Weapon rules](../../GameDesign/Mechanics/Weapons/CharacterShootSystem.md) owns ammunition and player-facing combat.
 
 ## Current entry points
 

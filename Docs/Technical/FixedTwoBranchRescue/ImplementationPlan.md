@@ -4,7 +4,7 @@
 
 **Architecture** — The authored rescue map owns one resident assembly of room modules. Its saved Step 12 manifest owns openings and physical joins. The trusted rescue topology lets the route bind reciprocal links and resolve the objective gate by connection ID. The encounter, rescue and settlement paths own live combat, objectives, loot and campaign results.
 
-**Baseline** — Unreal Engine 5.9 Preview, project build 5.9.0 CL 60738873 at planning time. The checkout inspected on 2026-12-02 was `0cfc7ed`. Step 12's accepted fixture is the join baseline. The catalog currently resolves `Rescue.Liora` to `/Game/Maps/TestMaps/RescueLiora`, a three-room chain. `AGirlSaviorExpeditionRoute::BindRoute` requires each link to match the next array element, which a branch cannot satisfy. [Roadmap Step 13](../DevelopmentRoadmap.md#b-decisions-during-an-expedition) · [Current architecture](../Architecture.md) · [12D acceptance](../ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02)
+**Baseline** — Unreal Engine 5.9 Preview, project build 5.9.0 CL 60738873 at planning time. The checkout inspected on 2026-12-02 was `0cfc7ed`. Step 12's accepted fixture is the join baseline. The catalog currently resolves `Rescue.Liora` to `/Game/Maps/TestMaps/RescueLiora`, a three-room chain. `AGirlSaviorExpeditionRoute::BindRoute` requires each link to match the next array element, which a branch cannot satisfy. [Roadmap Step 13](../Roadmap/PlayableBaseline.md#b-decisions-during-an-expedition) · [Current architecture](../Architecture.md) · [12D acceptance](../ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02)
 
 ## Design and scope
 

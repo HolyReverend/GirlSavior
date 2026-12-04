@@ -8,7 +8,7 @@
 
 **Engine** — Unreal Engine 5.9 Preview, the existing `GirlSavior` Runtime module, saved maps and Data Assets. Follow the [implementation rules](../ImplementationRules.md) and [code and asset map](../Architecture.md).
 
-**Design** — [Roadmap step 7](../DevelopmentRoadmap.md#b-decisions-during-an-expedition) · [Combat audit](../../GameDesign/CombatDesignUEDelta.md) · [Wave rules](../../GameDesign/Mechanics/Encounters/EnemyWaves.md) · [Pressure profiles](../../GameDesign/Mechanics/Expeditions/ExpeditionDifficulty.md#стартовые-профили-давления) · [Heroine rescue](../../GameDesign/Mechanics/Expeditions/HeroineRescue.md) · [Enemy attack feedback](../../GameDesign/Mechanics/Encounters/EnemyAttackFeedback.md)
+**Design** — [Roadmap step 7](../Roadmap/PlayableBaseline.md#b-decisions-during-an-expedition) · [Combat audit](../../GameDesign/CombatDesignUEDelta.md) · [Wave rules](../../GameDesign/Mechanics/Encounters/EnemyWaves.md) · [Pressure profiles](../../GameDesign/Mechanics/Expeditions/ExpeditionDifficulty.md#стартовые-профили-давления) · [Heroine rescue](../../GameDesign/Mechanics/Expeditions/HeroineRescue.md) · [Enemy attack feedback](../../GameDesign/Mechanics/Encounters/EnemyAttackFeedback.md)
 
 ## Required skills
 

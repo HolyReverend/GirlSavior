@@ -6,7 +6,7 @@
 
 **Engine** — Unreal Engine 5.9 Preview, native gameplay C++, authored maps and Data Assets, and existing UMG. [Current architecture](../Architecture.md) · [Implementation rules](../ImplementationRules.md)
 
-**Design inputs** — [Roadmap step 11](../DevelopmentRoadmap.md#b-decisions-during-an-expedition) · [Elite encounters](../../GameDesign/Mechanics/Encounters/EliteEnemies.md) · [Hunt access and objective](../../GameDesign/Mechanics/Expeditions/Expeditions.md#типы-вылазок) · [Resource awards](../../GameDesign/Mechanics/Progression/UpgradeResources.md#добыча-с-врагов) · [Upgrade sources](../../GameDesign/Mechanics/Progression/ExpeditionUpgrades.md#где-получить-выбор) · [GS-033](../../OpenItems/GS-033-EliteEnemiesPlaytest.md)
+**Design inputs** — [Roadmap step 11](../Roadmap/PlayableBaseline.md#b-decisions-during-an-expedition) · [Elite encounters](../../GameDesign/Mechanics/Encounters/EliteEnemies.md) · [Hunt access and objective](../../GameDesign/Mechanics/Expeditions/Expeditions.md#типы-вылазок) · [Resource awards](../../GameDesign/Mechanics/Progression/UpgradeLoot.md#добыча-с-врагов) · [Upgrade sources](../../GameDesign/Mechanics/Progression/ExpeditionUpgrades.md#где-получить-выбор) · [GS-033](../../OpenItems/GS-033-EliteEnemiesPlaytest.md)
 
 ## Scope and dependencies
 

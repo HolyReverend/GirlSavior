@@ -8,7 +8,7 @@
 
 **Technology** — Unreal C++, Data Assets and room Blueprints, resident same-level actors, existing Recast navigation, Unreal Automation and Win64 Development.
 
-**Design** — [Roadmap Step 14](../DevelopmentRoadmap.md#step-14-semi-random-assembly) · [Selection formula](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md) · [Route assembly](../../GameDesign/Mechanics/Expeditions/ExpeditionRouteVision.md#как-собирается-одна-вылазка) · [Room connections](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md) · [Project implementation rules](../ImplementationRules.md)
+**Design** — [Roadmap Step 14](../Roadmap/PlayableBaseline.md#step-14-semi-random-assembly) · [Selection formula](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md) · [Route assembly](../../GameDesign/Mechanics/Expeditions/ExpeditionRouteVision.md#как-собирается-одна-вылазка) · [Room connections](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md) · [Project implementation rules](../ImplementationRules.md)
 
 ## Scope and proposed implementation
 

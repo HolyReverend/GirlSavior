@@ -1,6 +1,6 @@
 # Checkpoint data and campaign transactions
 
-[Step 17 plan](ImplementationPlan.md) · [Campaign storage](../SaveSystem/Storage.md) · [Save integration](../SaveSystem/GameplayIntegration.md#expedition-checkpoint-capture-in-step-17)
+[Step 17 plan](ImplementationPlan.md) · [Campaign storage](../SaveSystem/Storage.md) · [Save integration](../SaveSystem/Architecture.md#campaign-schema)
 
 ## Files and data
 
@@ -9,7 +9,7 @@ Paths in the table are relative to [GirlSavior/Source/GirlSavior](../../../GirlS
 | File | Work |
 | --- | --- |
 | `Save/GirlSaviorExpeditionCheckpoint.h/.cpp` | Add the versioned `FGirlSaviorExpeditionCheckpoint` and validation for its typed owner records. Keep record types free of live object references and world-dependent validation. |
-| `Save/GirlSaviorCampaignSaveGame.h`, `Save/GirlSaviorCampaignSaveCodec.cpp` | Add the optional active checkpoint to `FGirlSaviorCampaignState`. Use a reflected presence flag and value or an equivalent serialization path proven by round-trip tests. Advance to schema v10 if v9 is still current at implementation. |
+| `Save/GirlSaviorCampaignSaveGame.h`, `Save/GirlSaviorCampaignSaveCodec.cpp` | Add the optional active checkpoint to `FGirlSaviorCampaignState`. Use a reflected presence flag and value or an equivalent serialization path proven by round-trip tests. Schema v10 is the implemented campaign boundary for this record. |
 | `Save/GirlSaviorCampaignSaveSubsystem.h/.cpp` | Add `TryCommitExpeditionCheckpoint`, taking expected campaign ID, base generation, operation ID and the frozen checkpoint. Extend `TryCommitRescueObjective` with the staged completed checkpoint and `TryCommitExpeditionResult` with atomic checkpoint removal. Reuse the current verified write and exact-candidate verification paths. |
 | `Tests/CampaignSaveTests.cpp` | Extend the existing slot-store fault and migration tests. Add a focused checkpoint suite for owner-record validation and integrated capture/restore. |
 
@@ -17,7 +17,7 @@ The checkpoint carries a record version, original `RunId`, mission ID and mode, 
 
 Enforce the existing envelope and 16 MiB limit. Bound variable-size sections by admitted content/runtime caps and validate count limits before allocating checkpoint-specific decoded collections. Reject duplicate IDs, broken references, non-finite transforms/durations, invalid enum values, impossible phases and conflicting bag, XP, objective or gate state. Use deterministic comparison of typed values for the same operation. Retain the existing encoding and replay rules for historical intents. Extend shape checks in `HasValidCampaignValues` and do catalog resolution after selecting the newest structurally valid bank. A missing required asset on that bank reports a content error and preserves both banks.
 
-- A v1–v9 campaign starts with no active expedition. Loading, migration preparation and content validation leave its original bytes intact. The next verified mutation writes the new schema. Keep Camp, unread terminal reports, purchase receipts, ownership, sparse weapon slots, XP and mirrored history readable. When Stage 21 adds a story point, preserve it across expedition writes.
+- A v1–v9 campaign starts with no active expedition. Loading, migration preparation and content validation leave its original bytes intact. The next verified mutation writes the new schema. Keep Camp, unread terminal reports, purchase receipts, ownership, sparse weapon slots, XP and mirrored history readable. When Step 21 adds a story point, preserve it across expedition writes.
 - `ResumeDestination = Expedition` requires exactly one valid active checkpoint for an unsettled run and no unread terminal result. A Camp destination has no active expedition checkpoint. Reject conflicts with both recent and archived terminal receipts. Bind any completed rescue checkpoint to the exact campaign rescue receipt and award batch.
 - Include all active data in the campaign candidate. The existing history archive remains the owner of terminal retry digests. Checkpoint history is limited to the A/B banks.
 
@@ -46,7 +46,7 @@ A same-update room arrival and higher-priority objective checkpoint coalesce int
 
 - [ ] Before advancing the schema, use the v9 Editor and packaged binaries to create genuine mode-matched bank pairs and history in isolated profiles, or use retained matching evidence. Keep one v9 reader for the compatibility check. Round-trip a complete payload and reject malformed shape, missing links, future schema and a wrong-run/stale checkpoint. Exercise the retained banks through read, first verified v10 write and independent reopen. Check the v9 reader against the new bank and compare both banks' bytes before and after rejection.
 - [ ] Inject a failed checkpoint write, a torn bank, failure of read-back after disk success, duplicate retry and restart before live projection. Assert bank generations, marker display and one rescue/settlement credit. Retain an older good checkpoint until a replacement is verified.
-- [ ] Measure snapshot size beside a large migrated campaign. Record capture, encode, physical write, read-back/validation, paused span and cold load separately on the real Win64 backend. Use an ordinary save and the densest supported live snapshot. If storage stalls active play, move platform byte I/O behind the existing boundary while keeping UObject work and publication on the game thread. [Storage and latency](../SaveSystem/Storage.md#record-format) · [Previous measurements and failure cases](../ImplementationLessons.md#preserving-the-commit-boundary-during-failures)
+- [ ] Measure snapshot size beside a large migrated campaign. Record capture, encode, physical write, read-back/validation, paused span and cold load separately on the real Win64 backend. Use an ordinary save and the densest supported live snapshot. If storage stalls active play, move platform byte I/O behind the existing boundary while keeping UObject work and publication on the game thread. [Storage and latency](../SaveSystem/Storage.md#record-format) · [Previous measurements and failure cases](../Lessons/CampaignStorage.md#preserving-the-commit-boundary-during-failures)
 
 ## Required skills
 

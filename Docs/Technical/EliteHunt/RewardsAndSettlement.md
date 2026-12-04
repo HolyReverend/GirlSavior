@@ -1,10 +1,10 @@
 # Hunt rewards and settlement
 
-The live Stonebreaker Hunt records two material grants under separate sources and merges them into one four-core stack. The forward gate opens after both grants commit. The elite reward check uses the full run GUID and target ID and is consumed on either outcome. Camp records the marked objective and the ending in a schema v7 campaign receipt. [Execution record](Acceptance.md#11c-execution-record--2026-12-02)
+The live Stonebreaker Hunt records two material grants under separate sources and merges them into one four-core stack. The forward gate opens after both grants commit. The elite reward check uses the full run GUID and target ID and is consumed on either outcome. Camp records the marked objective and ending in a campaign receipt. Schema v7 introduced the Hunt receipt shape. [Current save schema](../SaveSystem/Architecture.md#campaign-schema) [Execution record](Acceptance.md#11c-execution-record--2026-12-02)
 
 ## Commit at the credited kill
 
-The saved Hunt uses two guaranteed material entitlements and one independent upgrade check. Weapon and support kills use the same confirmed hero-faction path. [Material awards](../../GameDesign/Mechanics/Progression/UpgradeResources.md#добыча-с-врагов) · [Upgrade sources](../../GameDesign/Mechanics/Progression/ExpeditionUpgrades.md#где-получить-выбор)
+The saved Hunt uses two guaranteed material entitlements and one independent upgrade check. Weapon and support kills use the same confirmed hero-faction path. [Material awards](../../GameDesign/Mechanics/Progression/UpgradeLoot.md#добыча-с-врагов) · [Upgrade sources](../../GameDesign/Mechanics/Progression/ExpeditionUpgrades.md#где-получить-выбор)
 
 | Source | Stable key | Result |
 | --- | --- | --- |

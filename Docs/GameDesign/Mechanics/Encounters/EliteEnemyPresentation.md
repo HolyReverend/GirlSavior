@@ -6,20 +6,20 @@
 
 | Враг | Рисованный концепт и листы эффектов | Исходный концепт |
 | --- | --- | --- |
-| Камнелом | [Облик и фазы атак](../Ememies/Stonebreaker/VisualDesign.md) | [Архив](../../../../Arts/Archive/Characters/Enemies/Stonebreaker/Камнелом-Concept-v1.png) |
-| Ткач разломов | [Облик и фазы умений](../Ememies/RiftWeaver/VisualDesign.md) | [Архив](../../../../Arts/Archive/Characters/Enemies/RiftWeaver/Ткач%20разломов-Concept-v1.png) |
+| Камнелом | [Облик и фазы атак](../Enemies/Stonebreaker/VisualDesign.md) | [Архив](../../../../Arts/Archive/Characters/Enemies/Stonebreaker/Камнелом-Concept-v1.png) |
+| Ткач разломов | [Облик и фазы умений](../Enemies/RiftWeaver/VisualDesign.md) | [Архив](../../../../Arts/Archive/Characters/Enemies/RiftWeaver/Ткач%20разломов-Concept-v1.png) |
 
 ## Как различить силуэты
 
-Камнелом низкий и широкий, выступающая каменная плита задаёт асимметрию. Ткач высокий и узкий, в подготовке читаются длинные предплечья и кисти с нитями. Габариты сравниваем по основному образу стоящего героя на одной плоскости пола. [Ориентиры масштаба](../Ememies/README.md#масштаб-в-боевых-референсах) · [Факел](../Expeditions/Torch.md)
+Камнелом низкий и широкий, выступающая каменная плита задаёт асимметрию. Ткач высокий и узкий, в подготовке читаются длинные предплечья и кисти с нитями. Габариты сравниваем по основному образу стоящего героя на одной плоскости пола. [Ориентиры масштаба](../Enemies/README.md#масштаб-в-боевых-референсах) · [Факел](../Expeditions/Torch.md)
 
 ## Камнелом
 
-[Ступенчатый сектор удара плитой](../Ememies/Stonebreaker/VisualDesign.md#удар-плитой) · [Две границы и движущийся гребень](../Ememies/Stonebreaker/VisualDesign.md#каменная-волна)
+[Ступенчатый сектор удара плитой](../Enemies/Stonebreaker/VisualDesign.md#удар-плитой) · [Две границы и движущийся гребень](../Enemies/Stonebreaker/VisualDesign.md#каменная-волна)
 
 ## Ткач разломов
 
-[Стежки плоского шва](../Ememies/RiftWeaver/VisualDesign.md#шов-бездны) · [Вертикальная метка выхода](../Ememies/RiftWeaver/VisualDesign.md#шаг-через-разлом)
+[Стежки плоского шва](../Enemies/RiftWeaver/VisualDesign.md#шов-бездны) · [Вертикальная метка выхода](../Enemies/RiftWeaver/VisualDesign.md#шаг-через-разлом)
 
 ## Проверка в бою
 

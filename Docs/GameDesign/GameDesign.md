@@ -59,7 +59,7 @@
 - [Безопасные комнаты](Mechanics/Expeditions/SafeRooms.md) — розжиг малого костра и временная защита.
 - [Рост сложности](Mechanics/Expeditions/ExpeditionDifficulty.md) — знакомство с врагами и профили давления.
 - [Левел-дизайн экспедиций](Mechanics/Expeditions/ExpeditionLevelDesign.md) — планировки, подходы и требования к игровым пространствам.
-- [Структура и генерация экспедиций](Mechanics/Expeditions/ExpeditionRouteVision.md) — схема маршрута, сцепка готовых комнат, варианты наполнения и проверки сборки. [Пример спасения с двумя ветками](Mechanics/Expeditions/ExpeditionRescueRouteExample.md).
+- [Структура и генерация экспедиций](Mechanics/Expeditions/ExpeditionRouteVision.md) — обязательные места, ветки и проверки каталога. [Сборка и наполнение комнат](Mechanics/Expeditions/ExpeditionRouteAssembly.md) · [Пример спасения с двумя ветками](Mechanics/Expeditions/ExpeditionRescueRouteExample.md).
 - [Навигация в процедурных экспедициях](Mechanics/Expeditions/ExpeditionNavigation.md) — язык окружения и выбор пути. [Сборка маршрутов и ориентиры](Mechanics/Expeditions/ExpeditionNavigationLayout.md) · [Отклики окружения](Mechanics/Expeditions/ExpeditionNavigationFeedback.md).
 - [Стандарт сцепки комнат](Mechanics/Expeditions/ExpeditionRoomConnections.md) — форма и разметка проёмов, совмещение модулей, двери и стеновые вставки.
 - [Типовой размер комнат](Mechanics/Expeditions/ExpeditionRoomDimensions.md) — единый контур, места появления за кадром и время свободного прохода.
@@ -68,14 +68,14 @@
 - [Ловушки](Mechanics/Expeditions/Traps/ExpeditionTraps.md) — пять вариантов, правила обхода, смешанные встречи и призовые испытания.
 - [Комнаты Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) — облик, атмосфера, отсылки к мирам героинь и сборка декораций.
 - [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md) — темы, зоны размещения и воспроизведение оформления. [Примеры для одного зала](Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md) · [Настройка и приёмка](Mechanics/Expeditions/ExpeditionRoomInteriorValidation.md).
-- [Жертвенники и спасение героинь](Mechanics/Expeditions/HeroineRescue.md) — выбор авторской комнаты, освобождение, настройка волн и эвакуация. [Лиора](Mechanics/Expeditions/SacrificeAltars/LioraStormShackles.md) · [Ида](Mechanics/Expeditions/SacrificeAltars/IdaRuneMachine.md) · [Сайра](Mechanics/Expeditions/SacrificeAltars/SairaSanctuarySeal.md)
+- [Жертвенники и спасение героинь](Mechanics/Expeditions/HeroineRescue.md) — выбор авторской комнаты, освобождение, настройка волн и эвакуация. [Лор портала](Mechanics/Expeditions/RescuePortalLore.md) · [Лиора](Mechanics/Expeditions/SacrificeAltars/LioraStormShackles.md) · [Ида](Mechanics/Expeditions/SacrificeAltars/IdaRuneMachine.md) · [Сайра](Mechanics/Expeditions/SacrificeAltars/SairaSanctuarySeal.md)
 - [Возвращение из экспедиции](Mechanics/Expeditions/ExpeditionReturn.md) — выходы, перенос добычи и последствия гибели.
 
 ## Боевые встречи
 
 - [Расхождения боевого ГД с UE](CombatDesignUEDelta.md) — срез на 1 декабря 2026 года. [Чек-лист реализации](MechanicsChecklist.md) отмечает более поздние изменения.
 - [Боевые комнаты](Mechanics/Encounters/CombatEncounters.md) — пространство боя и условия продвижения.
-- [Враги](Mechanics/Ememies/README.md) — поведение, отдельные умения и визуальные референсы врагов экспедиций.
+- [Враги](Mechanics/Enemies/README.md) — поведение, отдельные умения и визуальные референсы врагов экспедиций.
 - [Типы противников](Mechanics/Encounters/EnemyTypes.md) — боевые роли, атаки и поведение.
 - [Элитные враги](Mechanics/Encounters/EliteEnemies.md) — Камнелом и Ткач разломов, их способности и условия встречи.
 - [Облик и сигналы элит](Mechanics/Encounters/EliteEnemyPresentation.md) — силуэты, анимации, предупреждения и звук Камнелома и Ткача.

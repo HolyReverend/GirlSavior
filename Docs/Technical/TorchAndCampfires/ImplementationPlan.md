@@ -8,9 +8,9 @@
 
 **Engine** — Unreal Engine 5.9 Preview, the existing `GirlSavior` Runtime module, saved Blueprints and the existing Win64 Development target. [Implementation rules](../ImplementationRules.md) · [Current architecture](../Architecture.md)
 
-**Design** — [Roadmap Step 8](../DevelopmentRoadmap.md#b-decisions-during-an-expedition) · [Torch](../../GameDesign/Mechanics/Expeditions/Torch.md) · [Safe rooms](../../GameDesign/Mechanics/Expeditions/SafeRooms.md) · [Wave rules](../../GameDesign/Mechanics/Encounters/EnemyWaves.md) · [GS-026](../../OpenItems/GS-026-TorchAndCampfires.md)
+**Design** — [Roadmap Step 8](../Roadmap/PlayableBaseline.md#b-decisions-during-an-expedition) · [Torch](../../GameDesign/Mechanics/Expeditions/Torch.md) · [Safe rooms](../../GameDesign/Mechanics/Expeditions/SafeRooms.md) · [Wave rules](../../GameDesign/Mechanics/Encounters/EnemyWaves.md) · [GS-026](../../OpenItems/GS-026-TorchAndCampfires.md)
 
-For future visual work, see the [design comparison of dynamic lighting options](../../GameDesign/Mechanics/Lighting/DynamicLightingOptions.md).
+For future visual work, see the [design comparison of dynamic lighting options](../LightingRenderingOptions.md).
 
 ## Required skills
 

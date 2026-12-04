@@ -1,0 +1,48 @@
+# Campaign and expedition contracts
+
+Shared ownership at the Camp, route and save boundaries. [Current project architecture](../Architecture.md)
+
+## Camp launch and travel recovery
+
+- When engine travel fails, the expedition session waits for the world context to settle. A surviving origin restores the active action and localized error in its Camp panel or outcome overlay. A fallback world clears the stale session. An expected loaded map has 15 seconds of engine time to acknowledge the handoff. A missing expedition receiver triggers one recovery return. A missing Camp receiver retires travel ownership and preserves the verified report. Editor data validation checks the managed map's encounter and the Camp controller. [Launch and return contracts](../WeaponExpeditions/ExpeditionArchitecture.md#launch-and-return-contracts)
+
+The Table validates a mission and its confirmed weapon and heroine slots separately. At encounter commit the session publishes the admitted launch for the expected world and run. [Weapon loadout](../Weapons/WeaponLoadout.md) · [Camp handoff](../CampPrototype/ExpeditionHandoff.md)
+
+## Support slots and lifecycle
+
+- Camp validates the roster independently of mission selection. It can send zero, one or two different rescued heroine IDs with fixed slot positions. Direct slot assignment and the Blueprint toggle preserve those positions. The toggle removes the selected heroine from her own slot or fills the first empty slot. The expedition session dispatches travel with a single `CampRunId`, commits the selected slots after successful encounter setup, and clears the active run on return. The remembered slots seed the next Table visit for the same campaign within the GameInstance. [Support selection](../HeroineSupport/SelectionAndTravel.md)
+
+A Camp-origin route binds all selected abilities before publishing the hero. An extraction save wait preserves support state while presentation is suspended. [Runtime and teardown](../HeroineSupport/Architecture.md) · [Cue reconstruction](../HeroineSupport/VisualEffects.md)
+
+## Route shape and downstream state
+
+- The trusted mission topology defaults to `Linear` for existing saved definitions. `FixedTwoBranchRescue` opts a rescue into unordered room rules. The map manifest supplies reciprocal physical joins, and the route resolves its gate by connection ID. The normal Liora card uses the fixed topology in the canonical `/Game/Maps/TestMaps/RescueLiora` package. [Step 13A binding](../FixedTwoBranchRescue/RouteBinding.md)
+
+The Table defaults to the fixed Liora route. Opt-in generated launch prepares a layout from the campaign budget or fixture inputs. The destination admits the live room geometry, paths and scheduler-ready entrances before releasing input. Layout replay restores the recorded content and budget against the current campaign build. [Selection](../ExpeditionRoomSelection/BudgetAndSelection.md) · [Admission, fallback and replay](../ExpeditionRoomSelection/LaunchAndReplay.md)
+
+Navigation reflects live gate state and the committed objective. Step 15 covers authored and generated guidance plus Gate I and Musical Plates I/III fixtures. [Navigation](../ExpeditionPuzzles/Navigation.md) · [Runtime](../ExpeditionPuzzles/PuzzleRuntime.md) · [Layout record compatibility](../ExpeditionPuzzles/SelectionAndAuthoring.md#15d-execution-record)
+
+The [checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md) owns reconstruction from campaign schema v10, including layout, entry opening, route and committed run state. [Storage and campaign recovery](../SaveSystem/Storage.md)
+
+## Loot and rescue transactions
+
+- Weapon routes admit the early exit in a reachable approach room or connector before the closed progression gate. The rescue loot component requires verified evacuation before opening a rescue-gated chest. Restoring an applied rescue marker or opened rescue-gated chest checks the durable receipt for the same run, mission, heroine and awards before adopting the snapshot. [Weapon route](../WeaponExpeditions/RouteAndReward.md) · [Rescue persistence](../HeroineRescue/PersistenceAndLoot.md)
+
+Research the award owner by source. [Enemy awards and room caps](../ExpeditionLoot/Architecture.md) · [Cache and weapon replay](../ExpeditionLoot/RepeatRuns.md#run-and-save-contract) · [Bag projection](../ExpeditionLoot/Stage03-Bag.md) · [Feed commit and replacement behavior](../ExpeditionLoot/Stage04-LootFeed.md)
+
+The [rescue state machine](../HeroineRescue/RouteAndState.md) owns charge and threshold arbitration. [Rescue persistence](../HeroineRescue/PersistenceAndLoot.md) owns verified evacuation, the atomic roster and receipt write, and the one-time run-bag credit.
+
+## Terminal settlement and result UI
+
+- Weapon Search and Combat Clear require a trusted mission and matching route. The route uses confirmed enemy deaths for its gates. The encounter arbitrates extraction after the input frame so a lethal hit can cancel it. It captures objective, ending, death cause and bag before discarding run loot. A verified unapplied exit write restores the bag and allows another attempt. An uncertain write retains the exact result request for reconciliation. [Return flow](../ExpeditionSettlement/ReturnFlow.md)
+- Terminal settlement commits warehouse credits, eligible weapon ownership, the full receipt and its pending RunId together. The Camp result is rebuilt from this receipt, and the same verified report authorizes the managed return. Capture reads every bag material and find. The HUD and saved report share ordering, and missing material metadata still reaches validation by ID and quantity. [Settlement and migration](../ExpeditionSettlement/CampaignSettlement.md)
+
+The expected Camp controller reads the verified pending report before enabling ordinary Table actions. Acknowledgement clears the pending RunId and restores Camp input. Esc opens the Camp pause above the report. [Camp result UI](../ExpeditionSettlement/ResultsUI.md) · [Retry and return flow](../ExpeditionSettlement/ReturnFlow.md#recover-failures)
+
+Weapon Search and Combat Clear share the managed return. Direct combat keeps the current-map retry action. [Win64 Camp loop evidence](../CampPrototype/Acceptance.md) · [Mixed-support package evidence](../MixedCombatSupport/Acceptance.md#9d-execution-record--2026-12-01)
+
+## Progression, hearth and upgrades
+
+Freeze the starting XP, experience rules, purchased stats and copied weapon rows from the same verified campaign. Keep authored base health available for temporary effects. [Launch data](../HeroWeaponProgression/LaunchAndCombat.md) · [XP and purchase transactions](../HeroWeaponProgression/CampaignTransactions.md)
+
+The optional hearth is run-local. The encounter queues one ignition reward per run and hearth and owns the pause for choice and the optional inspector. [Hearth lifetime](../TorchAndCampfires/CampfireLifecycle.md) · [Upgrade runtime](../ExpeditionUpgrades/Runtime.md#ignition-pause-and-confirmation) · [Saved map and widget bindings](../ExpeditionUpgrades/PresentationAndRoutes.md#saved-content-readback)

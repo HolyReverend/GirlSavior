@@ -1,6 +1,6 @@
 # Save integration with gameplay
 
-Implement the step 2 weapon call sites first. This document also specifies how later roadmap steps supply and restore gameplay data through that foundation. [Implementation order](ImplementationPlan.md)
+Gameplay writes enter through the campaign owner. Use the linked feature contracts for current settlement and checkpoints. Story resume and the full menu are planned. [Step 2 foundation](ImplementationPlan.md)
 
 ## Camp and weapon search integration
 
@@ -11,53 +11,25 @@ Implement the step 2 weapon call sites first. This document also specifies how l
 
 ## Terminal settlement and durable objective completion
 
-In step 4 use the existing encounter's post-update terminal resolution point to arbitrate extraction and defeat. At input time record extraction intent. At the end of the gameplay update, after damage resolution, choose the outcome once, with lethal damage taking priority over extraction and rescue completion in the same update. Freeze play while the chosen terminal payload is pending. Build the result from the route and run bag once and keep that payload across retries.
+| Operation | Integration owner |
+| --- | --- |
+| Exit, defeat and result dismissal | [Terminal arbitration](../ExpeditionSettlement/ReturnFlow.md) · [Atomic warehouse, unlock, receipt and dismissal updates](../ExpeditionSettlement/CampaignSettlement.md) · [Checkpoint clearing](../ExpeditionCheckpoints/CampaignTransactions.md#commit-and-retry) |
+| Verified heroine evacuation | [Atomic objective receipt and bag award](../HeroineRescue/PersistenceAndLoot.md) · [Objective-complete checkpoint](../ExpeditionCheckpoints/CampaignTransactions.md#capture-boundaries) |
+| Expedition XP and Camp purchases | [Receipt projection and verified purchase transactions](../HeroWeaponProgression/CampaignTransactions.md) |
 
-| Commit | Values in the same candidate | Action after verification |
-| --- | --- | --- |
-| Expedition ends | Terminal receipt by `RunId`, cleared checkpoint, `Camp` destination, bound XP delta with source totals and progression, warehouse credits, unlocks and pending result with the cause of death when applicable. Exit transfers all collected loot. Defeat transfers half of each resource stack rounded down, including unique upgrade materials, loses individual finds, and retains earned XP and completed rescues. | Release run-only effects and request Camp travel. Present the stored result after Camp is ready. If travel fails, retry travel without running the settlement again. |
-| Dismiss result | Clear the pending display state for the matching result ID. Preserve the receipt and credits. | Close the result after a successful commit. A stale report cannot dismiss a newer one. |
-| Heroine evacuates | Objective receipt by run and objective, rescued heroine ID and the resolved award batch. Step 6 commits permanent progression and the outcome. From step 17 the objective-complete checkpoint with the applied bag award, open door and new pressure phase joins that same candidate. | After verification, apply the award once to the live bag, open the gate and show evacuation feedback. A later defeat preserves the rescue and settles the bag under the usual loss policy. The hero still has a separate exit. [Step 6 transaction](../HeroineRescue/PersistenceAndLoot.md) |
-| Camp purchase | Operation receipt, exact resource debit and resulting rank or construction level, validated against the expected old level. | Refresh warehouse and available actions based on the committed state. |
-
-Once step 4 is active, extend the step 2 extraction operation into the terminal settlement and include the weapon grant in that operation. Keep a compatibility reader for any already stored receipt shape. Never issue a second permanent unlock commit for the same run. Track permanent XP before the run and a run-local XP delta. In step 16 use the combined value for immediate in-run level changes and persist the delta only once at settlement. In step 17 an active checkpoint includes the delta and its source totals, so resume restores the same in-run progression and only later unsaved XP is replayed. [Return and losses](../../GameDesign/Mechanics/Expeditions/ExpeditionReturn.md) · [Rescue](../../GameDesign/Mechanics/Expeditions/HeroineRescue.md) · [Hero progression](../../GameDesign/Mechanics/Progression/HeroProgression.md)
+Use the same verified terminal receipt for warehouse credit, unlocks, results and return to Camp. Existing receipt encodings remain readable for exact retry. Use [return and loss rules](../../GameDesign/Mechanics/Expeditions/ExpeditionReturn.md) for the player-visible policy.
 
 ## Expedition checkpoint capture in step 17
 
-The [Step 17 implementation plan](../ExpeditionCheckpoints/ImplementationPlan.md) gives the build order, native integration points and restart checks.
-
-Use one capture operation at a defined simulation boundary. Hold gameplay input, stop progression of the captured systems, and gather typed values from their existing owners. A transition such as rescue activation uses a staged snapshot so it can be committed before applying its gameplay effects. Update the displayed checkpoint name and durable destination only after verification. Keep the preceding checkpoint on failure. Initial launch, rescue activation and completed objective state wait for successful commit. A failed room-entry checkpoint keeps that first entry eligible for retry and the previous marker available. Track visit state in the snapshot and keep a separate runtime distinction between visited and last successfully checkpointed entry.
-
-| Trigger | Capture point and marker |
-| --- | --- |
-| Initial start | After the target map is ready and the route, objective, initial loot and resolved equipment are initialized. Hold encounter activation, AI and input until the start checkpoint is verified. Save the actual assembled route and preselected final-chest reward. |
-| First entry to a room | After accepting the first valid arrival, capture the new visited state and the marker on the entering side of the door. A second visit creates no record. Suppress room checkpoints throughout an active rescue challenge. |
-| Rescue activation | Before starting the challenge, capture the portal marker, inactive objective, zero charge and existing threats. Enable the active rescue only on success. |
-| Main objective complete | Capture the staged complete state and its marker. Include resulting doors, reward and pressure phase. For a rescue, use the same commit as the permanent unlock and objective receipt. |
-
-A kill, pickup or menu exit never creates a checkpoint by itself. Quitting from active combat waits for any in-flight checkpoint to resolve, presents the last successful marker and leaves the active run available. After restart, later changes replay from that same record, including loot and XP. [Checkpoint design](../../GameDesign/Mechanics/Progression/SaveProgress.md#что-сохраняется-в-вылазке)
-
-| Source | Captured state |
-| --- | --- |
-| Expedition session and route | Run, mission, route/definition revision, actual ordered or connected room instances and their variant IDs, marker, visited rooms, doors and objective phase. Keep any route simulation seeds or stream progress needed for future decisions. |
-| Pawn, damage receiver and fire component | Health and barrier where enabled, run XP and source totals, frozen ordered weapon set, active slot and remaining fire/dash or other gameplay-relevant cooldowns. Spawn the hero at the saved marker. Recompute derived stats before applying health and cooldown values. |
-| Encounter and room providers | Persistent IDs, definitions, transform, health and semantic state of live enemies, exhausted spawn/kill sources, wave budgets, pending reinforcements and their remaining delays. Capture active warning, attack, in-flight threat, or hazard state with its matching logical owner and remaining simulation time when it can still harm the hero. Rebuild threat admission and reservations from those restored states. |
-| Bag, support and active effects | Include the [run loot snapshot](../ExpeditionLoot/Architecture.md#campaign-handoff) with counted resources, individual finds, room counters and the resolved contents and opened state of caches. Also capture selected heroines/abilities, remaining cooldowns, effect IDs and stacks, remaining durations including campfires, and staged reward selection. Store pending choice options and their source/claim ID with the consumed or pending source state so restoring cannot reroll or award twice. |
-
-Do not save values obtained from a world clock as absolute deadlines. Store remaining simulation time and recreate local deadlines from the new world clock on release. Persistent IDs are required for owner callbacks such as enemy, projectile/threat, room and reward links. Restore the minimum logical data needed to recreate their effects, navigation, timers and UI.
-
-For a route built with the room connection standard, capture the stable room instance ID, entry opening ID and connection ID for the last accepted entry. Capture the state of each shared gate by connection ID. Restore the hero at the exact saved entry marker and apply the gate state before releasing the pawn or AI. Verify a resume from each side of the same gate, including a closed-gate resume. [Room connection acceptance](../ExpeditionRoomConnections/Acceptance.md)
+The encounter captures one consistent simulation boundary under the same bank generation. Use [triggers and arbitration](../ExpeditionCheckpoints/CampaignTransactions.md#capture-boundaries) for when to write, [route and objective data](../ExpeditionCheckpoints/RouteAndObjectives.md) for markers, doors, puzzles and loot, and [combat data](../ExpeditionCheckpoints/CombatAndRunState.md#capture-owners-and-fields) for the pawn, combatants, timers, support and upgrades. [Player save rules](../../GameDesign/Mechanics/Progression/SaveProgress.md#что-сохраняется-в-вылазке)
 
 ## Expedition restore in step 17
 
-1. Resolve the checkpoint's mission, route definition and required IDs against the current catalog before opening the map. Build a transient trusted launch with the original run ID and checkpoint data. Arm the existing session claim with the expected map and restore intent, then travel through the regular handoff. For a post-evacuation rescue, validate the completed checkpoint against the exact saved objective receipt for that run. The already-owned check continues to block fresh launches from the Table. Leave the durable checkpoint intact on map, catalog or travel failure. [Rescue restart boundary](../HeroineRescue/PersistenceAndLoot.md#terminal-resolution-and-retry)
-2. On a trusted resume, GameMode participates in the map's readiness handshake. Use the existing encounter and controllers to keep input, AI, wave spawning, timers, overlap rewards and other gameplay on hold. Each owner initializes for restore before it is allowed to produce gameplay events. Bind after the required actors and possessed pawn are ready. A duplicate claim or callback cannot apply the checkpoint twice.
-3. Resolve and reconstruct the saved route and rooms first, then doors, navigation state, sources and objectives. Recreate enemies and threats and link by ID. Restore the hero at the marker, the active slot, XP, bag, support and effects. Refresh camera framing with the existing `RequestFollowSnap()` where needed. Validate completion before revealing the route. Build transient engine objects from current definitions and the typed snapshot. Keep save, reward and room-entry hooks suppressed during restoration.
-4. Show the checkpoint label with simulation and inputs paused. On Continue, re-enable time and gameplay. If a mandatory saved reward choice exists, show that exact choice and hold gameplay until the player applies it. A retry or unrecognized saved ID leaves the campaign unchanged and reports the problem. The restored start does not create a fresh run or initial checkpoint.
-
-Map handle cleanup and travel failure code can discard transient claims. Once a checkpoint, settlement or scene is verified on disk, only a later successful commit can change its saved destination. Before step 17 the existing Camp-to-expedition path remains a session handoff with no expedition resume.
+[Trusted resume and readiness](../ExpeditionCheckpoints/ResumeAndAcceptance.md#travel-and-readiness-handshake) owns current catalog resolution, the transient handoff, the held world and single release. [Restore dependencies](../ExpeditionCheckpoints/CombatAndRunState.md#restore-by-dependency) owns reconstruction order. A restore or failed travel may discard the transient handoff. Only a verified commit can replace a durable checkpoint, settlement or scene destination.
 
 ## Story resume and menus
+
+Steps 21 and 24 define the planned scene and menu contracts below.
 
 - The visual novel system owns a stable `SceneId`, per-scene `LineId`, draft choices keyed by choice IDs and the fully presented line IDs. On save and exit, keep the position, draft and visit facts needed to restore the branch and choices. Merge read marks into permanent story progress on saved exit or completion. Rebuild the settled frame through the scene presenter. Validate lasting consequences against current campaign state in the completion transaction. [Visual novel save rules](../../GameDesign/Mechanics/VisualNovel/VisualNovelSaveAndExit.md)
 - Save and return to Camp writes the scene checkpoint with `ResumeDestination = Camp`. Save and exit directly from the scene sets `Story`. Confirm replacement if the slot holds a different scene. Discarding after confirmation or choosing an authored deferral clears the matching checkpoint and sets `Camp` in one operation. Discard the live draft after the operation succeeds. Finishing commits any choices, relationships, requests, inventory debits or rewards together with the matching checkpoint clear and `Camp` destination. Preserve previous completed outcomes and any other scene's checkpoint.

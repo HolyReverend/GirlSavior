@@ -1,6 +1,6 @@
 # Camp to expedition handoff
 
-The current route is `/Game/Maps/TestMaps/CombatPrototypeRoute`. Its `BP_CombatGameMode`, `BP_CombatCharacter`, `DA_CombatPistol`, safe pocket, waves, Torch and exit remain the basis of the expedition. The Camp request adds a confirmed loadout to this entry point. [Plan](ImplementationPlan.md) · [Support skills](SupportSkills.md) · [Current combat wiring](../Architecture.md)
+The original Camp fixture launched `/Game/Maps/TestMaps/CombatPrototypeRoute` with its `BP_CombatGameMode`, `BP_CombatCharacter`, `DA_CombatPistol`, safe pocket, waves, Torch and exit. It remains a legacy regression path. For current Table launches and sparse support slots, start with [Camp and expedition contracts](../Architecture/CampaignAndExpeditions.md). [Plan](ImplementationPlan.md) · [Support skills](SupportSkills.md) · [Current combat wiring](../Architecture.md)
 
 ```mermaid
 flowchart LR
@@ -28,7 +28,7 @@ Create `Source/GirlSavior/Expeditions/GirlSaviorExpeditionSessionSubsystem.*` as
 | Encounter → `RequestReturn` | Allow the outcome action while `IsOutcomeVisible()` and the matched session is `InExpedition`, or when the session is in `Recovery` for this route. Preflight Camp, set `ReturnPending` before calling absolute `OpenLevelBySoftObjectPtr`, and lock the result button during the request. Preserve the displayed result or diagnostic and restore input focus if return fails. |
 | Camp controller → `NotifyCampReady` | When the local pawn is possessed and the normalized map matches the configured return package, retire `ReturnPending` and the active run ID. The remembered pair remains available to seed the next draft. |
 
-Compare the soft pointer's long package name to `UWorld::RemovePIEPrefix(World->GetPackage()->GetName())`. Use the map package name in logs and a weak world pointer for instance ownership. Snapshot IDs and Data Asset references before travel. Validate destination options from `AGameModeBase::OptionsString` and scope callbacks to the current game instance even in PIE. [Epic gameplay statics](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/UGameplayStatics) · [Epic game-instance subsystem](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/Subsystems/UGameInstanceSubsystem)
+Compare the soft pointer's long package name to `UWorld::RemovePIEPrefix(World->GetPackage()->GetName())`. Use the map package name in logs and a weak world pointer for instance ownership. Snapshot IDs and Data Asset references before travel. Validate destination options from `AGameModeBase::OptionsString` and scope callbacks to the current game instance even in PIE. [Epic gameplay statics](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/UGameplayStatics?application_version=5.8) · [Epic game-instance subsystem](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/UGameInstanceSubsystem?application_version=5.8)
 
 ### Failure paths and lifetime
 

@@ -10,14 +10,14 @@ Use `ue-cpp-foundations`, `ue-data-assets-tables`, `ue-actor-component-architect
 
 Open `/Game/Data/DataAssets/Camp` in the Content Browser. Keep the three `DA_Heroine_*` assets and the three passive `DA_Support_*` assets. Create the three active assets as `UGirlSaviorSupportAbilityDefinition`, add their native effect definitions to the instanced `Effects` array, and assign all six references to the three heroine assets. Use `/Game/Art/Textures/Camp` for the ability icons. Assign a portrait to each heroine and both distinct icons in each card. Use the existing character art as the source when authoring portraits. [Art direction](../../../Arts/README.md)
 
-| Owner | Stable ability ID and display name | Rank 0 tuning |
+| Owner | Stable ability ID and display name | Design inputs for rank 0 |
 | --- | --- | --- |
-| Liora passive | `StaticTrace`, «Статический след» | `SlowFraction = 0.10`, `DurationSeconds = 1.5`. |
-| Liora active | `ChainLightning`, «Цепная молния» | First range `800 cm`, jump range `300 cm`, two extra jumps, first damage `12`, each jump `0.5 × 12`, cooldown `8 s`. |
-| Ida passive | `MechanismOverdrive`, «Разгон механизма» | `RateMultiplier = 1.06`. |
-| Ida active | `RuneTurret`, «Рунная турель» | Place and acquire within `800 cm` of the respective source, `6` damage per shot, `1 s` between checks, four checks, cooldown `12 s`. |
-| Saira passive | `TravelersBarrier`, «Барьер путника» | `HealthFraction = 0.08` of maximum health, `RechargeDelaySeconds = 6`. |
-| Saira active | `GuardianSeal`, «Печать хранительницы» | Remaining health fraction threshold `0.60`, incoming multiplier `0.75`, duration `2 s`, cooldown `14 s`. |
+| Liora passive | `StaticTrace`, «Статический след» | Set `SlowFraction` and `DurationSeconds` from the [rank table](../../GameDesign/Mechanics/Heroines/Liora/StaticTrace.md#движение-и-ранги). |
+| Liora active | `ChainLightning`, «Цепная молния» | Use the [targeting and cooldown](../../GameDesign/Mechanics/Heroines/Liora/ChainLightning.md#срабатывание) and [rank damage](../../GameDesign/Mechanics/Heroines/Liora/ChainLightning.md#урон-и-ранги). Convert first and jump ranges to centimeters. |
+| Ida passive | `MechanismOverdrive`, «Разгон механизма» | Set `RateMultiplier` from the [rank table](../../GameDesign/Mechanics/Heroines/Ida/MechanismOverdrive.md#ранги). |
+| Ida active | `RuneTurret`, «Рунная турель» | Use the [placement and targeting ranges](../../GameDesign/Mechanics/Heroines/Ida/RuneTurret.md#установка-и-выбор-цели), [check schedule and cooldown](../../GameDesign/Mechanics/Heroines/Ida/RuneTurret.md#расписание-и-перезарядка) and [rank damage](../../GameDesign/Mechanics/Heroines/Ida/RuneTurret.md#урон-и-ранги). Convert ranges to centimeters. |
+| Saira passive | `TravelersBarrier`, «Барьер путника» | Set `HealthFraction` against maximum health and `RechargeDelaySeconds` from the [rank table](../../GameDesign/Mechanics/Heroines/Saira/TravelersBarrier.md#ранги). |
+| Saira active | `GuardianSeal`, «Печать хранительницы» | Set the remaining health fraction from [activation rules](../../GameDesign/Mechanics/Heroines/Saira/GuardianSeal.md#срабатывание-и-урон). Use one minus the [damage reduction](../../GameDesign/Mechanics/Heroines/Saira/GuardianSeal.md#время-и-ранги) as the incoming multiplier. Use the same rank for duration and cooldown. |
 
 Name the new assets `DA_Support_ChainLightning`, `DA_Support_RuneTurret` and `DA_Support_GuardianSeal`. Add `UGirlSaviorChainLightningEffectDefinition`, `UGirlSaviorRuneTurretEffectDefinition` and `UGirlSaviorGuardianSealEffectDefinition` under the existing effect factory. Use distinct effect keys matching these mechanics. The corresponding runtime names end in `Runtime`. Keep finite positive damage, range and duration fields, fractions in `(0, 1]`, an extra-jump count of 0–2 and a turret shot count of 1–4. Require each cooldown to cover its persistent effect duration. Derive displayed details from tuning with localized unit formatting. Save and reopen each asset and check that tuning edits reach both detail text and runtime baseline assertions. Restore the specified values before acceptance.
 

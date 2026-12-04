@@ -1,6 +1,6 @@
 # Save system implementation plan
 
-This plan owns [roadmap step 2](../DevelopmentRoadmap.md#step-2-save-system-design) in GirlSavior's UE 5.9 Runtime module. It implements the shared campaign foundation with the current weapons and an isolated settlement test. Later steps connect additional gameplay to the same storage and commit contract.
+This plan owns [roadmap step 2](../Roadmap/PlayableBaseline.md#campaign-save-design-and-rollout) in GirlSavior's UE 5.9 Runtime module. It implements the shared campaign foundation with the current weapons and an isolated settlement test. Later steps connect additional gameplay to the same storage and commit contract.
 
 | Implementer question | Specification |
 | --- | --- |
@@ -46,80 +46,6 @@ This plan owns [roadmap step 2](../DevelopmentRoadmap.md#step-2-save-system-desi
 
 Run `Automation RunTests GirlSavior.` and inspect the finished report. Record verified commands, fixtures, versions and results in this plan at implementation time. [GS-022](../../OpenItems/GS-022-SaveProgressPlaytest.md) remains the end-to-end acceptance card.
 
-## S1 execution record · 2026-11-29
+## Delivery evidence and later integration
 
-S1 is implemented and technically verified against UE 5.9. The baseline was `beed454` on `main`, with the in-progress save-system documentation, existing roadmap edits and untracked `Archive/`. The requested work covered the campaign foundation and isolated checks. S2 owns Camp, expedition and recovery UI integration. S3 owns the settlement replay and two-process packaged playthrough.
-
-- `Save/GirlSaviorCampaignSaveGame.*` defines the first campaign schema. `Save/GirlSaviorCampaignSaveCodec.*` owns envelope, checksum, validation and legacy decode. The v1 weapon-only import is the implemented forward conversion. Bumping the campaign schema requires adding and verifying the next migration.
-- `Save/GirlSaviorCampaignSaveSubsystem.*` owns the verified generation, candidate writes, recovery offers and typed loadout confirmation. It initializes on an explicit load with a weapon table or Camp definition. `Save/GirlSaviorCampaignSlotStorage.*` provides test memory storage and Win64 raw slots with a namespace lease. The existing weapon subsystem continues to serve live gameplay through S1.
-- Scoped workers implemented the storage adapter and tests. An independent reviewer identified legacy header parsing, recovery identity, record size limits and retry validation gaps. The integrated build includes those fixes.
-
-| Check | Result and evidence |
-| --- | --- |
-| Before implementing campaign load | `GirlSavior.Save.Campaign.FreshWithoutWrite` failed at opening the empty campaign, as expected. [RED log](../../../GirlSavior/Saved/SaveSystem/S1/Red/Tests.log) |
-| `Build.bat GirlSaviorEditor Win64 Development` and `Automation RunTests GirlSavior.Save.Campaign` | Editor build passed. 9/9 passed, including read-back ambiguity, partial write, explicit rollback, future-schema protection, exact legacy import, malformed legacy header and the live disk namespace lease/reopen with a disposable GUID. One test intentionally removes the equipped catalog row and logs a warning. [Build log](../../../GirlSavior/Saved/SaveSystem/S1/Focused/Build.log) · [Automation report](../../../GirlSavior/Saved/SaveSystem/S1/Focused/index.json) |
-| `Automation RunTests GirlSavior.` in headless Editor | 40/40 passed, 6 with warnings, zero failed or pending. The engine emitted the two previously recorded startup `Condition failed` diagnostics before the tests. [Automation report](../../../GirlSavior/Saved/SaveSystem/S1/Regression/index.json) · [Test log](../../../GirlSavior/Saved/SaveSystem/S1/Regression/Tests.log) |
-| `Build.bat GirlSavior Win64 Development` | Game target build passed. [Build log](../../../GirlSavior/Saved/SaveSystem/S1/Regression/GameBuild.log) |
-
-## S2 execution record · 2026-11-29
-
-Switched the Camp weapon editor and authored weapon searches to the campaign store. The work started from `beed454` on `main` with the S1 code and save-system documentation already present in the worktree.
-
-- The weapon facade exposes verified campaign data. Its original writer has been removed. The legacy class remains readable for import. Camp can confirm a recovery offer, retry the same loadout, or verify an in-flight write when the controller no longer has the draft.
-- Extraction checks the campaign, mission, run and destination world. The same verified record grants ownership and contains the run receipt. Reloading and replaying that receipt does not write. Return travel uses the existing result after commit. If verification is uncertain, the outcome panel holds the same request while gameplay and travel wait.
-- Scoped workers owned the campaign transaction, Camp modal and rendered probe. Independent review led to a verification-only path after controller replacement, viewport focus restoration and first-available mission selection after recovery.
-
-| Check | Result and evidence |
-| --- | --- |
-| `Build.bat GirlSaviorEditor Win64 Development` and `Build.bat GirlSavior Win64 Development` | Both targets built successfully. [Editor build](../../../GirlSavior/Saved/SaveSystem/S2/Final/Build.log) · [Game build](../../../GirlSavior/Saved/SaveSystem/S2/Final/GameBuild.log) |
-| `Automation RunTests GirlSavior.` | 42/42 passed, 5 with warnings and zero failed or pending. Coverage includes an unchanged loadout confirmation, legacy recovery through the facade, verified and uncertain writes, replay after reload, mismatched receipt and retry of Camp travel. Two known startup `Condition failed` diagnostics preceded the suite. [Automation report](../../../GirlSavior/Saved/SaveSystem/S2/Final/index.json) |
-| Rendered PIE `GirlSavior.TestWeaponExpeditions Edges` | 39 checks and three Camp returns passed. Empty early exit did not unlock the shotgun, defeat lost the carried rifle, and a later early exit granted it. [PIE log](../../../GirlSavior/Saved/SaveSystem/S2/Regression/PIE_Edges.log) |
-| Rendered PIE `GirlSavior.TestWeaponExpeditions Write` with `-GirlSaviorTestExtractionSaveRetry` | 42 checks and two Camp returns passed. The first exit survived a verified write failure and then a lost read-back. The outcome panel verified the saved reward, unpaused the map and restored the normal return flow. The second route used the confirmed shotgun slot. This fixture used isolated memory storage. [PIE log](../../../GirlSavior/Saved/SaveSystem/S2/Final/PIE_SaveRetry.log) |
-
-S3 owns test resource settlement and the packaged two-process playthrough. Explicit manual focus and Escape acceptance for the Camp recovery dialog remains open.
-
-## S3 execution record · 2026-11-29
-
-The S3 foundation is implemented and verified. The starting revision was `beed454` on `main`, with S1 and S2 present in the existing worktree. Scoped workers implemented settlement and its regression tests, and extended the legacy import probe. An independent review checked the commit, retry and test isolation rules.
-
-The shared settlement command writes final resource credits, a possible weapon unlock and the run receipt together. The live weapon search calls the same command as the Development-only one-resource fixture. An exact replay matches the saved run and reward values. A conflicting replay keeps the current data. The save envelope and payload remain v1.
-
-| Check | Result and evidence |
-| --- | --- |
-| UE 5.9 Editor build and `Automation RunTests GirlSavior.` | 44/44 passed, including five with warnings. The new cases covered rejection before a valid write, lost read-back after a full write, retry against the approved resource catalog, replay after a fresh GameInstance, and overflow. [Automation report](../../../GirlSavior/Saved/SaveSystem/S3/Editor/index.json) |
-| Win64 Development build, cook, stage, Pak, IoStore, package and archive | `BuildCookRun` exited 0 with all six configured maps. The packaged executable in this archive was used for runtime checks. [Packaging log](../../../GirlSavior/Saved/SaveSystem/S3/Packaging.log) · [Win64 build](../../../GirlSavior/Saved/SaveSystem/S3/Win64Development/GirlSavior.exe) |
-| Packaged `GirlSavior.TestCampaignSettlement Write` and `Read` | Two processes on the same isolated namespace. `Write` committed 7 units of `SaveTest.Ore` and one receipt at generation 1. `Read` returned `AlreadyApplied` for the same run and rejected 8 units under that run ID. Warehouse, receipt, generation and bank SHA-256 stayed identical. [Write log](../../../GirlSavior/Saved/SaveSystem/S3/Packaged_20261129_092756/Settlement_Write.log) · [Read log](../../../GirlSavior/Saved/SaveSystem/S3/Packaged_20261129_092756/Settlement_Read.log) |
-| Packaged `GirlSavior.TestWeaponExpeditions Write` and `Read` | 37 checks and two Camp returns in `Write`. Both final exits succeeded on the saved SupplyVault and AbandonedGuardroom maps. The second process passed 5 checks and restored both rewards, two matching receipts with distinct run IDs, and `Pistol / Shotgun / empty`. Both bank hashes matched. [Write log](../../../GirlSavior/Saved/SaveSystem/S3/Packaged_20261129_092756/WeaponRoutes_Write.log) · [Read log](../../../GirlSavior/Saved/SaveSystem/S3/Packaged_20261129_092756/WeaponRoutes_Read.log) |
-| Packaged `GirlSavior.TestWeaponExpeditions Edges` | 39 checks and three Camp returns passed. Empty early exit and defeat gave no weapon. A subsequent early exit with the rifle granted it. [Edges log](../../../GirlSavior/Saved/SaveSystem/S3/Packaged_20261129_092756/Edges_Edges.log) |
-| Packaged `GirlSavior.TestWeaponExpeditions LegacyWrite` and `LegacyRead` | 10 and 8 checks passed in separate processes. The newer legacy v1 bank imported all three weapons and `empty / AssaultRifle / Shotgun`. Both cards reflected ownership after restart. Both legacy files and the generation-1 campaign bank kept their hashes. [Import log](../../../GirlSavior/Saved/SaveSystem/S3/Packaged_20261129_092756/Legacy_LegacyWrite.log) · [Reopen log](../../../GirlSavior/Saved/SaveSystem/S3/Packaged_20261129_092756/Legacy_LegacyRead.log) |
-| Direct map entry regression | A separate isolated PIE run entered SupplyVault and AbandonedGuardroom without the Camp handoff. Both maps blocked movement and gameplay input. The fixture created no campaign save files. [Direct map log](../../../GirlSavior/Saved/SaveSystem/S3/Editor/PIE_DirectMaps.log) |
-
-All seven packaged launches used `/Game/Maps/TestMaps/CampPrototype`. Separate fixtures used their own `-UserDir` and `-GirlSaviorWeaponTestProfile` GUID. Each `Read` reused only its matching fixture. The weapon checks rendered a viewport with automated input and UMG actions. The settlement check used `-NullRHI`. [Executable and bank SHA-256 evidence](../../../GirlSavior/Saved/SaveSystem/S3/Packaged_20261129_092756/BankEvidence.json)
-
-## Persistent sessions and deferred reset · 2026-11-29
-
-Ordinary Play In Editor previously selected a memory backend. It now uses its own disk banks so stopping Play or closing Editor leaves the confirmed weapons and expedition receipts available to the next Camp session. The Table loads the verified campaign on opening. This change cannot recover progress from prior PIE sessions that ended while using memory storage.
-
-Trusted weapon searches now commit a receipt for an empty return or defeat as well as for a weapon extraction. The receipt records the mission, run, outcome and awarded weapon. A successful read restores this outcome data and weapon ownership with the campaign. Full result-screen restoration and detailed death summaries remain in the later results work.
-
-`sv_savedelete` queues deletion of the current profile for normal session shutdown. The native test verifies both disk banks and eligible legacy files remain during the session, then disappear on shutdown. A subsequent GameInstance starts with the pistol and an empty receipt list. [Gameplay cheats](../Cheats.md)
-
-| Check | Result and evidence |
-| --- | --- |
-| UE 5.9 Editor build and `Automation RunTests GirlSavior.` | 45/45 passed, including five with warnings. [Automation report](../../../GirlSavior/Saved/SaveSystem/SessionPersistence/Editor/index.json) |
-| Ordinary PIE, two Editor processes | Both weapon routes returned to Camp and the second process restored the two receipts, both unlocks and the confirmed slot order. The `CampaignPIE_A/B` checksums matched and no test GUID was passed. [Write log](../../../GirlSavior/Saved/SaveSystem/SessionPersistence/Fixtures/0dc250bf3c8541c6965f74e46708de81/Evidence/PIE_Write.log) · [Read log](../../../GirlSavior/Saved/SaveSystem/SessionPersistence/Fixtures/0dc250bf3c8541c6965f74e46708de81/Evidence/PIE_Read.log) |
-| PIE reset | The console command left both bank files byte-identical until Stop. Both files disappeared at Play shutdown. [PIE reset log](../../../GirlSavior/Saved/SaveSystem/SessionPersistence/Fixtures/0dc250bf3c8541c6965f74e46708de81/Evidence/PIE_Reset.log) |
-| Packaged Win64 Development | BuildCookRun exited 0. The rendered Edges run passed 41 checks and three returns with distinct receipts for an empty exit, defeat and rifle extraction. A separate process issued the cheat and quit. Both fixture banks were removed during shutdown. [Win64 build](../../../GirlSavior/Saved/SaveSystem/SessionPersistence/Win64Development/GirlSavior.exe) · [Packaging log](../../../GirlSavior/Saved/SaveSystem/SessionPersistence/Packaging.log) · [Edges log](../../../GirlSavior/Saved/SaveSystem/SessionPersistence/Fixtures/0dc250bf3c8541c6965f74e46708de81/Evidence/Packaged_Edges.log) · [Packaged reset log](../../../GirlSavior/Saved/SaveSystem/SessionPersistence/Fixtures/0dc250bf3c8541c6965f74e46708de81/Evidence/Packaged_Reset.log) |
-
-Every runtime check used its own test `-UserDir`. The packaged run also used a disposable test GUID. [Bank checks](../../../GirlSavior/Saved/SaveSystem/SessionPersistence/Fixtures/0dc250bf3c8541c6965f74e46708de81/Evidence/BankEvidence.json)
-
-## Later integration
-
-| Roadmap step | Added through the shared contract |
-| --- | --- |
-| 3–4 | Run bag and resource rules in their systems. Terminal commit joins credited resources, experience when available, unlocks, checkpoint clearing and the pending result. |
-| 5–6 | Permanent rescued roster and real support selections. Evacuation commits the permanent unlock and stable objective receipt. |
-| 8–12 | Local owners expose typed state for hazards, buffs, choices, route layout and experience as each mechanic arrives. |
-| 13 | Build and restore the complete expedition checkpoint through the existing launch/claim flow. |
-| 15–19 | Confirm purchases with their cost. Add scene position, completed choices, relations and requests through typed mutations. |
-| 20 | Connect New Game, Continue, recovery and confirmed settings to the menu. |
+Use [Step 2 acceptance](Acceptance.md) for the S1–S3 build, migration, weapon routes, persistent PIE banks and deferred reset. [Save integration](GameplayIntegration.md) routes to the current owners for settlement, rescue, Camp purchases, checkpoints and the planned story and menu work. [Current roadmap](../DevelopmentRoadmap.md)

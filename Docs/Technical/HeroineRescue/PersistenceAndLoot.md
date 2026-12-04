@@ -26,8 +26,8 @@ Add `RescueObjectiveAwards` to `UGirlSaviorExpeditionDefinition` and its copied 
 
 | `Rescue.Liora` award batch | Initial count | Source |
 | --- | ---: | --- |
-| `EchoThread` | 4 | [Support-route objective](../../GameDesign/Mechanics/Progression/UpgradeResources.md#награды-за-цели) |
-| `ResonancePrism` | 1 | [Support-route objective](../../GameDesign/Mechanics/Progression/UpgradeResources.md#награды-за-цели) |
+| `EchoThread` | 4 | [Support-route objective](../../GameDesign/Mechanics/Progression/UpgradeLoot.md#награды-за-цели) |
+| `ResonancePrism` | 1 | [Support-route objective](../../GameDesign/Mechanics/Progression/UpgradeLoot.md#награды-за-цели) |
 | `BuildingMaterials` | 4 | [Construction reward](../../GameDesign/Mechanics/Camp/ShelterDevelopment.md#строительные-ресурсы) |
 | `MountingAssembly` | 1 | [Construction reward](../../GameDesign/Mechanics/Camp/ShelterDevelopment.md#строительные-ресурсы) |
 

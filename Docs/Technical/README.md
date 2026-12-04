@@ -1,0 +1,34 @@
+# Technical documentation
+
+Start with [current architecture](Architecture.md) for shared contracts, [implementation rules](ImplementationRules.md) for Unreal work, and [implementation lessons](ImplementationLessons.md) for known pitfalls. The [roadmap](DevelopmentRoadmap.md) owns delivery scope and order. The [game design index](../GameDesign/GameDesign.md) leads to player-facing rules.
+
+## Feature plans and evidence
+
+Each plan links to its implementation details and checks. Use dated execution records for prior results and the [open-item index](../OpenItems/Index.md) for pending verification.
+
+| Feature | Plan or entry point |
+| --- | --- |
+| Player movement, camera, aiming, shooting, dash | [Prototype 1 plan](Prototype%231/ImplementationPlan.md) |
+| Damage, ordinary enemies, waves, combat feedback | [Combat prototype](CombatPrototype/ImplementationPlan.md) |
+| Camp blockout, preparation, travel | [Camp prototype](CampPrototype/ImplementationPlan.md) |
+| Weapon data, slots, combat, and HUD | [Weapons](Weapons/ImplementationPlan.md) |
+| Mission cards, authored weapon routes, extraction | [Weapon expeditions](WeaponExpeditions/ImplementationPlan.md) |
+| Campaign persistence, import, recovery, resume | [Save system](SaveSystem/ImplementationPlan.md) |
+| Material catalog, caches, expedition bag, loot feed | [Expedition loot](ExpeditionLoot/ImplementationPlan.md) |
+| Return, campaign settlement, and results | [Expedition settlement](ExpeditionSettlement/ImplementationPlan.md) |
+| Support slots, six abilities, HUD, and cues | [Heroine support](HeroineSupport/ImplementationPlan.md) |
+| Portal, evacuation, rescue award, Liora map | [Heroine rescue](HeroineRescue/ImplementationPlan.md) |
+| Wave pressure in Liora's rescue and combat cues | [Expedition combat](ExpeditionCombat/ImplementationPlan.md) |
+| Torch, timed refuge, protection against live threats | [Torch and campfires](TorchAndCampfires/ImplementationPlan.md) |
+| Rank-0 support in mixed combat | [Mixed combat support](MixedCombatSupport/ImplementationPlan.md) |
+| Campfire cards and temporary active effects | [Expedition upgrades](ExpeditionUpgrades/ImplementationPlan.md) |
+| Stonebreaker, repeatable Hunt, and elite rewards | [Elite Hunt](EliteHunt/ImplementationPlan.md) |
+| Openings, graybox joins, and shared gates | [Expedition room connections](ExpeditionRoomConnections/ImplementationPlan.md) |
+| Fixed two-branch rescue and retreat | [Fixed two-branch rescue](FixedTwoBranchRescue/ImplementationPlan.md) |
+| Launch budget, room selection, layout reproduction | [Expedition room selection](ExpeditionRoomSelection/ImplementationPlan.md) |
+| Return signs, puzzle runtime and selector integration | [Expedition puzzles](ExpeditionPuzzles/ImplementationPlan.md) |
+| Experience, Camp purchases, permanent combat stats | [Hero and weapon progression](HeroWeaponProgression/ImplementationPlan.md) |
+| Active expedition checkpoint capture and restart | [Expedition checkpoints](ExpeditionCheckpoints/ImplementationPlan.md) |
+| Interior asset production and proposed runtime integration | [Asset production](ExpeditionInteriors/AssetProduction.md) · [Runtime integration](ExpeditionInteriors/RuntimeIntegration.md) |
+| Lighting options, graphics measurements, and asset intake | [Lighting comparison](LightingRenderingOptions.md) · [Graphics performance acceptance](GraphicsPerformanceAcceptance.md) |
+| In-game console controls | [Gameplay cheats](Cheats.md) |

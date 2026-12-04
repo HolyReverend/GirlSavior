@@ -6,13 +6,13 @@
 
 **Engine** — Unreal Engine 5.9 Preview, native C++, authored Blueprint room modules, a shared Data Asset and Editor Automation. [Current architecture](../Architecture.md) · [Implementation rules](../ImplementationRules.md)
 
-**Design inputs** — [Roadmap step 12](../DevelopmentRoadmap.md#expedition-room-assembly) · [Room connection standard](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md) · [Combat room design](../../GameDesign/Mechanics/Expeditions/ExpeditionLevelDesign.md#что-нужно-боевой-комнате) · [GS-035](../../OpenItems/GS-035-ExpeditionRoomConnections.md)
+**Design inputs** — [Roadmap step 12](../Roadmap/PlayableBaseline.md#expedition-room-assembly) · [Room connection standard](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md) · [Combat room design](../../GameDesign/Mechanics/Expeditions/ExpeditionLevelDesign.md#что-нужно-боевой-комнате) · [GS-035](../../OpenItems/GS-035-ExpeditionRoomConnections.md)
 
 ## Scope and dependencies
 
 - Start with a single horizontal floor, a shared grid, centered side openings, approved opening sets and authored entry markers. Prove a straight join, a quarter-turn route, an unused opening closed by a wall and one gate shared by two rooms. Tune the first opening using the actual saved pawn, enemy definitions, navigation agent and base Torch. [Geometry and measurement](GeometryAndBlockout.md)
 - Use a separate saved fixture under `/Game/Maps/TestMaps/` and keep the shipped Table catalog, campaign saves and authored rescue, weapon and Hunt routes available as regression baselines. Reuse the native gate and combat participants. Verify rescue retreat, a reinforcement approach and the verified forward gate through the current Table route. [Fixture and integration](UnrealAuthoring.md)
-- Step 13 owns the fixed two-branch rescue and its branch-aware mission binding. The current mission binder expects an ordered chain. Step 14 owns route selection, retries and dynamic assembly. Step 17 owns durable layout, entry and gate restoration. Keep stable IDs and entry transforms available to those steps. [Roadmap](../DevelopmentRoadmap.md#expedition-room-assembly)
+- Step 13 owns the fixed two-branch rescue and its branch-aware mission binding. The current mission binder expects an ordered chain. Step 14 owns route selection, retries and dynamic assembly. Step 17 owns durable layout, entry and gate restoration. Keep stable IDs and entry transforms available to those steps. [Roadmap](../Roadmap/PlayableBaseline.md#expedition-room-assembly)
 
 ## Delivery order
 
