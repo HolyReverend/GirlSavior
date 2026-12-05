@@ -118,6 +118,24 @@ FText HuntObjectiveRewardText(const FGirlSaviorExpeditionSpec& Spec)
     return FText::Join(LOCTEXT("HuntAwardSeparator", ", "), Materials);
 }
 
+void BuildObjectiveAwardLabels(const UDataTable* Materials, TConstArrayView<FGirlSaviorMaterialAward> Awards,
+    TArray<FText>& UpgradeAwards, TArray<FText>& ConstructionAwards)
+{
+    for (const auto& Award : Awards)
+    {
+        const auto* Material = Materials
+            ? Materials->FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("Camp objective award"), false)
+            : nullptr;
+        if (Material)
+        {
+            auto& Group = Material->Group == EGirlSaviorMaterialGroup::Construction
+                ? ConstructionAwards : UpgradeAwards;
+            Group.Add(FText::Format(LOCTEXT("RescueMaterialAmount", "{0} × {1}"),
+                Material->DisplayName, FText::AsNumber(Award.Count)));
+        }
+    }
+}
+
 FGirlSaviorRescueCardView BuildRescueCardView(const UGirlSaviorCampDefinition& Camp,
     const FGirlSaviorExpeditionSpec& Spec)
 {
@@ -133,20 +151,13 @@ FGirlSaviorRescueCardView BuildRescueCardView(const UGirlSaviorCampDefinition& C
         View.HeroinePortrait = Heroine->Portrait;
     }
     const auto* Materials = Spec.CombatLootProfile ? Spec.CombatLootProfile->MaterialTable.Get() : nullptr;
-    for (const auto& Award : Spec.RescueObjectiveAwards)
-    {
-        const auto* Material = Materials
-            ? Materials->FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("Camp rescue objective award"), false)
-            : nullptr;
-        if (Material)
-        {
-            auto& Group = Material->Group == EGirlSaviorMaterialGroup::Construction
-                ? View.ConstructionAwards : View.UpgradeAwards;
-            Group.Add(FText::Format(LOCTEXT("RescueMaterialAmount", "{0} × {1}"),
-                Material->DisplayName, FText::AsNumber(Award.Count)));
-        }
-    }
+    BuildObjectiveAwardLabels(Materials, Spec.RescueObjectiveAwards, View.UpgradeAwards, View.ConstructionAwards);
     return View;
+}
+
+FText GatheringObjectiveText()
+{
+    return LOCTEXT("GatheringObjective", "Откройте два тайника с метками. Первый — у раннего выхода.");
 }
 
 TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSaviorCampDefinition& Camp, bool bTablePrerequisitesMet,
@@ -204,8 +215,38 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
             View.RewardIcon = Reward->Icon;
         }
         View.Rescue = BuildRescueCardView(Camp, Spec);
-
-        if (Spec.Mode == EGirlSaviorExpeditionMode::Hunt)
+        const auto* Materials = Spec.CombatLootProfile ? Spec.CombatLootProfile->MaterialTable.Get() : nullptr;
+        if (Spec.Mode == EGirlSaviorExpeditionMode::ResourceGathering)
+        {
+            const auto* Ordinary = Materials ? Materials->FindRow<FGirlSaviorMaterialRow>(Spec.CombatLootProfile->OrdinaryMaterialId,
+                TEXT("Gathering material group"), false) : nullptr;
+            if (!Ordinary)
+            {
+                View.StatusText = LOCTEXT("UnavailableExpeditionCard", "Вылазка недоступна");
+                continue;
+            }
+            const FText Group = Ordinary->Group == EGirlSaviorMaterialGroup::Weapon
+                ? LOCTEXT("GatheringWeaponMaterials", "Материалы для оружия")
+                : LOCTEXT("GatheringSupportMaterials", "Материалы для умений поддержки");
+            View.Description = FText::Format(LOCTEXT("GatheringCardGoal", "{0}\n{1}\nРанний выход сохраняет добычу."),
+                Group, GatheringObjectiveText());
+            TArray<FText> UpgradeAwards;
+            TArray<FText> ConstructionAwards;
+            BuildObjectiveAwardLabels(Materials, Spec.ResourceGathering.ObjectiveAwards, UpgradeAwards, ConstructionAwards);
+            const FText Separator = LOCTEXT("GatheringAwardSeparator", ", ");
+            View.RewardName = FText::Format(LOCTEXT("GatheringCardReward", "за оба тайника: {0}\nСтройматериалы за цель: {1}\nФинальный сундук по желанию: 1 уникальный материал."),
+                FText::Join(Separator, UpgradeAwards), FText::Join(Separator, ConstructionAwards));
+            if (LoadedProfile && bTablePrerequisitesMet)
+            {
+                View.Status = EGirlSaviorExpeditionCardStatus::Available;
+                View.StatusText = LOCTEXT("GatheringRepeatable", "Повторяемая вылазка");
+            }
+            else
+            {
+                View.StatusText = LOCTEXT("UnavailableExpeditionCard", "Вылазка недоступна");
+            }
+        }
+        else if (Spec.Mode == EGirlSaviorExpeditionMode::Hunt)
         {
             View.Description = FText::Format(LOCTEXT("HuntCardDescription", "{0}\n{1}"), HuntObjectiveText(Spec), Spec.Description);
             View.RewardName = HuntObjectiveRewardText(Spec);
@@ -1222,6 +1263,10 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     if (VisibleStatus.IsEmpty() && bOnPreparation && bCanPrepare && SelectedExpedition.Mode == EGirlSaviorExpeditionMode::Hunt)
     {
         VisibleStatus = HuntObjectiveText(SelectedExpedition);
+    }
+    if (VisibleStatus.IsEmpty() && bOnPreparation && bCanPrepare && SelectedExpedition.Mode == EGirlSaviorExpeditionMode::ResourceGathering)
+    {
+        VisibleStatus = GatheringObjectiveText();
     }
     const auto Labels = BuildWeaponSlotLabels(Catalog->WeaponTable.Get(),
         bProfileAvailable ? &Profile->GetConfirmedLoadout() : nullptr);

@@ -5,6 +5,7 @@
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionNavigationCue.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
 
@@ -108,6 +109,13 @@ void AGirlSaviorExpeditionRoute::ActivateNavigationCues()
     {
         return;
     }
+    if (const auto& Gathering = FixedResourceGatheringRoute; IsValid(Gathering.Layout) && ResourceGatheringSharedCache.IsValid())
+    {
+        InitializeNavigationCues(*Gathering.Layout, NavigationEarlyRoomId, NavigationFinalRoomId,
+            {Gathering.ForkRoomId, Gathering.QuietBranchRoomId, Gathering.RiskBranchRoomId},
+            {Gathering.MergeRoomId, Gathering.QuietBranchRoomId, Gathering.RiskBranchRoomId});
+        return;
+    }
     const FGirlSaviorNavigationJunction AuthoredFork{FixedRescueRoute.ForkRoomId,
         FixedRescueRoute.QuietBranchRoomId, FixedRescueRoute.RiskBranchRoomId};
     const FGirlSaviorNavigationJunction AuthoredMerge{FixedRescueRoute.ApproachRoomId,
@@ -155,7 +163,9 @@ void AGirlSaviorExpeditionRoute::InitializeNavigationCues(const AGirlSaviorRoomC
         const bool bAtJunction = From.RoomInstanceId == Fork.RoomId || From.RoomInstanceId == Merge.RoomId;
         Cue.Transform = GirlSavior::ExpeditionNavigation::MakeCueTransform(
             FromModule, *FromOpening, Layout.Standard->GridStepCm, bAtJunction);
-        Cue.bFromRescueToFinal = Cue.FromRoom == RescueRoom && To.RoomInstanceId == NavigationFinalRoomId;
+        const FName ObjectiveRoomId = ResourceGatheringSharedCache.IsValid()
+            ? FixedResourceGatheringRoute.SharedCacheRoomId : (RescueRoom.IsValid() ? RescueRoom->RoomId : NAME_None);
+        Cue.bFromObjectiveToFinal = From.RoomInstanceId == ObjectiveRoomId && To.RoomInstanceId == NavigationFinalRoomId;
         const auto LinksJunction = [&](const FGirlSaviorNavigationJunction& Junction, FName BranchRoom)
         {
             return (From.RoomInstanceId == Junction.RoomId && To.RoomInstanceId == BranchRoom)
@@ -199,7 +209,15 @@ void AGirlSaviorExpeditionRoute::InitializeNavigationCues(const AGirlSaviorRoomC
         return GetWorld()->SpawnActor<AGirlSaviorExpeditionNavigationCue>(CueClass, Floor, Point.GetActorRotation(), Spawn);
     };
     EarlyDestinationCue = MakeDestinationCue(*EarlyExtraction, EarlyRoomId);
-    RescueDestinationCue = MakeDestinationCue(*RescuePortal, RescueRoom->RoomId);
+    if (ResourceGatheringEarlyCache.IsValid() && ResourceGatheringSharedCache.IsValid())
+    {
+        EarlyCacheDestinationCue = MakeDestinationCue(*ResourceGatheringEarlyCache, EarlyRoomId);
+        ObjectiveDestinationCue = MakeDestinationCue(*ResourceGatheringSharedCache, FixedResourceGatheringRoute.SharedCacheRoomId);
+    }
+    else if (RescuePortal && RescueRoom.IsValid())
+    {
+        ObjectiveDestinationCue = MakeDestinationCue(*RescuePortal, RescueRoom->RoomId);
+    }
     FinalDestinationCue = MakeDestinationCue(*FinalExtraction, FinalRoomId);
     if (const auto* MergeRoom = Modules.FindRef(Merge.RoomId))
     {
@@ -232,14 +250,21 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
         }
     }
 
-    const bool bEvacuated = RescuePhase == EGirlSaviorRescuePhase::Evacuated;
-    const bool bFinalGateOpen = RescueDoor.IsValid() && RescueDoor->IsOpen();
+    const bool bGathering = ResourceGatheringSharedCache.IsValid();
+    const int32 GatheringTargetCount = bGathering ? GetResourceGatheringTargetCount() : 0;
+    const bool bObjectiveComplete = bGathering ? GatheringTargetCount == 2 : RescuePhase == EGirlSaviorRescuePhase::Evacuated;
+    const auto* FinalDoor = bGathering ? ResourceGatheringFinalGate.Get() : RescueDoor.Get();
+    const bool bFinalGateOpen = IsValid(FinalDoor) && FinalDoor->IsOpen();
     FName ForwardRoomId;
-    if (bEvacuated && bFinalGateOpen)
+    if (bObjectiveComplete && bFinalGateOpen)
     {
         ForwardRoomId = NavigationFinalRoomId;
     }
-    else if (!bEvacuated && RescueRoom.IsValid())
+    else if (bGathering && GatheringTargetCount == 1)
+    {
+        ForwardRoomId = FixedResourceGatheringRoute.SharedCacheRoomId;
+    }
+    else if (!bObjectiveComplete && RescueRoom.IsValid())
     {
         ForwardRoomId = IsValid(FixedPuzzle) && !FixedPuzzle->IsSolved() ? FixedPuzzle->RoomId : RescueRoom->RoomId;
     }
@@ -279,11 +304,12 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
     {
         const bool bEarly = EarlyDirections.Contains(Opening.Opening);
         const bool bForward = ForwardDirections.Contains(Opening.Opening);
-        const bool bLockedFinal = Opening.bFromRescueToFinal && (!bEvacuated || !bFinalGateOpen);
+        const bool bLockedFinal = Opening.bFromObjectiveToFinal && (!bObjectiveComplete || !bFinalGateOpen);
         const bool bLockedPuzzle = IsValid(FixedPuzzle) && !FixedPuzzle->IsSolved() && Opening.ToRoom.IsValid()
             && Opening.Opening.RoomInstanceId == FixedPuzzle->RoomId
             && Opening.ToRoom->RoomId == FixedRescueRoute.PostPuzzleApproachRoomId;
-        const auto ForwardKind = bEvacuated || bLockedFinal ? EGirlSaviorNavigationCueKind::FinalExit : EGirlSaviorNavigationCueKind::Rescue;
+        const auto ForwardKind = bObjectiveComplete || bLockedFinal ? EGirlSaviorNavigationCueKind::FinalExit
+            : (bGathering ? EGirlSaviorNavigationCueKind::MarkedCache : EGirlSaviorNavigationCueKind::Rescue);
         FTransform FirstTransform = Opening.Transform;
         FTransform SecondTransform = Opening.Transform;
         if (bEarly && bForward)
@@ -297,14 +323,20 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
         ShowCue(Opening.AdditionalCue, SecondTransform, ForwardKind, {}, bEarly && bForward, true);
     }
     if (EarlyDestinationCue.IsValid()) { EarlyDestinationCue->SetCue(EGirlSaviorNavigationCueKind::EarlyExit, true, true); }
-    if (RescueDestinationCue.IsValid())
+    if (EarlyCacheDestinationCue.IsValid())
     {
-        if (bEvacuated) { RescueDestinationCue->SetActorHiddenInGame(true); }
-        else { RescueDestinationCue->SetCue(EGirlSaviorNavigationCueKind::Rescue, true, true); }
+        if (GatheringTargetCount == 0) { EarlyCacheDestinationCue->SetCue(EGirlSaviorNavigationCueKind::MarkedCache, true, true); }
+        else { EarlyCacheDestinationCue->SetActorHiddenInGame(true); }
+    }
+    if (ObjectiveDestinationCue.IsValid())
+    {
+        if (bObjectiveComplete) { ObjectiveDestinationCue->SetActorHiddenInGame(true); }
+        else if (bGathering) { ObjectiveDestinationCue->SetCue(EGirlSaviorNavigationCueKind::MarkedCache, GatheringTargetCount == 1, true); }
+        else { ObjectiveDestinationCue->SetCue(EGirlSaviorNavigationCueKind::Rescue, true, true); }
     }
     if (FinalDestinationCue.IsValid())
     {
-        FinalDestinationCue->SetCue(EGirlSaviorNavigationCueKind::FinalExit, bEvacuated && bFinalGateOpen, true);
+        FinalDestinationCue->SetCue(EGirlSaviorNavigationCueKind::FinalExit, bObjectiveComplete && bFinalGateOpen, true);
     }
     const bool bRiskCacheClaimed = Loot.IsValid() && Loot->IsCacheOpened(TEXT("Rescue.Liora.RiskCache"));
     for (const auto& Preview : NavigationRiskCachePreviews)
@@ -333,7 +365,8 @@ void AGirlSaviorExpeditionRoute::ClearNavigationCues()
     }
     NavigationOpenings.Reset();
     DestroyCue(EarlyDestinationCue);
-    DestroyCue(RescueDestinationCue);
+    DestroyCue(EarlyCacheDestinationCue);
+    DestroyCue(ObjectiveDestinationCue);
     DestroyCue(FinalDestinationCue);
     DestroyCue(MergeLandmarkCue);
 }

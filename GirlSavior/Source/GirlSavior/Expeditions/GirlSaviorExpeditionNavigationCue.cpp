@@ -171,6 +171,14 @@ void AGirlSaviorExpeditionNavigationCue::UpdateCuePresentation_Implementation(EG
             AddStroke(DestinationCenter, RingCorners[Index], RingCorners[(Index + 1) % UE_ARRAY_COUNT(RingCorners)]);
         }
     }
+    else if (bShowDestinationCue && Kind == EGirlSaviorNavigationCueKind::MarkedCache)
+    {
+        AddStroke(DestinationCenter, {-25, -32}, {-25, 32});
+        AddStroke(DestinationCenter, {25, -32}, {25, 32});
+        AddStroke(DestinationCenter, {-25, -32}, {25, -32});
+        AddStroke(DestinationCenter, {-25, 32}, {25, 32});
+        AddStroke(DestinationCenter, {0, -32}, {0, 32});
+    }
     else if (bShowDestinationCue)
     {
         // The two opening leaves are shared by both exits. Only the final door has a lintel.

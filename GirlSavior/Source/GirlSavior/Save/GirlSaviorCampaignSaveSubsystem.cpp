@@ -103,6 +103,8 @@ bool MatchesActiveExpedition(const FGirlSaviorExpeditionCheckpoint& Checkpoint, 
     return Checkpoint.RunId == RunId && Checkpoint.MissionId == MissionId && Checkpoint.RunType == RunType
         && Checkpoint.Objective.Kind == Objective.Kind && Checkpoint.Objective.ObjectiveId == Objective.ObjectiveId
         && (!Checkpoint.Objective.bCompleted || Objective.bCompleted)
+        && (RunType != EGirlSaviorExpeditionResultRunType::ResourceGathering
+            || (Objective.TargetCount == Checkpoint.Objective.TargetCount && Objective.CurrentCount >= Checkpoint.Objective.CurrentCount))
         && Experience.bHasExperience && Experience.StartingExperience == Checkpoint.Experience.StartingExperience
         && Experience.Rules == Checkpoint.Experience.Rules
         && Experience.EarnedExperience.EnemyExperience >= Checkpoint.Experience.EarnedExperience.EnemyExperience
@@ -133,7 +135,8 @@ bool ContainsCheckpointBag(const FGirlSaviorRunBagState& Bag, const FGirlSaviorR
 }
 
 bool PreservesCheckpointLoot(const FGirlSaviorRunLootSnapshot& Previous, const FGirlSaviorRunLootSnapshot& Next,
-    const FGirlSaviorRescueObjectiveReceipt* NewRescueReceipt)
+    const FGirlSaviorRescueObjectiveReceipt* NewRescueReceipt,
+    TConstArrayView<FGirlSaviorMaterialAward> NewResourceGatheringAwards)
 {
     if (!ContainsCheckpointBag(Next.Bag, Previous.Bag) || Next.Caches.Num() != Previous.Caches.Num())
     {
@@ -164,6 +167,7 @@ bool PreservesCheckpointLoot(const FGirlSaviorRunLootSnapshot& Previous, const F
     {
         AddRewards(NewRescueReceipt->Awards);
     }
+    AddRewards(NewResourceGatheringAwards);
     for (const auto& Entry : AddedRewards)
     {
         if (Next.Bag.MaterialCounts.FindRef(Entry.Key) < int64(Previous.Bag.MaterialCounts.FindRef(Entry.Key)) + Entry.Value)
@@ -174,8 +178,50 @@ bool PreservesCheckpointLoot(const FGirlSaviorRunLootSnapshot& Previous, const F
     return true;
 }
 
+bool PreservesResourceGatheringProgress(const FGirlSaviorExpeditionCheckpoint& Previous,
+    const FGirlSaviorExpeditionCheckpoint& Next)
+{
+    if (Previous.ResourceGatheringEarlyTargetCacheId != Next.ResourceGatheringEarlyTargetCacheId
+        || Previous.ResourceGatheringSharedTargetCacheId != Next.ResourceGatheringSharedTargetCacheId
+        || Previous.ResourceGatheringFinalCacheId != Next.ResourceGatheringFinalCacheId
+        || Previous.ResourceGatheringFinalGateId != Next.ResourceGatheringFinalGateId
+        || (Previous.Objective.bCompleted && Previous.ResourceGatheringObjectiveAwards != Next.ResourceGatheringObjectiveAwards))
+    {
+        return false;
+    }
+
+    int64 AdditionalCreditedKills = 0;
+    for (const auto& Entry : Previous.Loot.CombatByRoom)
+    {
+        const auto* NextRoom = Next.Loot.CombatByRoom.Find(Entry.Key);
+        if (!NextRoom || NextRoom->OrdinaryUnitsAwarded < Entry.Value.OrdinaryUnitsAwarded)
+        {
+            return false;
+        }
+        for (const auto& Role : Entry.Value.KillsByRole)
+        {
+            if (NextRoom->KillsByRole.FindRef(Role.Key) < Role.Value)
+            {
+                return false;
+            }
+        }
+        AdditionalCreditedKills -= Entry.Value.CreditedOrdinaryKills;
+    }
+    for (const auto& Entry : Next.Loot.CombatByRoom)
+    {
+        AdditionalCreditedKills += Entry.Value.CreditedOrdinaryKills;
+    }
+    const int64 AdditionalEnemyExperience = Next.Experience.EarnedExperience.EnemyExperience
+        - Previous.Experience.EarnedExperience.EnemyExperience;
+    const int64 RemainingExperienceBeforeNewObjective = MAX_int64 - Next.Experience.StartingExperience
+        - Next.Experience.EarnedExperience.EnemyExperience - Previous.Experience.EarnedExperience.ObjectiveExperience;
+    const int32 ExperiencePerEnemy = Next.Experience.Rules.ExperiencePerEnemy;
+    return AdditionalCreditedKills <= AdditionalEnemyExperience / ExperiencePerEnemy
+        || RemainingExperienceBeforeNewObjective < ExperiencePerEnemy;
+}
+
 bool SettlementContainsCheckpointBag(const FGirlSaviorExpeditionSettlementRequest& Request,
-    const FGirlSaviorRunBagState& CheckpointBag)
+    const FGirlSaviorExpeditionCheckpoint& Checkpoint)
 {
     FGirlSaviorRunBagState OriginalBag;
     for (const auto& Row : Request.BagRows)
@@ -189,7 +235,22 @@ bool SettlementContainsCheckpointBag(const FGirlSaviorExpeditionSettlementReques
             OriginalBag.MaterialCounts.Add(Row.MaterialId, Row.OriginalCount);
         }
     }
-    return ContainsCheckpointBag(OriginalBag, CheckpointBag);
+    FGirlSaviorRunBagState RequiredBag = Checkpoint.Loot.Bag;
+    if (Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering
+        && Checkpoint.Objective.CurrentCount == 0 && Request.Objective.CurrentCount == 1)
+    {
+        const auto& EarlyCache = Checkpoint.Loot.Caches.FindChecked(Checkpoint.ResourceGatheringEarlyTargetCacheId);
+        for (const auto& Award : EarlyCache.ResolvedAwards)
+        {
+            int32& RequiredCount = RequiredBag.MaterialCounts.FindOrAdd(Award.MaterialId);
+            if (Award.Count > MAX_int32 - RequiredCount)
+            {
+                return false;
+            }
+            RequiredCount += Award.Count;
+        }
+    }
+    return ContainsCheckpointBag(OriginalBag, RequiredBag);
 }
 
 const FGirlSaviorExpeditionReceipt* FindLatestFullReceipt(const FGirlSaviorCampaignState& State)
@@ -1297,6 +1358,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
 
     using FTrigger = EGirlSaviorExpeditionCheckpointTrigger;
     const bool bRescue = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue;
+    const bool bResourceGathering = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering;
     const bool bCompletingRescue = bRescue && Checkpoint.Trigger == FTrigger::ObjectiveCompleted;
     if (!Checkpoint.IsStructurallyValid() || bCompletingRescue != (RescueReceipt != nullptr)
         || (RescueReceipt && !Checkpoint.MatchesRescueReceipt(*RescueReceipt)))
@@ -1335,7 +1397,11 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
         && FGirlSaviorExpeditionCheckpointLaunch::StaticStruct()->CompareScriptStruct(&CurrentLaunch, &Checkpoint.Launch, 0)
         && MatchesActiveExpedition(*Current, Checkpoint.RunId, Checkpoint.MissionId, Checkpoint.RunType,
             Checkpoint.Objective, Checkpoint.Experience)
-        && PreservesCheckpointLoot(Current->Loot, Checkpoint.Loot, RescueReceipt)
+        && (!bResourceGathering || PreservesResourceGatheringProgress(*Current, Checkpoint))
+        && PreservesCheckpointLoot(Current->Loot, Checkpoint.Loot, RescueReceipt,
+            bResourceGathering && !Current->Objective.bCompleted
+                ? TConstArrayView<FGirlSaviorMaterialAward>(Checkpoint.ResourceGatheringObjectiveAwards)
+                : TConstArrayView<FGirlSaviorMaterialAward>{})
         && ((Checkpoint.Trigger == FTrigger::ObjectiveCompleted) == (!Current->Objective.bCompleted && Checkpoint.Objective.bCompleted))
         && (!bCompletingRescue || Current->Trigger == FTrigger::BeforeRescueActivation);
     if (ExpectedGeneration != GetGeneration() || Checkpoint.Experience.StartingExperience != Committed->Progression.BankedExperience
@@ -1725,9 +1791,11 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         }
     }
     CommittedState = GetCommittedCampaignState();
-    if (const auto* Checkpoint = CommittedState->GetActiveExpeditionCheckpoint();
-        Checkpoint && !MatchesActiveExpedition(*Checkpoint, Request.RunId, Request.MissionId, Request.RunType,
+    const auto* Checkpoint = CommittedState->GetActiveExpeditionCheckpoint();
+    const bool bResourceGathering = Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering;
+    if ((Checkpoint && !MatchesActiveExpedition(*Checkpoint, Request.RunId, Request.MissionId, Request.RunType,
             Request.Objective, Request.Experience))
+        || (bResourceGathering && (!Checkpoint || Checkpoint->Objective.bCompleted != Request.Objective.bCompleted)))
     {
         OutError = LOCTEXT("CheckpointResultMismatch", "Итоги не совпадают с сохранённой вылазкой.");
         return FCommitResult::Rejected;
@@ -1751,8 +1819,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         OutError = LOCTEXT("InvalidSettlement", "Не удалось определить вылазку или её исход.");
         return FCommitResult::Rejected;
     }
-    if (const auto* Checkpoint = CommittedState->GetActiveExpeditionCheckpoint();
-        Checkpoint && !SettlementContainsCheckpointBag(CanonicalRequest, Checkpoint->Loot.Bag))
+    if (Checkpoint && !SettlementContainsCheckpointBag(CanonicalRequest, *Checkpoint))
     {
         OutError = LOCTEXT("CheckpointResultMissingLoot", "В итогах вылазки отсутствует сохранённая добыча.");
         return FCommitResult::Rejected;

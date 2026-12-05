@@ -732,7 +732,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
 {
     GENERATED_BODY()
 
-    static constexpr int32 CurrentRecordVersion = 4;
+    static constexpr int32 CurrentRecordVersion = 5;
+    static constexpr int32 ResourceGatheringRecordVersion = 5;
     UPROPERTY()
     int32 RecordVersion = CurrentRecordVersion;
     UPROPERTY()
@@ -771,6 +772,16 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
     FGirlSaviorExpeditionCheckpointUpgrades Upgrades;
     UPROPERTY()
     TArray<FGirlSaviorMaterialAward> RescueObjectiveAwards;
+    UPROPERTY()
+    FName ResourceGatheringEarlyTargetCacheId;
+    UPROPERTY()
+    FName ResourceGatheringSharedTargetCacheId;
+    UPROPERTY()
+    FName ResourceGatheringFinalCacheId;
+    UPROPERTY()
+    FName ResourceGatheringFinalGateId;
+    UPROPERTY()
+    TArray<FGirlSaviorMaterialAward> ResourceGatheringObjectiveAwards;
 
     bool IsStructurallyValid() const;
     bool MatchesRescueReceipt(const FGirlSaviorRescueObjectiveReceipt& Receipt) const;

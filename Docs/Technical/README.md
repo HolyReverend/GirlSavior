@@ -29,6 +29,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Return signs, puzzle runtime and selector integration | [Expedition puzzles](ExpeditionPuzzles/ImplementationPlan.md) |
 | Experience, Camp purchases, permanent combat stats | [Hero and weapon progression](HeroWeaponProgression/ImplementationPlan.md) |
 | Active expedition checkpoint capture and restart | [Expedition checkpoints](ExpeditionCheckpoints/ImplementationPlan.md) |
+| Repeatable two-cache mission, retreat and construction loot | [Resource Gathering](ResourceGathering/ImplementationPlan.md) |
 | Interior asset production and proposed runtime integration | [Asset production](ExpeditionInteriors/AssetProduction.md) · [Runtime integration](ExpeditionInteriors/RuntimeIntegration.md) |
 | Lighting options, graphics measurements, and asset intake | [Lighting comparison](LightingRenderingOptions.md) · [Graphics performance acceptance](GraphicsPerformanceAcceptance.md) |
 | In-game console controls | [Gameplay cheats](Cheats.md) |

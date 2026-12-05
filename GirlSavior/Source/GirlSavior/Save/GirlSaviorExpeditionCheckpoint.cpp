@@ -704,6 +704,22 @@ bool HasValidAwards(TConstArrayView<FGirlSaviorMaterialAward> Awards)
     return Awards.Num() <= MaxAwards && (Awards.IsEmpty() || GirlSavior::Rescue::AreCanonicalAwards(Awards));
 }
 
+bool HasValidGatheringCacheAwards(TConstArrayView<FGirlSaviorMaterialAward> Awards)
+{
+    if (Awards.Num() > MaxAwards) { return false; }
+    // Resolved cache rows keep their authored order and may end with a random draw.
+    TSet<FName> MaterialIds;
+    for (const auto& Award : Awards)
+    {
+        if (Award.MaterialId.IsNone() || Award.Count <= 0 || MaterialIds.Contains(Award.MaterialId))
+        {
+            return false;
+        }
+        MaterialIds.Add(Award.MaterialId);
+    }
+    return true;
+}
+
 bool HasValidObjective(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
 {
     const FGirlSaviorExpeditionObjectiveSnapshot& Objective = Checkpoint.Objective;
@@ -726,6 +742,14 @@ bool HasValidObjective(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
         ExpectedKind = EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat;
         bUsesCount = true;
         if (Objective.TargetCount != 1)
+        {
+            return false;
+        }
+        break;
+    case EGirlSaviorExpeditionResultRunType::ResourceGathering:
+        ExpectedKind = EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches;
+        bUsesCount = true;
+        if (Objective.TargetCount != 2)
         {
             return false;
         }
@@ -772,10 +796,46 @@ bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
     }
 }
 
+bool HasValidResourceGatheringState(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    const auto& Loot = Checkpoint.Loot;
+    const auto& Awards = Checkpoint.ResourceGatheringObjectiveAwards;
+    const FName EarlyCacheId = Checkpoint.ResourceGatheringEarlyTargetCacheId;
+    const FName SharedCacheId = Checkpoint.ResourceGatheringSharedTargetCacheId;
+    const FName FinalCacheId = Checkpoint.ResourceGatheringFinalCacheId;
+    const FName FinalGateId = Checkpoint.ResourceGatheringFinalGateId;
+    if (Checkpoint.RunType != EGirlSaviorExpeditionResultRunType::ResourceGathering)
+    {
+        return EarlyCacheId.IsNone() && SharedCacheId.IsNone() && FinalCacheId.IsNone() && FinalGateId.IsNone()
+            && Loot.AppliedResourceGatheringObjectiveId.IsNone() && Awards.IsEmpty();
+    }
+
+    const auto& Objective = Checkpoint.Objective;
+    const auto* EarlyCache = Loot.Caches.Find(EarlyCacheId);
+    const auto* SharedCache = Loot.Caches.Find(SharedCacheId);
+    const auto* FinalCache = Loot.Caches.Find(FinalCacheId);
+    const auto* FinalGate = Checkpoint.Route.Connections.FindByPredicate(
+        [FinalGateId](const auto& Connection) { return Connection.ConnectionId == FinalGateId; });
+    using FTrigger = EGirlSaviorExpeditionCheckpointTrigger;
+    return Checkpoint.RecordVersion >= FGirlSaviorExpeditionCheckpoint::ResourceGatheringRecordVersion
+        && !EarlyCacheId.IsNone() && !SharedCacheId.IsNone() && !FinalCacheId.IsNone() && !FinalGateId.IsNone()
+        && EarlyCacheId != SharedCacheId && EarlyCacheId != FinalCacheId && SharedCacheId != FinalCacheId
+        && EarlyCache && EarlyCache->bOpened == (Objective.CurrentCount >= 1)
+        && SharedCache && SharedCache->bOpened == Objective.bCompleted
+        && FinalCache && (!FinalCache->bOpened || (Objective.bCompleted && Checkpoint.Trigger != FTrigger::ObjectiveCompleted))
+        && FinalGate && FinalGate->InsertKind == EGirlSaviorRoomInsert::Gate
+        && FinalGate->GatePurpose == EGirlSaviorExpeditionGatePurpose::Objective
+        && FinalGate->bGateOpen == Objective.bCompleted
+        && (Checkpoint.Trigger != FTrigger::InitialLaunch || Objective.CurrentCount == 0)
+        && Loot.AppliedResourceGatheringObjectiveId == (Objective.bCompleted ? Objective.ObjectiveId : NAME_None)
+        && Awards.IsEmpty() != Objective.bCompleted && HasValidAwards(Awards);
+}
+
 bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<FName>& RoomIds)
 {
     const auto& Loot = Checkpoint.Loot;
     const auto& Bag = Loot.Bag;
+    const bool bGathering = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering;
     const bool bCompletedRescue = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
         && Checkpoint.Objective.bCompleted;
     const bool bCompletedHunt = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::Hunt
@@ -790,7 +850,7 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
         || Loot.AppliedHuntEliteId != (bCompletedHunt ? Checkpoint.Objective.ObjectiveId : NAME_None)
         || Loot.AppliedHuntObjectiveId != Loot.AppliedHuntEliteId
         || Checkpoint.RescueObjectiveAwards.IsEmpty() == bCompletedRescue
-        || !HasValidAwards(Checkpoint.RescueObjectiveAwards))
+        || !HasValidAwards(Checkpoint.RescueObjectiveAwards) || !HasValidResourceGatheringState(Checkpoint))
     {
         return false;
     }
@@ -811,11 +871,12 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
         }
     }
 
-    // True balance reconstruction needs the combat, rescue, hunt and cache definitions.
+    // The trusted loot owner resolves combat material identity and verifies all award definitions on readmission.
     TMap<FName, int64> KnownAwards;
     for (const auto& Entry : Loot.Caches)
     {
-        if (Entry.Key.IsNone() || !HasValidAwards(Entry.Value.ResolvedAwards))
+        if (Entry.Key.IsNone() || !(bGathering ? HasValidGatheringCacheAwards(Entry.Value.ResolvedAwards)
+            : HasValidAwards(Entry.Value.ResolvedAwards)))
         {
             return false;
         }
@@ -831,6 +892,10 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
     {
         KnownAwards.FindOrAdd(Award.MaterialId) += Award.Count;
     }
+    for (const auto& Award : Checkpoint.ResourceGatheringObjectiveAwards)
+    {
+        KnownAwards.FindOrAdd(Award.MaterialId) += Award.Count;
+    }
     for (const auto& Entry : KnownAwards)
     {
         if (Entry.Value > Bag.MaterialCounts.FindRef(Entry.Key))
@@ -838,6 +903,7 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
             return false;
         }
     }
+    int64 CombatAwardedUnits = 0;
     for (const auto& Entry : Loot.CombatByRoom)
     {
         const auto& Combat = Entry.Value;
@@ -860,8 +926,21 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
         {
             return false;
         }
+        CombatAwardedUnits += Combat.OrdinaryUnitsAwarded;
     }
-    return true;
+    if (!bGathering)
+    {
+        return true;
+    }
+    int32 CombatMaterialKinds = 0;
+    int64 BagCombatUnits = 0;
+    for (const auto& Entry : Bag.MaterialCounts)
+    {
+        const int64 CombatUnits = int64(Entry.Value) - KnownAwards.FindRef(Entry.Key);
+        CombatMaterialKinds += (CombatUnits > 0);
+        BagCombatUnits += CombatUnits;
+    }
+    return CombatMaterialKinds <= 1 && BagCombatUnits == CombatAwardedUnits;
 }
 
 bool HasValidAssembly(const FGirlSaviorExpeditionCheckpointRoute& Route, const TSet<FGirlSaviorRoomOpeningRef>& Openings)
@@ -1522,6 +1601,15 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
     if (RecordVersion >= 4)
     {
         Transfer(Ar, Launch.RewardWeaponId);
+    }
+    if (RecordVersion >= ResourceGatheringRecordVersion)
+    {
+        Transfer(Ar, Loot.AppliedResourceGatheringObjectiveId);
+        Transfer(Ar, ResourceGatheringEarlyTargetCacheId);
+        Transfer(Ar, ResourceGatheringSharedTargetCacheId);
+        Transfer(Ar, ResourceGatheringFinalCacheId);
+        Transfer(Ar, ResourceGatheringFinalGateId);
+        Transfer(Ar, ResourceGatheringObjectiveAwards, MaxAwards);
     }
     return true;
 }

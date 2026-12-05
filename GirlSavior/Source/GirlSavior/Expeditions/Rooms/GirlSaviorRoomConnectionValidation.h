@@ -2,6 +2,8 @@
 
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 
+class AGirlSaviorCombatDoor;
+
 struct FGirlSaviorRoomOpeningGeometry
 {
     FIntPoint Threshold = FIntPoint::ZeroValue;
@@ -10,6 +12,9 @@ struct FGirlSaviorRoomOpeningGeometry
 
 namespace GirlSavior::RoomConnection
 {
+GIRLSAVIOR_API bool TryResolveClosedRoomConnectionGate(const AGirlSaviorRoomConnectionLayout& Layout,
+    const TMap<FName, const AGirlSaviorExpeditionRoomModule*>& ModulesById, FName GateId, FName FromId, FName ToId,
+    FName OtherAllowedGateId, AGirlSaviorCombatDoor*& OutGate, FText& OutError);
 GIRLSAVIOR_API bool TryResolveOpeningGeometry(FIntPoint Footprint, FIntPoint GridCenter, int32 YawQuarterTurns,
     const FGirlSaviorRoomOpening& Opening, const UGirlSaviorRoomConnectionStandard& Standard,
     FGirlSaviorRoomOpeningGeometry& OutGeometry);

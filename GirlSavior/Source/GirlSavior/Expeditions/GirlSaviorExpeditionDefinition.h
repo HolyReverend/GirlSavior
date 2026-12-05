@@ -42,14 +42,16 @@ enum class EGirlSaviorExpeditionMode : uint8
     WeaponSearch,
     CombatClear,
     HeroineRescue,
-    Hunt
+    Hunt,
+    ResourceGathering
 };
 
 UENUM(BlueprintType)
 enum class EGirlSaviorExpeditionRouteTopology : uint8
 {
     Linear,
-    FixedTwoBranchRescue
+    FixedTwoBranchRescue,
+    FixedTwoBranchResourceGathering
 };
 
 USTRUCT(BlueprintType)
@@ -80,6 +82,31 @@ struct GIRLSAVIOR_API FGirlSaviorHuntSpec
     // Дополнительные материалы за выполнение цели Охоты.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Hunt", meta=(TitleProperty="MaterialId"))
     TArray<FGirlSaviorMaterialAward> ObjectiveAwards;
+};
+
+USTRUCT(BlueprintType)
+struct GIRLSAVIOR_API FGirlSaviorResourceGatheringSpec
+{
+    GENERATED_BODY()
+
+    // Постоянный ключ цели. По нему вылазка связывает открытие двух сундуков с наградой.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Resource Gathering")
+    FName ObjectiveId;
+
+    // Ключ первого отмеченного сундука у раннего выхода. Его открытие даёт первый шаг цели.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Resource Gathering")
+    FName EarlyTargetCacheId;
+
+    // Ключ второго отмеченного сундука после слияния веток. После первого сундука он завершает цель.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Resource Gathering")
+    FName SharedTargetCacheId;
+
+    // Материалы, которые добавляются в сумку один раз при подтверждённом завершении цели.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Resource Gathering", meta=(TitleProperty="MaterialId"))
+    TArray<FGirlSaviorMaterialAward> ObjectiveAwards;
+
+    bool IsEmpty() const;
+    bool Validate(const UGirlSaviorCombatLootProfile* CombatLootProfile, FText& OutError) const;
 };
 
 USTRUCT()
@@ -145,8 +172,12 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
     UPROPERTY()
     FGirlSaviorHuntSpec Hunt;
 
+    UPROPERTY()
+    FGirlSaviorResourceGatheringSpec ResourceGathering;
+
     bool ValidateRescueObjectiveAwards(FText& OutError) const;
     bool ValidateHunt(FText& OutError) const;
+    bool ValidateResourceGathering(FText& OutError) const;
 
     bool CanReplayForResources() const
     {
@@ -219,6 +250,10 @@ public:
     // Условие доступа, сведения об отмеченной цели и материалы Охоты. Используется в режиме Hunt.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(EditCondition="Mode == EGirlSaviorExpeditionMode::Hunt"))
     FGirlSaviorHuntSpec Hunt;
+
+    // Отмеченные сундуки и награда за их открытие в вылазке за ресурсами.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(EditCondition="Mode == EGirlSaviorExpeditionMode::ResourceGathering"))
+    FGirlSaviorResourceGatheringSpec ResourceGathering;
 
     bool ValidateDefinition(FText& OutError) const;
     FGirlSaviorExpeditionSpec MakeSpec() const;

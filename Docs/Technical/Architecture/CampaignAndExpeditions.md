@@ -22,13 +22,17 @@ The Table defaults to the fixed Liora route. Opt-in generated launch prepares a 
 
 Navigation reflects live gate state and the committed objective. Step 15 covers authored and generated guidance plus Gate I and Musical Plates I/III fixtures. [Navigation](../ExpeditionPuzzles/Navigation.md) · [Runtime](../ExpeditionPuzzles/PuzzleRuntime.md) · [Layout record compatibility](../ExpeditionPuzzles/SelectionAndAuthoring.md#15d-execution-record)
 
-The [checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md) owns reconstruction from campaign schema v10, including layout, entry opening, route and committed run state. [Storage and campaign recovery](../SaveSystem/Storage.md)
+Resource Gathering has its own mission mode and fixed two-branch manifest. `DA_ExpeditionCatalog` lists `ResourceGathering.Weapon`, which points to the nine-room `/Game/Maps/TestMaps/ResourceGathering` map and weapon loot profile. Native admission checks that both branches meet before the shared cache and return to the early hub. The Camp card reads the posted awards from the mission. Navigation uses the bound cache, exit and gate state. The encounter queues the shared claim through end-of-update checkpoint arbitration. The verified checkpoint supplies progress, loot, objective XP and the open gate. The terminal receipt supplies the Camp report. [Resource Gathering route](../ResourceGathering/RouteAndPresentation.md) · [Checkpoint and terminal settlement](../ResourceGathering/Persistence.md)
+
+The checkpoint contract reconstructs layout, entry opening, route and committed run state. Step 17 introduced campaign schema v10. Resource Gathering writes schema v11 and checkpoint revision 5, with readers for the earlier formats. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md) · [Storage and campaign recovery](../SaveSystem/Storage.md)
 
 ## Loot and rescue transactions
 
 - Weapon routes admit the early exit in a reachable approach room or connector before the closed progression gate. The rescue loot component requires verified evacuation before opening a rescue-gated chest. Restoring an applied rescue marker or opened rescue-gated chest checks the durable receipt for the same run, mission, heroine and awards before adopting the snapshot. [Weapon route](../WeaponExpeditions/RouteAndReward.md) · [Rescue persistence](../HeroineRescue/PersistenceAndLoot.md)
 
 Research the award owner by source. [Enemy awards and room caps](../ExpeditionLoot/Architecture.md) · [Cache and weapon replay](../ExpeditionLoot/RepeatRuns.md#run-and-save-contract) · [Bag projection](../ExpeditionLoot/Stage03-Bag.md) · [Feed commit and replacement behavior](../ExpeditionLoot/Stage04-LootFeed.md)
+
+The gathering loot owner accepts the early target through the ordinary cache path. It prepares the shared target and posted award as one candidate after the early claim. The staging operation leaves the live bag and feedback untouched. The projected final cache remains gated until the shared claim and award are applied together. [Mission and rewards](../ResourceGathering/MissionAndRewards.md)
 
 The [rescue state machine](../HeroineRescue/RouteAndState.md) owns charge and threshold arbitration. [Rescue persistence](../HeroineRescue/PersistenceAndLoot.md) owns verified evacuation, the atomic roster and receipt write, and the one-time run-bag credit.
 

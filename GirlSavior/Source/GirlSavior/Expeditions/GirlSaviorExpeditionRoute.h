@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
+#include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "GameFramework/Actor.h"
 #include "GirlSaviorExpeditionRoute.generated.h"
@@ -134,6 +135,42 @@ struct FGirlSaviorFixedRescueRouteBindings
     FName PuzzlePocketRoomId;
 };
 
+USTRUCT()
+struct FGirlSaviorFixedResourceGatheringRouteBindings
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category = "Resource Gathering")
+    TObjectPtr<AGirlSaviorRoomConnectionLayout> Layout;
+
+    UPROPERTY(EditAnywhere, Category = "Resource Gathering")
+    FName EntryRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Resource Gathering")
+    FName EarlyHubRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Resource Gathering")
+    FName ForkRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Resource Gathering")
+    FName QuietBranchRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Resource Gathering")
+    FName RiskBranchRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Resource Gathering")
+    FName MergeRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Resource Gathering")
+    FName SharedCacheRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Resource Gathering")
+    FName FinalRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Resource Gathering")
+    FName FinalGateConnectionId;
+};
+
 UCLASS(Blueprintable)
 class GIRLSAVIOR_API AGirlSaviorExpeditionRoute : public AActor
 {
@@ -147,6 +184,9 @@ public:
 
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Rescue")
     FGirlSaviorFixedRescueRouteBindings FixedRescueRoute;
+
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Resource Gathering")
+    FGirlSaviorFixedResourceGatheringRouteBindings FixedResourceGatheringRoute;
 
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Puzzle")
     TObjectPtr<AGirlSaviorExpeditionPuzzle> FixedPuzzle;
@@ -241,7 +281,7 @@ public:
     FGirlSaviorExpeditionObjectiveSnapshot DescribeObjective() const;
     bool CaptureRouteCheckpoint(EGirlSaviorExpeditionCheckpointTrigger Trigger,
         const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FGirlSaviorExpeditionCheckpoint& OutCheckpoint,
-        FText& OutError) const;
+        FText& OutError, const FGirlSaviorRunLootSnapshot* StagedGatheringLoot = nullptr) const;
     bool RestoreRouteCheckpoint(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const FGirlSaviorRunLootInit& LootInit,
         UGirlSaviorExpeditionLootComponent& InLoot, const FGirlSaviorRescueObjectiveReceipt* VerifiedRescue,
         const AGirlSaviorCharacter& Pawn, FTransform& OutSpawn, FText& OutError);
@@ -259,6 +299,9 @@ public:
     bool CanOpenLootBag(const AGirlSaviorCharacter& Hero) const;
     bool TryInteract(AGirlSaviorCharacter& Hero, FText& OutError);
     bool CanStageCheckpointRescueActivation(const AGirlSaviorCharacter& Hero) const;
+    bool TryStageResourceGatheringCompletion(const AGirlSaviorCharacter& Hero, const AGirlSaviorLootCache& Cache,
+        FGuid RunId, FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const;
+    bool TryApplyVerifiedResourceGatheringCompletion(const FGirlSaviorRunLootSnapshot& Snapshot);
     bool BeginVerifiedRescueActivation(const AGirlSaviorCharacter& Hero);
     void StopCampfire();
 
@@ -313,7 +356,7 @@ private:
         TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> AdditionalCue;
         FTransform Transform;
         TOptional<bool> RiskBranch;
-        bool bFromRescueToFinal = false;
+        bool bFromObjectiveToFinal = false;
     };
 
     void InitializeNavigationCues(const AGirlSaviorRoomConnectionLayout& Layout, FName EarlyRoomId, FName FinalRoomId,
@@ -325,7 +368,8 @@ private:
     TArray<TWeakObjectPtr<AGirlSaviorCombatDoor>> NavigationDoors;
     TArray<TWeakObjectPtr<AActor>> NavigationRiskCachePreviews;
     TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> EarlyDestinationCue;
-    TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> RescueDestinationCue;
+    TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> EarlyCacheDestinationCue;
+    TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> ObjectiveDestinationCue;
     TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> FinalDestinationCue;
     TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> MergeLandmarkCue;
     FName NavigationEarlyRoomId;
@@ -349,6 +393,7 @@ private:
     };
 
     bool CanHeroInteract(const AGirlSaviorCharacter& Hero) const;
+    int32 GetResourceGatheringTargetCount() const;
     bool AreProgressionGatesOpen() const;
     bool IsPointAvailable(const AGirlSaviorExpeditionInteractionPoint& Point) const;
     bool ValidateLootPoints(const FGirlSaviorExpeditionSpec& Spec, TConstArrayView<AGirlSaviorCombatRoom*> Rooms,
@@ -360,6 +405,11 @@ private:
     TWeakObjectPtr<AGirlSaviorCombatRoom> EntryRoom;
     TWeakObjectPtr<AGirlSaviorCombatRoom> RescueRoom;
     TWeakObjectPtr<AGirlSaviorCombatDoor> RescueDoor;
+    FGirlSaviorResourceGatheringSpec ResourceGathering;
+    TWeakObjectPtr<AGirlSaviorLootCache> ResourceGatheringEarlyCache;
+    TWeakObjectPtr<AGirlSaviorLootCache> ResourceGatheringSharedCache;
+    TWeakObjectPtr<AGirlSaviorLootCache> ResourceGatheringFinalCache;
+    TWeakObjectPtr<AGirlSaviorCombatDoor> ResourceGatheringFinalGate;
     TWeakObjectPtr<const AGirlSaviorEnemyCharacter> BoundHuntTarget;
     TWeakObjectPtr<AGirlSaviorCombatRoom> HuntArena;
     TWeakObjectPtr<AGirlSaviorCombatDoor> HuntGate;

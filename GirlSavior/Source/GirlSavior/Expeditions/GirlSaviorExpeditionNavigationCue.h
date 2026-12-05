@@ -12,7 +12,8 @@ enum class EGirlSaviorNavigationCueKind : uint8
     EarlyExit,
     Rescue,
     FinalExit,
-    MergeLandmark
+    MergeLandmark,
+    MarkedCache
 };
 
 // The floor anchor is the actor origin. Local +X faces through the opening.
@@ -47,6 +48,9 @@ protected:
         bool bAtDestination, bool bShowDestinationCue, bool bShowBranchMotif, bool bRiskBranch);
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+    friend class FGirlSaviorResourceGatheringSavedMapTest;
+#endif
     void RefreshCuePresentation();
 
     UPROPERTY()

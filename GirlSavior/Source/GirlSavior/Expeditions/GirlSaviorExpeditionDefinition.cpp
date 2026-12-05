@@ -53,11 +53,45 @@ bool ValidateFixedRescueRoomRules(TConstArrayView<FGirlSaviorExpeditionRoomStep>
     }
     return true;
 }
+
+bool ValidateFixedResourceGatheringRoomRules(TConstArrayView<FGirlSaviorExpeditionRoomStep> Rooms, FText& OutError)
+{
+    using ERoomRule = EGirlSaviorExpeditionRoomRule;
+    TSet<FName> RoomIds;
+    int32 RewardRooms = 0;
+    for (const FGirlSaviorExpeditionRoomStep& Room : Rooms)
+    {
+        if (!GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Room.RoomId) || RoomIds.Contains(Room.RoomId)
+            || (Room.Rule != ERoomRule::PassThrough && Room.Rule != ERoomRule::RewardRoom))
+        {
+            OutError = FText::Format(LOCTEXT("InvalidGatheringRoom", "Invalid ID or resource gathering rule for room {0}."),
+                FText::FromName(Room.RoomId));
+            return false;
+        }
+        RoomIds.Add(Room.RoomId);
+        RewardRooms += Room.Rule == ERoomRule::RewardRoom;
+    }
+    if (RewardRooms != 1)
+    {
+        OutError = LOCTEXT("GatheringRewardRoom", "Resource gathering requires exactly one reward room.");
+        return false;
+    }
+    return true;
+}
 }
 
 bool GirlSavior::ExpeditionValidation::ValidateRoomRules(EGirlSaviorExpeditionMode Mode,
     EGirlSaviorExpeditionRouteTopology Topology, TConstArrayView<FGirlSaviorExpeditionRoomStep> Rooms, FText& OutError)
 {
+    if (Mode == EGirlSaviorExpeditionMode::ResourceGathering)
+    {
+        if (Topology != EGirlSaviorExpeditionRouteTopology::FixedTwoBranchResourceGathering)
+        {
+            OutError = LOCTEXT("GatheringTopology", "Resource gathering requires a fixed two-branch route.");
+            return false;
+        }
+        return ValidateFixedResourceGatheringRoomRules(Rooms, OutError);
+    }
     if (Topology != EGirlSaviorExpeditionRouteTopology::Linear)
     {
         if (Topology != EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue
@@ -178,7 +212,7 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     }
     const bool bWeaponSearch = Mode == EGirlSaviorExpeditionMode::WeaponSearch;
     if (!bWeaponSearch && Mode != EGirlSaviorExpeditionMode::CombatClear && Mode != EGirlSaviorExpeditionMode::HeroineRescue
-        && Mode != EGirlSaviorExpeditionMode::Hunt)
+        && Mode != EGirlSaviorExpeditionMode::Hunt && Mode != EGirlSaviorExpeditionMode::ResourceGathering)
     {
         return Reject(TEXT("Mode"), LOCTEXT("InvalidMode", "Choose a supported authored mission mode."));
     }
@@ -214,7 +248,7 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
         }
         RoomIds.Add(Room.RoomId);
     }
-    if (CombatLootProfile && !CombatLootProfile->ValidateProfile(OutError))
+    if (Mode != EGirlSaviorExpeditionMode::ResourceGathering && CombatLootProfile && !CombatLootProfile->ValidateProfile(OutError))
     {
         return false;
     }
@@ -227,6 +261,10 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     if (!Spec.ValidateHunt(AwardsError))
     {
         return Reject(TEXT("Hunt"), AwardsError);
+    }
+    if (!Spec.ValidateResourceGathering(AwardsError))
+    {
+        return Reject(TEXT("ResourceGathering"), AwardsError);
     }
     OutError = FText::GetEmpty();
     return true;
@@ -254,13 +292,104 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
     });
     Spec.CombatLootProfile = CombatLootProfile;
     Spec.Hunt = Hunt;
+    Spec.ResourceGathering = ResourceGathering;
     const auto SortByMaterialId = [](const FGirlSaviorMaterialAward& A, const FGirlSaviorMaterialAward& B)
     {
         return A.MaterialId.LexicalLess(B.MaterialId);
     };
     Spec.Hunt.EliteKillAwards.Sort(SortByMaterialId);
     Spec.Hunt.ObjectiveAwards.Sort(SortByMaterialId);
+    Spec.ResourceGathering.ObjectiveAwards.Sort(SortByMaterialId);
     return Spec;
+}
+
+bool FGirlSaviorResourceGatheringSpec::IsEmpty() const
+{
+    return ObjectiveId.IsNone() && EarlyTargetCacheId.IsNone() && SharedTargetCacheId.IsNone() && ObjectiveAwards.IsEmpty();
+}
+
+bool FGirlSaviorResourceGatheringSpec::Validate(const UGirlSaviorCombatLootProfile* CombatLootProfile, FText& OutError) const
+{
+    using GirlSavior::ExpeditionUpgrades::IsStableUpgradeId;
+    if (!IsStableUpgradeId(ObjectiveId) || !IsStableUpgradeId(EarlyTargetCacheId) || !IsStableUpgradeId(SharedTargetCacheId)
+        || ObjectiveId == EarlyTargetCacheId || ObjectiveId == SharedTargetCacheId || EarlyTargetCacheId == SharedTargetCacheId)
+    {
+        OutError = LOCTEXT("InvalidGatheringTargetIds", "Assign distinct stable IDs to the gathering objective and its two marked caches.");
+        return false;
+    }
+    if (!IsValid(CombatLootProfile) || !GirlSavior::Rescue::AreCanonicalAwards(ObjectiveAwards))
+    {
+        OutError = LOCTEXT("InvalidGatheringAwards", "Resource gathering needs a loot profile and distinct material awards with positive counts.");
+        return false;
+    }
+    if (!CombatLootProfile->ValidateProfile(OutError))
+    {
+        return false;
+    }
+    const UDataTable& Materials = *CombatLootProfile->MaterialTable;
+    const auto* OrdinaryMaterial = Materials.FindRow<FGirlSaviorMaterialRow>(
+        CombatLootProfile->OrdinaryMaterialId, TEXT("Resource gathering profile"), false);
+    if (!OrdinaryMaterial || (OrdinaryMaterial->Group != EGirlSaviorMaterialGroup::Weapon
+        && OrdinaryMaterial->Group != EGirlSaviorMaterialGroup::Support))
+    {
+        OutError = LOCTEXT("InvalidGatheringProfileGroup", "Resource gathering needs a Weapon or Support material profile.");
+        return false;
+    }
+    for (const FGirlSaviorMaterialAward& Award : ObjectiveAwards)
+    {
+        const auto* Material = Materials.FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("Resource gathering objective"), false);
+        if (!Material || (Material->Group != OrdinaryMaterial->Group && Material->Group != EGirlSaviorMaterialGroup::Construction))
+        {
+            OutError = FText::Format(LOCTEXT("InvalidGatheringAwardGroup",
+                "Material {0} must belong to the gathering profile's group or the Construction group."),
+                FText::FromName(Award.MaterialId));
+            return false;
+        }
+    }
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool FGirlSaviorExpeditionSpec::ValidateResourceGathering(FText& OutError) const
+{
+    if (Mode != EGirlSaviorExpeditionMode::ResourceGathering)
+    {
+        if (ResourceGathering.IsEmpty())
+        {
+            return true;
+        }
+        OutError = LOCTEXT("UnexpectedGatheringObjective", "The marked cache objective is available only in Resource Gathering mode.");
+        return false;
+    }
+    if (!GirlSavior::ExpeditionValidation::ValidateRoomRules(Mode, RouteTopology, Rooms, OutError)
+        || !ResourceGathering.Validate(CombatLootProfile, OutError))
+    {
+        return false;
+    }
+    if (!GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(MissionId) || !RewardWeaponId.IsNone() || !RescuedHeroineId.IsNone()
+        || !RescueHeroineDisplayName.IsEmpty() || !RescueObjectiveAwards.IsEmpty() || !FixedPuzzleId.IsNone()
+        || FixedPlatesDefinition || !FixedPuzzleAwards.IsEmpty())
+    {
+        OutError = LOCTEXT("InvalidGatheringMission", "Resource gathering needs a stable mission ID and settings for the gathering objective only.");
+        return false;
+    }
+    for (const FName GatheringId : {MissionId, ResourceGathering.ObjectiveId, ResourceGathering.EarlyTargetCacheId,
+        ResourceGathering.SharedTargetCacheId})
+    {
+        if (Rooms.ContainsByPredicate([GatheringId](const FGirlSaviorExpeditionRoomStep& Room)
+            { return Room.RoomId == GatheringId; }))
+        {
+            OutError = LOCTEXT("GatheringIdentityCollision", "Use different IDs for the mission, rooms, objective and marked caches.");
+            return false;
+        }
+    }
+    if (MissionId == ResourceGathering.ObjectiveId || MissionId == ResourceGathering.EarlyTargetCacheId
+        || MissionId == ResourceGathering.SharedTargetCacheId)
+    {
+        OutError = LOCTEXT("GatheringMissionIdentityCollision", "Use a different ID for the mission, objective and marked caches.");
+        return false;
+    }
+    return true;
 }
 
 bool FGirlSaviorExpeditionSpec::ValidateHunt(FText& OutError) const

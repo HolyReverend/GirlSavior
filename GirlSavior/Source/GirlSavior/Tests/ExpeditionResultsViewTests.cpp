@@ -137,4 +137,39 @@ bool FGirlSaviorExpeditionResultsViewTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGatheringResultsViewTest,
+    "GirlSavior.Camp.Results.ResourceGatheringProgress",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorGatheringResultsViewTest::RunTest(const FString& Parameters)
+{
+    auto* Camp = NewObject<UGirlSaviorCampDefinition>();
+    FGirlSaviorExpeditionReceipt Receipt;
+    Receipt.bHasFullReport = true;
+    auto& Request = Receipt.Report.Request;
+    Request.RunType = EGirlSaviorExpeditionResultRunType::ResourceGathering;
+    Request.Ending = EGirlSaviorExpeditionEnding::EarlyExit;
+    Request.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches;
+    Request.Objective.CurrentCount = 1;
+    Request.Objective.TargetCount = 2;
+    const auto Early = MakeExpeditionResultView(Receipt, *Camp);
+    TestEqual(TEXT("Gathering type"), Early.MissionType.ToString(), FString(TEXT("Сбор ресурсов")));
+    TestEqual(TEXT("Early exit retains the partial cache count"), Early.ObjectiveDescription.ToString(),
+        FString(TEXT("Открыто отмеченных тайников · 1 из 2")));
+    TestFalse(TEXT("One cache leaves the objective incomplete"), Early.bObjectiveComplete);
+    TestEqual(TEXT("Early extraction title"), Early.OutcomeTitle.ToString(), FString(TEXT("Досрочный выход")));
+
+    Request.Ending = EGirlSaviorExpeditionEnding::Defeated;
+    Request.DeathCause = FText::FromString(TEXT("Test lethal cause"));
+    Request.Objective.CurrentCount = 2;
+    Request.Objective.bCompleted = true;
+    const auto Defeat = MakeExpeditionResultView(Receipt, *Camp);
+    TestEqual(TEXT("Defeat retains the completed count"), Defeat.ObjectiveDescription.ToString(),
+        FString(TEXT("Открыто отмеченных тайников · 2 из 2")));
+    TestTrue(TEXT("Completed gathering and death are shown together"),
+        Defeat.bObjectiveComplete && Defeat.DeathCause.EqualTo(Request.DeathCause));
+    TestTrue(TEXT("Gathering grants no weapon unlock"), Defeat.Unlocks.IsEmpty());
+    return true;
+}
+
 #endif

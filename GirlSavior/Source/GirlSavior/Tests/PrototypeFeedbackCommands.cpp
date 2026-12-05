@@ -254,7 +254,7 @@ void RunFeedbackFixture(const TArray<FString>& Args, UWorld* World)
     }
     static const TMap<FString, FKey> MappedTestKeys = {
         {TEXT("Fire"), EKeys::LeftMouseButton}, {TEXT("Move"), EKeys::D},
-        {TEXT("Interact"), EKeys::E}, {TEXT("DashKey"), EKeys::LeftShift}
+        {TEXT("Interact"), EKeys::E}, {TEXT("DashKey"), EKeys::LeftShift}, {TEXT("PauseKey"), EKeys::Escape}
     };
     if (const FKey* Key = MappedTestKeys.Find(Action); Key && Args.Num() == 2 && Viewport)
     {
@@ -385,7 +385,7 @@ void RunFeedbackFixture(const TArray<FString>& Args, UWorld* World)
 }
 
 FAutoConsoleCommandWithWorldAndArgs FeedbackFixtureCommand(TEXT("GirlSavior.TestFeedback"),
-    TEXT("Combat PIE stimuli: Viewport W H, MeasureView, Focus [Background/Foreground], Aim X Y, Fire or Move or Interact or DashKey Down/Up, WalkWorld X Y, Slot N Down/Up, Hit N, Dash, Shot Dx Dy, VolleyWall, BarrierVolley, Retry. Room connection fixture: GateKey Down/Up."),
+    TEXT("Combat PIE stimuli: Viewport W H, MeasureView, Focus [Background/Foreground], Aim X Y, Fire or Move or Interact or DashKey or PauseKey Down/Up, WalkWorld X Y, Slot N Down/Up, Hit N, Dash, Shot Dx Dy, VolleyWall, BarrierVolley, Retry. Room connection fixture: GateKey Down/Up."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunFeedbackFixture));
 }
 

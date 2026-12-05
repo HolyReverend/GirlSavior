@@ -72,6 +72,26 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
             return false;
         }
     }
+    if (!Init.ResourceGathering.IsEmpty() || !Init.ResourceGatheringFinalCacheId.IsNone())
+    {
+        const auto& Gathering = Init.ResourceGathering;
+        if (!Gathering.Validate(Init.CombatLootProfile, OutError))
+        {
+            return false;
+        }
+        const FName FinalCacheId = Init.ResourceGatheringFinalCacheId;
+        if (bHunt || !Init.RescueObjectiveId.IsNone() || !Init.WeaponPickupSourceId.IsNone()
+            || Init.CacheDefinitions.Contains(Gathering.ObjectiveId)
+            || FinalCacheId.IsNone() || FinalCacheId == Gathering.EarlyTargetCacheId || FinalCacheId == Gathering.SharedTargetCacheId
+            || !Init.CacheDefinitions.Contains(Gathering.EarlyTargetCacheId)
+            || !Init.CacheDefinitions.Contains(Gathering.SharedTargetCacheId) || !Init.CacheDefinitions.Contains(FinalCacheId)
+            || Init.PuzzleCacheId == Gathering.EarlyTargetCacheId || Init.PuzzleCacheId == Gathering.SharedTargetCacheId
+            || Init.PuzzleCacheId == FinalCacheId)
+        {
+            OutError = LOCTEXT("InvalidGatheringSources", "Назначьте два разных целевых тайника и отдельный финальный сундук.");
+            return false;
+        }
+    }
     for (const FName CacheId : Init.WeaponGatedCacheIds)
     {
         if (Init.WeaponPickupSourceId.IsNone() || !Init.CacheDefinitions.Contains(CacheId))
@@ -253,6 +273,17 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
     {
         return false;
     }
+    const auto& Gathering = Init.ResourceGathering;
+    const auto* EarlyTarget = Snapshot.Caches.Find(Gathering.EarlyTargetCacheId);
+    const auto* SharedTarget = Snapshot.Caches.Find(Gathering.SharedTargetCacheId);
+    const bool bSharedTargetOpened = SharedTarget && SharedTarget->bOpened;
+    const bool bGatheringAwardApplied = !Snapshot.AppliedResourceGatheringObjectiveId.IsNone();
+    if (bSharedTargetOpened != bGatheringAwardApplied
+        || (bGatheringAwardApplied && (Snapshot.AppliedResourceGatheringObjectiveId != Gathering.ObjectiveId
+            || !EarlyTarget || !EarlyTarget->bOpened)))
+    {
+        return false;
+    }
 
     int32 CombatAwardedUnits = 0;
     if (!TryCountCombatAwards(Init, Snapshot, CombatAwardedUnits))
@@ -272,6 +303,7 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
             || (Cache.bOpened && Init.WeaponGatedCacheIds.Contains(Entry.Key) && Snapshot.Bag.IndividualFinds.IsEmpty())
             || (Cache.bOpened && Init.RescueGatedCacheIds.Contains(Entry.Key) && Snapshot.AppliedRescueObjectiveId.IsNone())
             || (Cache.bOpened && Init.HuntGatedCacheIds.Contains(Entry.Key) && !bHuntAwardsApplied)
+            || (Cache.bOpened && Entry.Key == Init.ResourceGatheringFinalCacheId && !bGatheringAwardApplied)
             || (Cache.bOpened && Entry.Key == Init.PuzzleCacheId && Snapshot.UnlockedPuzzleCacheId != Entry.Key)
             || (Cache.bOpened && !TryAddMaterialAwards(ExpectedMaterialCounts, Cache.ResolvedAwards)))
         {
@@ -295,6 +327,10 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
     }
     if (bHuntAwardsApplied ? !TryAddMaterialAwards(ExpectedMaterialCounts, HuntAwardTotal)
         : !CanFitMaterialAwards(ExpectedMaterialCounts, HuntAwardTotal))
+    {
+        return false;
+    }
+    if (bGatheringAwardApplied && !TryAddMaterialAwards(ExpectedMaterialCounts, Gathering.ObjectiveAwards))
     {
         return false;
     }
@@ -402,6 +438,8 @@ void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& 
     HuntObjectiveAwards = Init.HuntObjectiveAwards;
     HuntAwardTotal = MoveTemp(InHuntAwardTotal);
     PuzzleCacheId = Init.PuzzleCacheId;
+    ResourceGathering = Init.ResourceGathering;
+    ResourceGatheringFinalCacheId = Init.ResourceGatheringFinalCacheId;
     State = MoveTemp(Snapshot);
     OnRunLootStateReplaced.Broadcast();
 }
@@ -470,6 +508,8 @@ bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutE
         || (WeaponGatedCacheIds.Contains(CacheId) && GetCollectedWeaponId(WeaponPickupSourceId).IsNone())
         || (RescueGatedCacheIds.Contains(CacheId) && State.AppliedRescueObjectiveId != RescueObjectiveId)
         || (HuntGatedCacheIds.Contains(CacheId) && State.AppliedHuntObjectiveId != HuntTargetInstanceId)
+        || CacheId == ResourceGathering.SharedTargetCacheId
+        || (CacheId == ResourceGatheringFinalCacheId && State.AppliedResourceGatheringObjectiveId.IsNone())
         || (CacheId == PuzzleCacheId && State.UnlockedPuzzleCacheId != CacheId)
         || !TryAddRunMaterialAwards(Cache->ResolvedAwards))
     {
@@ -483,6 +523,72 @@ bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutE
     OutError = FText::GetEmpty();
     PublishLoot(MoveTemp(Commit));
     return true;
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryStageResourceGatheringCompletion(FName SharedCacheId,
+    FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const
+{
+    const auto* SharedCache = State.Caches.Find(SharedCacheId);
+    if (!HasActiveRun() || ResourceGathering.ObjectiveId.IsNone() || SharedCacheId != ResourceGathering.SharedTargetCacheId
+        || !SharedCache || SharedCache->bOpened || !IsCacheOpened(ResourceGathering.EarlyTargetCacheId)
+        || !State.AppliedResourceGatheringObjectiveId.IsNone())
+    {
+        OutError = LOCTEXT("GatheringTargetUnavailable", "Сначала откройте отмеченный тайник у раннего выхода.");
+        return false;
+    }
+
+    auto Candidate = State;
+    if (!TryAddMaterialAwards(Candidate.Bag.MaterialCounts, SharedCache->ResolvedAwards)
+        || !TryAddMaterialAwards(Candidate.Bag.MaterialCounts, ResourceGathering.ObjectiveAwards))
+    {
+        OutError = LOCTEXT("GatheringAwardsDidNotFit", "Не удалось добавить награду за сбор ресурсов в сумку.");
+        return false;
+    }
+    Candidate.Caches.FindChecked(SharedCacheId).bOpened = true;
+    Candidate.AppliedResourceGatheringObjectiveId = ResourceGathering.ObjectiveId;
+    OutSnapshot = MoveTemp(Candidate);
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryApplyVerifiedResourceGatheringCompletion(
+    const FGirlSaviorRunLootSnapshot& Snapshot)
+{
+    FGirlSaviorRunLootSnapshot Expected;
+    FText Error;
+    if (!TryStageResourceGatheringCompletion(ResourceGathering.SharedTargetCacheId, Expected, Error)
+        || !FGirlSaviorRunLootSnapshot::StaticStruct()->CompareScriptStruct(&Expected, &Snapshot, 0))
+    {
+        return false;
+    }
+
+    State = Snapshot;
+    bHasUnpublishedResourceGatheringAwards = true;
+    return true;
+}
+
+void UGirlSaviorExpeditionLootComponent::PublishVerifiedResourceGatheringAwards()
+{
+    const auto* SharedCache = State.Caches.Find(ResourceGathering.SharedTargetCacheId);
+    if (!bHasUnpublishedResourceGatheringAwards || !HasActiveRun() || !SharedCache || !SharedCache->bOpened)
+    {
+        return;
+    }
+
+    bHasUnpublishedResourceGatheringAwards = false;
+    FGirlSaviorLootCommit CacheCommit;
+    CacheCommit.RunId = State.RunId;
+    CacheCommit.SourceKind = EGirlSaviorLootSourceKind::Cache;
+    CacheCommit.MaterialAwards = SharedCache->ResolvedAwards;
+    FGirlSaviorLootCommit ObjectiveCommit;
+    ObjectiveCommit.RunId = State.RunId;
+    ObjectiveCommit.SourceKind = EGirlSaviorLootSourceKind::Objective;
+    ObjectiveCommit.MaterialAwards = ResourceGathering.ObjectiveAwards;
+    PublishLoot(MoveTemp(CacheCommit));
+    if (State.RunId == ObjectiveCommit.RunId)
+    {
+        PublishLoot(MoveTemp(ObjectiveCommit));
+    }
 }
 
 bool UGirlSaviorExpeditionLootComponent::TryCollectWeapon(FName SourceId, FName WeaponId, FText& OutError)
@@ -641,6 +747,12 @@ bool UGirlSaviorExpeditionLootComponent::IsCacheOpened(FName CacheId) const
     return Cache && Cache->bOpened;
 }
 
+int32 UGirlSaviorExpeditionLootComponent::GetResourceGatheringTargetCount() const
+{
+    return static_cast<int32>(IsCacheOpened(ResourceGathering.EarlyTargetCacheId))
+        + static_cast<int32>(IsCacheOpened(ResourceGathering.SharedTargetCacheId));
+}
+
 FName UGirlSaviorExpeditionLootComponent::GetCollectedWeaponId(FName SourceId) const
 {
     const auto* Find = State.Bag.IndividualFinds.FindByPredicate([SourceId](const auto& Entry)
@@ -660,6 +772,7 @@ void UGirlSaviorExpeditionLootComponent::PublishLoot(FGirlSaviorLootCommit Commi
 
 void UGirlSaviorExpeditionLootComponent::ResetRun()
 {
+    bHasUnpublishedResourceGatheringAwards = false;
     const bool bWasActive = HasActiveRun();
     State = {};
     MaterialTable = nullptr;
@@ -677,6 +790,8 @@ void UGirlSaviorExpeditionLootComponent::ResetRun()
     HuntObjectiveAwards.Reset();
     HuntAwardTotal.Reset();
     PuzzleCacheId = NAME_None;
+    ResourceGathering = {};
+    ResourceGatheringFinalCacheId = NAME_None;
     if (bWasActive)
     {
         OnRunLootStateReplaced.Broadcast();

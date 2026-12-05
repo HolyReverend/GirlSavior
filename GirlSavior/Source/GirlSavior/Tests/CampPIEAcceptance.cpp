@@ -4,11 +4,13 @@
 #include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Camp/GirlSaviorCampInteractable.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
+#include "Camp/GirlSaviorCampWidgets.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Combat/GirlSaviorTestProjectile.h"
 #include "Components/BoxComponent.h"
 #include "Components/Button.h"
+#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "Engine/GameViewportClient.h"
@@ -19,6 +21,7 @@
 #include "HAL/IConsoleManager.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/Paths.h"
+#include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
@@ -34,7 +37,7 @@ class FProbe
 {
 public:
     // Work on the current play world only, and look up the saved interactables by their stable IDs.
-    explicit FProbe(UWorld& PlayWorld)
+    explicit FProbe(UWorld& PlayWorld, FIntPoint GatheringViewport)
         : World(&PlayWorld)
     {
         Controller = Cast<AGirlSaviorCampPlayerController>(PlayWorld.GetFirstPlayerController());
@@ -52,8 +55,19 @@ public:
             return;
         }
 
+        if (GatheringViewport.X > 0 && GatheringViewport.Y > 0)
+        {
+            Controller->SetAllowBackgroundViewportInputForTest(true);
+            bBackgroundInputEnabled = true;
+            const auto* Player = Controller->GetLocalPlayer();
+            if (auto* Scene = Player && Player->ViewportClient ? Player->ViewportClient->GetGameViewport() : nullptr)
+            {
+                Scene->SetFixedViewportSize(GatheringViewport.X, GatheringViewport.Y);
+            }
+            BuildGatheringSteps();
+        }
+        else { BuildSteps(); }
         FocusPlayViewport();
-        BuildSteps();
         TickHandle = FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FProbe::Tick);
         CleanupHandle = FWorldDelegates::OnWorldCleanup.AddRaw(this, &FProbe::CleanupWorld);
     }
@@ -143,7 +157,11 @@ private:
     // Exercise Slate hit-testing on a real button in the PIE viewport.
     void ClickWithPointer(FName Name)
     {
-        auto* Button = Cast<UButton>(Widget(Name));
+        ClickWithPointer(Cast<UButton>(Widget(Name)));
+    }
+
+    void ClickWithPointer(UButton* Button)
+    {
         const auto WidgetSlate = Button ? Button->GetCachedWidget() : nullptr;
         auto& Slate = FSlateApplication::Get();
         const auto Window = WidgetSlate ? Slate.FindWidgetWindow(WidgetSlate.ToSharedRef()) : nullptr;
@@ -165,6 +183,71 @@ private:
             Slate.ProcessMouseButtonUpEvent(FPointerEvent(UserIndex, PointerIndex,
                 Center, Center, {}, EKeys::LeftMouseButton, 0.f, Modifiers));
         }
+    }
+
+    UGirlSaviorExpeditionCardWidget* FindGatheringCard() const
+    {
+        const auto* Modal = Cast<UGirlSaviorCampPreparationWidget>(Controller->GetModalWidget());
+        return Modal ? Modal->GetExpeditionCard(TEXT("ResourceGathering.Weapon")) : nullptr;
+    }
+
+    void BuildGatheringSteps()
+    {
+        Later([this]
+        {
+            const auto* Player = Controller->GetLocalPlayer();
+            const auto* Viewport = Player && Player->ViewportClient ? Player->ViewportClient->Viewport : nullptr;
+            const FIntPoint View = Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+            UE_LOG(LogCampPIE, Display, TEXT("Gathering viewport %dx%d."), View.X, View.Y);
+            if (!Check(Controller->CanUseGameplayInput(), TEXT("Camp PIE viewport accepts gameplay input")))
+            {
+                Finish();
+                return;
+            }
+            WalkTo(FindTarget(TEXT("ExpeditionTable"))->GetInteractionLocation(), TEXT("ExpeditionTable"));
+        });
+        PressE();
+        Later([this]
+        {
+            auto* Card = FindGatheringCard();
+            if (!Check(PageIs(EGirlSaviorCampPage::Missions) && Card, TEXT("E opens the saved gathering card")))
+            {
+                Finish();
+                return;
+            }
+            const auto& View = Card->GetCardView();
+            Check(View.Status == EGirlSaviorExpeditionCardStatus::Available
+                && View.Description.ToString().Contains(TEXT("Материалы для оружия"))
+                && View.RewardName.ToString().Contains(TEXT("Стройматериалы за цель"))
+                && View.RewardName.ToString().Contains(TEXT("уникальный материал")), TEXT("Available card shows profile and separate awards"));
+            for (UWidget* Parent = Card->GetParent(); Parent; Parent = Parent->GetParent())
+            {
+                if (auto* Scroll = Cast<UScrollBox>(Parent))
+                {
+                    Scroll->ScrollWidgetIntoView(Card, false);
+                    break;
+                }
+            }
+        });
+        Later([this] { ClickWithPointer(FindGatheringCard() ? FindGatheringCard()->GetActivationButton() : nullptr); });
+        Later([this]
+        {
+            Check(TextContains(TEXT("CampMissionName"), TEXT("Сбор ресурсов")), TEXT("Pointer selects Resource Gathering"));
+            FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("CampGatheringCard.png")), true, false);
+        });
+        Later([this] { ClickWithPointer(TEXT("MissionConfigureButton")); });
+        Later([this]
+        {
+            Check(PageIs(EGirlSaviorCampPage::Preparation) && LaunchEnabled(), TEXT("Prepare with the starter loadout"));
+            FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("CampGatheringPrep.png")), true, false);
+        });
+        Later([this] { Escape(); });
+        Later([this]
+        {
+            Check(PageIs(EGirlSaviorCampPage::Missions) && TextContains(TEXT("CampMissionName"), TEXT("Сбор ресурсов")),
+                TEXT("Escape returns to the selected gathering card"));
+            Finish();
+        });
     }
 
     bool LaunchEnabled() const
@@ -547,6 +630,11 @@ private:
         }
         RestoreLiora();
         RemoveVisibilityBlocker();
+        if (bBackgroundInputEnabled && Controller.IsValid())
+        {
+            Controller->SetAllowBackgroundViewportInputForTest(false);
+            bBackgroundInputEnabled = false;
+        }
     }
 
     void CleanupWorld(UWorld* Cleanup, bool, bool)
@@ -580,19 +668,22 @@ private:
     float StepElapsed = 0.f;
     float WalkElapsed = 0.f;
     bool bWalking = false;
+    bool bBackgroundInputEnabled = false;
     bool bCombatKeysHeld = false;
     bool bMovedLiora = false;
 };
 
 TUniquePtr<FProbe> ActiveCampProbe;
 FAutoConsoleCommandWithWorldAndArgs TestCampCommand(TEXT("GirlSavior.TestCamp"),
-    TEXT("Verify CAMP 2 in a fresh focused CampPrototype PIE session."),
+    TEXT("Verify Camp in a fresh focused CampPrototype PIE session. Pass ResourceGathering width height for the mission card flow."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         if (World && World->WorldType == EWorldType::PIE)
         {
             ActiveCampProbe.Reset();
-            ActiveCampProbe = MakeUnique<FProbe>(*World);
+            const FIntPoint GatheringViewport = Args.Num() == 3 && Args[0] == TEXT("ResourceGathering")
+                ? FIntPoint(FCString::Atoi(*Args[1]), FCString::Atoi(*Args[2])) : FIntPoint::ZeroValue;
+            ActiveCampProbe = MakeUnique<FProbe>(*World, GatheringViewport);
         }
     }));
 }

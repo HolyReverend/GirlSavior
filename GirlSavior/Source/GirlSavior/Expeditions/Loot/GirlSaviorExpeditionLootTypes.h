@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Enemies/GirlSaviorEnemyDefinition.h"
+#include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Progression/GirlSaviorProgressionItems.h"
 #include "GirlSaviorExpeditionLootTypes.generated.h"
 
@@ -78,6 +79,9 @@ struct GIRLSAVIOR_API FGirlSaviorRunLootSnapshot
 
     UPROPERTY()
     FName UnlockedPuzzleCacheId;
+
+    UPROPERTY()
+    FName AppliedResourceGatheringObjectiveId;
 };
 
 struct FGirlSaviorRunLootInit
@@ -99,6 +103,8 @@ struct FGirlSaviorRunLootInit
     TArray<FGirlSaviorMaterialAward> HuntObjectiveAwards;
     FName PuzzleCacheId;
     TArray<FGirlSaviorMaterialAward> PuzzleCacheAwards;
+    FGirlSaviorResourceGatheringSpec ResourceGathering;
+    FName ResourceGatheringFinalCacheId;
 };
 
 enum class EGirlSaviorRescueAwardResult : uint8

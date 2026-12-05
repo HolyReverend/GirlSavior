@@ -1,0 +1,804 @@
+#if UE_BUILD_DEVELOPMENT && !WITH_EDITOR
+
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Camp/GirlSaviorCampPlayerController.h"
+#include "Camp/GirlSaviorCampWidgets.h"
+#include "Camp/GirlSaviorExpeditionResultsWidget.h"
+#include "Camp/GirlSaviorExpeditionTable.h"
+#include "Characters/GirlSaviorCharacter.h"
+#include "Components/BoxComponent.h"
+#include "Components/Button.h"
+#include "Components/CapsuleComponent.h"
+#include "Containers/Ticker.h"
+#include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Encounters/GirlSaviorCombatRoom.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "EngineUtils.h"
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionRoomModule.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
+#include "Weapons/GirlSaviorWeaponLoadout.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGatheringPackageProbe, Log, All);
+
+namespace
+{
+const FName Mission(TEXT("ResourceGathering.Weapon"));
+const FName Objective(TEXT("ResourceGathering.OpenMarkedCaches"));
+const FName EarlyCache(TEXT("ResourceGathering.Cache.Early"));
+const FName SharedCache(TEXT("ResourceGathering.Cache.Shared"));
+const FName FinalCache(TEXT("ResourceGathering.Cache.Final"));
+const FName Shard(TEXT("TwilightAlloyShard"));
+const FName Building(TEXT("BuildingMaterials"));
+const FName Core(TEXT("HardenedCore"));
+const FName Assembly(TEXT("MountingAssembly"));
+const TCHAR* CampMap = TEXT("/Game/Maps/TestMaps/CampPrototype");
+const TCHAR* GatheringMap = TEXT("/Game/Maps/TestMaps/ResourceGathering");
+
+using FMaterials = TMap<FName, int32>;
+
+FMaterials EarlyMaterials()
+{
+    return {{Shard, 2}, {Building, 4}};
+}
+
+FMaterials CompleteMaterials()
+{
+    return {{Shard, 6}, {Building, 10}, {Core, 2}, {Assembly, 1}};
+}
+
+FMaterials FullMaterials(FName Unique)
+{
+    FMaterials Materials = CompleteMaterials();
+    Materials[Shard] += 4;
+    ++Materials[Core];
+    Materials.Add(Unique, 1);
+    return Materials;
+}
+
+FMaterials CreditWarehouse(FMaterials Warehouse, const FMaterials& Credits)
+{
+    for (const auto& Entry : Credits)
+    {
+        Warehouse.FindOrAdd(Entry.Key) += Entry.Value;
+    }
+    return Warehouse;
+}
+
+FName SavedDraw(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    const auto* Cache = Checkpoint.Loot.Caches.Find(FinalCache);
+    if (!Cache || Cache->bOpened || Cache->ResolvedAwards.Num() != 3)
+    {
+        return NAME_None;
+    }
+    const auto* Unique = Cache->ResolvedAwards.FindByPredicate([](const auto& Award)
+        { return Award.MaterialId != Shard && Award.MaterialId != Core && Award.Count == 1; });
+    return Unique ? Unique->MaterialId : NAME_None;
+}
+
+bool Result(const FString& Phase, bool bPassed, const FString& Detail)
+{
+    UE_LOG(LogGatheringPackageProbe, Display, TEXT("18D GATHERING RESULT %s phase=%s %s"),
+        bPassed ? TEXT("PASS") : TEXT("FAIL"), *Phase, *Detail);
+    FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 1, TEXT("ResourceGatheringPackageProbe"));
+    return false;
+}
+
+bool StagePawn(AGirlSaviorCharacter& Hero, FVector Position)
+{
+    Position.Z = Hero.GetActorLocation().Z;
+    Hero.GetCharacterMovement()->StopMovementImmediately();
+    return Hero.SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+bool StageInteraction(AGirlSaviorCharacter& Hero, const AGirlSaviorExpeditionInteractionPoint& Point)
+{
+    return Point.InteractionVolume && StagePawn(Hero, Point.InteractionVolume->GetComponentLocation())
+        && Point.IsPawnInReach(Hero);
+}
+
+bool SendEnter()
+{
+    if (!FSlateApplication::IsInitialized())
+    {
+        return false;
+    }
+    const FKeyEvent Event(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
+    FSlateApplication::Get().ProcessKeyDownEvent(Event);
+    FSlateApplication::Get().ProcessKeyUpEvent(Event);
+    return true;
+}
+
+bool LeaveEntryShelter(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorCharacter& Hero,
+    const AGirlSaviorCombatRoom& Entry)
+{
+    const FVector Origin = Hero.GetActorLocation();
+    const auto* Capsule = Hero.GetCapsuleComponent();
+    const float Radius = Capsule->GetScaledCapsuleRadius();
+    const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(GatheringLeaveShelter), false, &Hero);
+    const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
+    const auto Channel = Capsule->GetCollisionObjectType();
+    for (int32 Distance = 150; Distance <= 1800; Distance += 150)
+    {
+        for (int32 Angle = 0; Angle < 360; Angle += 45)
+        {
+            const FVector Destination = Origin + FVector::ForwardVector.RotateAngleAxis(Angle, FVector::UpVector) * Distance;
+            if (Entry.ContainsPoint(Destination)
+                && !Encounter.CrossesSafeAreaWithCapsule(Destination, Destination, Radius, HalfHeight)
+                && !Hero.GetWorld()->OverlapBlockingTestByChannel(Destination, FQuat::Identity, Channel,
+                    FCollisionShape::MakeCapsule(Radius, HalfHeight), Query, Responses))
+            {
+                return StagePawn(Hero, Destination);
+            }
+        }
+    }
+    return false;
+}
+
+bool GetSeamLocations(const AGirlSaviorExpeditionRoute& Route, FName ConnectionId, FVector (&Locations)[2])
+{
+    const auto* Layout = Route.FixedResourceGatheringRoute.Layout.Get();
+    const auto* Seam = Layout ? Layout->Connections.FindByPredicate([ConnectionId](const auto& Connection)
+        { return Connection.ConnectionId == ConnectionId; }) : nullptr;
+    if (!Seam)
+    {
+        return false;
+    }
+    const FGirlSaviorRoomOpeningRef Endpoints[] = {Seam->First, Seam->Second};
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        const auto& Endpoint = Endpoints[Index];
+        const auto* Module = Layout->Rooms.FindByPredicate([&Endpoint](const auto& Room)
+            { return Room && Room->RoomInstanceId == Endpoint.RoomInstanceId; });
+        if (!Module)
+        {
+            return false;
+        }
+        const auto* Opening = (*Module)->Openings.FindByPredicate([&Endpoint](const auto& Item)
+            { return Item.OpeningId == Endpoint.OpeningId; });
+        if (!Opening)
+        {
+            return false;
+        }
+        Locations[Index] = (*Module)->GetActorTransform().TransformPosition(Opening->EntryTransformLocal.GetLocation());
+    }
+    return true;
+}
+
+bool CheckSeamSweeps(const AGirlSaviorCharacter& Hero, const FVector (&Sides)[2], const AActor* ExpectedBlocker)
+{
+    const auto* Capsule = Hero.GetCapsuleComponent();
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(GatheringSeam), false, &Hero);
+    auto GeometryResponses = Capsule->GetCollisionResponseToChannels();
+    GeometryResponses.SetResponse(ECC_Pawn, ECR_Ignore);
+    const FCollisionResponseParams Responses(GeometryResponses);
+    const auto Shape = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
+    // The marker is at the actor's rest height. Lift the query capsule off the floor before testing horizontal clearance.
+    const FVector FloorClearance(0, 0, 2.5);
+    for (int32 Index = 0; Index < 2; ++Index)
+    {
+        FHitResult Hit;
+        const bool bBlocked = Hero.GetWorld()->SweepSingleByChannel(Hit, Sides[Index] + FloorClearance, Sides[1 - Index] + FloorClearance,
+            FQuat::Identity, Capsule->GetCollisionObjectType(), Shape, Query, Responses);
+        if (ExpectedBlocker ? (!bBlocked || Hit.GetActor() != ExpectedBlocker) : bBlocked)
+        {
+            UE_LOG(LogGatheringPackageProbe, Warning, TEXT("Seam collision side=%d start=%s end=%s hit=%s component=%s overlap=%d expected=%s"),
+                Index, *Sides[Index].ToString(), *Sides[1 - Index].ToString(), *GetNameSafe(Hit.GetActor()),
+                *GetNameSafe(Hit.GetComponent()), Hit.bStartPenetrating, *GetNameSafe(ExpectedBlocker));
+            return false;
+        }
+    }
+    return true;
+}
+
+bool CheckGate(const AGirlSaviorExpeditionRoute& Route, const AGirlSaviorCombatDoor& Gate,
+    const AGirlSaviorCharacter& Hero, bool bExpectedOpen)
+{
+    FVector Sides[2];
+    return Gate.IsOpen() == bExpectedOpen && GetSeamLocations(Route, TEXT("ResourceGathering.Gate.Final"), Sides)
+        && CheckSeamSweeps(Hero, Sides, bExpectedOpen ? nullptr : &Gate);
+}
+
+enum class EGatheringStep
+{
+    Camp, Arrival, Early, EarlyExit, EarlyReport, EarlyAcknowledged, BeforeFork, SavedFirst,
+    Branch, Shared, SavedFull, FinalCache, FinalExit, FinalReport, ReportAcknowledged
+};
+
+class FResourceGatheringPackageProbe
+{
+public:
+    FResourceGatheringPackageProbe(FString InPhase, FString InPath, bool bInRiskBranch)
+        : Phase(MoveTemp(InPhase)), WitnessPath(MoveTemp(InPath)), bRiskBranch(bInRiskBranch)
+    {
+    }
+
+    bool ReadHandoff()
+    {
+        FString Line;
+        TArray<FString> Fields;
+        if (!FFileHelper::LoadFileToString(Line, *WitnessPath))
+        {
+            return false;
+        }
+        Line.TrimStartAndEndInline();
+        Line.ParseIntoArray(Fields, TEXT("|"), false);
+        if (Fields.Num() != 7 || Fields[0] != (Phase == TEXT("Complete") ? TEXT("Seed")
+            : Phase == TEXT("Extract") ? TEXT("Complete") : TEXT("Extract"))
+            || !FGuid::Parse(Fields[1], CampaignId) || !FGuid::Parse(Fields[2], RunId)
+            || !FGuid::Parse(Fields[3], OperationId) || !LexTryParseString(Generation, *Fields[4])
+            || !LexTryParseString(ReportCount, *Fields[6]))
+        {
+            return false;
+        }
+        Draw = FName(*Fields[5]);
+        return CampaignId.IsValid() && RunId.IsValid() && OperationId.IsValid() && Generation > 0 && !Draw.IsNone();
+    }
+
+    bool Tick(float)
+    {
+        if (FPlatformTime::Seconds() > Deadline)
+        {
+            return Fail(TEXT("TIMEOUT"));
+        }
+        for (const auto& Context : GEngine->GetWorldContexts())
+        {
+            auto* World = Context.World();
+            if (!World || World->WorldType != EWorldType::Game || !World->HasBegunPlay() || World->bIsTearingDown)
+            {
+                continue;
+            }
+
+            auto* Controller = Cast<AGirlSaviorPlayerController>(World->GetFirstPlayerController());
+            auto* Hero = Controller ? Cast<AGirlSaviorCharacter>(Controller->GetPawn()) : nullptr;
+            auto* Instance = World->GetGameInstance();
+            auto* Campaign = Instance ? Instance->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>() : nullptr;
+            auto* Session = Instance ? Instance->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>() : nullptr;
+            if (!Hero || !Campaign || !Session || !Campaign->GetCommittedCampaignState())
+            {
+                continue;
+            }
+            if (auto* Camp = Cast<AGirlSaviorCampPlayerController>(Controller))
+            {
+                return World->GetPackage()->GetName() == CampMap
+                    ? TickCamp(*World, *Camp, *Campaign, *Session) : Fail(TEXT("UNEXPECTED_CAMP_MAP"));
+            }
+            if (World->GetPackage()->GetName() != GatheringMap)
+            {
+                return Fail(FString::Printf(TEXT("UNEXPECTED_MAP %s"), *World->GetPackage()->GetName()));
+            }
+            TActorIterator<AGirlSaviorCombatEncounter> Encounter(World);
+            auto* Route = Encounter ? Encounter->GetBoundExpeditionRoute() : nullptr;
+            if (Route && Encounter->GetHero() == Hero)
+            {
+                return TickGathering(*World, *Hero, **Encounter, *Route, *Campaign, *Session);
+            }
+        }
+        return true;
+    }
+
+private:
+    bool Fail(const FString& Detail) const
+    {
+        return Result(Phase, false, FString::Printf(TEXT("step=%d %s"), static_cast<int32>(Step), *Detail));
+    }
+
+    void Log(const FString& Detail) const
+    {
+        UE_LOG(LogGatheringPackageProbe, Display, TEXT("18D GATHERING STEP phase=%s %s"), *Phase, *Detail);
+    }
+
+    bool SaveHandoff(UGirlSaviorCampaignSaveSubsystem& Campaign, FGuid Operation, int32 Receipts)
+    {
+        const FString Line = FString::Printf(TEXT("%s|%s|%s|%s|%lld|%s|%d"),
+            *Phase, *Campaign.GetCampaignId().ToString(), *RunId.ToString(), *Operation.ToString(),
+            Campaign.GetGeneration(), *Draw.ToString(), Receipts);
+        if (!FFileHelper::SaveStringToFile(Line, *WitnessPath))
+        {
+            return Fail(TEXT("HANDOFF_WRITE_FAILED"));
+        }
+        return Result(Phase, true, Line);
+    }
+
+    bool VerifyReceipt(const FGirlSaviorExpeditionReceipt& Receipt, bool bFull) const
+    {
+        const auto& Request = Receipt.Report.Request;
+        const auto& Goal = Request.Objective;
+        const auto& Experience = Request.Experience.EarnedExperience;
+        return Receipt.bHasFullReport && Receipt.RunId == RunId && Request.RunId == RunId
+            && Receipt.MissionId == Mission && Request.MissionId == Mission
+            && Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering
+            && Request.Ending == (bFull ? EGirlSaviorExpeditionEnding::FinalExit : EGirlSaviorExpeditionEnding::EarlyExit)
+            && Goal.ObjectiveId == Objective && Goal.Kind == EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches
+            && Goal.CurrentCount == (bFull ? 2 : 1) && Goal.TargetCount == 2 && Goal.bCompleted == bFull
+            && Experience.ObjectiveExperience == (bFull ? 30 : 0)
+            && Receipt.ResourceCredits.OrderIndependentCompareEqual(bFull ? FullMaterials(Draw) : EarlyMaterials());
+    }
+
+    bool TickCamp(UWorld& World, AGirlSaviorCampPlayerController& Camp, UGirlSaviorCampaignSaveSubsystem& Campaign,
+        UGirlSaviorExpeditionSessionSubsystem& Session)
+    {
+        const auto Page = Camp.GetCurrentPage();
+        const auto& State = *Campaign.GetCommittedCampaignState();
+        const auto* Pending = Campaign.GetPendingExpeditionResult();
+        if (Page == EGirlSaviorCampPage::CampEntryStatus)
+        {
+            return SendEnter() || Fail(TEXT("CAMP_ENTRY_STATUS_KEY_FAILED"));
+        }
+        const bool bReadingColdReport = Phase == TEXT("Report") && Step == EGatheringStep::Camp;
+        if (Step == EGatheringStep::EarlyReport || Step == EGatheringStep::FinalReport || bReadingColdReport)
+        {
+            if (Page != EGirlSaviorCampPage::Results)
+            {
+                return true;
+            }
+            const auto* Widget = Cast<UGirlSaviorExpeditionResultsWidget>(Camp.GetModalWidget());
+            const bool bFull = Step != EGatheringStep::EarlyReport;
+            if (!Pending || !Widget || !Widget->IsInViewport() || !Widget->HasRequiredControls()
+                || !VerifyReceipt(*Pending, bFull) || State.GetActiveExpeditionCheckpoint()
+                || State.ExpeditionReceipts.Num() != (bFull ? 2 : 1))
+            {
+                return Fail(TEXT("PENDING_REPORT_MISMATCH"));
+            }
+            if (bReadingColdReport)
+            {
+                if (Campaign.GetCampaignId() != CampaignId || Campaign.GetGeneration() != Generation
+                    || ReportCount != State.ExpeditionReceipts.Num()
+                    || !State.Warehouse.OrderIndependentCompareEqual(CreditWarehouse(EarlyMaterials(), FullMaterials(Draw))))
+                {
+                    return Fail(TEXT("COLD_REPORT_IDENTITY_OR_WAREHOUSE_MISMATCH"));
+                }
+            }
+            else if (!State.Warehouse.OrderIndependentCompareEqual(CreditWarehouse(WarehouseBefore, Pending->ResourceCredits)))
+            {
+                return Fail(TEXT("WAREHOUSE_CREDIT_MISMATCH"));
+            }
+            Log(FString::Printf(TEXT("REPORT run=%s generation=%lld complete=%d objective_xp=%d draws=%s"),
+                *RunId.ToString(), Campaign.GetGeneration(), bFull, bFull ? 30 : 0, *Draw.ToString()));
+            if (Step == EGatheringStep::FinalReport)
+            {
+                return SaveHandoff(Campaign, OperationId, State.ExpeditionReceipts.Num());
+            }
+            Step = bFull ? EGatheringStep::ReportAcknowledged : EGatheringStep::EarlyAcknowledged;
+            return true;
+        }
+        if (Step == EGatheringStep::EarlyAcknowledged || Step == EGatheringStep::ReportAcknowledged)
+        {
+            if (Page == EGirlSaviorCampPage::Results)
+            {
+                if (FPlatformTime::Seconds() < NextEnter)
+                {
+                    return true;
+                }
+                NextEnter = FPlatformTime::Seconds() + 0.3;
+                return SendEnter() || Fail(TEXT("REPORT_ACKNOWLEDGE_KEY_FAILED"));
+            }
+            if (Page != EGirlSaviorCampPage::Walking || Pending)
+            {
+                return true;
+            }
+            if (Step == EGatheringStep::EarlyAcknowledged)
+            {
+                EarlyRunId = RunId;
+                bRepeat = true;
+                Step = EGatheringStep::Camp;
+            }
+        }
+        const bool bReopenAfterFinal = Step == EGatheringStep::ReportAcknowledged;
+        if ((!bReopenAfterFinal && Step != EGatheringStep::Camp) || Page != EGirlSaviorCampPage::Walking)
+        {
+            return true;
+        }
+        TActorIterator<AGirlSaviorExpeditionTable> Table(&World);
+        if (!Table || !Table->GetCatalog())
+        {
+            return Fail(TEXT("SAVED_TABLE_MISSING"));
+        }
+        Camp.SetAllowBackgroundViewportInputForTest(true);
+        UWidgetBlueprintLibrary::SetFocusToGameViewport();
+        if (!Camp.CanUseGameplayInput())
+        {
+            return true;
+        }
+        const auto* Checkpoint = State.GetActiveExpeditionCheckpoint();
+        WarehouseBefore = State.Warehouse;
+        Table->Interact(Camp);
+        if (Phase == TEXT("Complete") || Phase == TEXT("Extract"))
+        {
+            if (!Checkpoint || !Checkpoint->IsStructurallyValid() || Checkpoint->MissionId != Mission
+                || Checkpoint->RunId != RunId || Checkpoint->OperationId != OperationId || SavedDraw(*Checkpoint) != Draw
+                || Campaign.GetGeneration() != Generation || Campaign.GetCampaignId() != CampaignId
+                || ReportCount != State.ExpeditionReceipts.Num()
+                || !State.Warehouse.OrderIndependentCompareEqual(EarlyMaterials())
+                || Camp.GetCurrentPage() != EGirlSaviorCampPage::ContinueExpedition || !Camp.GetModalWidget())
+            {
+                return Fail(TEXT("COLD_CHECKPOINT_OR_TABLE_CONTINUE_MISMATCH"));
+            }
+            SavedCheckpoint = *Checkpoint;
+            Camp.RequestResume();
+        }
+        else
+        {
+            FText Error;
+            if (Checkpoint || Pending || (!bRepeat && !bReopenAfterFinal &&
+                (!State.ExpeditionReceipts.IsEmpty() || !State.Warehouse.IsEmpty() || !Camp.GetRescuedHeroineIds().IsEmpty()))
+                || Camp.GetCurrentPage() != EGirlSaviorCampPage::Missions || !Camp.TrySelectExpeditionMission(Mission, Error))
+            {
+                return Fail(FString::Printf(TEXT("FRESH_OR_REPEAT_TABLE_CONTRACT %s"), *Error.ToString()));
+            }
+            const auto* Widget = Cast<UGirlSaviorCampPreparationWidget>(Camp.GetModalWidget());
+            const auto* Card = Widget ? Widget->GetExpeditionCard(Mission) : nullptr;
+            if (!Card || Card->GetCardView().DisplayName.IsEmpty()
+                || !Widget->GetConfigureButton() || !Widget->GetConfigureButton()->GetIsEnabled())
+            {
+                return Fail(TEXT("GATHERING_CARD_UNAVAILABLE"));
+            }
+            if (bReopenAfterFinal)
+            {
+                const auto* Receipt = State.ExpeditionReceipts.FindByPredicate([this](const auto& Entry)
+                    { return Entry.RunId == RunId; });
+                return Result(Phase, Receipt && VerifyReceipt(*Receipt, true) && State.ExpeditionReceipts.Num() == 2
+                    && State.Warehouse.OrderIndependentCompareEqual(CreditWarehouse(EarlyMaterials(), FullMaterials(Draw))),
+                    TEXT("REPORT_ACKNOWLEDGED_AND_CARD_AVAILABLE"));
+            }
+            Camp.OpenPreparationPage();
+            Widget = Cast<UGirlSaviorCampPreparationWidget>(Camp.GetModalWidget());
+            if (Camp.GetCurrentPage() != EGirlSaviorCampPage::Preparation || !Camp.GetDraft().GetAbilityIds().IsEmpty()
+                || !Widget || !Widget->GetLaunchButton() || !Widget->GetLaunchButton()->GetIsEnabled())
+            {
+                return Fail(TEXT("GATHERING_PREPARATION_MISMATCH"));
+            }
+            CampaignId = Campaign.GetCampaignId();
+            Camp.RequestLaunch();
+        }
+        if (!Session.IsLaunchPendingFrom(World))
+        {
+            return Fail(TEXT("TABLE_TRAVEL_DID_NOT_START"));
+        }
+        Step = EGatheringStep::Arrival;
+        Log(FString::Printf(TEXT("SAVED_TABLE_DISPATCH campaign=%s repeat=%d"), *CampaignId.ToString(), bRepeat));
+        return true;
+    }
+    bool Interact(AGirlSaviorCharacter& Hero, AGirlSaviorExpeditionRoute& Route,
+        const AGirlSaviorExpeditionInteractionPoint& Point, EGatheringStep Next)
+    {
+        FText Error;
+        if (!StageInteraction(Hero, Point) || !Route.TryInteract(Hero, Error))
+        {
+            return Fail(FString::Printf(TEXT("INTERACTION_FAILED %s %s"), *Point.GetName(), *Error.ToString()));
+        }
+        Step = Next;
+        return true;
+    }
+
+    bool TickGathering(UWorld& World, AGirlSaviorCharacter& Hero, AGirlSaviorCombatEncounter& Encounter,
+        AGirlSaviorExpeditionRoute& Route, UGirlSaviorCampaignSaveSubsystem& Campaign,
+        UGirlSaviorExpeditionSessionSubsystem& Session)
+    {
+        const auto& State = *Campaign.GetCommittedCampaignState();
+        const auto* Checkpoint = State.GetActiveExpeditionCheckpoint();
+        const FGuid ActiveRun = Encounter.GetCampRunId();
+        if (!Session.IsExpeditionActive(World, ActiveRun) || Step == EGatheringStep::EarlyReport
+            || Step == EGatheringStep::FinalReport)
+        {
+            return true;
+        }
+        TActorIterator<AGirlSaviorCombatDoor> Gate(&World);
+        const auto FindCache = [&Route](FName Id) -> AGirlSaviorLootCache*
+        {
+            const auto* Cache = Route.LootCaches.FindByPredicate([Id](const auto& Entry)
+                { return IsValid(Entry) && Entry->CacheId == Id; });
+            return Cache ? Cache->Get() : nullptr;
+        };
+        auto* Early = FindCache(EarlyCache);
+        auto* Shared = FindCache(SharedCache);
+        auto* Final = FindCache(FinalCache);
+        if (!Gate || !Early || !Shared || !Final || !Route.EarlyExtraction || !Route.FinalExtraction)
+        {
+            return Fail(TEXT("AUTHORED_INTERACTION_OR_GATE_MISSING"));
+        }
+        const auto Goal = Route.DescribeObjective();
+        const auto& Loot = Encounter.GetExpeditionLoot();
+        const auto& Bag = Loot.GetBagState().MaterialCounts;
+        if (Step == EGatheringStep::Arrival)
+        {
+            const int32 Count = Phase == TEXT("Seed") ? 0 : (Phase == TEXT("Complete") ? 1 : 2);
+            if (!Checkpoint || Session.GetVerifiedCheckpoint(World) != Checkpoint || Campaign.GetCampaignId() != CampaignId
+                || Checkpoint->RunId != ActiveRun || Checkpoint->MissionId != Mission || !Checkpoint->IsStructurallyValid()
+                || Goal.Kind != EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches || Goal.CurrentCount != Count
+                || Goal.TargetCount != 2 || Goal.bCompleted != (Count == 2) || Gate->IsOpen() != (Count == 2))
+            {
+                return Fail(TEXT("ARRIVAL_CHECKPOINT_OR_LIVE_ROUTE_MISMATCH"));
+            }
+            const auto SaveLoot = Loot.CaptureRunLoot();
+            const auto* EarlyState = SaveLoot.Caches.Find(EarlyCache);
+            const auto* SharedState = SaveLoot.Caches.Find(SharedCache);
+            if (!EarlyState || !SharedState || EarlyState->bOpened != (Count > 0) || SharedState->bOpened != (Count == 2))
+            {
+                return Fail(TEXT("ARRIVAL_CACHE_FLAGS_MISMATCH"));
+            }
+            if (Count > 0)
+            {
+                if (ActiveRun != RunId || Campaign.GetGeneration() != Generation || !Checkpoint->MatchesIntent(SavedCheckpoint)
+                    || !World.IsPaused() || SavedDraw(*Checkpoint) != Draw
+                    || !Bag.OrderIndependentCompareEqual(Count == 2 ? CompleteMaterials() : EarlyMaterials())
+                    || Checkpoint->Experience.EarnedExperience.ObjectiveExperience != (Count == 2 ? 30 : 0))
+                {
+                    return Fail(TEXT("COLD_RESTORE_STATE_MISMATCH"));
+                }
+                if (!RestoreHoldStarted.IsSet())
+                {
+                    FVector Sides[2];
+                    const FName Seam = Count == 2 ? Route.FixedResourceGatheringRoute.FinalGateConnectionId : Checkpoint->Marker.ConnectionId;
+                    const int32 ReceivingSide = Count == 2 ? 0 : 1;
+                    if (!GetSeamLocations(Route, Seam, Sides) || !Hero.GetActorLocation().Equals(Sides[ReceivingSide], 3.0))
+                    {
+                        return Fail(FString::Printf(TEXT("RESTORE_MARKER_LOCATION_MISMATCH actual=%s seam=%s"),
+                            *Hero.GetActorLocation().ToString(), *Seam.ToString()));
+                    }
+                    RestoreHoldStarted = FPlatformTime::Seconds();
+                    RestoreWorldSeconds = World.GetTimeSeconds();
+                    RestoreSpawn = Hero.GetActorLocation();
+                }
+                if (World.GetTimeSeconds() != RestoreWorldSeconds || !Hero.GetActorLocation().Equals(RestoreSpawn))
+                {
+                    return Fail(TEXT("HELD_RESTORE_ADVANCED"));
+                }
+                if (FPlatformTime::Seconds() - RestoreHoldStarted.GetValue() < 1.0)
+                {
+                    return true;
+                }
+                Encounter.ContinueCheckpointPause();
+                if (World.IsPaused())
+                {
+                    return true;
+                }
+                Log(FString::Printf(TEXT("COLD_CONTINUE run=%s generation=%lld marker=%s spawn=%s progress=%d/2 draw=%s"),
+                    *RunId.ToString(), Generation, *Checkpoint->Marker.MarkerId.ToString(), *RestoreSpawn.ToString(), Count, *Draw.ToString()));
+            }
+            else
+            {
+                const bool bEquippedSupport = Checkpoint->SupportSlots.ContainsByPredicate([](const auto& Slot)
+                    { return !Slot.HeroineId.IsNone(); });
+                const auto& Weapons = Checkpoint->Hero.WeaponSlots;
+                const int32 ActiveSlot = Checkpoint->Hero.ActiveWeaponSlot;
+                if (ActiveRun == EarlyRunId || !Bag.IsEmpty() || bEquippedSupport || !Weapons.IsValidIndex(ActiveSlot)
+                    || Weapons[ActiveSlot].WeaponId != GirlSavior::Weapons::GetStarterWeaponId()
+                    || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch)
+                {
+                    return Fail(TEXT("FRESH_ROUTE_DID_NOT_RESET"));
+                }
+                RunId = ActiveRun;
+                Draw = SavedDraw(*Checkpoint);
+                Log(FString::Printf(TEXT("FRESH_RUN run=%s generation=%lld progress=0/2 repeat=%d"),
+                    *RunId.ToString(), Campaign.GetGeneration(), bRepeat));
+            }
+            Step = Count == 0 ? EGatheringStep::Early : (Count == 1 ? EGatheringStep::Branch : EGatheringStep::FinalCache);
+            return true;
+        }
+        if (Encounter.GetRunState() == EGirlSaviorRunState::Waiting)
+        {
+            if (!bLeftShelter)
+            {
+                const auto* Entry = Route.GetEntryRoom();
+                if (!Entry || !LeaveEntryShelter(Encounter, Hero, *Entry))
+                {
+                    return Fail(TEXT("CANNOT_STAGE_OUT_OF_ENTRY_SHELTER"));
+                }
+                bLeftShelter = true;
+                Log(TEXT("FIXTURE staged pawn outside entry shelter; no attacks credited"));
+            }
+            return true;
+        }
+        if (Encounter.GetRunState() != EGirlSaviorRunState::Active)
+        {
+            return Fail(TEXT("RUN_NOT_ACTIVE"));
+        }
+
+        switch (Step)
+        {
+        case EGatheringStep::Early:
+            return Interact(Hero, Route, *Early, EGatheringStep::EarlyExit);
+        case EGatheringStep::EarlyExit:
+            if (Goal.CurrentCount != 1 || !Bag.OrderIndependentCompareEqual(EarlyMaterials()) || Gate->IsOpen())
+            {
+                return Fail(TEXT("FIRST_CACHE_MISMATCH"));
+            }
+            if (!bRepeat)
+            {
+                bLeftShelter = false;
+                return Interact(Hero, Route, *Route.EarlyExtraction, EGatheringStep::EarlyReport);
+            }
+            Step = EGatheringStep::BeforeFork;
+            return true;
+        case EGatheringStep::BeforeFork:
+        {
+            FVector Sides[2];
+            if (!GetSeamLocations(Route, TEXT("ResourceGathering.Join.EarlyHub.Fork"), Sides)
+                || !StagePawn(Hero, Sides[0]))
+            {
+                return Fail(TEXT("EARLY_HUB_SEAM_MISSING"));
+            }
+            Route.ResetCheckpointArrival(Hero.GetActorLocation());
+            if (!StagePawn(Hero, Sides[1]))
+            {
+                return Fail(TEXT("FORK_APPROACH_STAGING_FAILED"));
+            }
+            Step = EGatheringStep::SavedFirst;
+            return true;
+        }
+        case EGatheringStep::SavedFirst:
+            if (Checkpoint && Checkpoint->Objective.CurrentCount == 1)
+            {
+                if (Checkpoint->Marker.ConnectionId != TEXT("ResourceGathering.Join.EarlyHub.Fork")
+                    || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry
+                    || Checkpoint->Experience.EarnedExperience.ObjectiveExperience != 0
+                    || !Checkpoint->Loot.Bag.MaterialCounts.OrderIndependentCompareEqual(EarlyMaterials())
+                    || SavedDraw(*Checkpoint) != Draw || Draw.IsNone()
+                    || !State.Warehouse.OrderIndependentCompareEqual(WarehouseBefore))
+                {
+                    return Fail(TEXT("FIRST_CHECKPOINT_PAYLOAD_MISMATCH"));
+                }
+                Log(TEXT("FIXTURE staged authored EarlyHub/Fork seam; room checkpoint accepted at 1/2"));
+                return SaveHandoff(Campaign, Checkpoint->OperationId, State.ExpeditionReceipts.Num());
+            }
+            return true;
+        case EGatheringStep::Branch:
+        {
+            static const FName QuietSeams[] = {
+                TEXT("ResourceGathering.Join.Fork.Quiet"), TEXT("ResourceGathering.Join.Quiet.Merge"),
+                TEXT("ResourceGathering.Join.Merge.SharedCache")};
+            static const FName RiskSeams[] = {
+                TEXT("ResourceGathering.Join.Fork.Risk"), TEXT("ResourceGathering.Join.Risk.Merge"),
+                TEXT("ResourceGathering.Join.Merge.SharedCache")};
+            const FName Seam = bRiskBranch ? RiskSeams[BranchIndex] : QuietSeams[BranchIndex];
+            FVector Sides[2];
+            if (!GetSeamLocations(Route, Seam, Sides) || !CheckSeamSweeps(Hero, Sides, nullptr) || !StagePawn(Hero, Sides[0]))
+            {
+                return Fail(TEXT("BRANCH_SEAM_MISSING"));
+            }
+            Route.ResetCheckpointArrival(Hero.GetActorLocation());
+            if (!StagePawn(Hero, Sides[1]))
+            {
+                return Fail(TEXT("BRANCH_STAGING_FAILED"));
+            }
+            Log(FString::Printf(TEXT("Capsule sweep clear both ways; fixture crossed authored seam=%s"), *Seam.ToString()));
+            if (++BranchIndex == UE_ARRAY_COUNT(QuietSeams))
+            {
+                Step = EGatheringStep::Shared;
+            }
+            return true;
+        }
+        case EGatheringStep::Shared:
+            if (!CheckGate(Route, **Gate, Hero, false))
+            {
+                return Fail(TEXT("FINAL_GATE_CLOSED_SWEEPS_MISMATCH"));
+            }
+            BeforeClaimGeneration = Campaign.GetGeneration();
+            return Interact(Hero, Route, *Shared, EGatheringStep::SavedFull);
+        case EGatheringStep::SavedFull:
+            if (Goal.CurrentCount == 2)
+            {
+                if (!Checkpoint || Checkpoint->Objective.CurrentCount != 2 || !Goal.bCompleted
+                    || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted
+                    || Campaign.GetGeneration() != BeforeClaimGeneration + 1
+                    || Checkpoint->Experience.EarnedExperience.ObjectiveExperience != 30
+                    || !Bag.OrderIndependentCompareEqual(CompleteMaterials()) || !CheckGate(Route, **Gate, Hero, true)
+                    || SavedDraw(*Checkpoint) != Draw || !State.Warehouse.OrderIndependentCompareEqual(WarehouseBefore))
+                {
+                    return Fail(TEXT("COMPLETED_CHECKPOINT_MISMATCH"));
+                }
+                Log(TEXT("1/2 -> 2/2 generation advanced once; objective xp=30; gate sweep clear both ways"));
+                return SaveHandoff(Campaign, Checkpoint->OperationId, State.ExpeditionReceipts.Num());
+            }
+            return true;
+        case EGatheringStep::FinalCache:
+        {
+            FText Error;
+            if (!CheckGate(Route, **Gate, Hero, true) || !StageInteraction(Hero, *Shared)
+                || Route.TryInteract(Hero, Error) || Campaign.GetGeneration() != Generation
+                || !Bag.OrderIndependentCompareEqual(CompleteMaterials()))
+            {
+                return Fail(TEXT("COLD_COMPLETED_GATE_OR_REPEAT_CLAIM_MISMATCH"));
+            }
+            return Interact(Hero, Route, *Final, EGatheringStep::FinalExit);
+        }
+        case EGatheringStep::FinalExit:
+            if (!Bag.OrderIndependentCompareEqual(FullMaterials(Draw)))
+            {
+                return Fail(TEXT("FINAL_CACHE_DRAW_OR_EXACT_TOTAL_MISMATCH"));
+            }
+            return Interact(Hero, Route, *Route.FinalExtraction, EGatheringStep::FinalReport);
+        default:
+            return Fail(TEXT("INVALID_GATHERING_STEP"));
+        }
+    }
+
+    const FString Phase;
+    const FString WitnessPath;
+    const bool bRiskBranch;
+    const double Deadline = FPlatformTime::Seconds() + 85.0;
+    EGatheringStep Step = EGatheringStep::Camp;
+    FGuid CampaignId;
+    FGuid RunId;
+    FGuid EarlyRunId;
+    FGuid OperationId;
+    int64 Generation = 0;
+    int64 BeforeClaimGeneration = 0;
+    int32 ReportCount = 0;
+    int32 BranchIndex = 0;
+    FName Draw;
+    FMaterials WarehouseBefore;
+    FGirlSaviorExpeditionCheckpoint SavedCheckpoint;
+    TOptional<double> RestoreHoldStarted;
+    double RestoreWorldSeconds = 0.0;
+    FVector RestoreSpawn = FVector::ZeroVector;
+    double NextEnter = 0.0;
+    bool bRepeat = false;
+    bool bLeftShelter = false;
+};
+
+const FDelegateHandle StartGatheringPackageProbe = FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([]
+{
+    const TCHAR* CommandLine = FCommandLine::Get();
+    FString Phase;
+    if (GIsEditor || IsRunningCommandlet() || !FParse::Value(CommandLine, TEXT("GirlSaviorResourceGatheringPackageProbe="), Phase))
+    {
+        return;
+    }
+    const TSet<FString> Phases = {TEXT("Seed"), TEXT("Complete"), TEXT("Extract"), TEXT("Report")};
+    FString ProfileText;
+    FGuid Profile;
+    FString UserDir;
+    FString WitnessPath;
+    if (!Phases.Contains(Phase) || FParse::Param(CommandLine, TEXT("GirlSaviorWeaponPlaytest"))
+        || !FParse::Value(CommandLine, TEXT("GirlSaviorWeaponTestProfile="), ProfileText)
+        || !FGuid::ParseExact(ProfileText, EGuidFormats::Digits, Profile) || !Profile.IsValid()
+        || !FParse::Value(CommandLine, TEXT("UserDir="), UserDir) || UserDir.IsEmpty() || FPaths::IsRelative(UserDir)
+        || !FParse::Value(CommandLine, TEXT("GirlSaviorGatheringWitness="), WitnessPath)
+        || WitnessPath.IsEmpty() || FPaths::IsRelative(WitnessPath))
+    {
+        Result(Phase, false, TEXT("EXPECTED_PHASE_ISOLATED_GUID_ABSOLUTE_USERDIR_AND_HANDOFF_FILE"));
+        return;
+    }
+    FString ResolvedUserDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectUserDir());
+    FString RequestedUserDir = FPaths::ConvertRelativePathToFull(UserDir);
+    FPaths::NormalizeDirectoryName(ResolvedUserDir);
+    FPaths::NormalizeDirectoryName(RequestedUserDir);
+    if (!FPaths::IsSamePath(ResolvedUserDir, RequestedUserDir)
+        || FPaths::IsSamePath(ResolvedUserDir, FPaths::ConvertRelativePathToFull(FPaths::ProjectDir())))
+    {
+        Result(Phase, false, TEXT("USERDIR_NOT_ISOLATED"));
+        return;
+    }
+    UE_LOG(LogGatheringPackageProbe, Display, TEXT("18D GATHERING START phase=%s profile=%s saved=%s"),
+        *Phase, *Profile.ToString(EGuidFormats::Digits), *FPaths::ProjectSavedDir());
+    const auto Probe = MakeShared<FResourceGatheringPackageProbe>(Phase, WitnessPath,
+        FParse::Param(CommandLine, TEXT("GirlSaviorGatheringRiskBranch")));
+    if (Phase != TEXT("Seed") && !Probe->ReadHandoff())
+    {
+        Result(Phase, false, TEXT("HANDOFF_READ_FAILED"));
+        return;
+    }
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float)
+        { return Probe->Tick(0.0f); }));
+});
+}
+
+#endif

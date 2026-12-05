@@ -22,6 +22,7 @@ class AGirlSaviorCombatHUD;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
 class AGirlSaviorExpeditionRoute;
+class AGirlSaviorLootCache;
 class AGirlSaviorPlayerController;
 class AGirlSaviorSafeArea;
 class AGirlSaviorTestProjectile;
@@ -179,13 +180,15 @@ public:
     FGuid GetCampRunId() const { return CampRunId; }
     AGirlSaviorExpeditionRoute* GetBoundExpeditionRoute() const;
     bool StageRouteCheckpoint(EGirlSaviorExpeditionCheckpointTrigger Trigger,
-        const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FGirlSaviorExpeditionCheckpoint& OutCheckpoint, FText& OutError) const;
+        const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FGirlSaviorExpeditionCheckpoint& OutCheckpoint,
+        FText& OutError, const FGirlSaviorRunLootSnapshot* StagedGatheringLoot = nullptr) const;
     bool StageCombatCheckpoint(FGirlSaviorExpeditionCheckpoint& Checkpoint, FText& OutError);
     bool RestoreCombatCheckpointHeld(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const FTransform& Spawn, FText& OutError);
     bool ReleaseRestoredCombatCheckpoint(FText& OutError);
     bool RestoreCampfireProtection(AGirlSaviorSafeArea& Boundary);
     bool UsesLiveExpeditionCheckpoints() const { return bLiveCheckpoints; }
     bool QueueCheckpointRescueActivation(AGirlSaviorCharacter& Pawn);
+    bool QueueCheckpointResourceGatheringClaim(AGirlSaviorCharacter& Pawn, AGirlSaviorLootCache& Cache);
     bool WantsCheckpointPauseInput() const;
     bool TryOpenCheckpointPause();
     void ContinueCheckpointPause();
@@ -305,7 +308,7 @@ private:
     bool FinishCheckpointInitialization(AGirlSaviorCharacter& Pawn, const FGirlSaviorExpeditionLaunch& Launch,
         const FGirlSaviorRunLootInit& LootInit, FText& OutError);
     void AtCheckpointUpdateEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds);
-    bool TryPublishCheckpoint(FText& OutError);
+    bool TryPublishCheckpoint(FText& OutError, const FGirlSaviorRunLootSnapshot* StagedGatheringLoot = nullptr);
     void PresentCheckpointWriteFailure(const FText& Error);
     void HandleCheckpointTravelFailure(UWorld& World, const FText& Error);
     bool AcquireCheckpointPause();
@@ -480,6 +483,13 @@ private:
     bool bPreserveCheckpointDashForUpgrade = false;
     double CheckpointNavDeadline = 0.0;
     TWeakObjectPtr<AGirlSaviorCharacter> QueuedCheckpointPortalPawn;
+    struct FQueuedResourceGatheringClaim
+    {
+        TWeakObjectPtr<AGirlSaviorCharacter> Pawn;
+        TWeakObjectPtr<AGirlSaviorLootCache> Cache;
+        FGuid RunId;
+    };
+    TOptional<FQueuedResourceGatheringClaim> QueuedResourceGatheringClaim;
     TWeakObjectPtr<AGirlSaviorPlayerController> CheckpointPauseController;
     TOptional<EGirlSaviorExpeditionCheckpointTrigger> PendingCheckpointTrigger;
     TSharedPtr<const FGirlSaviorExpeditionCheckpoint> PendingCheckpointCandidate;

@@ -1,6 +1,6 @@
 # Playable baseline
 
-Steps 1–17 establish the current playable routes. For technical details, use the system owner and its dated acceptance record. [Roadmap](../DevelopmentRoadmap.md)
+Steps 1–18 establish the current playable routes. For technical details, use the system owner and its dated acceptance record. [Roadmap](../DevelopmentRoadmap.md)
 
 ## Starting point
 
@@ -66,6 +66,7 @@ Use the [Step 15 plan](../ExpeditionPuzzles/ImplementationPlan.md) for guidance,
 | --- | --- | --- |
 | 16 | Expedition XP, Maximum Health I and Pistol Damage I accepted. | [Player verdict](../HeroWeaponProgression/Acceptance.md#manual-acceptance) · [Clean campaign reference](../HeroWeaponProgression/Acceptance.md#earning-both-purchases-from-a-clean-campaign) · [Balance checks](../../OpenItems/GS-016-HeroProgressionPlaytest.md) |
 | 17 | Player accepted checkpoint playtest. Cold restart verified the Start checkpoint through early extraction on fixed, generated short and long, and authored fallback Liora routes. | [17E checks and scope](../ExpeditionCheckpoints/Acceptance.md#17e-integrated-acceptance) · [Remaining cold checks](../ExpeditionCheckpoints/Acceptance.md#remaining-acceptance) · [Save playtest](../../OpenItems/GS-022-SaveProgressPlaytest.md) |
+| 18 | Repeatable Resource Gathering accepted. The fixed route supports two branches, early and final extraction, and checkpoint continuation before and after the second marked cache. | [18D technical checks](../ResourceGathering/Acceptance.md#18d-execution-record) · [Player acceptance](../ResourceGathering/Acceptance.md#manual-player-acceptance) · [Implementation plan](../ResourceGathering/ImplementationPlan.md) |
 
 Keep XP earned during an active run through resume without crediting it twice. The six scripted outings that funded both first ranks supply a pacing reference. [Clean campaign evidence](../HeroWeaponProgression/Acceptance.md#earning-both-purchases-from-a-clean-campaign) · [Checkpoint acceptance](../ExpeditionCheckpoints/Acceptance.md)
 

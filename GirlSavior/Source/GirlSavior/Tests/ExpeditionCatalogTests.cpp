@@ -214,8 +214,9 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     const FName RifleMission(TEXT("WeaponSearch.AssaultRifle"));
     const FName RescueMission(TEXT("Rescue.Liora"));
     const FName HuntMission(TEXT("Hunt.Stonebreaker"));
-    const TArray<FName> ExpectedOrder = {ShotgunMission, RifleMission, RescueMission, HuntMission};
-    TestTrue(TEXT("Camp retains its saved missions in order and lists the Hunt last"), SavedCamp->GetListedMissionIds() == ExpectedOrder);
+    const FName GatheringMission(TEXT("ResourceGathering.Weapon"));
+    const TArray<FName> ExpectedOrder = {ShotgunMission, RifleMission, RescueMission, HuntMission, GatheringMission};
+    TestTrue(TEXT("Camp retains the previous mission order and appends Resource Gathering"), SavedCamp->GetListedMissionIds() == ExpectedOrder);
     FText Error;
     FDataValidationContext Validation;
     if (!TestTrue(TEXT("Camp and referenced expedition definitions pass Editor validation"),

@@ -10,6 +10,8 @@
 #include "Expeditions/GirlSaviorExpeditionCheckpointScheduling.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "NavigationSystem.h"
@@ -85,6 +87,19 @@ bool AGirlSaviorCombatEncounter::QueueCheckpointRescueActivation(AGirlSaviorChar
     return true;
 }
 
+bool AGirlSaviorCombatEncounter::QueueCheckpointResourceGatheringClaim(AGirlSaviorCharacter& Pawn, AGirlSaviorLootCache& Cache)
+{
+    if (!bLiveCheckpoints || PendingCheckpointTrigger || QueuedResourceGatheringClaim || bCheckpointObjectiveCommitted
+        || ResultRunType != EGirlSaviorExpeditionResultRunType::ResourceGathering || !CampRunId.IsValid()
+        || RunState != EGirlSaviorRunState::Active || Hero.Get() != &Pawn || GetWorld()->IsPaused())
+    {
+        return false;
+    }
+
+    QueuedResourceGatheringClaim = FQueuedResourceGatheringClaim{&Pawn, &Cache, CampRunId};
+    return true;
+}
+
 void AGirlSaviorCombatEncounter::AtCheckpointUpdateEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
     if (World != GetWorld() || World->bIsTearingDown || World->IsPaused() || PendingCheckpointTrigger || !bLiveCheckpoints)
@@ -96,12 +111,23 @@ void AGirlSaviorCombatEncounter::AtCheckpointUpdateEnd(UWorld* World, ELevelTick
     if (!Route || !Pawn || RunState != EGirlSaviorRunState::Active || !Pawn->GetDamageReceiver()->IsAlive())
     {
         QueuedCheckpointPortalPawn.Reset();
+        QueuedResourceGatheringClaim.Reset();
         return;
     }
+    FGirlSaviorRunLootSnapshot GatheringLoot;
+    bool bGatheringReady = false;
+    if (const auto* Claim = QueuedResourceGatheringClaim.GetPtrOrNull())
+    {
+        const auto* Cache = Claim->Cache.Get();
+        FText ClaimError;
+        bGatheringReady = Claim->Pawn.Get() == Pawn && Cache && !bCheckpointObjectiveCommitted
+            && Route->TryStageResourceGatheringCompletion(*Pawn, *Cache, Claim->RunId, GatheringLoot, ClaimError);
+    }
+    QueuedResourceGatheringClaim.Reset();
     const auto RescuePhase = Route->GetRescuePhase();
     const bool bCharging = RescuePhase == EGirlSaviorRescuePhase::Charging || RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit;
     const bool bObjectiveReady = !bCheckpointObjectiveCommitted
-        && (Route->IsObjectiveComplete() || Route->IsRescueCommitReady(*Pawn));
+        && (bGatheringReady || Route->IsObjectiveComplete() || Route->IsRescueCommitReady(*Pawn));
     const bool bPortalReady = QueuedCheckpointPortalPawn.Get() == Pawn && Route->CanStageCheckpointRescueActivation(*Pawn);
     QueuedCheckpointPortalPawn.Reset();
     FGirlSaviorExpeditionCheckpointMarker Arrival;
@@ -110,7 +136,7 @@ void AGirlSaviorCombatEncounter::AtCheckpointUpdateEnd(UWorld* World, ELevelTick
     if (PendingCheckpointTrigger)
     {
         FText Error;
-        if (!TryPublishCheckpoint(Error)) { PresentCheckpointWriteFailure(Error); }
+        if (!TryPublishCheckpoint(Error, bGatheringReady ? &GatheringLoot : nullptr)) { PresentCheckpointWriteFailure(Error); }
     }
 }
 
@@ -123,12 +149,13 @@ bool AGirlSaviorCombatEncounter::ShouldDeferUpgradeForCheckpoint() const
     return PendingCheckpointTrigger.IsSet() || (Route && Pawn
         && ((!bCheckpointObjectiveCommitted && (Route->IsObjectiveComplete() || Route->IsRescueCommitReady(*Pawn)))
             || QueuedCheckpointPortalPawn.IsValid()
+            || QueuedResourceGatheringClaim.IsSet()
             || (Route->GetRescuePhase() != EGirlSaviorRescuePhase::Charging
                 && Route->GetRescuePhase() != EGirlSaviorRescuePhase::AwaitingCommit
                 && Route->GetPendingCheckpointEntry(Arrival))));
 }
 
-bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError)
+bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGirlSaviorRunLootSnapshot* StagedGatheringLoot)
 {
 #if UE_BUILD_DEVELOPMENT
     static const bool bMeasureCheckpoint = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorMeasureCheckpoint"));
@@ -142,6 +169,8 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError)
         return false;
     }
     const ETrigger Trigger = PendingCheckpointTrigger.GetValue();
+    const bool bCommitsGathering = Trigger == ETrigger::ObjectiveCompleted
+        && ResultRunType == EGirlSaviorExpeditionResultRunType::ResourceGathering;
     const bool bCommitsRescue = Trigger == ETrigger::ObjectiveCompleted
         && Route->GetRescuePhase() == EGirlSaviorRescuePhase::AwaitingCommit;
     FGirlSaviorRescueObjectiveReceipt ProposedReceipt;
@@ -166,7 +195,8 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError)
         const double CaptureStartSeconds = bMeasureCheckpoint ? FPlatformTime::Seconds() : 0.0;
 #endif
         auto Candidate = MakeShared<FGirlSaviorExpeditionCheckpoint>();
-        if (!StageRouteCheckpoint(Trigger, Receipt, *Candidate, OutError) || !StageCombatCheckpoint(*Candidate, OutError))
+        if (!StageRouteCheckpoint(Trigger, Receipt, *Candidate, OutError, StagedGatheringLoot)
+            || !StageCombatCheckpoint(*Candidate, OutError))
         {
             EnterCampRecovery(Hero->GetController(), OutError);
             return false;
@@ -214,6 +244,17 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError)
         return false;
     }
     if (bCommitsRescue) { PublishDeferredRescueAward(); }
+    if (bCommitsGathering)
+    {
+        if (!Route->TryApplyVerifiedResourceGatheringCompletion(Published->Loot))
+        {
+            OutError = LOCTEXT("GatheringProjectionUnavailable", "Не удалось восстановить подтверждённую награду за сбор ресурсов.");
+            EnterCampRecovery(Hero->GetController(), OutError);
+            return false;
+        }
+        TryAwardCompletedObjectiveExperience();
+        ExpeditionLoot->PublishVerifiedResourceGatheringAwards();
+    }
     if (Trigger == ETrigger::BeforeRescueActivation && !Route->BeginVerifiedRescueActivation(*Hero.Get()))
     {
         OutError = LOCTEXT("PortalActivationUnavailable", "Не удалось запустить сохранённый портал.");
@@ -421,6 +462,7 @@ void AGirlSaviorCombatEncounter::ClearCheckpointRuntime()
     PendingCheckpointTrigger.Reset();
     PendingCheckpointCandidate.Reset();
     QueuedCheckpointPortalPawn.Reset();
+    QueuedResourceGatheringClaim.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

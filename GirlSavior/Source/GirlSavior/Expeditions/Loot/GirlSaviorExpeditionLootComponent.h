@@ -22,6 +22,9 @@ public:
     bool RecordCreditedOrdinaryKill(FName RoomId, EGirlSaviorEnemyRole EnemyRole);
     bool TryUnlockPuzzleCache(FName CacheId);
     bool TryOpenCache(FName CacheId, FText& OutError);
+    bool TryStageResourceGatheringCompletion(FName SharedCacheId, FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const;
+    bool TryApplyVerifiedResourceGatheringCompletion(const FGirlSaviorRunLootSnapshot& Snapshot);
+    void PublishVerifiedResourceGatheringAwards();
     bool TryCollectWeapon(FName SourceId, FName WeaponId, FText& OutError);
     // Returns a candidate only for a newly applicable receipt. The live bag stays at its current checkpoint.
     EGirlSaviorRescueAwardResult TryProjectRescueAwards(const FGirlSaviorRescueObjectiveReceipt& Receipt,
@@ -40,6 +43,7 @@ public:
     bool HasActiveRun() const { return State.RunId.IsValid(); }
     bool HasRoom(FName RoomId) const { return RoomIds.Contains(RoomId); }
     bool IsCacheOpened(FName CacheId) const;
+    int32 GetResourceGatheringTargetCount() const;
     bool IsPuzzleCacheUnlocked(FName CacheId) const { return HasActiveRun() && !CacheId.IsNone() && State.UnlockedPuzzleCacheId == CacheId; }
     FName GetCollectedWeaponId(FName SourceId) const;
     const FGirlSaviorRunBagState& GetBagState() const { return State.Bag; }
@@ -71,6 +75,7 @@ private:
     };
 
     FCombatLootRules Rules;
+    bool bHasUnpublishedResourceGatheringAwards = false;
 
     UPROPERTY(Transient)
     TObjectPtr<const UDataTable> MaterialTable;
@@ -89,4 +94,6 @@ private:
     TArray<FGirlSaviorMaterialAward> HuntObjectiveAwards;
     TArray<FGirlSaviorMaterialAward> HuntAwardTotal;
     FName PuzzleCacheId;
+    FGirlSaviorResourceGatheringSpec ResourceGathering;
+    FName ResourceGatheringFinalCacheId;
 };

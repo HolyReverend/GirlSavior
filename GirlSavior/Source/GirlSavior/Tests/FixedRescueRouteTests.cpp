@@ -15,7 +15,10 @@
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Rooms/GirlSaviorFixedRescueRouteValidation.h"
+#include "Expeditions/Rooms/GirlSaviorFixedResourceGatheringRouteValidation.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Misc/AutomationTest.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
@@ -852,6 +855,71 @@ bool FGirlSaviorFixedRescueLinearAdmissionTest::RunTest(const FString& Parameter
     TestFalse(TEXT("Unsupported launch topology reports an error"), Error.IsEmpty());
     return true;
 }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorResourceGatheringRouteGateTest,
+    "GirlSavior.Expeditions.ResourceGathering.RouteGate", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorResourceGatheringRouteGateTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::FixedRescueRouteTests;
+    FFixedRescueFixture Fixture;
+    auto& Spec = Fixture.Spec;
+    Spec.Mode = EGirlSaviorExpeditionMode::ResourceGathering;
+    Spec.RouteTopology = ETopology::FixedTwoBranchResourceGathering;
+    Spec.MissionId = Fixture.Route->MissionId = TEXT("Gathering.FixedFixture");
+    Spec.RescuedHeroineId = NAME_None;
+    Spec.CombatLootProfile = LoadObject<UGirlSaviorCombatLootProfile>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_CombatLoot_Weapon.DA_CombatLoot_Weapon"));
+    Spec.ResourceGathering.ObjectiveId = TEXT("Gathering.TwoTargets");
+    Spec.ResourceGathering.EarlyTargetCacheId = TEXT("Gathering.EarlyCache");
+    Spec.ResourceGathering.SharedTargetCacheId = TEXT("Gathering.SharedCache");
+    Spec.ResourceGathering.ObjectiveAwards = {{TEXT("BuildingMaterials"), 6}, {TEXT("HardenedCore"), 1}, {TEXT("MountingAssembly"), 1}};
+    auto* OldArena = Spec.Rooms.FindByPredicate([](const auto& Room) { return Room.Rule == ERule::EvacuateHeroine; });
+    if (!TestNotNull(TEXT("Fixture has a shared target room"), OldArena))
+    {
+        return false;
+    }
+    OldArena->Rule = ERule::PassThrough;
+
+    auto& Bindings = Fixture.Route->FixedResourceGatheringRoute;
+    Bindings.Layout = Fixture.Layout;
+    Bindings.EntryRoomId = Fixture.Entry->RoomInstanceId;
+    Bindings.EarlyHubRoomId = Fixture.Early->RoomInstanceId;
+    Bindings.ForkRoomId = Fixture.Fork->RoomInstanceId;
+    Bindings.QuietBranchRoomId = Fixture.Quiet->RoomInstanceId;
+    Bindings.RiskBranchRoomId = Fixture.Risk->RoomInstanceId;
+    Bindings.MergeRoomId = Fixture.Approach->RoomInstanceId;
+    Bindings.SharedCacheRoomId = Fixture.Arena->RoomInstanceId;
+    Bindings.FinalRoomId = Fixture.FinalRoom->RoomInstanceId;
+    Bindings.FinalGateConnectionId = FinalGateId;
+    const auto AddCache = [&Fixture](FName Id, FName RoomId, bool bRequiresObjective)
+    {
+        auto* Cache = Fixture.World->SpawnActor<AGirlSaviorLootCache>();
+        Cache->CacheId = Id;
+        Cache->RequiredRoomId = RoomId;
+        Cache->bRequiresObjective = bRequiresObjective;
+        Fixture.Route->LootCaches.Add(Cache);
+    };
+    AddCache(Spec.ResourceGathering.EarlyTargetCacheId, Bindings.EarlyHubRoomId, false);
+    AddCache(Spec.ResourceGathering.SharedTargetCacheId, Bindings.SharedCacheRoomId, false);
+    AddCache(TEXT("Gathering.FinalCache"), Bindings.FinalRoomId, true);
+
+    FText Error;
+    FGirlSaviorResolvedFixedResourceGatheringRoute Resolved;
+    const auto ResolveRoute = [&]()
+    {
+        return TryResolveFixedResourceGatheringRoute(Spec, *Fixture.Route, *Fixture.Encounter, Resolved, Error);
+    };
+    if (!TestTrue(TEXT("A two-branch route binds its full-aperture final gate"), ResolveRoute()))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("Both branches resolve the same physical final gate"), Resolved.FinalGate == Fixture.FinalGate);
+    Fixture.FinalGate->Bounds->SetBoxExtent(FVector(30, 2, 155));
+    TestFalse(TEXT("A central blocker that leaves the sides walkable is rejected"), ResolveRoute());
+    return true;
 }
 
 #endif

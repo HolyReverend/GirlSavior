@@ -23,6 +23,7 @@
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Rooms/GirlSaviorFixedRescueRouteValidation.h"
+#include "Expeditions/Rooms/GirlSaviorFixedResourceGatheringRouteValidation.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -136,16 +137,19 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     const UWorld* World = GetWorld();
     const bool bInRescue = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
     const bool bInFixedRescue = Spec.RouteTopology == EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue;
+    const bool bInResourceGathering = Spec.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
     const bool bInCombatClear = Spec.Mode == EGirlSaviorExpeditionMode::CombatClear;
     const bool bInWeaponSearch = Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
     const bool bInHunt = Spec.Mode == EGirlSaviorExpeditionMode::Hunt;
     if (Encounter.IsValid() || InEncounter.GetWorld() != World || (InEncounter.bWavesEnabled && !bInRescue)
-        || (!bInCombatClear && !bInWeaponSearch && !bInRescue && !bInHunt) || MissionId.IsNone() || Spec.MissionId != MissionId
+        || (!bInCombatClear && !bInWeaponSearch && !bInRescue && !bInHunt && !bInResourceGathering)
+        || MissionId.IsNone() || Spec.MissionId != MissionId
         || (bInWeaponSearch && (Spec.RewardWeaponId.IsNone() || !RewardRow || RewardRow->DisplayName.IsEmptyOrWhitespace()))
         || (!bInWeaponSearch && (!Spec.RewardWeaponId.IsNone() || WeaponPickup || bInResourceReplay))
         || (bInHunt && (!IsValid(MarkedHuntTarget) || MarkedHuntTarget->GetWorld() != World
             || RescuePortal || ActiveRescueWaveProfile || Campfire || !IsValid(UpgradeCatalog)))
         || (!bInHunt && MarkedHuntTarget)
+        || (bInResourceGathering && (RescuePortal || ActiveRescueWaveProfile || Campfire || GeneratedAssemblyCatalog))
         || (GeneratedLayout && (!bInFixedRescue || !bInRescue))
         || (bInRescue && (Spec.RescuedHeroineId.IsNone() || !FMath::IsFinite(Spec.RescueChargeDurationSeconds)
             || Spec.RescueChargeDurationSeconds <= 0.f
@@ -243,12 +247,18 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     TArray<FProgressionGate> BoundGates;
     TMap<AGirlSaviorCombatRoom*, int32> GateIndexByRoom;
     TSet<AGirlSaviorCombatDoor*> LinkedDoors;
+    FGirlSaviorResolvedFixedResourceGatheringRoute GatheringRoute;
+    if (bInResourceGathering && !TryResolveFixedResourceGatheringRoute(Spec, *this, InEncounter, GatheringRoute, OutError))
+    {
+        return false;
+    }
+
     int32 RescueRoomIndex = INDEX_NONE;
     int32 HuntRoomIndex = INDEX_NONE;
     int32 FirstClearanceRoomIndex = INDEX_NONE;
     AGirlSaviorCombatDoor* BoundRescueDoor = FixedRoute.FinalGate;
     AGirlSaviorCombatDoor* BoundHuntDoor = nullptr;
-    const int32 LinearRoomCount = bInFixedRescue ? 0 : RoomsInSpecOrder.Num();
+    const int32 LinearRoomCount = bInFixedRescue || bInResourceGathering ? 0 : RoomsInSpecOrder.Num();
     for (int32 RoomIndex = 0; RoomIndex < LinearRoomCount; ++RoomIndex)
     {
         AGirlSaviorCombatRoom* Room = RoomsInSpecOrder[RoomIndex];
@@ -325,7 +335,8 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
 
     AGirlSaviorCombatRoom* BoundRescueRoom = bInFixedRescue ? FixedRoute.RescueRoom
         : (bInRescue ? RoomsInSpecOrder[RescueRoomIndex] : nullptr);
-    const AGirlSaviorCombatRoom* RewardRoom = bInFixedRescue ? FixedRoute.FinalRoom : RoomsInSpecOrder.Last();
+    const AGirlSaviorCombatRoom* RewardRoom = bInResourceGathering ? GatheringRoute.FinalRoom
+        : (bInFixedRescue ? FixedRoute.FinalRoom : RoomsInSpecOrder.Last());
     if (!IsValid(InEncounter.SafeArea) || !IsValid(InEncounter.SafeArea->SafeVolume)
         || InEncounter.SafeArea->GetWorld() != World
         || (bInWeaponSearch && (!IsAuthoredPoint(WeaponPickup, World, EGirlSaviorExpeditionInteractionKind::WeaponPickup)
@@ -333,7 +344,9 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         || !IsAuthoredPoint(EarlyExtraction, World, EGirlSaviorExpeditionInteractionKind::EarlyExtraction)
         || !IsAuthoredPoint(FinalExtraction, World, EGirlSaviorExpeditionInteractionKind::FinalExtraction)
         || !RewardRoom->ContainsPoint(FinalExtraction->GetActorLocation())
-        || (bInFixedRescue && !ContainsZone(*RewardRoom, *FinalExtraction->InteractionVolume))
+        || ((bInFixedRescue || bInResourceGathering) && !ContainsZone(*RewardRoom, *FinalExtraction->InteractionVolume))
+        || (bInResourceGathering && (!GatheringRoute.EarlyHub->ContainsPoint(EarlyExtraction->GetActorLocation())
+            || !ContainsZone(*GatheringRoute.EarlyHub, *EarlyExtraction->InteractionVolume)))
         || RewardRoom->ContainsPoint(EarlyExtraction->GetActorLocation()))
     {
         OutError = LOCTEXT("InvalidInteractionPoints", "Проверьте боевые ворота, безопасную зону и точки подбора и выхода.");
@@ -456,6 +469,13 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     }
     if (!ValidateLootPoints(Spec, RoomsInSpecOrder, SafeBox, MoveTemp(InteractionBoxes), OutError))
     {
+        return false;
+    }
+    if (bInResourceGathering && (!ContainsZone(*GatheringRoute.EarlyHub, *GatheringRoute.EarlyCache->InteractionVolume)
+        || !ContainsZone(*GatheringRoute.SharedCacheRoom, *GatheringRoute.SharedCache->InteractionVolume)
+        || !ContainsZone(*GatheringRoute.FinalRoom, *GatheringRoute.FinalCache->InteractionVolume)))
+    {
+        OutError = LOCTEXT("GatheringCacheZones", "Области взаимодействия с сундуками должны целиком лежать в назначенных комнатах.");
         return false;
     }
 
@@ -584,7 +604,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     {
         CheckpointRoomsInSpecOrder.Add(Room);
     }
-    EntryRoom = bInFixedRescue ? FixedRoute.EntryRoom : RoomsInSpecOrder[0];
+    EntryRoom = bInResourceGathering ? GatheringRoute.EntryRoom : (bInFixedRescue ? FixedRoute.EntryRoom : RoomsInSpecOrder[0]);
     ProgressionGates = MoveTemp(BoundGates);
     RequiredEnemyCount = BoundRequiredEnemies.Num();
     GateIndexByRequiredEnemy = MoveTemp(BoundRequiredEnemies);
@@ -597,6 +617,16 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     RewardWeaponName = bInWeaponSearch ? RewardRow->DisplayName : FText::GetEmpty();
     bResourceReplay = bInResourceReplay;
     bCombatClear = bInCombatClear;
+    if (bInResourceGathering)
+    {
+        ResourceGathering = Spec.ResourceGathering;
+        ResourceGatheringEarlyCache = GatheringRoute.EarlyCache;
+        ResourceGatheringSharedCache = GatheringRoute.SharedCache;
+        ResourceGatheringFinalCache = GatheringRoute.FinalCache;
+        ResourceGatheringFinalGate = GatheringRoute.FinalGate;
+        NavigationEarlyRoomId = GatheringRoute.EarlyHub->RoomId;
+        NavigationFinalRoomId = GatheringRoute.FinalRoom->RoomId;
+    }
     if (bInHunt)
     {
         BoundHuntTarget = MarkedHuntTarget.Get();
@@ -814,6 +844,8 @@ void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Ini
     const bool bHasWeaponFind = !WeaponPickupSourceId.IsNone() && !bResourceReplay;
     Init.WeaponPickupSourceId = bHasWeaponFind ? WeaponPickupSourceId : NAME_None;
     Init.RewardWeaponId = bResourceReplay ? NAME_None : RewardWeaponId;
+    Init.ResourceGathering = ResourceGathering;
+    Init.ResourceGatheringFinalCacheId = ResourceGatheringFinalCache.IsValid() ? ResourceGatheringFinalCache->CacheId : NAME_None;
     for (const AGirlSaviorLootCache* Cache : LootCaches)
     {
         Init.CacheDefinitions.Add(Cache->CacheId, Cache->CacheDefinition.Get());
@@ -845,7 +877,7 @@ void AGirlSaviorExpeditionRoute::BindLoot(UGirlSaviorExpeditionLootComponent& In
         Loot->OnRunLootStateReplaced.RemoveAll(this);
     }
     Loot = &InLoot;
-    if (IsValid(FixedPuzzle) || IsValid(FixedSidePuzzle))
+    if (IsValid(FixedPuzzle) || IsValid(FixedSidePuzzle) || !ResourceGathering.ObjectiveId.IsNone())
     {
         InLoot.OnRunLootStateReplaced.AddUObject(this, &AGirlSaviorExpeditionRoute::RefreshLootPresentation);
     }
@@ -875,6 +907,15 @@ void AGirlSaviorExpeditionRoute::RefreshLootPresentation()
             {
                 Cache->ApplyOpenedVisual(BoundLoot->IsCacheOpened(Cache->CacheId), false);
             }
+        }
+        if (auto* Gate = ResourceGatheringFinalGate.Get())
+        {
+            const bool bOpen = IsObjectiveComplete();
+            if (Gate->IsOpen() != bOpen)
+            {
+                Gate->SetOpen(bOpen);
+            }
+            RefreshNavigationCues();
         }
     }
 }
@@ -968,6 +1009,10 @@ bool AGirlSaviorExpeditionRoute::AreProgressionGatesOpen() const
 
 bool AGirlSaviorExpeditionRoute::IsObjectiveComplete() const
 {
+    if (!ResourceGathering.ObjectiveId.IsNone())
+    {
+        return GetResourceGatheringTargetCount() == 2;
+    }
     if (!HuntTargetInstanceId.IsNone())
     {
         return bHuntObjectiveComplete;
@@ -977,6 +1022,12 @@ bool AGirlSaviorExpeditionRoute::IsObjectiveComplete() const
         return RescuePhase == EGirlSaviorRescuePhase::Evacuated;
     }
     return (bResourceReplay || bCombatClear) ? AreProgressionGatesOpen() : !GetPendingWeaponId().IsNone();
+}
+
+int32 AGirlSaviorExpeditionRoute::GetResourceGatheringTargetCount() const
+{
+    const auto* BoundLoot = Loot.Get();
+    return BoundLoot ? BoundLoot->GetResourceGatheringTargetCount() : 0;
 }
 
 int32 AGirlSaviorExpeditionRoute::GetDefeatedRequiredEnemyCount() const
@@ -1005,7 +1056,8 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
     }
     if (&Point == FinalExtraction)
     {
-        return IsObjectiveComplete();
+        return IsObjectiveComplete() && (ResourceGathering.ObjectiveId.IsNone()
+            || (ResourceGatheringFinalGate.IsValid() && ResourceGatheringFinalGate->IsOpen()));
     }
     if (&Point == Campfire)
     {
@@ -1015,6 +1067,7 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
     {
         const auto* BoundLoot = Loot.Get();
         return BoundLoot && BoundLoot->HasActiveRun() && !BoundLoot->IsCacheOpened(Cache->CacheId)
+            && (Cache != ResourceGatheringSharedCache.Get() || GetResourceGatheringTargetCount() == 1)
             && (Cache != GetFixedPuzzleRewardCache() || BoundLoot->IsPuzzleCacheUnlocked(Cache->CacheId))
             && (!Cache->bRequiresObjective || IsObjectiveComplete());
     }
@@ -1075,7 +1128,18 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
     }
 
     const bool bObjectiveComplete = IsObjectiveComplete();
-    if (!HuntTargetInstanceId.IsNone())
+    const bool bGathering = !ResourceGathering.ObjectiveId.IsNone();
+    const int32 GatheringTargetCount = bGathering ? GetResourceGatheringTargetCount() : 0;
+    if (bGathering)
+    {
+        View.Objective = FText::Format(LOCTEXT("GatheringObjective", "Открыто отмеченных сундуков: {0}/2"),
+            FText::AsNumber(GatheringTargetCount));
+        View.NextStep = bObjectiveComplete
+            ? LOCTEXT("GatheringComplete", "Финальный выход открыт. Можно вернуться через любой выход.")
+            : GatheringTargetCount == 0 ? LOCTEXT("GatheringEarlyTarget", "Откройте отмеченный сундук у досрочного выхода.")
+            : LOCTEXT("GatheringSharedTarget", "Найдите второй отмеченный сундук за развилкой.");
+    }
+    else if (!HuntTargetInstanceId.IsNone())
     {
         View.Objective = FText::Format(LOCTEXT("MarkedHuntObjective", "Цель охоты — {0}"), HuntTargetDisplayName);
         if (bObjectiveComplete)
@@ -1174,7 +1238,10 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         }
         else if (const auto* Cache = Cast<AGirlSaviorLootCache>(Point))
         {
-            View.Prompt = LOCTEXT("OpenCache", "Открыть сундук");
+            View.Prompt = Cache == ResourceGatheringEarlyCache.Get() || Cache == ResourceGatheringSharedCache.Get()
+                ? LOCTEXT("OpenGatheringTarget", "Открыть отмеченный сундук")
+                : Cache == ResourceGatheringFinalCache.Get() ? LOCTEXT("OpenGatheringFinal", "Открыть финальный сундук")
+                : LOCTEXT("OpenCache", "Открыть сундук");
             View.Status = Cache->CacheDefinition->DisplayName;
         }
         else
@@ -1188,14 +1255,20 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
     }
     else if (!bObjectiveComplete)
     {
-        if (const auto* BoundLoot = Loot.Get(); BoundLoot && BoundLoot->HasActiveRun()
+        if (bGathering && GatheringTargetCount == 0 && ResourceGatheringSharedCache.IsValid()
+            && ResourceGatheringSharedCache->IsPawnInReach(Hero))
+        {
+            View.Status = LOCTEXT("GatheringReturnToEarlyCache", "Сначала откройте отмеченный сундук у досрочного выхода.");
+        }
+        else if (const auto* BoundLoot = Loot.Get(); BoundLoot && BoundLoot->HasActiveRun()
             && LootCaches.ContainsByPredicate([&](const AGirlSaviorLootCache* Cache)
             {
                 return IsValid(Cache) && Cache->bRequiresObjective && !BoundLoot->IsCacheOpened(Cache->CacheId)
                     && Cache->IsPawnInReach(Hero);
             }))
         {
-            View.Status = !HuntTargetInstanceId.IsNone()
+            View.Status = bGathering ? LOCTEXT("GatheringCacheLocked", "Финальный сундук откроется после двух отмеченных.")
+                : !HuntTargetInstanceId.IsNone()
                 ? LOCTEXT("HuntCacheLocked", "Сундук откроется после завершения охоты.")
                 : !RescueHeroineId.IsNone()
                 ? LOCTEXT("RescueCacheLocked", "Сундук закрыт. Сначала эвакуируйте героиню.")
@@ -1205,7 +1278,8 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         }
         else if (IsValid(FinalExtraction) && FinalExtraction->IsPawnInReach(Hero))
         {
-            View.Status = !HuntTargetInstanceId.IsNone()
+            View.Status = bGathering ? LOCTEXT("GatheringExitLocked", "Финальный выход откроется после двух отмеченных сундуков.")
+                : !HuntTargetInstanceId.IsNone()
                 ? LOCTEXT("HuntExitLocked", "Финальный выход откроется после завершения охоты.")
                 : (bResourceReplay || bCombatClear)
                 ? LOCTEXT("ResourceExitLocked", "Сначала зачистите обязательные залы")
@@ -1262,6 +1336,11 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     AGirlSaviorExpeditionInteractionPoint* Point = FindNearestAvailablePoint(Hero);
     if (!Point)
     {
+        if (ResourceGatheringSharedCache.IsValid() && ResourceGatheringSharedCache->IsPawnInReach(Hero)
+            && GetResourceGatheringTargetCount() == 0)
+        {
+            OutError = LOCTEXT("GatheringReturnToEarlyCache", "Сначала откройте отмеченный сундук у досрочного выхода.");
+        }
         return false;
     }
 
@@ -1323,6 +1402,16 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     }
     else if (auto* Cache = Cast<AGirlSaviorLootCache>(Point))
     {
+        if (Cache == ResourceGatheringSharedCache.Get())
+        {
+            if (!Encounter->QueueCheckpointResourceGatheringClaim(Hero, *Cache))
+            {
+                OutError = LOCTEXT("GatheringCommitUnavailable", "Подтверждение награды за сбор ресурсов недоступно.");
+                return false;
+            }
+            OutError = FText::GetEmpty();
+            return true;
+        }
         auto* BoundLoot = Loot.Get();
         if (!BoundLoot || !BoundLoot->TryOpenCache(Cache->CacheId, OutError))
         {
@@ -1336,6 +1425,49 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     {
         ExtractionRequest = FExtractionRequest{&Hero, Point, Encounter->GetCampRunId(), GFrameCounter};
     }
+    return true;
+}
+
+bool AGirlSaviorExpeditionRoute::TryStageResourceGatheringCompletion(const AGirlSaviorCharacter& Hero,
+    const AGirlSaviorLootCache& Cache, FGuid RunId, FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const
+{
+    const auto* BoundLoot = Loot.Get();
+    if (!CanHeroInteract(Hero) || RunId != Encounter->GetCampRunId() || ExtractionRequest.IsSet()
+        || Encounter->HasMandatoryExpeditionUpgradeChoice() || ResourceGatheringSharedCache.Get() != &Cache
+        || Cache.CacheId != ResourceGathering.SharedTargetCacheId || !ResourceGatheringFinalGate.IsValid()
+        || ResourceGatheringFinalGate->IsOpen() || !BoundLoot || FindNearestAvailablePoint(Hero) != &Cache)
+    {
+        OutError = LOCTEXT("InvalidGatheringClaim", "Отмеченный сундук недоступен для текущей вылазки.");
+        return false;
+    }
+    FGirlSaviorRunLootSnapshot Candidate;
+    if (!BoundLoot->TryStageResourceGatheringCompletion(Cache.CacheId, Candidate, OutError))
+    {
+        return false;
+    }
+    if (Candidate.RunId != RunId || Candidate.MissionId != MissionId)
+    {
+        OutError = LOCTEXT("GatheringClaimRunMismatch", "Награда за сбор ресурсов не совпадает с текущей вылазкой.");
+        return false;
+    }
+    OutSnapshot = MoveTemp(Candidate);
+    return true;
+}
+
+bool AGirlSaviorExpeditionRoute::TryApplyVerifiedResourceGatheringCompletion(const FGirlSaviorRunLootSnapshot& Snapshot)
+{
+    auto* BoundLoot = Loot.Get();
+    auto* SharedCache = ResourceGatheringSharedCache.Get();
+    auto* FinalGate = ResourceGatheringFinalGate.Get();
+    if (!BoundLoot || !SharedCache || !FinalGate || FinalGate->IsOpen()
+        || !BoundLoot->TryApplyVerifiedResourceGatheringCompletion(Snapshot))
+    {
+        return false;
+    }
+
+    FinalGate->SetOpen(true);
+    SharedCache->ApplyOpenedVisual(true, true);
+    RefreshNavigationCues();
     return true;
 }
 

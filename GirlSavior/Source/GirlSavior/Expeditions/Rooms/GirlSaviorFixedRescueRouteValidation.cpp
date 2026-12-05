@@ -155,114 +155,6 @@ bool ValidateFixedGraph(const AGirlSaviorRoomConnectionLayout& Layout, const AGi
         *Entry.RoomId.ToString(), *Fork.RoomId.ToString(), *Current->RoomId.ToString()));
 }
 
-bool GateBlockerFitsOpening(const UBoxComponent& Bounds, const FVector& ExtentCm, const UGirlSaviorRoomConnectionStandard& Standard,
-    const AGirlSaviorExpeditionRoomModule& Module, FName OpeningId)
-{
-    const FGirlSaviorRoomOpening* Opening = Module.Openings.FindByPredicate([OpeningId](const FGirlSaviorRoomOpening& Candidate)
-    {
-        return Candidate.OpeningId == OpeningId;
-    });
-    const FVector LocalSideNormals[] = {FVector::ForwardVector, FVector::RightVector, -FVector::ForwardVector, -FVector::RightVector};
-    if (!Opening || static_cast<uint8>(Opening->Side) >= UE_ARRAY_COUNT(LocalSideNormals))
-    {
-        return false;
-    }
-    const FVector LocalNormal = LocalSideNormals[static_cast<uint8>(Opening->Side)];
-    const double HalfRoomDepthCm = 0.5 * Standard.GridStepCm
-        * (LocalNormal.X != 0.0 ? Module.FootprintInGridSteps.X : Module.FootprintInGridSteps.Y);
-    const FVector LocalThreshold = LocalNormal * HalfRoomDepthCm;
-    const FTransform& ModuleTransform = Module.GetActorTransform();
-    const FTransform& BlockerTransform = Bounds.GetComponentTransform();
-    const FVector WorldNormal = ModuleTransform.TransformVectorNoScale(LocalNormal);
-    const FVector LocalLateral = FVector::CrossProduct(FVector::UpVector, LocalNormal);
-    const FVector WorldLateral = ModuleTransform.TransformVectorNoScale(LocalLateral);
-    const FVector WorldUp = ModuleTransform.TransformVectorNoScale(FVector::UpVector);
-    const FVector CenterFromThresholdCm = BlockerTransform.GetLocation() - ModuleTransform.TransformPosition(LocalThreshold);
-    const auto ProjectHalfExtentCm = [&BlockerTransform, &ExtentCm](const FVector& WorldDirection)
-    {
-        return FVector::DotProduct(BlockerTransform.InverseTransformVectorNoScale(WorldDirection).GetAbs(), ExtentCm);
-    };
-    constexpr double GeometryToleranceCm = UE_KINDA_SMALL_NUMBER;
-    const double MaxDepthCm = FMath::Abs(FVector::DotProduct(CenterFromThresholdCm, WorldNormal)) + ProjectHalfExtentCm(WorldNormal);
-    const double MaxLateralCm = FMath::Abs(FVector::DotProduct(CenterFromThresholdCm, WorldLateral)) + ProjectHalfExtentCm(WorldLateral);
-    const double TopCm = FVector::DotProduct(CenterFromThresholdCm, WorldUp) + ProjectHalfExtentCm(WorldUp);
-    if (MaxDepthCm > Standard.InsertDepthPerSideCm + GeometryToleranceCm
-        || MaxLateralCm > Standard.ClearWidthCm * 0.5 + Standard.InsertJambReserveCm + GeometryToleranceCm
-        || TopCm > Standard.ClearHeightCm + Standard.InsertLintelReserveCm + GeometryToleranceCm)
-    {
-        return false;
-    }
-
-    const FVector ExtentWithToleranceCm = ExtentCm + FVector(GeometryToleranceCm);
-    const FBox BlockerBox(-ExtentWithToleranceCm, ExtentWithToleranceCm);
-    const FVector LocalHalfWidth = LocalLateral * (Standard.ClearWidthCm * 0.5);
-    for (const double SideSign : {-1.0, 1.0})
-    {
-        for (const double HeightCm : {0.0, Standard.ClearHeightCm})
-        {
-            const FVector LocalCorner = LocalThreshold + SideSign * LocalHalfWidth + FVector::UpVector * HeightCm;
-            const FVector WorldCorner = ModuleTransform.TransformPosition(LocalCorner);
-            if (!BlockerBox.IsInsideOrOn(BlockerTransform.InverseTransformPositionNoScale(WorldCorner)))
-            {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-bool TryResolveClosedGate(const AGirlSaviorRoomConnectionLayout& Layout, const FRoomModulesById& ModulesById,
-    FName GateId, FName FromId, FName ToId, FName OtherAllowedGateId, AGirlSaviorCombatDoor*& OutGate, FText& OutError)
-{
-    const FGirlSaviorRoomConnection* FinalConnection = nullptr;
-    for (const FGirlSaviorRoomConnection& Connection : Layout.Connections)
-    {
-        if (Connection.ConnectionId == GateId)
-        {
-            FinalConnection = &Connection;
-        }
-        else if (Connection.ConnectionId != OtherAllowedGateId && Connection.InsertKind != EGirlSaviorRoomInsert::Arch)
-        {
-            return FailFixedRoute(OutError, FString::Printf(TEXT("FixedRouteGate: retreat connection %s must be an open arch"),
-                *Connection.ConnectionId.ToString()));
-        }
-    }
-    if (!FinalConnection || FinalConnection->InsertKind != EGirlSaviorRoomInsert::Gate
-        || !((FinalConnection->First.RoomInstanceId == FromId && FinalConnection->Second.RoomInstanceId == ToId)
-            || (FinalConnection->First.RoomInstanceId == ToId && FinalConnection->Second.RoomInstanceId == FromId)))
-    {
-        return FailFixedRoute(OutError, FString::Printf(TEXT("FixedRouteGate: connection %s needs to be the gate between %s and %s"),
-            *GateId.ToString(), *FromId.ToString(), *ToId.ToString()));
-    }
-
-    AGirlSaviorCombatDoor* Gate = Cast<AGirlSaviorCombatDoor>(FinalConnection->InsertActor.Get());
-    if (!IsValid(Gate) || Gate->bStartsOpen || Gate->IsOpen())
-    {
-        return FailFixedRoute(OutError, FString::Printf(TEXT("FixedRouteGate: %s needs a door saved closed and currently closed"),
-            *GateId.ToString()));
-    }
-    const UBoxComponent* Bounds = Gate->Bounds.Get();
-    if (!IsValid(Bounds) || Bounds->GetOwner() != Gate || !Bounds->IsRegistered()
-        || !Gate->GetActorEnableCollision() || !Bounds->IsQueryCollisionEnabled()
-        || Bounds->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block || Bounds->GetComponentTransform().ContainsNaN())
-    {
-        return FailFixedRoute(OutError, FString::Printf(TEXT("FixedRouteGate: %s needs an active blocker for pawns"), *GateId.ToString()));
-    }
-
-    const FVector ExtentCm = Bounds->GetScaledBoxExtent().GetAbs();
-    if (ExtentCm.ContainsNaN() || ExtentCm.GetMin() <= 0.0
-        || !GateBlockerFitsOpening(*Bounds, ExtentCm, *Layout.Standard, *ModulesById.FindChecked(FinalConnection->First.RoomInstanceId),
-            FinalConnection->First.OpeningId)
-        || !GateBlockerFitsOpening(*Bounds, ExtentCm, *Layout.Standard, *ModulesById.FindChecked(FinalConnection->Second.RoomInstanceId),
-            FinalConnection->Second.OpeningId))
-    {
-        return FailFixedRoute(OutError, FString::Printf(
-            TEXT("FixedRouteGate: %s blocker must cover the full authored aperture within the insert reserves"),
-            *GateId.ToString()));
-    }
-    OutGate = Gate;
-    return true;
-}
 }
 
 bool TryResolveFixedRescueRoute(const FGirlSaviorExpeditionSpec& Spec, const FGirlSaviorFixedRescueRouteBindings& Bindings,
@@ -367,9 +259,9 @@ bool TryResolveFixedRescueRoute(const FGirlSaviorExpeditionSpec& Spec, const FGi
     if (!ValidateFixedGraph(*Layout, *EntryRoom, *EarlyRoom, *FindCombatRoom(Bindings.ForkRoomId),
             *FindCombatRoom(Bindings.QuietBranchRoomId), *FindCombatRoom(Bindings.RiskBranchRoomId),
             *Merge, PostPuzzleApproach, PuzzlePocket, *RescueRoom, *FinalRoom, OutError)
-        || !TryResolveClosedGate(*Layout, ModulesById, Bindings.FinalGateConnectionId, Rescue->RoomId, Final->RoomId,
+        || !GirlSavior::RoomConnection::TryResolveClosedRoomConnectionGate(*Layout, ModulesById, Bindings.FinalGateConnectionId, Rescue->RoomId, Final->RoomId,
             Bindings.PuzzleGateConnectionId, FinalGate, OutError)
-        || (bHasPuzzle && !TryResolveClosedGate(*Layout, ModulesById, Bindings.PuzzleGateConnectionId, Merge->RoomId,
+        || (bHasPuzzle && !GirlSavior::RoomConnection::TryResolveClosedRoomConnectionGate(*Layout, ModulesById, Bindings.PuzzleGateConnectionId, Merge->RoomId,
             PostPuzzleApproach->RoomId, Bindings.FinalGateConnectionId, PuzzleGate, OutError)))
     {
         return false;

@@ -20,7 +20,8 @@ enum class EGirlSaviorExpeditionResultRunType : uint8
     ResourceReplay,
     CombatClear,
     HeroineRescue,
-    Hunt
+    Hunt,
+    ResourceGathering
 };
 
 UENUM()
@@ -29,7 +30,8 @@ enum class EGirlSaviorExpeditionObjectiveKind : uint8
     WeaponPickup,
     CombatClear,
     HeroineRescue,
-    MarkedEliteDefeat
+    MarkedEliteDefeat,
+    OpenMarkedCaches
 };
 
 USTRUCT()

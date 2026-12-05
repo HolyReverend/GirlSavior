@@ -71,6 +71,8 @@ EGirlSaviorExpeditionResultRunType GetRunType(const FGirlSaviorExpeditionLaunch&
         return FRunType::HeroineRescue;
     case EGirlSaviorExpeditionMode::Hunt:
         return FRunType::Hunt;
+    case EGirlSaviorExpeditionMode::ResourceGathering:
+        return FRunType::ResourceGathering;
     default:
         return FRunType::CombatClear;
     }
@@ -95,6 +97,16 @@ bool MatchesCheckpointMission(const FGirlSaviorExpeditionLaunch& Launch, const F
     if (Spec.Mode == EGirlSaviorExpeditionMode::Hunt)
     {
         return Checkpoint.Objective.ObjectiveId == Spec.Hunt.TargetInstanceId && Checkpoint.Objective.TargetCount == 1;
+    }
+    if (Spec.Mode == EGirlSaviorExpeditionMode::ResourceGathering)
+    {
+        return Checkpoint.Objective.Kind == EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches
+            && Checkpoint.Objective.ObjectiveId == Spec.ResourceGathering.ObjectiveId
+            && Checkpoint.Objective.TargetCount == 2
+            && Checkpoint.ResourceGatheringEarlyTargetCacheId == Spec.ResourceGathering.EarlyTargetCacheId
+            && Checkpoint.ResourceGatheringSharedTargetCacheId == Spec.ResourceGathering.SharedTargetCacheId
+            && (!Checkpoint.Objective.bCompleted
+                || Checkpoint.ResourceGatheringObjectiveAwards == Spec.ResourceGathering.ObjectiveAwards);
     }
     if (Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue)
     {
@@ -316,7 +328,8 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         || MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
         || MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear
         || MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
-        || MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt;
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
     if (!bValidMode || MissionId.IsNone() || MissionSpec.MissionId != MissionId
         || ExpeditionMap.IsNull() || ExpeditionMap != MissionSpec.DestinationMap || CampMap.IsNull()
         || CampMap.ToSoftObjectPath().GetLongPackageFName() == ExpeditionMap.ToSoftObjectPath().GetLongPackageFName()
@@ -342,7 +355,9 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
                 MissionSpec.Rooms, OutError))
         && MissionSpec.ValidateRescueObjectiveAwards(OutError)
         && MissionSpec.ValidateHunt(OutError)
-        && (!MissionSpec.CombatLootProfile || MissionSpec.CombatLootProfile->ValidateProfile(OutError));
+        && MissionSpec.ValidateResourceGathering(OutError)
+        && (MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering
+            || !MissionSpec.CombatLootProfile || MissionSpec.CombatLootProfile->ValidateProfile(OutError));
 }
 
 bool FGirlSaviorExpeditionLaunch::IsGeneratedLayout() const
@@ -714,7 +729,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
         }
     }
 #endif
-    if ((Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt || Launch.AssemblyRecord.IsValid()) && !Launch.ValidateMission(OutError))
+    if ((Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt
+            || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering || Launch.AssemblyRecord.IsValid())
+        && !Launch.ValidateMission(OutError))
     {
         ClearRun();
         return false;
@@ -1215,12 +1232,16 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
     const bool bWeaponFind = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
         && !Launch.bReplayForResources;
     const bool bHunt = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt;
+    const bool bGathering = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
     const auto ExpectedRunType = GirlSavior::ExpeditionTravel::GetRunType(Launch);
     if (!IsExpeditionActive(World, Request.RunId) || Request.MissionId != Launch.MissionId
         || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
         || !Request.Experience.bHasExperience || Request.Experience.StartingExperience != Launch.PermanentBuild.StartingExperience
         || Request.Experience.Rules != Launch.PermanentBuild.ExperienceRules
         || (bHunt && Request.Objective.ObjectiveId != Launch.MissionSpec.Hunt.TargetInstanceId)
+        || (bGathering && (Request.Objective.Kind != EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches
+            || Request.Objective.ObjectiveId != Launch.MissionSpec.ResourceGathering.ObjectiveId
+            || Request.Objective.TargetCount != 2))
         || (ExpectedRunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
             && Request.Objective.ObjectiveId != Launch.MissionSpec.RescuedHeroineId)
         || Request.RunType != ExpectedRunType || !IsValid(Launch.WeaponTable)

@@ -20,7 +20,8 @@ constexpr uint32 HuntSchemaVersion = 7;
 constexpr uint32 ProgressionSchemaVersion = 8;
 constexpr uint32 ProgressionPurchaseSchemaVersion = 9;
 constexpr uint32 ExpeditionCheckpointSchemaVersion = 10;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == ExpeditionCheckpointSchemaVersion,
+constexpr uint32 ResourceGatheringSchemaVersion = 11;
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == ResourceGatheringSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -255,13 +256,21 @@ bool HasValidProgressionPurchaseReceipts(const FGirlSaviorCampaignState& State, 
 bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid CampaignId, uint32 SchemaVersion)
 {
     const FGirlSaviorExpeditionCheckpoint* Checkpoint = State.GetActiveExpeditionCheckpoint();
+    FGirlSaviorExpeditionCheckpoint EmptyCheckpoint;
+    if (SchemaVersion < ResourceGatheringSchemaVersion)
+    {
+        // An older Camp bank can contain its own version of the empty record.
+        EmptyCheckpoint.RecordVersion = State.ActiveExpeditionCheckpoint.RecordVersion;
+    }
     if (!HasPositiveCounts(State.Warehouse)
         || (Checkpoint && (SchemaVersion < ExpeditionCheckpointSchemaVersion
+            || (SchemaVersion < ResourceGatheringSchemaVersion
+                && Checkpoint->RecordVersion >= FGirlSaviorExpeditionCheckpoint::ResourceGatheringRecordVersion)
             || State.ResumeDestination != EGirlSaviorResumeDestination::Expedition
             || State.PendingExpeditionResultRunId.IsValid() || !Checkpoint->IsStructurallyValid()
             || Checkpoint->Experience.StartingExperience != State.Progression.BankedExperience))
         || (!Checkpoint && (State.ResumeDestination != EGirlSaviorResumeDestination::Camp
-            || !State.ActiveExpeditionCheckpoint.MatchesIntent(FGirlSaviorExpeditionCheckpoint{}))))
+            || !State.ActiveExpeditionCheckpoint.MatchesIntent(EmptyCheckpoint))))
     {
         return false;
     }
@@ -607,6 +616,13 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
             return false;
         }
         break;
+    case EGirlSaviorExpeditionResultRunType::ResourceGathering:
+        if (Objective.Kind != EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches || Objective.TargetCount != 2
+            || !Request.Experience.bHasExperience)
+        {
+            return false;
+        }
+        break;
     default:
         return false;
     }
@@ -732,6 +748,15 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     {
         return Bank;
     }
+    if (SchemaVersion < ResourceGatheringSchemaVersion
+        && Save->Campaign.ExpeditionReceipts.ContainsByPredicate([](const auto& Receipt)
+        {
+            return Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering
+                || Receipt.Report.Request.Objective.Kind == EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches;
+        }))
+    {
+        return Bank;
+    }
     if ((SchemaVersion < 6 && (!Save->Campaign.HistoryPageRoot.IsEmpty() || !Save->Campaign.ArchivedCreditIntentsV1.IsEmpty()))
         || (SchemaVersion >= 6 && int64(Save->Campaign.ArchivedCreditIntentsV1.Num()) + Save->Campaign.ArchivedExpeditionIntentsV1.Num() >= IntentsPerPage)
         || (SchemaVersion < 5 && !Save->Campaign.ArchivedExpeditionIntentsV1.IsEmpty()))
@@ -764,12 +789,17 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case ProgressionSchemaVersion:
     case ProgressionPurchaseSchemaVersion:
     case ExpeditionCheckpointSchemaVersion:
+    case ResourceGatheringSchemaVersion:
         break;
     default:
         return Bank;
     }
     if (HasValidCampaignValues(Save->Campaign, CampaignId, SchemaVersion))
     {
+        if (!Save->Campaign.GetActiveExpeditionCheckpoint())
+        {
+            Save->Campaign.ActiveExpeditionCheckpoint = {};
+        }
         Bank.State = MoveTemp(Save->Campaign);
         Bank.Status = EBankStatus::Valid;
     }

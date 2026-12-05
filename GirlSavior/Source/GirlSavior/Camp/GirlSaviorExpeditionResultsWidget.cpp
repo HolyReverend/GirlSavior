@@ -224,6 +224,7 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
         View.MissionType = LOCTEXT("WeaponSearchType", "Поиск оружия");
         break;
     case EGirlSaviorExpeditionResultRunType::ResourceReplay:
+    case EGirlSaviorExpeditionResultRunType::ResourceGathering:
         View.MissionType = LOCTEXT("ResourceReplayType", "Сбор ресурсов");
         break;
     case EGirlSaviorExpeditionResultRunType::HeroineRescue:
@@ -280,6 +281,11 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
     else if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::CombatClear)
     {
         View.ObjectiveDescription = FText::Format(LOCTEXT("CombatClearCount", "Противники побеждены · {0} из {1}"),
+            ResultUI::Number(Objective.CurrentCount), ResultUI::Number(Objective.TargetCount));
+    }
+    else if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches)
+    {
+        View.ObjectiveDescription = FText::Format(LOCTEXT("OpenedMarkedCaches", "Открыто отмеченных тайников · {0} из {1}"),
             ResultUI::Number(Objective.CurrentCount), ResultUI::Number(Objective.TargetCount));
     }
     else if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat)
