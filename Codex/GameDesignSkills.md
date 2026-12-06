@@ -8,6 +8,20 @@ Start with the owning mechanic and any playtest card that bears on the task. Use
 
 Use `game-designer` for a concept, mechanic, progression or economy that spans several systems, and for choosing what a prototype or playtest needs to prove. Use the specialist below when the question is about a specific part of play. Keep player-facing rules and tuning in the owning mechanic document.
 
+| Task | Skill |
+| --- | --- |
+| Compare the pressure, decisions, recovery and payoff across a whole expedition, including first and repeat runs | [girlsavior-expedition-pacing](../.agents/skills/girlsavior-expedition-pacing/SKILL.md) |
+| Compare expedition risk and extracted rewards, upgrade prices, build trade-offs and campaign progression | [girlsavior-progression-balance](../.agents/skills/girlsavior-progression-balance/SKILL.md) |
+| Plan or test how a first-time player discovers and applies a mechanic across Camp and expeditions | [girlsavior-onboarding](../.agents/skills/girlsavior-onboarding/SKILL.md) |
+
+Use the [Unreal player-facing route](UnrealSkills.md#player-facing-changes) for implementation and verification. [Expedition pacing](../Docs/OpenItems/GS-006-ExpeditionPacing.md) · [Progression and loot](../Docs/OpenItems/GS-016-HeroProgressionPlaytest.md) · [First Camp visit](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
+
+## Game feel and feedback
+
+Use [girlsavior-game-feel-and-juice](../.agents/skills/girlsavior-game-feel-and-juice/SKILL.md) when a working interaction needs clearer or more satisfying feedback, or when several systems compete for the player's attention. Use it for traversal, Camp interactions, puzzles, frequent pickups, extraction, and rare rewards. Match the response to what happened, how often it happens, and what the player needs to notice next.
+
+Start with [combat feel](#combat-design) for shots, hits, and enemy warnings, and [UI polish](#ui-ux-hud-and-accessibility) for the feel of a specific UMG control or screen. Add the general skill when the same feedback rules must work across systems. [Unreal player-facing changes](UnrealSkills.md#player-facing-changes)
+
 ## Combat design
 
 | Task | Skill |
@@ -22,6 +36,8 @@ Use combat design for changes to actual timing, movement, damage or control. Use
 
 Use [level-design](../.agents/skills/level-design/SKILL.md) for room geometry, sightlines, branch pacing, extraction paths and blockout reviews. Read the [GirlSavior expedition rules](../.agents/skills/level-design/references/girlsavior-expeditions.md) when designing or checking routes from prepared room modules. Add [encounter design](#combat-design) when the work also decides which enemies approach and when. For placing modules, room joins and runtime loading, use the [Unreal room assembly route](UnrealSkills.md#expedition-room-assembly).
 
+Use [generated layout review](../.agents/skills/girlsavior-expedition-content-validation/references/generated-layout-review.md) to compare a batch for route length, repeated decisions, and fallback use. Use [expedition pacing](../.agents/skills/girlsavior-expedition-pacing/SKILL.md) to check how the resulting layouts play from preparation to return.
+
 ## Expedition puzzle design
 
 Use [girlsavior-puzzle-design](../.agents/skills/girlsavior-puzzle-design/SKILL.md) for the puzzle rule, player inference, clues, difficulty, recovery and feedback. Add [level design](#level-design) when the puzzle changes the room or route. [Expedition puzzle rules](../Docs/GameDesign/Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) · [Puzzle playtest](../Docs/OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md)
@@ -34,12 +50,17 @@ Use the [visual novel mechanic](../Docs/GameDesign/Mechanics/VisualNovel/VisualN
 
 | Task | Skill |
 | --- | --- |
-| Define player flows, onboarding, navigation, feedback after a choice, or back and cancel behavior | [gamedev-ux-designer](../.agents/skills/gamedev-ux-designer/SKILL.md) |
+| Define a screen flow, navigation, feedback after a choice, or back and cancel behavior | [gamedev-ux-designer](../.agents/skills/gamedev-ux-designer/SKILL.md) |
 | Design screen layout, typography, icons, spacing, visual states or the UMG handoff | [gamedev-ui-designer](../.agents/skills/gamedev-ui-designer/SKILL.md) |
 | Decide what the HUD shows, when it appears, how long it stays and what takes priority | [gamedev-hud-engineer](../.agents/skills/gamedev-hud-engineer/SKILL.md) |
 | Review subtitles, text scale, color independence, remapping, focus barriers or flashing effects | [gamedev-accessibility-specialist](../.agents/skills/gamedev-accessibility-specialist/SKILL.md) |
+| Polish a specified UMG menu, HUD or overlay for visual clarity, responsive motion, and satisfying interaction feedback | [girlsavior-ui-polish](../.agents/skills/girlsavior-ui-polish/SKILL.md) |
 
-Use the project's target displays, input devices and art direction. For the Expedition Board, cover the intended focus, movement, Esc and draft-selection behavior. Use the [Unreal UI and input route](UnrealSkills.md#ui-and-input) for wiring and PIE checks. [Art direction](../Arts/README.md) · [Camp interaction playtest](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
+Use the project's target displays, input devices and art direction. For the Expedition Board, cover the intended focus, movement, Esc and draft-selection behavior. Use [onboarding](../.agents/skills/girlsavior-onboarding/SKILL.md) to check whether a first-time player discovers the Board and uses what they learned in play. Use the [Unreal UI and input route](UnrealSkills.md#ui-and-input) for wiring and PIE checks. [Art direction](../Arts/README.md) · [Camp interaction playtest](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
+
+## Art direction and readability
+
+Use [girlsavior-art-direction-and-readability](../.agents/skills/girlsavior-art-direction-and-readability/SKILL.md) when setting a shared visual language or diagnosing how a room, character, enemy, prop, effect, or interface reads in context. Set the intended read, choose concrete GirlSavior references, then check silhouette, value contrast, and signal meaning at the gameplay scale. Use the visual review route below to compare a specific concept or live result. [Visual direction](../Docs/GameDesign/VisualDirection.md) · [Art direction playtest](../Docs/OpenItems/GS-009-ArtDirection.md)
 
 ## Concept art and visual review
 
@@ -68,6 +89,9 @@ When an Unreal task changes the player-facing outcome, use the matching design s
 
 ## Skill sources
 
+- `girlsavior-expedition-pacing`, `girlsavior-progression-balance` and `girlsavior-onboarding` adapt GameStack's pacing, difficulty and balancing, RPG systems, and teaching guidance. Extensions to the existing skills apply its procgen, UI feedback, encounter, systemic, level design, lore, quest, iteration and lethality methods to GirlSavior's rules and checks. [Reviewed GameStack revision](https://github.com/rondorkerin/gamestack/tree/0419358df31455e63820bdd89f3c5b446665f604/plugins/gamestack/skills)
+- `girlsavior-game-feel-and-juice` and `girlsavior-art-direction-and-readability` adapt the GameStack design skills to GirlSavior mechanics, references, and playtest conditions. Their local folders carry the upstream MIT notice. [GameStack game feel and juice](https://github.com/rondorkerin/gamestack/tree/main/plugins/gamestack/skills/game-feel-and-juice) · [GameStack art direction and readability](https://github.com/rondorkerin/gamestack/tree/main/plugins/gamestack/skills/art-direction-and-readability)
+- `girlsavior-ui-polish` applies proportional menu feedback from GameStack, responsive and interruptible motion from Emil Kowalski, and visual simplification from Impeccable to GirlSavior UMG. [GameStack menu feedback](https://github.com/rondorkerin/gamestack/blob/main/plugins/gamestack/skills/game-feel-and-juice/GUIDE.md#sub-domain-f--ui--menu-feel) · [Emil Kowalski](https://github.com/emilkowalski/skills/blob/main/skills/emil-design-eng/SKILL.md) · [Impeccable](https://github.com/pbakaus/impeccable/blob/main/.agent/skills/impeccable/reference/distill.md)
 - `girlsavior-visual-review` adapts task-first review and before-and-after comparison for GirlSavior concept art and playable scenes. [unslop-anything](https://github.com/erkamyaman/unslop-anything)
 - `girlsavior-combat-design`, `girlsavior-encounter-design` and `girlsavior-combat-feel` are authored for GirlSavior. GameStack informed readable counterplay, feedback priorities and balance comparisons. Open Game Skills informed action phases, control rules and repeated cues. Roguelike Game Designer informed role combinations, build synergies and pressure budgets. Game Juice informed the event-based audit. [GameStack](https://github.com/rondorkerin/gamestack) · [Open Game Skills](https://github.com/jammyfu/open-game-skills) · [Roguelike Game Designer](https://github.com/Hanjo92/roguelike-game-designer-skill) · [Game Juice](https://github.com/m4bwav/game-juice)
 - `girlsavior-puzzle-design` uses the local Level Design references for construction and verification, Puzzle Design for teaching through play, Casual Puzzle Skills for responsive cues and expressive reactions, and Game Design Agent Skills for prototype checks. [Local Level Design](../.agents/skills/level-design/SKILL.md) · [Puzzle Design](https://github.com/omer-metin/skills-for-antigravity/tree/main/skills/puzzle-design) · [Casual Puzzle Skills](https://github.com/Gvindor/casual-puzzle-skills#skills) · [Game Design Agent Skills](https://github.com/qiuaoru-coder/game-design-agent-skills)

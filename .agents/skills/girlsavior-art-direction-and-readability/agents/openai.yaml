@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Art Direction and Readability"
+  short_description: "Define visual style and check in-game readability"
+  default_prompt: "Use $girlsavior-art-direction-and-readability to review how this GirlSavior asset or scene reads in play."

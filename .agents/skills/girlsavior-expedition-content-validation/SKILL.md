@@ -1,6 +1,6 @@
 ---
 name: girlsavior-expedition-content-validation
-description: Use when validating GirlSavior expedition catalogs, saved map bindings, wave or puzzle profiles across assets, or a selected expedition package that resolves in the Editor and fails in a cooked build.
+description: Use when validating GirlSavior expedition catalogs, saved map bindings, wave or puzzle profiles across assets, generated layout batches, or a selected expedition package that resolves in the Editor and fails in a cooked build.
 metadata:
   engine-version: "5.9"
 ---
@@ -9,7 +9,7 @@ metadata:
 
 Verify the content at the point where it is consumed. Check the saved asset, the combination the mission actually selects, and the cooked build when the failure involves packaging. Report the first failing layer and the evidence.
 
-Start with [current architecture](../../../Docs/Technical/Architecture.md), [implementation rules](../../../Docs/Technical/ImplementationRules.md) and the owning mechanic or stage. Check which features are implemented. Use upcoming wave, modular room and checkpoint scenarios as acceptance targets until their entry points exist. Use [world assembly](../girlsavior-expedition-world-assembly/SKILL.md) for geometry, placement, streaming and playable connectivity. Use [Unreal MCP](../../../Codex/UnrealMCP.md) for the editor connection, tool discovery and Python. Use `ue-pie-python` for live play checks, `ue-content-audit` for size and referencer inventories, or `ue-data-assets-tables` for data schema and loading APIs.
+Start with [current architecture](../../../Docs/Technical/Architecture.md), [implementation rules](../../../Docs/Technical/ImplementationRules.md) and the owning mechanic or stage. Confirm the current entry point and the exact behavior the active build supports. Use a design scenario as an acceptance target until its entry point exists. Use [world assembly](../girlsavior-expedition-world-assembly/SKILL.md) for geometry, placement, streaming and playable connectivity. Use [Unreal MCP](../../../Codex/UnrealMCP.md) for the editor connection, tool discovery and Python. Use `ue-pie-python` for live play checks, `ue-content-audit` for size and referencer inventories, or `ue-data-assets-tables` for data schema and loading APIs.
 
 ## Trace the actual selection
 
@@ -19,6 +19,10 @@ Start with [current architecture](../../../Docs/Technical/Architecture.md), [imp
 4. **Check the cooked content if relevant.** Match the exact build, mission, seed and resolved layout to the failing package. Check for cook inclusion, then inclusion in the staged artifact, then actual resolution and load using the packaged log. Check candidate package coverage for the affected mission, including its fallback. Reproduce through the normal Table start with an isolated profile. Retest the failing seed and a known-good control in a fresh build after an authorized fix. Cover the route variants that exercise any changed package or fallback rule.
 
 Use the installed engine headers or live tool schema when choosing a validator API. Reuse an existing project test when it exercises the same content and entry point. Run an Editor or Automation validation when adding or changing the owning validator. Check a fresh saved package after any authorized authoring edit. For a read-only audit, report findings directly and leave asset edits to the requested work.
+
+## Compare generated layouts across seeds
+
+Use [generated layout review](references/generated-layout-review.md) for distribution, replayable outliers, and perceived variety across a batch. Keep hard route and content checks per layout. Use [world assembly](../girlsavior-expedition-world-assembly/SKILL.md) to verify the built route, and [expedition pacing](../girlsavior-expedition-pacing/SKILL.md) to interpret how a playable variation changes the run.
 
 ## Match the checks to the mechanic
 

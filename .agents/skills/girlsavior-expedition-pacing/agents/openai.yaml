@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Expedition Pacing"
+  short_description: "Review pressure and recovery across a whole expedition"
+  default_prompt: "Use $girlsavior-expedition-pacing to compare the pacing of these expedition runs."

@@ -18,6 +18,8 @@ Read the relevant source of truth. Start with [shot feedback](../../../Docs/Game
 
 ## Audit and validate
 
+For defeat and return, trace the last actionable cue, the cause of defeat, the committed result and what the player can do next. Check that the results communicate retained and lost rewards under the existing [return rules](../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionReturn.md). Compare defeat with a successful early return where they could be confused. [Return playtest](../../../Docs/OpenItems/GS-015-ExpeditionReturnPlaytest.md)
+
 Use the [feedback audit](references/feedback-audit.md) for existing mechanics, several overlapping cues, or a detailed handoff. Design from visual and audio evidence at actual gameplay size. Compare isolated inputs with a mixed room during rapid fire and automatic support. Repeat with sound muted, no dependence on hue, and supported motion or flash reductions. A code trace can establish triggers. In-game observation is needed for legibility and perceived impact.
 
 Use the [audio](../../../Codex/UnrealSkills.md#audio-design-and-authoring), [VFX](../../../Codex/UnrealSkills.md#visual-effects-and-materials), and [HUD or accessibility](../../../Codex/UnrealSkills.md#ui-and-ux-design) skills for their respective assets and presentation details. Verify against the existing playtest for [shots](../../../Docs/OpenItems/GS-027-ShotFeedbackPlaytest.md), [enemy attacks](../../../Docs/OpenItems/GS-028-EnemyAttackFeedbackPlaytest.md), [death](../../../Docs/OpenItems/GS-029-DeathFeedbackPlaytest.md) or [upgrade effects](../../../Docs/OpenItems/GS-032-ExpeditionUpgradesPlaytest.md).

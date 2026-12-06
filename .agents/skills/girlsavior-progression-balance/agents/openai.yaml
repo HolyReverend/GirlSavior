@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Progression Balance"
+  short_description: "Compare risk, extracted rewards, and progression"
+  default_prompt: "Use $girlsavior-progression-balance to compare the rewards and risk of these expedition routes."

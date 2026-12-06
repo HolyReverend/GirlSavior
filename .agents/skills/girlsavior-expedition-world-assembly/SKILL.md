@@ -29,6 +29,8 @@ Keep the existing Camp travel and expedition session handoff for steps 12–14. 
 
 ## Reproduce and resume
 
+For suspected generation bias or repeated layouts, use [generated layout review](../girlsavior-expedition-content-validation/references/generated-layout-review.md) to capture the selection inputs, resolved layout and fallback reason before diagnosing admission, placement or replay. Reproduce geometry failures with the resolved failing layout and an applicable known-good control.
+
 For a generated route, use the [checkpoint route contract](../../../Docs/Technical/ExpeditionCheckpoints/RouteAndObjectives.md) for saved layout and restore order. Apply the same route admission checks after restore. Compare a short and a long assembly, and exercise a missing room package, a mismatched join and a blocked retreat in a test build. [Checkpoint acceptance](../../../Docs/Technical/ExpeditionCheckpoints/Acceptance.md) · [Room connection playtest](../../../Docs/OpenItems/GS-035-ExpeditionRoomConnections.md)
 
 ## Engine references

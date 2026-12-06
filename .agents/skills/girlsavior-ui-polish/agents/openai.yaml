@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior UI Polish"
+  short_description: "Polish Unreal UI motion, feedback, and visual clarity"
+  default_prompt: "Use $girlsavior-ui-polish to review this GirlSavior menu or HUD in Unreal."

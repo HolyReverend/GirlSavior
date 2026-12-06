@@ -9,6 +9,8 @@ Read the owning rules for [expedition layouts](../../../../Docs/GameDesign/Mecha
 - For ordinary combat rooms, plan two possible reinforcement approaches that lead to the arena. At the rescue arena, keep at least one approach usable while the forward exit is locked. Check attack cues, exits and available cover from the gameplay camera with the base Torch. Check navigation across open doors, the actual reinforcement approaches and room transitions in Unreal.
 - For partial procedural assembly, keep the mandatory sections, exits and objective gate in the route template. Swap compatible authored rooms within the designated slots. Include the chosen room IDs and connections when reviewing a generated route so the layout can be reproduced.
 
+At a fork or merge, capture the decision from both travel directions with the usual camera and Torch. Record which landmark is visible before the threshold, what each opening communicates, and the first place the player hesitates. Check retreat from the objective with the forward gate closed as well as renewed approach to the objective. Read the [navigation layout](../../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionNavigationLayout.md) for the approved signs and placements. Use [expedition pacing](../../girlsavior-expedition-pacing/SKILL.md) when the observed issue spans the whole run.
+
 ## Extraction checks
 
 | Route check | Pass condition |

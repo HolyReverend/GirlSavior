@@ -1,0 +1,21 @@
+---
+name: girlsavior-progression-balance
+description: Use when designing, reviewing, or tuning GirlSavior progression, expedition risk and reward, loot, upgrade costs, builds or difficulty across runs, including comparisons of early extraction, full clear, Hunt and progression profiles.
+license: MIT
+---
+
+# GirlSavior progression balance
+
+Preserve a reason to choose each intended route or investment. Start with the [loot balance](../../../Docs/GameDesign/Mechanics/Progression/UpgradeLootBalance.md), [hero progression](../../../Docs/GameDesign/Mechanics/Progression/HeroProgression.md), [difficulty](../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionDifficulty.md) and the [GS-016](../../../Docs/OpenItems/GS-016-HeroProgressionPlaytest.md) checks. Pull the owning weapon, support, or Camp rules when comparing purchases. Treat their current values and formulas as the baseline.
+
+1. Write the player choice and each option's intended benefit, cost and risk. Follow gains from the event that awards them through the bag and the committed result. Track materials, XP and objective or unique rewards separately according to their own rules. Follow spendable gains into actual eligible purchases, including rank gates and material shortages. Separate temporary expedition upgrades from campaign progress.
+2. Compare representative contexts. Record mission, route, build, seed or fixed layout, starting profile and loadout, equipment and purchases, and whether attacks were active. For a build or before/after purchase comparison, hold the mission and seed fixed where supported and record any resolved budget or layout change. Across different missions use comparable unlocked profiles and explain differences in route length, objectives and danger.
+3. Include early return, full completion, optional detours or Hunts where relevant, and failed runs. Record elapsed time, outcome, gross gains, carried and retained rewards, eligible next spend, and risk evidence such as exposed time, defeat frequency or healing used. Record material per minute per group, and label whether a rate includes failed attempts. A single controlled run can expose a rule or candidate imbalance. Repeat comparable runs for estimates of risk or typical income.
+4. Flag the option that wins across otherwise distinct contexts after its costs and loss are counted. Investigate what makes it dominate, such as a repeatable opening reward or a purchase that erases several trade-offs. Keep a strong niche where the option serves its intended role. Test one authorized tuning change against the same cases and include the profile around the first changed unlock or price.
+5. Report observations, calculations and proposals separately. Keep coefficients, prices, caps and difficulty behavior in the owning design. Apply existing project targets and treat external thresholds as hypotheses.
+
+**Example.** For the same unlock tier and similar starting profiles, compare returning early with ordinary materials, completing Resource Gathering with objective payout, and winning the appropriate Hunt for its target reward. Compare failures as well as successful returns. A quick source of ordinary materials can support recovery while the full route keeps a reason to continue. If it also unlocks the intended upgrades faster across repeated runs, check the exact material, gate or payout that explains it. [Extraction and loss](../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionReturn.md) · [Expedition upgrades](../../../Docs/OpenItems/GS-032-ExpeditionUpgradesPlaytest.md)
+
+Use [combat design](../girlsavior-combat-design/SKILL.md) for the action or loadout trade-off in a fight, [encounter design](../girlsavior-encounter-design/SKILL.md) for pressure profiles, and [expedition pacing](../girlsavior-expedition-pacing/SKILL.md) for the run's sequence of decisions.
+
+Adapted from GameStack [difficulty-and-balancing](https://github.com/rondorkerin/gamestack/tree/0419358df31455e63820bdd89f3c5b446665f604/plugins/gamestack/skills/difficulty-and-balancing) and [rpg-systems](https://github.com/rondorkerin/gamestack/tree/0419358df31455e63820bdd89f3c5b446665f604/plugins/gamestack/skills/rpg-systems). [MIT notice](LICENSE.txt)

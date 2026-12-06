@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Onboarding"
+  short_description: "Plan and test learning through the first runs"
+  default_prompt: "Use $girlsavior-onboarding to plan an uncoached check of this player's first expedition."

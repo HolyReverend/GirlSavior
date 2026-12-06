@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Game Feel and Juice"
+  short_description: "Tune gameplay response and audiovisual feedback"
+  default_prompt: "Use $girlsavior-game-feel-and-juice to review feedback for this GirlSavior gameplay moment."
