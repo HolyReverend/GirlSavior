@@ -5,6 +5,8 @@
 #include "Camp/GirlSaviorCampInteractable.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
 #include "Camp/GirlSaviorCampWidgets.h"
+#include "Camp/GirlSaviorExpeditionTable.h"
+#include "Camp/GirlSaviorLivingShelterSite.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Combat/GirlSaviorTestProjectile.h"
@@ -14,13 +16,17 @@
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/Paths.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Slate/SceneViewport.h"
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
@@ -33,12 +39,17 @@ namespace GirlSavior::CampPIE
 {
 DEFINE_LOG_CATEGORY_STATIC(LogCampPIE, Log, All);
 
+enum class EConstructionCase : uint8
+{
+    None, Table, Shelter, OwnedTable, OwnedShelter, Fresh
+};
+
 class FProbe
 {
 public:
     // Work on the current play world only, and look up the saved interactables by their stable IDs.
-    explicit FProbe(UWorld& PlayWorld, FIntPoint GatheringViewport)
-        : World(&PlayWorld)
+    explicit FProbe(UWorld& PlayWorld, FIntPoint ViewportSize, EConstructionCase InConstructionCase)
+        : World(&PlayWorld), ConstructionCase(InConstructionCase), ExpectedViewportSize(ViewportSize)
     {
         Controller = Cast<AGirlSaviorCampPlayerController>(PlayWorld.GetFirstPlayerController());
         Hero = Controller.IsValid() ? Cast<AGirlSaviorCharacter>(Controller->GetPawn()) : nullptr;
@@ -55,15 +66,22 @@ public:
             return;
         }
 
-        if (GatheringViewport.X > 0 && GatheringViewport.Y > 0)
+        if (ViewportSize.X > 0 && ViewportSize.Y > 0)
         {
             Controller->SetAllowBackgroundViewportInputForTest(true);
             bBackgroundInputEnabled = true;
             const auto* Player = Controller->GetLocalPlayer();
             if (auto* Scene = Player && Player->ViewportClient ? Player->ViewportClient->GetGameViewport() : nullptr)
             {
-                Scene->SetFixedViewportSize(GatheringViewport.X, GatheringViewport.Y);
+                Scene->SetFixedViewportSize(ViewportSize.X, ViewportSize.Y);
             }
+        }
+        if (ConstructionCase != EConstructionCase::None)
+        {
+            BuildConstructionSteps();
+        }
+        else if (ViewportSize.X > 0 && ViewportSize.Y > 0)
+        {
             BuildGatheringSteps();
         }
         else { BuildSteps(); }
@@ -109,8 +127,13 @@ private:
     // Route Escape through Slate to exercise the preview handler on the modal's focused widget.
     void Escape() const
     {
+        TapSlateKey(EKeys::Escape);
+    }
+
+    void TapSlateKey(const FKey& Key) const
+    {
         FSlateApplication& Slate = FSlateApplication::Get();
-        const FKeyEvent Event(EKeys::Escape, Slate.GetModifierKeys(), 0, false, 0, 0);
+        const FKeyEvent Event(Key, Slate.GetModifierKeys(), Slate.GetUserIndexForKeyboard(), false, 0, 0);
         Slate.ProcessKeyDownEvent(Event);
         Slate.ProcessKeyUpEvent(Event);
     }
@@ -165,7 +188,8 @@ private:
         const auto WidgetSlate = Button ? Button->GetCachedWidget() : nullptr;
         auto& Slate = FSlateApplication::Get();
         const auto Window = WidgetSlate ? Slate.FindWidgetWindow(WidgetSlate.ToSharedRef()) : nullptr;
-        if (Check(Button && Button->GetIsEnabled() && Window, TEXT("Mission setup button is rendered and enabled")))
+        const FString ButtonName = GetNameSafe(Button);
+        if (Check(Button && Button->GetIsEnabled() && Window, FString::Printf(TEXT("%s is rendered and enabled"), *ButtonName)))
         {
             const FGeometry& Geometry = Button->GetCachedGeometry();
             const FVector2D Center = Geometry.LocalToAbsolute(Geometry.GetLocalSize() * 0.5f);
@@ -177,7 +201,7 @@ private:
             // Slate buttons require a hovered pointer on release. A programmatic move needs its own event.
             Slate.ProcessMouseMoveEvent(FPointerEvent(UserIndex, PointerIndex,
                 Center, InitialCursor, {}, EKeys::Invalid, 0.f, Modifiers));
-            Check(WidgetSlate->IsHovered(), TEXT("PIE pointer hits the mission setup button"));
+            Check(WidgetSlate->IsHovered(), FString::Printf(TEXT("PIE pointer hits %s"), *ButtonName));
             Slate.ProcessMouseButtonDownEvent(Window->GetNativeWindow(), FPointerEvent(UserIndex, PointerIndex,
                 Center, Center, {EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.f, Modifiers));
             Slate.ProcessMouseButtonUpEvent(FPointerEvent(UserIndex, PointerIndex,
@@ -189,6 +213,381 @@ private:
     {
         const auto* Modal = Cast<UGirlSaviorCampPreparationWidget>(Controller->GetModalWidget());
         return Modal ? Modal->GetExpeditionCard(TEXT("ResourceGathering.Weapon")) : nullptr;
+    }
+
+    static inline const FName TableOfferButton = TEXT("ExpeditionTableOfferButton");
+    static inline const FName ShelterOfferButton = TEXT("LivingShelterOfferButton");
+    static inline const FName ConstructionConfirmButton = TEXT("ConfirmConstructionButton");
+
+    bool IsTableCase() const
+    {
+        return ConstructionCase == EConstructionCase::Table || ConstructionCase == EConstructionCase::OwnedTable;
+    }
+
+    bool IsPurchaseCase() const
+    {
+        return ConstructionCase == EConstructionCase::Table || ConstructionCase == EConstructionCase::Shelter;
+    }
+
+    UGirlSaviorCampaignSaveSubsystem* GetCampaign() const
+    {
+        auto* GameInstance = World->GetGameInstance();
+        return GameInstance ? GameInstance->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>() : nullptr;
+    }
+
+    FName SelectedConstructionButton() const
+    {
+        return IsTableCase() ? TableOfferButton : ShelterOfferButton;
+    }
+
+    void CaptureConstruction(const TCHAR* Screen) const
+    {
+        const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()
+            / TEXT("CampConstruction/19C/PIE"));
+        IFileManager::Get().MakeDirectory(*Directory, true);
+        const TCHAR* Case = ConstructionCase == EConstructionCase::Fresh ? TEXT("Fresh")
+            : ConstructionCase == EConstructionCase::OwnedTable ? TEXT("OwnedTable")
+            : ConstructionCase == EConstructionCase::OwnedShelter ? TEXT("OwnedShelter")
+            : IsTableCase() ? TEXT("Table") : TEXT("Shelter");
+        const FString FileName = FString::Printf(TEXT("%s-%dx%d-%s.png"), Case,
+            ExpectedViewportSize.X, ExpectedViewportSize.Y, Screen);
+        FScreenshotRequest::RequestScreenshot(Directory / FileName, true, false);
+    }
+
+    bool ConfirmEnabled() const
+    {
+        const auto* Button = Cast<UButton>(Widget(ConstructionConfirmButton));
+        return Button && Button->IsVisible() && Button->GetIsEnabled();
+    }
+
+    void SetConstructionWriteFailure(bool bFail)
+    {
+#if WITH_DEV_AUTOMATION_TESTS || UE_BUILD_DEVELOPMENT
+        if (auto* Campaign = World.IsValid() ? GetCampaign() : nullptr)
+        {
+            const bool bConfigured = Campaign->SetBankWriteFailureForTests(Campaign->GetCampaignId(), bFail);
+            if (Check(bConfigured, TEXT("Set write failure only on the isolated Camp test profile")))
+            {
+                bConstructionWriteFailure = bFail;
+            }
+        }
+#endif
+    }
+
+    bool ButtonHasFocus(FName Name) const
+    {
+        const auto* Button = Cast<UButton>(Widget(Name));
+        return Button && Button->IsVisible() && Button->HasUserFocus(Controller.Get());
+    }
+
+    void CheckMaterialLine(FName Label, const TCHAR* Material, const TCHAR* Price, const TCHAR* Outcome)
+    {
+        Check(TextContains(Label, Material) && TextContains(Label, Price) && TextContains(Label, Outcome),
+            FString::Printf(TEXT("Rendered %s line contains %s and %s"), Material, Price, Outcome));
+    }
+
+    void ActivateWithKeyboard(FName Name)
+    {
+        for (int32 Move = 0; Move < 12 && !ButtonHasFocus(Name); ++Move)
+        {
+            TapSlateKey(EKeys::Tab);
+        }
+        if (Check(ButtonHasFocus(Name), FString::Printf(TEXT("Tab can reach %s"), *Name.ToString())))
+        {
+            TapSlateKey(EKeys::Enter);
+        }
+    }
+
+    bool CheckConstructionState(bool bBuilt)
+    {
+        const auto* Campaign = GetCampaign();
+        const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+        const auto* Table = Cast<AGirlSaviorExpeditionTable>(FindTarget(TEXT("ExpeditionTable")));
+        const auto* Shelter = Table ? Table->GetLivingShelterSite() : nullptr;
+        const uint8 TableLevel = bBuilt && IsTableCase() ? 2 : 1;
+        const uint8 ShelterLevel = bBuilt && !IsTableCase() ? 1 : 0;
+        const bool bFresh = ConstructionCase == EConstructionCase::Fresh;
+        const int32 Materials = bBuilt || bFresh ? 0 : 6;
+        const int32 Assemblies = bFresh || (bBuilt && IsTableCase()) ? 0 : 1;
+        const int64 Generation = Campaign ? Campaign->GetGeneration() : 0;
+        const int32 ReceiptCount = State ? State->CampConstructionPurchaseReceipts.Num() : 0;
+        UE_LOG(LogCampPIE, Display, TEXT("Construction readback: generation=%lld materials=%d assemblies=%d receipts=%d table=%d shelter=%d"),
+            Generation, State ? State->Warehouse.FindRef(TEXT("BuildingMaterials")) : -1,
+            State ? State->Warehouse.FindRef(TEXT("MountingAssembly")) : -1, ReceiptCount,
+            Table ? Table->GetPresentedTableLevel() : -1, Shelter ? Shelter->GetPresentedShelterLevel() : -1);
+        const bool bStateMatches = Check(State && State->CampBuildings.ExpeditionTableLevel == TableLevel
+            && State->CampBuildings.LivingShelterLevel == ShelterLevel
+            && State->Warehouse.FindRef(TEXT("BuildingMaterials")) == Materials
+            && State->Warehouse.FindRef(TEXT("MountingAssembly")) == Assemblies && ReceiptCount == (bBuilt ? 1 : 0)
+            && Generation == StartingConstructionGeneration + (bBuilt && IsPurchaseCase() ? 1 : 0),
+            TEXT("Committed levels, warehouse, construction receipt count and generation match"));
+        const bool bSiteMatches = Check(Table && Table->HasConstructionPresentation() && Shelter
+            && Table->GetPresentedTableLevel() == TableLevel && Shelter->GetPresentedShelterLevel() == ShelterLevel,
+            TEXT("Saved Table and Shelter actors present the committed levels"));
+        const AStaticMeshActor* TableRail = nullptr;
+        const AStaticMeshActor* ShelterTent = nullptr;
+        for (TActorIterator<AStaticMeshActor> Mesh(World.Get()); Mesh; ++Mesh)
+        {
+            if (Mesh->GetAttachParentActor() == Table && Mesh->GetActorLabel() == TEXT("Table_SurveyRail"))
+            {
+                TableRail = *Mesh;
+            }
+            if (Mesh->GetAttachParentActor() == Shelter && Mesh->GetActorLabel() == TEXT("Shelter_Tent"))
+            {
+                ShelterTent = *Mesh;
+            }
+        }
+        const bool bVisibilityMatches = Check(TableRail && ShelterTent
+            && TableRail->IsHidden() == (TableLevel == 1) && ShelterTent->IsHidden() == (ShelterLevel == 0),
+            TEXT("The bound survey rail and shelter tent have the expected in-game visibility"));
+        if (bBuilt && State && ReceiptCount == 1)
+        {
+            const auto& Receipt = State->CampConstructionPurchaseReceipts[0];
+            const TArray<FGirlSaviorMaterialAward> TableCost = {{TEXT("BuildingMaterials"), 6}, {TEXT("MountingAssembly"), 1}};
+            const TArray<FGirlSaviorMaterialAward> ShelterCost = {{TEXT("BuildingMaterials"), 6}};
+            Check(Receipt.CampaignId == Campaign->GetCampaignId() && Receipt.OperationId.IsValid()
+                && Receipt.Building == (IsTableCase() ? EGirlSaviorCampBuilding::ExpeditionTable : EGirlSaviorCampBuilding::LivingShelter)
+                && Receipt.ExpectedCurrentLevel == (IsTableCase() ? 1 : 0) && Receipt.TargetLevel == (IsTableCase() ? 2 : 1)
+                && Receipt.ShownCost == (IsTableCase() ? TableCost : ShelterCost),
+                TEXT("The one purchase receipt records the exact offer and shown cost"));
+        }
+        return bStateMatches && bSiteMatches && bVisibilityMatches;
+    }
+
+    void BuildConstructionSteps()
+    {
+        const bool bFresh = ConstructionCase == EConstructionCase::Fresh;
+        const bool bOwned = !bFresh && !IsPurchaseCase();
+        Later([this, bFresh, bOwned]
+        {
+            const auto* Campaign = GetCampaign();
+            const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+            const auto* Player = Controller->GetLocalPlayer();
+            const auto* Viewport = Player && Player->ViewportClient ? Player->ViewportClient->Viewport : nullptr;
+            if (!Check(World->GetMapName().Contains(TEXT("CampPrototype")) && Viewport
+                && Viewport->GetSizeXY() == ExpectedViewportSize && PageIs(EGirlSaviorCampPage::Walking)
+                && Controller->CanUseGameplayInput(), TEXT("Fresh saved Camp PIE accepts gameplay input at the requested size"))
+                || !Check(State && Campaign->UsesIsolatedCampaignStorage() && !State->PendingExpeditionResultRunId.IsValid()
+                    && !State->GetActiveExpeditionCheckpoint()
+                    && (State->RescuedHeroineIds.Contains(TEXT("Liora")) != bFresh),
+                    TEXT("The matching isolated Camp fixture is loaded with no pending result or checkpoint")))
+            {
+                Finish();
+                return;
+            }
+            StartingConstructionGeneration = Campaign->GetGeneration();
+            if (!CheckConstructionState(bOwned))
+            {
+                Finish();
+                return;
+            }
+            WalkTo(FindTarget(TEXT("ExpeditionTable"))->GetInteractionLocation(), TEXT("ExpeditionTable"));
+        }, 0.5f);
+        Later([this, bOwned]
+        {
+            Check(PromptId() == TEXT("ExpeditionTable"), TEXT("WASD reaches the saved Table prompt"));
+            CaptureConstruction(bOwned ? TEXT("ColdCamp") : TEXT("StartingCamp"));
+        });
+        PressE();
+        Later([this, bFresh]
+        {
+            const auto* Modal = Controller->GetModalWidget();
+            if (!Check(PageIs(EGirlSaviorCampPage::Missions) && Modal
+                && Modal->GetClass()->GetName().Contains(TEXT("WBP_CampPreparation")),
+                TEXT("E opens Missions on the saved Camp preparation widget")))
+            {
+                Finish();
+                return;
+            }
+            if (!bFresh && IsPurchaseCase())
+            {
+                auto* Card = FindGatheringCard();
+                if (!Check(Card != nullptr, TEXT("The saved Table lists Resource Gathering")))
+                {
+                    Finish();
+                    return;
+                }
+                for (UWidget* Parent = Card->GetParent(); Parent; Parent = Parent->GetParent())
+                {
+                    if (auto* Scroll = Cast<UScrollBox>(Parent))
+                    {
+                        Scroll->ScrollWidgetIntoView(Card, false);
+                        break;
+                    }
+                }
+            }
+        });
+        if (IsPurchaseCase())
+        {
+            Later([this]
+            {
+                auto* Card = FindGatheringCard();
+                ClickWithPointer(Card ? Card->GetActivationButton() : nullptr);
+            });
+            Later([this] { ClickWithPointer(TEXT("MissionConfigureButton")); });
+            Later([this]
+            {
+                Check(PageIs(EGirlSaviorCampPage::Preparation), TEXT("The chosen mission enters Preparation"));
+                ClickWithPointer(TEXT("CampAbilityButton0"));
+            });
+            Later([this] { ClickWithPointer(TEXT("CampSupportSlot1")); });
+            Later([this]
+            {
+                Check(HasDraft({NAME_None, TEXT("StaticTrace")}), TEXT("A Liora support draft is in the second slot"));
+                Escape();
+            });
+        }
+        Later([this] { ClickWithPointer(TEXT("BuildingsTabButton")); });
+        Later([this]
+        {
+            Check(PageIs(EGirlSaviorCampPage::Buildings) && ButtonHasFocus(TableOfferButton)
+                && Widget(ShelterOfferButton), TEXT("Buildings opens with both offers and focuses the Table offer"));
+            if (IsPurchaseCase())
+            {
+                Check(ConfirmEnabled(), TEXT("The exact stock can buy Table II"));
+                CheckMaterialLine(TEXT("ConstructionMaterial0"), TEXT("Стройматериалы"), TEXT("Цена 6"), TEXT("Останется 0"));
+                CheckMaterialLine(TEXT("ConstructionMaterial1"), TEXT("Монтажный узел"), TEXT("Цена 1"), TEXT("Останется 0"));
+                Check(TextContains(TEXT("ConstructionDetails"), TEXT("Уровень 1 → 2")), TEXT("The Table quote shows the upgrade from I to II"));
+            }
+            else if (IsTableCase() || ConstructionCase == EConstructionCase::Fresh)
+            {
+                Check(!ConfirmEnabled(), TEXT("A built or rescue-locked Table cannot be purchased"));
+            }
+            Check(TextContains(TEXT("ConstructionDetails"), TEXT("Разведк")), TEXT("The Table details explain its effect on reconnaissance"));
+            if (ConstructionCase == EConstructionCase::Fresh)
+            {
+                Check(TextContains(TEXT("ExpeditionTableOfferLabel"), TEXT("Спасите")), TEXT("The locked Table identifies the rescue condition"));
+            }
+            CaptureConstruction(TEXT("TableQuote"));
+        });
+        Later([this] { ClickWithPointer(ShelterOfferButton); });
+        Later([this, bOwned]
+        {
+            const bool bShelterAvailable = IsPurchaseCase();
+            Check(ConfirmEnabled() == bShelterAvailable, TEXT("The selected Shelter offer shows the expected purchase eligibility"));
+            Check(TextContains(TEXT("ConstructionDetails"), TEXT("личных сцен")), TEXT("The Shelter details explain its effect on personal scenes"));
+            if (bShelterAvailable)
+            {
+                CheckMaterialLine(TEXT("ConstructionMaterial0"), TEXT("Стройматериалы"), TEXT("Цена 6"), TEXT("Останется 0"));
+                Check(TextContains(TEXT("ConstructionDetails"), TEXT("Уровень 0 → 1")), TEXT("The Shelter quote shows the first construction level"));
+            }
+            if (ConstructionCase == EConstructionCase::Fresh)
+            {
+                Check(TextContains(TEXT("LivingShelterOfferLabel"), TEXT("Спасите")), TEXT("The locked Shelter identifies the rescue condition"));
+            }
+            CaptureConstruction(TEXT("ShelterQuote"));
+            CheckConstructionState(bOwned);
+        });
+        if (IsPurchaseCase())
+        {
+            Later([this] { ClickWithPointer(TEXT("MissionsTabButton")); });
+            Later([this]
+            {
+                const auto* Card = FindGatheringCard();
+                const auto* CardButton = Card ? Card->GetActivationButton() : nullptr;
+                Check(PageIs(EGirlSaviorCampPage::Missions) && CardButton && CardButton->HasUserFocus(Controller.Get())
+                    && TextContains(TEXT("CampMissionName"), TEXT("Сбор ресурсов"))
+                    && Controller->GetDraft().GetMissionId() == TEXT("ResourceGathering.Weapon")
+                    && HasDraft({NAME_None, TEXT("StaticTrace")}), TEXT("Missions restores the inspected card, focus and support draft"));
+                CheckConstructionState(false);
+                ClickWithPointer(TEXT("BuildingsTabButton"));
+            });
+        }
+        if (!bFresh)
+        {
+            Later([this] { ClickWithPointer(SelectedConstructionButton()); });
+        }
+        if (IsPurchaseCase())
+        {
+            if (IsTableCase())
+            {
+                Later([this]
+                {
+                    SetConstructionWriteFailure(true);
+                    ClickWithPointer(ConstructionConfirmButton);
+                });
+                Later([this]
+                {
+                    CheckConstructionState(false);
+                    Check(ConfirmEnabled() && TextContains(TEXT("ConstructionStatus"), TEXT("Не удалось записать кампанию")),
+                        TEXT("Failed confirmation retains the old card and site with a visible retry"));
+                    CaptureConstruction(TEXT("Retry"));
+                    ClickWithPointer(TEXT("MissionsTabButton"));
+                });
+                Later([this] { ClickWithPointer(TEXT("MissionConfigureButton")); });
+                Later([this]
+                {
+                    Check(PageIs(EGirlSaviorCampPage::Preparation) && !LaunchEnabled(),
+                        TEXT("Preparation stays available and launch waits for the pending purchase"));
+                    Escape();
+                });
+                Later([this]
+                {
+                    ClickWithPointer(TEXT("BuildingsTabButton"));
+                    SetConstructionWriteFailure(false);
+                });
+                Later([this] { Check(ConfirmEnabled(), TEXT("Returning to Buildings keeps the same purchase retry available")); });
+            }
+            Later([this]
+            {
+                if (IsTableCase())
+                {
+                    ClickWithPointer(ConstructionConfirmButton);
+                }
+                else
+                {
+                    ActivateWithKeyboard(ConstructionConfirmButton);
+                }
+            });
+            Later([this]
+            {
+                CheckConstructionState(true);
+                Check(!ConfirmEnabled() && ButtonHasFocus(SelectedConstructionButton()),
+                    TEXT("Built offer disables confirmation and restores focus to its card"));
+                Check(TextContains(IsTableCase() ? TEXT("ExpeditionTableOfferLabel") : TEXT("LivingShelterOfferLabel"), TEXT("Построено"))
+                    && TextContains(TEXT("ConstructionStatus"), TEXT("Постройка завершена")),
+                    TEXT("Built card and success message visibly confirm the purchase"));
+                CaptureConstruction(TEXT("BuiltQuote"));
+            });
+            Later([this]
+            {
+                TapSlateKey(EKeys::Enter);
+                TapSlateKey(EKeys::Enter);
+                CheckConstructionState(true);
+            });
+            Later([this] { ClickWithPointer(IsTableCase() ? ShelterOfferButton : TableOfferButton); });
+            Later([this]
+            {
+                Check(!ConfirmEnabled(), TEXT("The other construction offer is now short of materials"));
+                CheckMaterialLine(TEXT("ConstructionMaterial0"), TEXT("Стройматериалы"), TEXT("Цена 6"), TEXT("Не хватает 6"));
+                if (!IsTableCase())
+                {
+                    CheckMaterialLine(TEXT("ConstructionMaterial1"), TEXT("Монтажный узел"), TEXT("Цена 1"), TEXT("Останется 0"));
+                }
+                CaptureConstruction(TEXT("Shortfall"));
+            });
+        }
+        else if (bOwned)
+        {
+            Later([this]
+            {
+                Check(!ConfirmEnabled() && TextContains(IsTableCase() ? TEXT("ExpeditionTableOfferLabel") : TEXT("LivingShelterOfferLabel"),
+                    TEXT("Построено")), TEXT("Cold reopen shows the built card with confirmation unavailable"));
+                TapSlateKey(EKeys::Enter);
+                CaptureConstruction(TEXT("ColdBuiltQuote"));
+            });
+        }
+        Later([this] { Escape(); });
+        Later([this, bFresh]
+        {
+            Check(PageIs(EGirlSaviorCampPage::Walking) && Controller->CanUseGameplayInput(),
+                TEXT("Escape closes Buildings and restores gameplay focus"));
+            CheckConstructionState(!bFresh);
+            if (IsPurchaseCase())
+            {
+                CaptureConstruction(TEXT("BuiltCamp"));
+            }
+        });
     }
 
     void BuildGatheringSteps()
@@ -624,6 +1023,10 @@ private:
     {
         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
         FWorldDelegates::OnWorldCleanup.Remove(CleanupHandle);
+        if (bConstructionWriteFailure)
+        {
+            SetConstructionWriteFailure(false);
+        }
         if (bWalking)
         {
             EndWalk();
@@ -662,6 +1065,9 @@ private:
     FName WalkPrompt;
     FDelegateHandle TickHandle;
     FDelegateHandle CleanupHandle;
+    EConstructionCase ConstructionCase = EConstructionCase::None;
+    FIntPoint ExpectedViewportSize = FIntPoint::ZeroValue;
+    int64 StartingConstructionGeneration = 0;
     int32 StepIndex = 0;
     int32 CheckCount = 0;
     int32 FailureCount = 0;
@@ -671,19 +1077,41 @@ private:
     bool bBackgroundInputEnabled = false;
     bool bCombatKeysHeld = false;
     bool bMovedLiora = false;
+    bool bConstructionWriteFailure = false;
 };
 
 TUniquePtr<FProbe> ActiveCampProbe;
 FAutoConsoleCommandWithWorldAndArgs TestCampCommand(TEXT("GirlSavior.TestCamp"),
-    TEXT("Verify Camp in a fresh focused CampPrototype PIE session. Pass ResourceGathering width height for the mission card flow."),
+    TEXT("Verify Camp in fresh focused PIE. Optional: ResourceGathering width height or CampConstruction Table|Shelter|OwnedTable|OwnedShelter|Fresh width height."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         if (World && World->WorldType == EWorldType::PIE)
         {
             ActiveCampProbe.Reset();
-            const FIntPoint GatheringViewport = Args.Num() == 3 && Args[0] == TEXT("ResourceGathering")
-                ? FIntPoint(FCString::Atoi(*Args[1]), FCString::Atoi(*Args[2])) : FIntPoint::ZeroValue;
-            ActiveCampProbe = MakeUnique<FProbe>(*World, GatheringViewport);
+            FIntPoint ViewportSize = FIntPoint::ZeroValue;
+            EConstructionCase ConstructionCase = EConstructionCase::None;
+            if (Args.Num() == 3 && Args[0] == TEXT("ResourceGathering"))
+            {
+                ViewportSize = FIntPoint(FCString::Atoi(*Args[1]), FCString::Atoi(*Args[2]));
+            }
+            else if (!Args.IsEmpty() && Args[0] == TEXT("CampConstruction"))
+            {
+                const TMap<FString, EConstructionCase> Cases = {
+                    {TEXT("Table"), EConstructionCase::Table}, {TEXT("Shelter"), EConstructionCase::Shelter},
+                    {TEXT("OwnedTable"), EConstructionCase::OwnedTable}, {TEXT("OwnedShelter"), EConstructionCase::OwnedShelter},
+                    {TEXT("Fresh"), EConstructionCase::Fresh}};
+                if (Args.Num() == 4)
+                {
+                    ConstructionCase = Cases.FindRef(Args[1]);
+                    ViewportSize = FIntPoint(FCString::Atoi(*Args[2]), FCString::Atoi(*Args[3]));
+                }
+                if (ConstructionCase == EConstructionCase::None || ViewportSize.X <= 0 || ViewportSize.Y <= 0)
+                {
+                    UE_LOG(LogCampPIE, Error, TEXT("Use GirlSavior.TestCamp CampConstruction Table|Shelter|OwnedTable|OwnedShelter|Fresh width height."));
+                    return;
+                }
+            }
+            ActiveCampProbe = MakeUnique<FProbe>(*World, ViewportSize, ConstructionCase);
         }
     }));
 }

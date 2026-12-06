@@ -1,5 +1,6 @@
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 
+#include "Camp/GirlSaviorCampDefinition.h"
 #include "Containers/StaticArray.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -44,6 +45,7 @@ enum class ECampaignWriteKind : uint8
     HeroineRosterGrant,
     RescueObjective,
     ProgressionPurchase,
+    CampConstructionPurchase,
     ExpeditionCheckpoint
 };
 
@@ -1099,6 +1101,123 @@ const FGirlSaviorCampaignState* UGirlSaviorCampaignSaveSubsystem::GetCommittedCa
 FGuid UGirlSaviorCampaignSaveSubsystem::GetCampaignId() const
 {
     return GetCommittedCampaignState() ? StorageState->Committed->CampaignId : FGuid();
+}
+
+bool UGirlSaviorCampaignSaveSubsystem::HasExpeditionTableLevelTwo(FGuid ExpectedCampaignId) const
+{
+    const auto* State = GetCommittedCampaignState();
+    return State && ExpectedCampaignId == GetCampaignId() && State->CampBuildings.ExpeditionTableLevel == 2;
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitCampConstructionPurchase(
+    const UGirlSaviorCampDefinition& Camp, const FGirlSaviorCampConstructionPurchaseRequest& Request, FText& OutError)
+{
+    check(IsInGameThread());
+    const auto* State = GetCommittedCampaignState();
+    if (!State || Request.CampaignId != GetCampaignId())
+    {
+        OutError = LOCTEXT("ConstructionCampaignChanged", "Кампания не загружена или успела измениться.");
+        return FCommitResult::Rejected;
+    }
+    if (!Request.IsValid())
+    {
+        OutError = LOCTEXT("InvalidConstructionPurchase", "Проверьте выбранную постройку, её уровень и цену.");
+        return FCommitResult::Rejected;
+    }
+    if (const auto* Receipt = State->CampConstructionPurchaseReceipts.FindByPredicate([&Request](const auto& Entry)
+        { return Entry.OperationId == Request.OperationId; }))
+    {
+        if (Receipt->HasSameIntent(Request))
+        {
+            OutError = FText::GetEmpty();
+            return FCommitResult::AlreadyApplied;
+        }
+        OutError = LOCTEXT("ConflictingConstructionPurchase", "Эта покупка уже подтверждена с другими параметрами.");
+        return FCommitResult::Rejected;
+    }
+    if (!IsValid(Camp.WeaponTable))
+    {
+        if (HasUncertainWrite())
+        {
+            OutError = DescribeCommitFailure(FCommitResult::Uncertain);
+            return FCommitResult::Uncertain;
+        }
+        OutError = LOCTEXT("ConstructionCatalogUnavailable", "Данные лагеря недоступны.");
+        return FCommitResult::Rejected;
+    }
+    if (StorageState->Pending.IsSet())
+    {
+        const auto& Pending = *StorageState->Pending;
+        const auto* PendingPurchase = Pending.Kind == ECampaignWriteKind::CampConstructionPurchase
+            ? &Pending.Candidate.State.CampConstructionPurchaseReceipts.Last() : nullptr;
+        const bool bExactRetry = PendingPurchase && PendingPurchase->HasSameIntent(Request);
+        if (PendingPurchase && PendingPurchase->OperationId == Request.OperationId && !bExactRetry)
+        {
+            OutError = LOCTEXT("ConflictingPendingConstruction", "Эта покупка ожидает проверки с другими параметрами.");
+            return FCommitResult::Rejected;
+        }
+        if (auto Result = StorageState->ResolvePendingForCommand(*Camp.WeaponTable, bExactRetry, OutError); Result.IsSet())
+        {
+            return *Result;
+        }
+    }
+    if (State->ResumeDestination != EGirlSaviorResumeDestination::Camp || State->GetActiveExpeditionCheckpoint()
+        || State->PendingExpeditionResultRunId.IsValid())
+    {
+        OutError = LOCTEXT("ConstructionCampRequired", "Строительство доступно в Лагере после закрытия итогов вылазки.");
+        return FCommitResult::Rejected;
+    }
+    using EOfferState = EGirlSaviorCampConstructionOfferState;
+    const auto Quote = GirlSavior::CampConstruction::EvaluateCampConstructionOffer(*State, Camp, Request.Building);
+    switch (Quote.State)
+    {
+    case EOfferState::Unavailable:
+        OutError = Quote.UnavailableReason;
+        return FCommitResult::Rejected;
+    case EOfferState::RescueRequired:
+        OutError = LOCTEXT("ConstructionRescueRequired", "Сначала выполните условие спасения для этой постройки.");
+        return FCommitResult::Rejected;
+    case EOfferState::Unaffordable:
+        OutError = LOCTEXT("ConstructionShortfall", "Не хватает строительных ресурсов на складе.");
+        return FCommitResult::Rejected;
+    case EOfferState::Built:
+        OutError = LOCTEXT("ConstructionAlreadyBuilt", "Этот уровень постройки уже приобретён.");
+        return FCommitResult::Rejected;
+    case EOfferState::Available:
+        break;
+    }
+    const auto& Offer = *GirlSavior::CampConstruction::FindCampConstructionOffer(Request.Building);
+    if (!GirlSavior::Progression::ArePurchaseCostsEqual(Offer.Cost, Request.ShownCost))
+    {
+        OutError = LOCTEXT("ConstructionPriceChanged", "Цена изменилась. Проверьте стоимость и повторите покупку.");
+        return FCommitResult::Rejected;
+    }
+
+    FBank Candidate;
+    Candidate.CampaignId = Request.CampaignId;
+    Candidate.State = StorageState->GetCommitBase();
+    for (const FGirlSaviorMaterialAward& Cost : Offer.Cost)
+    {
+        int32& Stock = Candidate.State.Warehouse.FindChecked(Cost.MaterialId);
+        Stock -= Cost.Count;
+        if (Stock == 0)
+        {
+            Candidate.State.Warehouse.Remove(Cost.MaterialId);
+        }
+    }
+    if (Offer.Building == EGirlSaviorCampBuilding::ExpeditionTable)
+    {
+        Candidate.State.CampBuildings.ExpeditionTableLevel = Offer.TargetLevel;
+    }
+    else
+    {
+        Candidate.State.CampBuildings.LivingShelterLevel = Offer.TargetLevel;
+    }
+    auto& Receipt = Candidate.State.CampConstructionPurchaseReceipts.Add_GetRef(Request);
+    Receipt.ShownCost = Offer.Cost;
+    return ValidateCampaignContent(*Camp.WeaponTable, Candidate.State, OutError)
+        ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::CampConstructionPurchase, OutError)
+        : FCommitResult::Rejected;
 }
 
 bool UGirlSaviorCampaignSaveSubsystem::TryGetBankedExperience(FGuid ExpectedCampaignId, int64& OutExperience) const

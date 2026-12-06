@@ -84,6 +84,7 @@ void AGirlSaviorCampPlayerController::ResolveCampArrival()
         PresentCampEntryStatus(Error);
         return;
     }
+    RefreshCampConstructionPresentation();
     if (const auto* Pending = Save->GetPendingExpeditionResult())
     {
         const FGirlSaviorExpeditionReceipt Receipt = *Pending;
@@ -204,6 +205,7 @@ void AGirlSaviorCampPlayerController::AcknowledgeExpeditionResult()
     if ((Result == EGirlSaviorCampaignCommitResult::Applied || Result == EGirlSaviorCampaignCommitResult::AlreadyApplied)
         && Save->GetCampaignId() == ResultCampaignId && !Save->GetPendingExpeditionResult())
     {
+        RefreshCampConstructionPresentation();
         ResumeCampWalking();
         return;
     }

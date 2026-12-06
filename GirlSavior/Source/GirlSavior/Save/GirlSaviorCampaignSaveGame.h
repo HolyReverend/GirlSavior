@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Camp/GirlSaviorCampConstruction.h"
 #include "Progression/GirlSaviorExpeditionSettlementTypes.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "GameFramework/SaveGame.h"
@@ -167,6 +168,12 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
     UPROPERTY()
     FGirlSaviorExpeditionCheckpoint ActiveExpeditionCheckpoint;
 
+    UPROPERTY()
+    FGirlSaviorCampBuildingLevels CampBuildings;
+
+    UPROPERTY()
+    TArray<FGirlSaviorCampConstructionPurchaseRequest> CampConstructionPurchaseReceipts;
+
     const FGirlSaviorExpeditionCheckpoint* GetActiveExpeditionCheckpoint() const
     {
         return bHasActiveExpeditionCheckpoint ? &ActiveExpeditionCheckpoint : nullptr;
@@ -179,7 +186,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 11;
+    static constexpr int32 CurrentSchemaVersion = 12;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

@@ -3609,24 +3609,49 @@ private:
         }
         if (!bPortalStarted)
         {
-            if (!WalkIntoFixedRescueZone(Hero, Route))
+            if (!bFixedPortalActivationRequested)
             {
-                return;
+                if (!WalkIntoFixedRescueZone(Hero, Route))
+                {
+                    return;
+                }
+                if (!bCapturedReady)
+                {
+                    PrepareFixedLoopWaveBudget(Encounter, Route, Hero);
+                    Capture(TEXT("RescueReady.png"));
+                    bCapturedReady = true;
+                    return;
+                }
+                FText Error;
+                if (Route.GetRescuePhase() != EGirlSaviorRescuePhase::AwaitingActivation || Route.GetRescueChargeFraction() != 0.f
+                    || !Route.TryInteract(Hero, Error) || Route.TryInteract(Hero, Error))
+                {
+                    Finish(false, TEXT("fixed rescue must accept one activation request from zero charge"));
+                    return;
+                }
+                bFixedPortalActivationRequested = true;
             }
-            if (!bCapturedReady)
+            if (Encounter.UsesLiveExpeditionCheckpoints())
             {
-                PrepareFixedLoopWaveBudget(Encounter, Route, Hero);
-                Capture(TEXT("RescueReady.png"));
-                bCapturedReady = true;
-                return;
+                // The encounter publishes the pre-activation checkpoint at the end of the update.
+                if (Route.GetRescuePhase() == EGirlSaviorRescuePhase::AwaitingActivation)
+                {
+                    return;
+                }
+                const auto* Session = Hero.GetGameInstance()->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
+                const auto* Checkpoint = Session ? Session->GetVerifiedCheckpoint(*Hero.GetWorld()) : nullptr;
+                if (!Checkpoint || Checkpoint->RunId != Encounter.GetCampRunId()
+                    || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::BeforeRescueActivation)
+                {
+                    Finish(false, TEXT("fixed rescue began charging without the verified pre-activation checkpoint"));
+                    return;
+                }
             }
-            FText Error;
-            if (Route.GetRescuePhase() != EGirlSaviorRescuePhase::AwaitingActivation || Route.GetRescueChargeFraction() != 0.f
-                || !Route.TryInteract(Hero, Error) || Route.TryInteract(Hero, Error) || !Route.IsHeroInRescueZone(Hero)
+            if (Route.GetRescuePhase() != EGirlSaviorRescuePhase::Charging || !Route.IsHeroInRescueZone(Hero)
                 || !Route.GetActiveRescueWaveProfile(*Route.GetRescueRoom())
                 || !VerifyBoundGateSegment(Encounter, *ForwardLink->Door, Hero))
             {
-                Finish(false, TEXT("fixed rescue did not activate one zero-progress charge with the active arena profile"));
+                Finish(false, TEXT("fixed rescue did not begin charging with the active arena profile and closed gate"));
                 return;
             }
             bPortalStarted = true;
@@ -4527,6 +4552,7 @@ private:
     float SavedFraction = 0.f;
     bool bRescueLaunched = false;
     bool bRanRescue = false;
+    bool bFixedPortalActivationRequested = false;
     bool bPortalStarted = false;
     bool bVerifiedPause = false;
     bool bWalkingBackToPortal = false;

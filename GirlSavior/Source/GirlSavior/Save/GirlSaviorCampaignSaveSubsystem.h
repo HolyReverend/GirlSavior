@@ -6,8 +6,10 @@
 
 class IGirlSaviorCampaignSlotStorage;
 class UDataTable;
+class UGirlSaviorCampDefinition;
 class UGirlSaviorProgressionRules;
 enum class EGirlSaviorProgressionUpgrade : uint8;
+struct FGirlSaviorCampConstructionPurchaseRequest;
 struct FGirlSaviorCampaignProgression;
 struct FGirlSaviorProgressionPurchaseRequest;
 struct FGirlSaviorCampaignState;
@@ -79,6 +81,9 @@ public:
     // The view remains valid until the next successful commit or deinitialization.
     const FGirlSaviorCampaignState* GetCommittedCampaignState() const;
     FGuid GetCampaignId() const;
+    bool HasExpeditionTableLevelTwo(FGuid ExpectedCampaignId) const;
+    EGirlSaviorCampaignCommitResult TryCommitCampConstructionPurchase(const UGirlSaviorCampDefinition& Camp,
+        const FGirlSaviorCampConstructionPurchaseRequest& Request, FText& OutError);
     bool TryGetBankedExperience(FGuid ExpectedCampaignId, int64& OutExperience) const;
     bool GetCommittedProgression(FGuid ExpectedCampaignId, FGirlSaviorCampaignProgression& OutProgression) const;
     FText GetProgressionPurchaseBlockReason(const UGirlSaviorProgressionRules& Rules,

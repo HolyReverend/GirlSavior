@@ -36,7 +36,7 @@ The expedition pawn uses `DA_ExpeditionTorchSettings`. The bound light and alter
 
 ## Camp and Expedition Table
 
-`/Game/Maps/TestMaps/CampPrototype` uses `BP_CampGameMode`, the shared `BP_Character` and `BP_CameraManager`, and `BP_CampPlayerController` with `IMC_Camp`. The walkable floor contains the expedition table, three heroine placeholders, a campfire, workshop and shelter markers, and one camera room bounds actor. The table assigns `/Game/Data/DataAssets/Camp/DA_CampPrototype`. [Camp scene](../CampPrototype/CampScene.md)
+`/Game/Maps/TestMaps/CampPrototype` uses `BP_CampGameMode`, the shared `BP_Character` and `BP_CameraManager`, and `BP_CampPlayerController` with `IMC_Camp`. The walkable floor contains the expedition table, three heroine placeholders, a campfire, workshop, shelter site and one camera room bounds actor. The table assigns `/Game/Data/DataAssets/Camp/DA_CampPrototype` and binds its survey detail actors and `BP_LivingShelterSite` in the saved level. The Buildings tab is part of the existing `WBP_CampPreparation` native layout. [Camp scene](../CampPrototype/CampScene.md) · [Construction presentation](../CampConstruction/TableAndCamp.md)
 
 `DA_CampPrototype` owns the ordered roster and references `DA_ExpeditionCatalog`. The heroine assets provide portraits, active and passive skill references. The Table uses `WBP_CampPreparation` with `WBP_ExpeditionCard`. The campaign query gates support cards, Camp actors and their attached visual actors. Development probes can provide rescued IDs through an isolated campaign namespace. The saved `CombatPrototypeRoute` reference supports the legacy regression path. [Support selection](../HeroineSupport/SelectionAndTravel.md)
 

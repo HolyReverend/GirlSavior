@@ -1,4 +1,5 @@
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Camp/GirlSaviorCampConstruction.h"
 #include "Progression/GirlSaviorProgressionRules.h"
 #include "Camp/GirlSaviorCampUpgradeWidget.h"
 
@@ -6,6 +7,7 @@
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "Support/GirlSaviorSupportValidation.h"
@@ -45,6 +47,32 @@ bool UGirlSaviorCampDefinition::ValidateLegacyMissionText(FText& OutError) const
 bool UGirlSaviorCampDefinition::ValidateTablePrerequisites(FText& OutError) const
 {
     return (ExpeditionCatalog || ValidateLegacyMissionText(OutError)) && ValidateSupportRoster(OutError);
+}
+
+bool UGirlSaviorCampDefinition::ValidateConstructionMaterialTable(FText& OutError) const
+{
+    if (!IsValid(ConstructionMaterialTable) || ConstructionMaterialTable->GetRowStruct() != FGirlSaviorMaterialRow::StaticStruct())
+    {
+        OutError = LOCTEXT("MissingConstructionMaterialTable", "Данные о стройматериалах недоступны.");
+        return false;
+    }
+
+    for (const auto& Offer : GirlSavior::CampConstruction::GetCampConstructionOffers())
+    {
+        for (const FGirlSaviorMaterialAward& Cost : Offer.Cost)
+        {
+            const auto* Material = ConstructionMaterialTable->FindRow<FGirlSaviorMaterialRow>(
+                Cost.MaterialId, TEXT("Camp construction catalog"), /*bWarnIfRowMissing=*/false);
+            if (!Material || Material->Group != EGirlSaviorMaterialGroup::Construction || Material->DisplayName.IsEmptyOrWhitespace())
+            {
+                OutError = FText::Format(LOCTEXT("InvalidConstructionMaterial", "Данные строительного ресурса {0} недоступны."),
+                    FText::FromName(Cost.MaterialId));
+                return false;
+            }
+        }
+    }
+    OutError = FText::GetEmpty();
+    return true;
 }
 
 // Resolve the complete authored roster before looking at the subset advertised by Camp.
@@ -376,6 +404,10 @@ EDataValidationResult UGirlSaviorCampDefinition::IsDataValid(FDataValidationCont
         Errors.Add(LOCTEXT("MissingProgressionWidget", "Назначьте экран покупки рангов лагеря."));
     }
     FText Error;
+    if (!ValidateConstructionMaterialTable(Error))
+    {
+        Errors.Add(Error);
+    }
     if (!ValidateSupportRoster(Error))
     {
         Errors.Add(Error);

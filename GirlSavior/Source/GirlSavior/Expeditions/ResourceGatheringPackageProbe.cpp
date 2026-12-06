@@ -6,6 +6,7 @@
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Characters/GirlSaviorCharacter.h"
+#include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/Button.h"
 #include "Components/CapsuleComponent.h"
@@ -22,6 +23,7 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionRoomModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
@@ -31,6 +33,7 @@
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
+#include "UObject/Package.h"
 #include "Weapons/GirlSaviorWeaponLoadout.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGatheringPackageProbe, Log, All);
@@ -225,7 +228,8 @@ class FResourceGatheringPackageProbe
 {
 public:
     FResourceGatheringPackageProbe(FString InPhase, FString InPath, bool bInRiskBranch)
-        : Phase(MoveTemp(InPhase)), WitnessPath(MoveTemp(InPath)), bRiskBranch(bInRiskBranch)
+        : Phase(MoveTemp(InPhase)), WitnessPath(MoveTemp(InPath)), bRiskBranch(bInRiskBranch),
+          bCampRun(Phase == TEXT("CampEarly") || Phase == TEXT("CampFull"))
     {
     }
 
@@ -328,7 +332,8 @@ private:
             && Goal.ObjectiveId == Objective && Goal.Kind == EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches
             && Goal.CurrentCount == (bFull ? 2 : 1) && Goal.TargetCount == 2 && Goal.bCompleted == bFull
             && Experience.ObjectiveExperience == (bFull ? 30 : 0)
-            && Receipt.ResourceCredits.OrderIndependentCompareEqual(bFull ? FullMaterials(Draw) : EarlyMaterials());
+            && Receipt.ResourceCredits.OrderIndependentCompareEqual(
+                bFull ? (bCampRun ? CompleteMaterials() : FullMaterials(Draw)) : EarlyMaterials());
     }
 
     bool TickCamp(UWorld& World, AGirlSaviorCampPlayerController& Camp, UGirlSaviorCampaignSaveSubsystem& Campaign,
@@ -352,9 +357,26 @@ private:
             const bool bFull = Step != EGatheringStep::EarlyReport;
             if (!Pending || !Widget || !Widget->IsInViewport() || !Widget->HasRequiredControls()
                 || !VerifyReceipt(*Pending, bFull) || State.GetActiveExpeditionCheckpoint()
-                || State.ExpeditionReceipts.Num() != (bFull ? 2 : 1))
+                || State.ExpeditionReceipts.Num() != (bCampRun ? ReportCount + 1 : (bFull ? 2 : 1)))
             {
                 return Fail(TEXT("PENDING_REPORT_MISMATCH"));
+            }
+            if (bCampRun || bReadingColdReport)
+            {
+                const auto& Rows = Pending->Report.Request.BagRows;
+                if (Rows.IsEmpty() || Rows.ContainsByPredicate([](const auto& Row) { return Row.DisplayName.IsEmptyOrWhitespace(); }))
+                {
+                    return Fail(TEXT("MISSING_SAVED_REWARD_LABEL"));
+                }
+                for (const auto& Row : Rows)
+                {
+                    Log(FString::Printf(TEXT("REWARD_LABEL name=%s original=%d credited=%d"), *Row.DisplayName.ToString(),
+                        Row.OriginalCount, Pending->ResourceCredits.FindRef(Row.MaterialId)));
+                }
+            }
+            if (bCampRun)
+            {
+                ReturnedAt = FPlatformTime::Seconds();
             }
             if (bReadingColdReport)
             {
@@ -371,7 +393,7 @@ private:
             }
             Log(FString::Printf(TEXT("REPORT run=%s generation=%lld complete=%d objective_xp=%d draws=%s"),
                 *RunId.ToString(), Campaign.GetGeneration(), bFull, bFull ? 30 : 0, *Draw.ToString()));
-            if (Step == EGatheringStep::FinalReport)
+            if (Step == EGatheringStep::FinalReport && !bCampRun)
             {
                 return SaveHandoff(Campaign, OperationId, State.ExpeditionReceipts.Num());
             }
@@ -392,6 +414,34 @@ private:
             if (Page != EGirlSaviorCampPage::Walking || Pending)
             {
                 return true;
+            }
+            if (bCampRun)
+            {
+                const bool bFull = Phase == TEXT("CampFull");
+                const auto* Receipt = State.ExpeditionReceipts.FindByPredicate([this](const auto& Entry)
+                    { return Entry.RunId == RunId; });
+                if (!Receipt || !VerifyReceipt(*Receipt, bFull) || Campaign.GetCampaignId() != CampaignId
+                    || State.ExpeditionReceipts.Num() != ReportCount + 1 || State.GetActiveExpeditionCheckpoint()
+                    || State.CampBuildings.ExpeditionTableLevel != CampLevelsBefore.ExpeditionTableLevel
+                    || State.CampBuildings.LivingShelterLevel != CampLevelsBefore.LivingShelterLevel
+                    || State.CampConstructionPurchaseReceipts.Num() != ConstructionReceiptsBefore
+                    || !State.Warehouse.OrderIndependentCompareEqual(CreditWarehouse(WarehouseBefore, Receipt->ResourceCredits)))
+                {
+                    return Fail(TEXT("CAMP_ACKNOWLEDGED_LEDGER_MISMATCH"));
+                }
+                const FString Summary = FString::Printf(
+                    TEXT("campaign=%s run=%s generation=%lld materials_before=%d assembly_before=%d materials_after=%d assembly_after=%d objective=%d/2 ending=%s first_cache_s=%.3f return_s=%.3f hp_lost=%.2f"),
+                    *CampaignId.ToString(), *RunId.ToString(), Campaign.GetGeneration(),
+                    WarehouseBefore.FindRef(Building), WarehouseBefore.FindRef(Assembly),
+                    State.Warehouse.FindRef(Building), State.Warehouse.FindRef(Assembly), bFull ? 2 : 1,
+                    bFull ? TEXT("FinalExit") : TEXT("EarlyExit"), FirstCacheAt - DispatchedAt, ReturnedAt - DispatchedAt,
+                    FMath::Max(0.0, StartingHealth - ExtractedHealth));
+                if (!FFileHelper::SaveStringToFile(Summary, *WitnessPath, FFileHelper::EEncodingOptions::AutoDetect,
+                    &IFileManager::Get(), FILEWRITE_NoReplaceExisting))
+                {
+                    return Fail(TEXT("CAMP_WITNESS_WRITE_FAILED"));
+                }
+                return Result(Phase, true, Summary);
             }
             if (Step == EGatheringStep::EarlyAcknowledged)
             {
@@ -436,8 +486,10 @@ private:
         else
         {
             FText Error;
-            if (Checkpoint || Pending || (!bRepeat && !bReopenAfterFinal &&
+            if (Checkpoint || Pending || (!bCampRun && !bRepeat && !bReopenAfterFinal &&
                 (!State.ExpeditionReceipts.IsEmpty() || !State.Warehouse.IsEmpty() || !Camp.GetRescuedHeroineIds().IsEmpty()))
+                || (bCampRun && (!Campaign.UsesIsolatedCampaignStorage()
+                    || !Campaign.HasCommittedHeroineRescue(Campaign.GetCampaignId(), TEXT("Liora"))))
                 || Camp.GetCurrentPage() != EGirlSaviorCampPage::Missions || !Camp.TrySelectExpeditionMission(Mission, Error))
             {
                 return Fail(FString::Printf(TEXT("FRESH_OR_REPEAT_TABLE_CONTRACT %s"), *Error.ToString()));
@@ -465,6 +517,13 @@ private:
                 return Fail(TEXT("GATHERING_PREPARATION_MISMATCH"));
             }
             CampaignId = Campaign.GetCampaignId();
+            if (bCampRun)
+            {
+                ReportCount = State.ExpeditionReceipts.Num();
+                CampLevelsBefore = State.CampBuildings;
+                ConstructionReceiptsBefore = State.CampConstructionPurchaseReceipts.Num();
+                DispatchedAt = FPlatformTime::Seconds();
+            }
             Camp.RequestLaunch();
         }
         if (!Session.IsLaunchPendingFrom(World))
@@ -518,7 +577,7 @@ private:
         const auto& Bag = Loot.GetBagState().MaterialCounts;
         if (Step == EGatheringStep::Arrival)
         {
-            const int32 Count = Phase == TEXT("Seed") ? 0 : (Phase == TEXT("Complete") ? 1 : 2);
+            const int32 Count = Phase == TEXT("Seed") || bCampRun ? 0 : (Phase == TEXT("Complete") ? 1 : 2);
             if (!Checkpoint || Session.GetVerifiedCheckpoint(World) != Checkpoint || Campaign.GetCampaignId() != CampaignId
                 || Checkpoint->RunId != ActiveRun || Checkpoint->MissionId != Mission || !Checkpoint->IsStructurallyValid()
                 || Goal.Kind != EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches || Goal.CurrentCount != Count
@@ -586,6 +645,7 @@ private:
                 }
                 RunId = ActiveRun;
                 Draw = SavedDraw(*Checkpoint);
+                StartingHealth = Hero.GetDamageReceiver()->GetHealth();
                 Log(FString::Printf(TEXT("FRESH_RUN run=%s generation=%lld progress=0/2 repeat=%d"),
                     *RunId.ToString(), Campaign.GetGeneration(), bRepeat));
             }
@@ -620,9 +680,17 @@ private:
             {
                 return Fail(TEXT("FIRST_CACHE_MISMATCH"));
             }
-            if (!bRepeat)
+            if (bCampRun)
+            {
+                FirstCacheAt = FPlatformTime::Seconds();
+            }
+            if (!bRepeat && Phase != TEXT("CampFull"))
             {
                 bLeftShelter = false;
+                if (bCampRun)
+                {
+                    ExtractedHealth = Hero.GetDamageReceiver()->GetHealth();
+                }
                 return Interact(Hero, Route, *Route.EarlyExtraction, EGatheringStep::EarlyReport);
             }
             Step = EGatheringStep::BeforeFork;
@@ -656,6 +724,11 @@ private:
                     return Fail(TEXT("FIRST_CHECKPOINT_PAYLOAD_MISMATCH"));
                 }
                 Log(TEXT("FIXTURE staged authored EarlyHub/Fork seam; room checkpoint accepted at 1/2"));
+                if (bCampRun)
+                {
+                    Step = EGatheringStep::Branch;
+                    return true;
+                }
                 return SaveHandoff(Campaign, Checkpoint->OperationId, State.ExpeditionReceipts.Num());
             }
             return true;
@@ -705,6 +778,11 @@ private:
                     return Fail(TEXT("COMPLETED_CHECKPOINT_MISMATCH"));
                 }
                 Log(TEXT("1/2 -> 2/2 generation advanced once; objective xp=30; gate sweep clear both ways"));
+                if (bCampRun)
+                {
+                    ExtractedHealth = Hero.GetDamageReceiver()->GetHealth();
+                    return Interact(Hero, Route, *Route.FinalExtraction, EGatheringStep::FinalReport);
+                }
                 return SaveHandoff(Campaign, Checkpoint->OperationId, State.ExpeditionReceipts.Num());
             }
             return true;
@@ -733,6 +811,7 @@ private:
     const FString Phase;
     const FString WitnessPath;
     const bool bRiskBranch;
+    const bool bCampRun;
     const double Deadline = FPlatformTime::Seconds() + 85.0;
     EGatheringStep Step = EGatheringStep::Camp;
     FGuid CampaignId;
@@ -745,6 +824,13 @@ private:
     int32 BranchIndex = 0;
     FName Draw;
     FMaterials WarehouseBefore;
+    FGirlSaviorCampBuildingLevels CampLevelsBefore;
+    int32 ConstructionReceiptsBefore = 0;
+    double DispatchedAt = 0.0;
+    double FirstCacheAt = 0.0;
+    double ReturnedAt = 0.0;
+    double StartingHealth = 0.0;
+    double ExtractedHealth = 0.0;
     FGirlSaviorExpeditionCheckpoint SavedCheckpoint;
     TOptional<double> RestoreHoldStarted;
     double RestoreWorldSeconds = 0.0;
@@ -762,7 +848,8 @@ const FDelegateHandle StartGatheringPackageProbe = FCoreDelegates::OnFEngineLoop
     {
         return;
     }
-    const TSet<FString> Phases = {TEXT("Seed"), TEXT("Complete"), TEXT("Extract"), TEXT("Report")};
+    const TSet<FString> Phases = {TEXT("Seed"), TEXT("Complete"), TEXT("Extract"), TEXT("Report"),
+        TEXT("CampEarly"), TEXT("CampFull")};
     FString ProfileText;
     FGuid Profile;
     FString UserDir;
@@ -787,11 +874,22 @@ const FDelegateHandle StartGatheringPackageProbe = FCoreDelegates::OnFEngineLoop
         Result(Phase, false, TEXT("USERDIR_NOT_ISOLATED"));
         return;
     }
+    if (Phase == TEXT("CampEarly") || Phase == TEXT("CampFull"))
+    {
+        WitnessPath = FPaths::ConvertRelativePathToFull(WitnessPath);
+        FPaths::NormalizeFilename(WitnessPath);
+        if (!FPaths::CollapseRelativeDirectories(WitnessPath) || !FPaths::IsUnderDirectory(WitnessPath, ResolvedUserDir)
+            || IFileManager::Get().FileExists(*WitnessPath))
+        {
+            Result(Phase, false, TEXT("EXPECTED_NEW_WITNESS_PATH_UNDER_ISOLATED_USERDIR"));
+            return;
+        }
+    }
     UE_LOG(LogGatheringPackageProbe, Display, TEXT("18D GATHERING START phase=%s profile=%s saved=%s"),
         *Phase, *Profile.ToString(EGuidFormats::Digits), *FPaths::ProjectSavedDir());
     const auto Probe = MakeShared<FResourceGatheringPackageProbe>(Phase, WitnessPath,
         FParse::Param(CommandLine, TEXT("GirlSaviorGatheringRiskBranch")));
-    if (Phase != TEXT("Seed") && !Probe->ReadHandoff())
+    if (Phase != TEXT("Seed") && Phase != TEXT("CampEarly") && Phase != TEXT("CampFull") && !Probe->ReadHandoff())
     {
         Result(Phase, false, TEXT("HANDOFF_READ_FAILED"));
         return;

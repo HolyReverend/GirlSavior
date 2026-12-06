@@ -314,7 +314,7 @@ FReply UGirlSaviorCampModalWidget::NativeOnPreviewKeyDown(const FGeometry& Geome
 // Use the same back operation for a button or a key.
 void UGirlSaviorCampModalWidget::RequestBack()
 {
-    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>(); Controller && Controller->GetModalWidget() == this)
     {
         Controller->RequestBack();
     }
@@ -487,7 +487,7 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     UVerticalBox* MissionColumn = nullptr;
     PageSwitcher->AddChild(MakePage(Tree, MissionCardAreaWidth, MissionColumn));
     MissionPageWidth = CastChecked<USizeBox>(MissionColumn->GetParent());
-    MissionColumn->AddChildToVerticalBox(Text(Tree, LOCTEXT("TableTitle", "Стол экспедиций"), 29, Ink, true));
+    AddTableTabs(Tree, *MissionColumn, false);
     LegacyMissionPlate = Border(Tree, FMargin(15.f, 12.f), Field);
     MissionColumn->AddChildToVerticalBox(LegacyMissionPlate)->SetPadding(FMargin(0.f, 13.f, 0.f, 0.f));
     auto* MissionBody = Tree.ConstructWidget<UVerticalBox>();
@@ -606,6 +606,7 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     ResumeBack->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestBack);
     ResumeButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestResume);
     AddActions(Tree, *ResumeColumn, ResumeBack, ResumeButton);
+    BuildConstructionPage(Tree);
     ReconcileExpeditionCards();
     return Super::RebuildWidget();
 }

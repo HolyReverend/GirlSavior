@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Camp/GirlSaviorCampConstruction.h"
 #include "Camp/GirlSaviorCampPreparation.h"
 #include "Camp/GirlSaviorCampUpgradeStation.h"
 #include "Progression/GirlSaviorProgressionRules.h"
@@ -27,6 +28,7 @@ enum class EGirlSaviorCampPage : uint8
 {
     Walking,
     Missions,
+    Buildings,
     ContinueExpedition,
     Preparation,
     Heroine,
@@ -49,6 +51,11 @@ public:
     bool TrySelectExpeditionMission(FName MissionId, FText& OutError);
     void OpenHeroineInfo(const UGirlSaviorHeroineDefinition& Heroine);
     void OpenPreparationPage();
+    void OpenBuildingsPage();
+    void OpenMissionsPage();
+    void SelectCampBuilding(EGirlSaviorCampBuilding Building);
+    void ConfirmCampConstructionPurchase();
+    void FollowConstructionNextAction();
     void ToggleAbility(FName AbilityId);
     void AssignSupportSlot(int32 SlotIndex, FName AbilityId);
     void RefreshSupportPresentation() { RefreshPreparation(); }
@@ -141,6 +148,14 @@ private:
     TOptional<FGirlSaviorProgressionPurchaseRequest> PresentedPurchase;
     TOptional<FGirlSaviorProgressionPurchaseRequest> PendingPurchase;
     bool bPurchasing = false;
+    void RefreshCampConstructionPresentation();
+    void RefreshBuildings(const FText& Status = FText::GetEmpty());
+    EGirlSaviorCampBuilding SelectedBuilding = EGirlSaviorCampBuilding::ExpeditionTable;
+    EGirlSaviorCampConstructionNextAction ConstructionNextAction = EGirlSaviorCampConstructionNextAction::None;
+    FGuid TableVisitCampaignId;
+    TOptional<FGirlSaviorCampConstructionPurchaseRequest> PresentedConstruction;
+    TOptional<FGirlSaviorCampConstructionPurchaseRequest> PendingConstruction;
+    bool bConfirmingConstruction = false;
     void ResetPanel();
     void ResetCamp();
     UGirlSaviorExpeditionSessionSubsystem* GetExpeditionSession() const;

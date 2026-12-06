@@ -62,6 +62,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Weapons")
     TObjectPtr<UDataTable> WeaponTable;
 
+    // Названия и значки строительных ресурсов для вкладки построек.
+    UPROPERTY(EditAnywhere, Category="Construction")
+    TObjectPtr<UDataTable> ConstructionMaterialTable;
+
     // Карта, которую игра открывает после подтверждения вылазки.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mission")
     TSoftObjectPtr<UWorld> ExpeditionMap;
@@ -72,6 +76,7 @@ public:
 
     // The existing table can open before checking a selected map or reward.
     bool ValidateTablePrerequisites(FText& OutError) const;
+    bool ValidateConstructionMaterialTable(FText& OutError) const;
     bool ValidateLaunchSettings(FText& OutError) const;
     bool Validate(FText& OutError) const;
     TArray<FName> GetListedMissionIds() const;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Camp/GirlSaviorCampConstruction.h"
 #include "Blueprint/UserWidget.h"
 #include "GirlSaviorCampWidgets.generated.h"
 
@@ -294,6 +295,9 @@ public:
         TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare);
     void RefreshExpeditionCards(TConstArrayView<FGirlSaviorExpeditionCardView> Views, FName SelectedMissionId);
     void ShowCheckpoint(const FText& Marker, const FText& Status, bool bCanResume);
+    void ShowBuildings(EGirlSaviorCampBuilding SelectedBuilding, const FGirlSaviorCampConstructionOfferView& Table,
+        const FGirlSaviorCampConstructionOfferView& Shelter, const FText& Status, bool bCanConfirm, bool bRetry);
+    void FocusBuilding(EGirlSaviorCampBuilding Building);
     void FocusMissionSelection();
     void FocusAfterLaunchFailure();
     void FocusWeaponEntry(bool bShowPreparation);
@@ -347,6 +351,27 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UButton> ResumeButton;
+
+    void BuildConstructionPage(UWidgetTree& Tree);
+    void AddTableTabs(UWidgetTree& Tree, UVerticalBox& Column, bool bBuildings);
+    UFUNCTION() void RequestBuildings();
+    UFUNCTION() void RequestMissions();
+    UFUNCTION() void SelectTableOffer();
+    UFUNCTION() void SelectShelterOffer();
+    UFUNCTION() void ConfirmConstruction();
+    UFUNCTION() void FollowConstructionAction();
+    UPROPERTY(Transient) TObjectPtr<UButton> ExpeditionTableOfferButton;
+    UPROPERTY(Transient) TObjectPtr<UButton> LivingShelterOfferButton;
+    UPROPERTY(Transient) TObjectPtr<UButton> ConfirmConstructionButton;
+    UPROPERTY(Transient) TObjectPtr<UButton> ConstructionNextActionButton;
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> ExpeditionTableOfferLabel;
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> LivingShelterOfferLabel;
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> ConstructionDetails;
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> ConstructionStatus;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> ConstructionMaterialLabels;
+    UPROPERTY(Transient) TArray<TObjectPtr<UImage>> ConstructionMaterialIcons;
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> ConfirmConstructionLabel;
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> ConstructionActionLabel;
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> CheckpointLabel;

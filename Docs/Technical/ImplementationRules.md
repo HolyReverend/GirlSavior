@@ -37,6 +37,8 @@ Before implementing, auditing, or refactoring, read the lessons that apply to th
 
 When a manual PIE check requires the user, give the steps and expected result. Ask whether it passed, failed with details, or is deferred. Keep dependent acceptance pending until the user answers.
 
+When the user's manual acceptance completes a roadmap step, record the verdict and apply the [test build cleanup rule](#test-build-cleanup-after-roadmap-acceptance) in the same closeout.
+
 ## Test build cleanup after roadmap acceptance
 
 - Keep each step's packaged test builds and intermediate cook and staging outputs in step-specific directories under `GirlSavior/Saved/`. Record the output paths and build commands in the step's execution record. Store acceptance evidence and reusable test fixtures outside directories that will be deleted. Link the acceptance results to the retained evidence.

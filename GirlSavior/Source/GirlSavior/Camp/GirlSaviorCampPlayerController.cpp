@@ -558,6 +558,8 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
         {
             RestoreSupportDraft(VisitCatalog);
         }
+        RefreshCampConstructionPresentation();
+        TableVisitCampaignId = Save ? Save->GetCampaignId() : FGuid();
         RefreshPreparation();
         if (bWeaponProfileLoaded && !PendingWeaponLoadout.IsSet())
         {
@@ -753,6 +755,11 @@ void AGirlSaviorCampPlayerController::OpenWeaponLoadout()
 {
     const auto* Catalog = ActiveCatalog.Get();
     auto* Profile = GetWeaponProfile();
+    if (PendingConstruction && bWeaponProfileLoaded)
+    {
+        RefreshPreparation();
+        return;
+    }
     if ((Page != EGirlSaviorCampPage::Missions && Page != EGirlSaviorCampPage::Preparation)
         || !Catalog || !TableWidget || IsLaunchInProgress())
     {
@@ -1047,6 +1054,8 @@ void AGirlSaviorCampPlayerController::ConfirmCampaignRecovery()
     bWeaponProfileLoaded = bRecovered;
     if (bRecovered)
     {
+        RefreshCampConstructionPresentation();
+        TableVisitCampaignId = Save->GetCampaignId();
         RestoreSupportDraft(*Catalog);
     }
     WeaponProfileLoadStatus = bRecovered ? FText::GetEmpty()
@@ -1201,7 +1210,7 @@ void AGirlSaviorCampPlayerController::AssignSupportSlot(int32 SlotIndex, FName A
 // Refresh only the presentation. There is one native eligibility rule for both the UI and the action.
 void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
 {
-    if (Page == EGirlSaviorCampPage::ContinueExpedition)
+    if (Page == EGirlSaviorCampPage::ContinueExpedition || Page == EGirlSaviorCampPage::Buildings)
     {
         return;
     }
@@ -1230,7 +1239,7 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     const auto RescuedHeroineIds = GetRescuedHeroineIds();
     const bool bOwnedSupport = (!First.Heroine || RescuedHeroineIds.Contains(First.Heroine->HeroineId))
         && (!Second.Heroine || RescuedHeroineIds.Contains(Second.Heroine->HeroineId));
-    const bool bCanLaunch = bValidSupport && bOwnedSupport && bProfileAvailable && !bPendingLoadout && !bWriteUncertain;
+    const bool bCanLaunch = bValidSupport && bOwnedSupport && bProfileAvailable && !bPendingLoadout && !bWriteUncertain && !PendingConstruction;
     FText VisibleStatus = Status;
     if (!bValidCatalog)
     {
@@ -1254,6 +1263,10 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     else if (bProfileAvailable && bWriteUncertain && VisibleStatus.IsEmpty())
     {
         VisibleStatus = LOCTEXT("CampaignWriteUncertain", "Не удалось проверить результат записи кампании.");
+    }
+    if (PendingConstruction)
+    {
+        VisibleStatus = LOCTEXT("CheckConstruction", "Откройте «Постройки» и повторите проверку покупки.");
     }
     if (!bCanPrepare && VisibleStatus.IsEmpty())
     {
@@ -1300,7 +1313,7 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     Widget->Refresh(*Catalog, SelectedExpedition.DisplayName, SelectedExpedition.Description,
         BuildRescueCardView(*Catalog, SelectedExpedition), Draft.GetAbilityIds(),
         bOnPreparation, bCanLaunch, VisibleStatus, Labels, WeaponActionLabel,
-        Catalog->WeaponTable && Profile && !bLaunchInProgress, bCanPrepare && bProfileAvailable && !bLaunchInProgress);
+        Catalog->WeaponTable && Profile && !bLaunchInProgress && (!PendingConstruction || !bProfileAvailable), bCanPrepare && bProfileAvailable && !bLaunchInProgress);
 }
 
 // The session validates and snapshots the draft before scheduling absolute map travel.
@@ -1328,7 +1341,7 @@ void AGirlSaviorCampPlayerController::RequestLaunch()
 
     FText Error;
     const auto* Profile = GetWeaponProfile();
-    if (!bWeaponProfileLoaded || PendingWeaponLoadout.IsSet() || !Profile || Profile->HasUncertainWrite())
+    if (!bWeaponProfileLoaded || PendingWeaponLoadout.IsSet() || PendingConstruction || !Profile || Profile->HasUncertainWrite())
     {
         RefreshPreparation();
         return;
@@ -1469,6 +1482,9 @@ void AGirlSaviorCampPlayerController::ResetPanel()
         ModalWidget->RemoveFromParent();
         ModalWidget = nullptr;
     }
+    PresentedConstruction.Reset();
+    TableVisitCampaignId.Invalidate();
+    SelectedBuilding = EGirlSaviorCampBuilding::ExpeditionTable;
     ActiveCatalog.Reset();
     LegacyProbeCatalog = nullptr;
     Draft = {};

@@ -30,6 +30,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Experience, Camp purchases, permanent combat stats | [Hero and weapon progression](HeroWeaponProgression/ImplementationPlan.md) |
 | Active expedition checkpoint capture and restart | [Expedition checkpoints](ExpeditionCheckpoints/ImplementationPlan.md) |
 | Repeatable two-cache mission, retreat and construction loot | [Resource Gathering](ResourceGathering/ImplementationPlan.md) |
+| First Camp construction purchases and verified warehouse spending | [Camp construction](CampConstruction/ImplementationPlan.md) |
 | Interior asset production and proposed runtime integration | [Asset production](ExpeditionInteriors/AssetProduction.md) · [Runtime integration](ExpeditionInteriors/RuntimeIntegration.md) |
 | Lighting options, graphics measurements, and asset intake | [Lighting comparison](LightingRenderingOptions.md) · [Graphics performance acceptance](GraphicsPerformanceAcceptance.md) |
 | Native C++ inventory, refactoring, and verification | [December 6 codebase audit](CodebaseAudit20261206.md) |

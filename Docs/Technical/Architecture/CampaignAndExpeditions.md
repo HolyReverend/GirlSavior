@@ -26,7 +26,7 @@ Navigation reflects live gate state and the committed objective. Step 15 covers 
 
 Resource Gathering has its own mission mode and fixed two-branch manifest. `DA_ExpeditionCatalog` lists `ResourceGathering.Weapon`, which points to the nine-room `/Game/Maps/TestMaps/ResourceGathering` map and weapon loot profile. Native admission checks that both branches meet before the shared cache and return to the early hub. The Camp card reads the posted awards from the mission. Navigation uses the bound cache, exit and gate state. The encounter queues the shared claim through end-of-update checkpoint arbitration. The verified checkpoint supplies progress, loot, objective XP and the open gate. The terminal receipt supplies the Camp report. [Resource Gathering route](../ResourceGathering/RouteAndPresentation.md) · [Checkpoint and terminal settlement](../ResourceGathering/Persistence.md)
 
-The checkpoint contract reconstructs layout, entry opening, route and committed run state. Step 17 introduced campaign schema v10. Resource Gathering writes schema v11 and checkpoint revision 5, with readers for the earlier formats. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md) · [Storage and campaign recovery](../SaveSystem/Storage.md)
+The checkpoint contract reconstructs layout, entry opening, route and committed run state. Step 17 introduced campaign schema v10. Resource Gathering added schema v11 and checkpoint revision 5. Campaign schema v12 retains checkpoint revision 5 and reads the earlier formats. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md) · [Storage and campaign recovery](../SaveSystem/Storage.md)
 
 ## Loot and rescue transactions
 
@@ -50,6 +50,12 @@ Weapon Search and Combat Clear share the managed return. Direct combat keeps the
 The encounter passes the settled ending to the route to finalize the local outcome once. The durable receipt retains the exit kind. The route outcome supplies the HUD with objective completion, weapon disposition and credited materials. [Codebase audit](../CodebaseAudit20261206.md)
 
 ## Progression, hearth and upgrades
+
+Camp construction offer rules read the campaign's rescued heroine IDs and warehouse. `DA_CampPrototype` references `DT_UpgradeMaterials` for names and icons. Construction catalog failures stay outside mission admission. The campaign writer stores the material debit, building level and request receipt in one verified v12 bank. The Table II reader uses that committed snapshot. [Construction persistence](../CampConstruction/CampaignPersistence.md)
+
+The local Camp controller opens Buildings within the saved Table visit and keeps its mission and support draft on tab changes. Verified levels drive both the purchase view and the Table and shelter variants. World presentation only changes actors attached to the owning construction site. The same refresh runs on Camp arrival and after purchase confirmation. [Table and Camp presentation](../CampConstruction/TableAndCamp.md)
+
+Player acceptance in Win64 Development covered both purchase orders and persistence after restart. The four scripted cold reads also preserved both save-bank hashes. [Step 19 acceptance](../CampConstruction/Acceptance.md#player-acceptance)
 
 Freeze the starting XP, experience rules, purchased stats and copied weapon rows from the same verified campaign. Keep authored base health available for temporary effects. [Launch data](../HeroWeaponProgression/LaunchAndCombat.md) · [XP and purchase transactions](../HeroWeaponProgression/CampaignTransactions.md)
 

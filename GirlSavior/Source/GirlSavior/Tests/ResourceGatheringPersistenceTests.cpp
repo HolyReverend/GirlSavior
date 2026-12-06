@@ -121,8 +121,9 @@ bool FGirlSaviorResourceGatheringCheckpointCodecTest::RunTest(const FString& Par
     }
     const auto Reopened = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Bank.Bytes});
     const auto* Saved = Reopened.State.GetActiveExpeditionCheckpoint();
-    TestTrue(TEXT("v11 preserves the complete v5 checkpoint intent"), Reopened.Status == EBankStatus::Valid
-        && Reopened.SchemaVersion == 11 && Saved && Saved->RecordVersion == 5 && Saved->MatchesIntent(Checkpoint));
+    TestTrue(TEXT("The current campaign schema preserves the complete v5 checkpoint intent"),
+        Reopened.Status == EBankStatus::Valid && Reopened.SchemaVersion == UGirlSaviorCampaignSaveGame::CurrentSchemaVersion
+        && Saved && Saved->RecordVersion == 5 && Saved->MatchesIntent(Checkpoint));
     RelabelGatheringBankAsV10(Bank.Bytes);
     TestTrue(TEXT("A checksummed v10 bank cannot carry a gathering checkpoint"),
         DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, MoveTemp(Bank.Bytes)}).Status == EBankStatus::Damaged);
@@ -202,7 +203,7 @@ bool FGirlSaviorResourceGatheringSettlementCodecTest::RunTest(const FString& Par
         return false;
     }
     const auto Reopened = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Bank.Bytes});
-    TestTrue(TEXT("v11 retains the reported progress and credits"),
+    TestTrue(TEXT("The current campaign schema retains the reported progress and credits"),
         Reopened.Status == EBankStatus::Valid && Reopened.State.PendingExpeditionResultRunId == Receipt.RunId
         && Reopened.State.Warehouse.OrderIndependentCompareEqual(Receipt.ResourceCredits)
         && Reopened.State.ExpeditionReceipts.Num() == 1

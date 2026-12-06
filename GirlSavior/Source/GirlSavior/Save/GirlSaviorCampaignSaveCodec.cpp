@@ -21,7 +21,8 @@ constexpr uint32 ProgressionSchemaVersion = 8;
 constexpr uint32 ProgressionPurchaseSchemaVersion = 9;
 constexpr uint32 ExpeditionCheckpointSchemaVersion = 10;
 constexpr uint32 ResourceGatheringSchemaVersion = 11;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == ResourceGatheringSchemaVersion,
+constexpr uint32 CampConstructionSchemaVersion = 12;
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == CampConstructionSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -253,6 +254,40 @@ bool HasValidProgressionPurchaseReceipts(const FGirlSaviorCampaignState& State, 
     return true;
 }
 
+bool HasValidCampConstruction(const FGirlSaviorCampaignState& State, FGuid CampaignId, uint32 SchemaVersion)
+{
+    using namespace GirlSavior::CampConstruction;
+    const auto& Receipts = State.CampConstructionPurchaseReceipts;
+    const auto Offers = GetCampConstructionOffers();
+    if (Receipts.Num() > Offers.Num() || (SchemaVersion < CampConstructionSchemaVersion && !Receipts.IsEmpty()))
+    {
+        return false;
+    }
+
+    TSet<FGuid> OperationIds;
+    TSet<EGirlSaviorCampBuilding> PurchasedBuildings;
+    for (const auto& Receipt : Receipts)
+    {
+        const auto* Offer = FindCampConstructionOffer(Receipt.Building);
+        if (!Offer || !Receipt.IsValid() || Receipt.CampaignId != CampaignId || Receipt.ShownCost != Offer->Cost
+            || OperationIds.Contains(Receipt.OperationId) || PurchasedBuildings.Contains(Receipt.Building))
+        {
+            return false;
+        }
+        OperationIds.Add(Receipt.OperationId);
+        PurchasedBuildings.Add(Receipt.Building);
+    }
+    for (const auto& Offer : Offers)
+    {
+        const uint8 ExpectedSavedLevel = PurchasedBuildings.Contains(Offer.Building) ? Offer.TargetLevel : Offer.RequiredCurrentLevel;
+        if (State.CampBuildings.GetLevel(Offer.Building) != ExpectedSavedLevel)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid CampaignId, uint32 SchemaVersion)
 {
     const FGirlSaviorExpeditionCheckpoint* Checkpoint = State.GetActiveExpeditionCheckpoint();
@@ -262,7 +297,7 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
         // An older Camp bank can contain its own version of the empty record.
         EmptyCheckpoint.RecordVersion = State.ActiveExpeditionCheckpoint.RecordVersion;
     }
-    if (!HasPositiveCounts(State.Warehouse)
+    if (!HasPositiveCounts(State.Warehouse) || !HasValidCampConstruction(State, CampaignId, SchemaVersion)
         || (Checkpoint && (SchemaVersion < ExpeditionCheckpointSchemaVersion
             || (SchemaVersion < ResourceGatheringSchemaVersion
                 && Checkpoint->RecordVersion >= FGirlSaviorExpeditionCheckpoint::ResourceGatheringRecordVersion)
@@ -796,6 +831,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case ProgressionPurchaseSchemaVersion:
     case ExpeditionCheckpointSchemaVersion:
     case ResourceGatheringSchemaVersion:
+    case CampConstructionSchemaVersion:
         break;
     default:
         return Bank;

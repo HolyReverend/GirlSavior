@@ -101,7 +101,11 @@ void AGirlSaviorCampPlayerController::RefreshProgressionStation(const FText& Sta
     }
 
     const auto Reason = Save->GetProgressionPurchaseBlockReason(*Rules, Upgrade, WeaponId);
-    if (PendingPurchase && !bRetry)
+    if (PendingConstruction && PendingConstruction->CampaignId == CampaignId)
+    {
+        View.Status = LOCTEXT("CheckConstruction", "Откройте «Постройки» на Столе экспедиций и повторите проверку покупки.");
+    }
+    else if (PendingPurchase && !bRetry)
     {
         View.Status = bCampfire ? LOCTEXT("CheckWorkshop", "Сначала проверьте покупку в мастерской.")
             : LOCTEXT("CheckCampfire", "Сначала проверьте покупку у костра.");
@@ -143,7 +147,7 @@ void AGirlSaviorCampPlayerController::ConfirmProgressionPurchase()
     auto* Widget = Cast<UGirlSaviorCampUpgradeWidget>(ModalWidget);
     const auto* Catalog = ResolveAuthoredCampCatalog();
     auto* Save = GetCampaignSave();
-    if (bPurchasing || Page != EGirlSaviorCampPage::Progression || !Widget || !PresentedPurchase || !Save
+    if ((Save && PendingConstruction && PendingConstruction->CampaignId == Save->GetCampaignId()) || bPurchasing || Page != EGirlSaviorCampPage::Progression || !Widget || !PresentedPurchase || !Save
         || !Catalog || !Catalog->WeaponTable || !Catalog->ProgressionRules)
     {
         return;

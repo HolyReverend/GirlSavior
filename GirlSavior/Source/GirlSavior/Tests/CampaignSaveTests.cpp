@@ -1,5 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Camp/GirlSaviorCampConstruction.h"
+#include "Camp/GirlSaviorCampDefinition.h"
 #include "Combat/GirlSaviorTestProjectile.h"
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
@@ -22,6 +24,8 @@
 #include "Save/GirlSaviorCampaignSlotStorage.h"
 #include "Serialization/MemoryReader.h"
 #include "Sound/SoundWave.h"
+#include "Support/GirlSaviorHeroineDefinition.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Weapons/GirlSaviorPistol.h"
 #include "Save/GirlSaviorWeaponSaveGame.h"
 
@@ -1566,6 +1570,338 @@ bool FGirlSaviorCampaignProgressionPurchaseTest::RunTest(const FString& Paramete
     Changed.OperationId = FGuid::NewGuid();
     Changed.ExpectedPriorRank = 1;
     TestEqual(TEXT("The pilot has no second rank purchase"), Commit(Changed), FCommit::Rejected);
+    return true;
+}
+
+namespace
+{
+using EConstructionCommit = EGirlSaviorCampaignCommitResult;
+using EConstructionLoad = EGirlSaviorCampaignLoadStatus;
+using EConstructionBuilding = EGirlSaviorCampBuilding;
+const FName ConstructionMaterials(TEXT("BuildingMaterials"));
+const FName ConstructionAssembly(TEXT("MountingAssembly"));
+const FName UnrelatedConstructionStock(TEXT("UnrelatedStock"));
+
+struct FConstructionSaveFixture : FCampaignSaveFixture
+{
+    TStrongObjectPtr<UGirlSaviorCampDefinition> Camp{NewObject<UGirlSaviorCampDefinition>()};
+    FGuid CampaignId = FGuid::NewGuid();
+    FText Error;
+
+    FConstructionSaveFixture()
+    {
+        Camp->WeaponTable = Table;
+        auto* Materials = NewObject<UDataTable>(Camp.Get());
+        Materials->RowStruct = FGirlSaviorMaterialRow::StaticStruct();
+        FGirlSaviorMaterialRow Row;
+        Row.Group = EGirlSaviorMaterialGroup::Construction;
+        Row.DisplayName = FText::AsCultureInvariant(TEXT("Building materials"));
+        Materials->AddRow(ConstructionMaterials, Row);
+        Row.DisplayName = FText::AsCultureInvariant(TEXT("Mounting assembly"));
+        Materials->AddRow(ConstructionAssembly, Row);
+        Camp->ConstructionMaterialTable = Materials;
+        auto* Liora = NewObject<UGirlSaviorHeroineDefinition>(Camp.Get());
+        Liora->HeroineId = TEXT("Liora");
+        Camp->Roster.Add(Liora);
+    }
+
+    bool SeedCamp(int32 BuildingStock = 12)
+    {
+        using namespace GirlSavior::CampaignStorage;
+        FBank Bank;
+        Bank.CampaignId = CampaignId;
+        Bank.Generation = 1;
+        Bank.State.RescuedHeroineIds.Add(TEXT("Liora"));
+        Bank.State.Warehouse = {{ConstructionMaterials, BuildingStock},
+            {ConstructionAssembly, 1}, {UnrelatedConstructionStock, 4}};
+        if (!EncodeCampaignBank(Bank))
+        {
+            return false;
+        }
+        Banks->BytesBySlot.Add(SlotName(false, 'A'), MoveTemp(Bank.Bytes));
+        return true;
+    }
+
+    FGirlSaviorCampConstructionPurchaseRequest TablePurchase() const
+    {
+        return {CampaignId, FGuid::NewGuid(), EConstructionBuilding::ExpeditionTable, 1, 2,
+            {{ConstructionMaterials, 6}, {ConstructionAssembly, 1}}};
+    }
+
+    FGirlSaviorCampConstructionPurchaseRequest ShelterPurchase() const
+    {
+        return {CampaignId, FGuid::NewGuid(), EConstructionBuilding::LivingShelter, 0, 1,
+            {{ConstructionMaterials, 6}}};
+    }
+
+    EConstructionCommit Commit(UGirlSaviorCampaignSaveSubsystem& Campaign,
+        const FGirlSaviorCampConstructionPurchaseRequest& Request)
+    {
+        return Campaign.TryCommitCampConstructionPurchase(*Camp.Get(), Request, Error);
+    }
+};
+
+void CheckConstructionSnapshot(FAutomationTestBase& Test, const TCHAR* Label,
+    const UGirlSaviorCampaignSaveSubsystem& Campaign, int32 BuildingStock, bool bTableBought, bool bShelterBought)
+{
+    const auto* State = Campaign.GetCommittedCampaignState();
+    if (!Test.TestNotNull(Label, State))
+    {
+        return;
+    }
+    const int32 PurchaseCount = static_cast<int32>(bTableBought) + static_cast<int32>(bShelterBought);
+    const TMap<FName, int32> ExpectedWarehouse = [&]
+    {
+        TMap<FName, int32> Warehouse = {{UnrelatedConstructionStock, 4}};
+        if (BuildingStock > 0)
+        {
+            Warehouse.Add(ConstructionMaterials, BuildingStock);
+        }
+        if (!bTableBought)
+        {
+            Warehouse.Add(ConstructionAssembly, 1);
+        }
+        return Warehouse;
+    }();
+    Test.TestTrue(FString(Label) + TEXT(" has exact warehouse balances"),
+        State->Warehouse.OrderIndependentCompareEqual(ExpectedWarehouse));
+    Test.TestEqual(FString(Label) + TEXT(" Table level"), State->CampBuildings.ExpeditionTableLevel,
+        static_cast<uint8>(bTableBought ? 2 : 1));
+    Test.TestEqual(FString(Label) + TEXT(" Shelter level"), State->CampBuildings.LivingShelterLevel,
+        static_cast<uint8>(bShelterBought ? 1 : 0));
+    Test.TestEqual(FString(Label) + TEXT(" receipt count"), State->CampConstructionPurchaseReceipts.Num(), PurchaseCount);
+    Test.TestEqual(FString(Label) + TEXT(" Table II requirement"), Campaign.HasExpeditionTableLevelTwo(Campaign.GetCampaignId()),
+        bTableBought);
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorConstructionPurchaseOrderTest, "GirlSavior.Save.Campaign.Construction.PurchaseOrder",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorConstructionPurchaseOrderTest::RunTest(const FString& Parameters)
+{
+    for (const bool bTableFirst : {true, false})
+    {
+        FConstructionSaveFixture Fixture;
+        auto* Campaign = Fixture.NewCampaign();
+        if (!TestTrue(TEXT("Encode funded Camp"), Fixture.SeedCamp())
+            || !TestEqual(TEXT("Open funded Camp"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Fixture.Error),
+                EConstructionLoad::Ready))
+        {
+            return false;
+        }
+        auto TablePurchase = Fixture.TablePurchase();
+        const auto ShelterPurchase = Fixture.ShelterPurchase();
+        TablePurchase.ShownCost.Swap(0, 1);
+        const int32 WritesAtStart = Fixture.Banks->WriteAttempts;
+        TestEqual(TEXT("Buy the first building"),
+            Fixture.Commit(*Campaign, bTableFirst ? TablePurchase : ShelterPurchase), EConstructionCommit::Applied);
+        CheckConstructionSnapshot(*this, TEXT("After first purchase"), *Campaign, 6, bTableFirst, !bTableFirst);
+        TestEqual(TEXT("First purchase advances one generation"), Campaign->GetGeneration(), int64{2});
+        TestEqual(TEXT("Buy the remaining building"),
+            Fixture.Commit(*Campaign, bTableFirst ? ShelterPurchase : TablePurchase), EConstructionCommit::Applied);
+        CheckConstructionSnapshot(*this, TEXT("After both purchases"), *Campaign, 0, true, true);
+        TestEqual(TEXT("Two purchases advance two generations"), Campaign->GetGeneration(), int64{3});
+        TestEqual(TEXT("Two purchases write two banks"), Fixture.Banks->WriteAttempts, WritesAtStart + 2);
+
+        Campaign = Fixture.NewCampaign();
+        if (!TestEqual(TEXT("Open both purchases in a fresh subsystem"),
+            Campaign->EnsureCampaignLoaded(*Fixture.Table, Fixture.Error), EConstructionLoad::Ready))
+        {
+            return false;
+        }
+        CheckConstructionSnapshot(*this, TEXT("After cold reopen"), *Campaign, 0, true, true);
+        TablePurchase.ShownCost.Swap(0, 1);
+        TestEqual(TEXT("Cold replay accepts equivalent price order"), Fixture.Commit(*Campaign, TablePurchase),
+            EConstructionCommit::AlreadyApplied);
+        TestEqual(TEXT("Cold replay accepts Shelter purchase"), Fixture.Commit(*Campaign, ShelterPurchase),
+            EConstructionCommit::AlreadyApplied);
+        ++TablePurchase.ShownCost[0].Count;
+        TestEqual(TEXT("Committed operation rejects changed price"), Fixture.Commit(*Campaign, TablePurchase),
+            EConstructionCommit::Rejected);
+        TestEqual(TEXT("New operation cannot buy a completed transition"), Fixture.Commit(*Campaign, Fixture.ShelterPurchase()),
+            EConstructionCommit::Rejected);
+        TestEqual(TEXT("No replay or rejection writes"), Fixture.Banks->WriteAttempts, WritesAtStart + 2);
+        TestEqual(TEXT("Cold replays preserve generation"), Campaign->GetGeneration(), int64{3});
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorConstructionPurchaseGateTest, "GirlSavior.Save.Campaign.Construction.PurchaseGate",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorConstructionPurchaseGateTest::RunTest(const FString& Parameters)
+{
+    FConstructionSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestTrue(TEXT("Encode Camp with enough stock for one building"), Fixture.SeedCamp(6))
+        || !TestEqual(TEXT("Open Camp"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Fixture.Error), EConstructionLoad::Ready))
+    {
+        return false;
+    }
+    const auto TablePurchase = Fixture.TablePurchase();
+    const auto ShelterPurchase = Fixture.ShelterPurchase();
+    const auto InitialBytes = Fixture.Banks->BytesBySlot;
+    const int32 InitialWrites = Fixture.Banks->WriteAttempts;
+    auto Changed = TablePurchase;
+    Changed.CampaignId = FGuid::NewGuid();
+    TestEqual(TEXT("Reject a request for another campaign"), Fixture.Commit(*Campaign, Changed), EConstructionCommit::Rejected);
+    Changed = TablePurchase;
+    Changed.ShownCost[0].MaterialId = UnrelatedConstructionStock;
+    TestEqual(TEXT("Reject a substituted material"), Fixture.Commit(*Campaign, Changed), EConstructionCommit::Rejected);
+    Changed = TablePurchase;
+    --Changed.ShownCost[0].Count;
+    TestEqual(TEXT("Reject a changed cost"), Fixture.Commit(*Campaign, Changed), EConstructionCommit::Rejected);
+    Changed = TablePurchase;
+    ++Changed.ExpectedCurrentLevel;
+    TestEqual(TEXT("Reject a stale expected level"), Fixture.Commit(*Campaign, Changed), EConstructionCommit::Rejected);
+    TestEqual(TEXT("Invalid requests never attempt a write"), Fixture.Banks->WriteAttempts, InitialWrites);
+    TestTrue(TEXT("Invalid requests preserve both banks"), Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(InitialBytes));
+
+    const auto Hunt = MakeHuntResult();
+    if (!TestEqual(TEXT("Settle a Hunt to produce an unread result"),
+        Campaign->TryCommitExpeditionResult(*Fixture.Table, Fixture.CampaignId, Hunt, {}, Fixture.Error), EConstructionCommit::Applied))
+    {
+        return false;
+    }
+    const int32 WritesWithUnreadResult = Fixture.Banks->WriteAttempts;
+    TestEqual(TEXT("Unread result blocks an otherwise affordable purchase"), Fixture.Commit(*Campaign, ShelterPurchase),
+        EConstructionCommit::Rejected);
+    TestEqual(TEXT("Unread result rejection never writes"), Fixture.Banks->WriteAttempts, WritesWithUnreadResult);
+    if (!TestEqual(TEXT("Acknowledge the result"), Campaign->TryAcknowledgeExpeditionResult(
+            *Fixture.Table, Fixture.CampaignId, Hunt.RunId, Fixture.Error), EConstructionCommit::Applied)
+        || !TestEqual(TEXT("Shelter becomes available after acknowledgement"), Fixture.Commit(*Campaign, ShelterPurchase),
+            EConstructionCommit::Applied))
+    {
+        return false;
+    }
+    const int32 WritesAfterShelter = Fixture.Banks->WriteAttempts;
+    TestEqual(TEXT("An assembly alone cannot fund Table II"), Fixture.Commit(*Campaign, TablePurchase),
+        EConstructionCommit::Rejected);
+    TestEqual(TEXT("Unaffordable purchase never writes"), Fixture.Banks->WriteAttempts, WritesAfterShelter);
+    CheckConstructionSnapshot(*this, TEXT("After unaffordable purchase"), *Campaign, 0, false, true);
+
+    FConstructionSaveFixture ActiveFixture;
+    auto* ActiveCampaign = ActiveFixture.NewCampaign();
+    auto Checkpoint = MakeRescueCheckpoint();
+    Checkpoint.Objective.ObjectiveId = TEXT("Ida");
+    Checkpoint.MissionId = TEXT("Rescue.Ida");
+    Checkpoint.Loot.MissionId = Checkpoint.MissionId;
+    if (!TestTrue(TEXT("Encode funded Camp for checkpoint case"), ActiveFixture.SeedCamp())
+        || !TestEqual(TEXT("Open Camp for checkpoint case"),
+            ActiveCampaign->EnsureCampaignLoaded(*ActiveFixture.Table, ActiveFixture.Error), EConstructionLoad::Ready)
+        || !TestEqual(TEXT("Launch an expedition checkpoint"), ActiveCampaign->TryCommitExpeditionCheckpoint(
+            *ActiveFixture.Table, ActiveFixture.CampaignId, ActiveCampaign->GetGeneration(), Checkpoint, ActiveFixture.Error),
+            EConstructionCommit::Applied))
+    {
+        return false;
+    }
+    const int32 WritesWithCheckpoint = ActiveFixture.Banks->WriteAttempts;
+    TestEqual(TEXT("Active checkpoint blocks an otherwise affordable purchase"),
+        ActiveFixture.Commit(*ActiveCampaign, ActiveFixture.ShelterPurchase()), EConstructionCommit::Rejected);
+    TestEqual(TEXT("Active checkpoint rejection never writes"), ActiveFixture.Banks->WriteAttempts, WritesWithCheckpoint);
+    CheckConstructionSnapshot(*this, TEXT("While checkpoint is active"), *ActiveCampaign, 12, false, false);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorConstructionPurchaseRecoveryTest, "GirlSavior.Save.Campaign.Construction.PurchaseRecovery",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorConstructionPurchaseRecoveryTest::RunTest(const FString& Parameters)
+{
+    for (const auto Fault : {ECampaignTestWriteFault::KeepPriorBytes, ECampaignTestWriteFault::WritePartialRecord,
+        ECampaignTestWriteFault::LoseReadbackWithoutWrite, ECampaignTestWriteFault::LoseReadback})
+    {
+        FConstructionSaveFixture Fixture;
+        auto* Campaign = Fixture.NewCampaign();
+        if (!TestTrue(TEXT("Encode funded Camp for fault"), Fixture.SeedCamp())
+            || !TestEqual(TEXT("Open Camp for fault"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Fixture.Error),
+                EConstructionLoad::Ready))
+        {
+            return false;
+        }
+        const auto Request = Fixture.TablePurchase();
+        const auto BaseSlot = Fixture.SlotName(false, 'A');
+        const auto BaseBytes = Fixture.Banks->BytesBySlot.FindChecked(BaseSlot);
+        const int32 InitialWrites = Fixture.Banks->WriteAttempts;
+        Fixture.Banks->WriteFault = Fault;
+        const bool bUncertain = Fault == ECampaignTestWriteFault::LoseReadbackWithoutWrite
+            || Fault == ECampaignTestWriteFault::LoseReadback;
+        const bool bCandidateInstalled = Fault == ECampaignTestWriteFault::LoseReadback;
+        TestEqual(TEXT("Fault reports the bank outcome"), Fixture.Commit(*Campaign, Request),
+            bUncertain ? EConstructionCommit::Uncertain : EConstructionCommit::FailedUnchanged);
+        TestEqual(TEXT("Fault attempts exactly one bank write"), Fixture.Banks->WriteAttempts, InitialWrites + 1);
+        CheckConstructionSnapshot(*this, TEXT("After failed verification"), *Campaign, 12, false, false);
+        TestEqual(TEXT("Fault keeps verified generation"), Campaign->GetGeneration(), int64{1});
+        TestTrue(TEXT("Fault preserves original verified bytes"), Fixture.Banks->BytesBySlot.FindChecked(BaseSlot) == BaseBytes);
+        auto Conflict = Request;
+        ++Conflict.ShownCost[0].Count;
+        TestEqual(TEXT("Changed intent cannot reuse the pending operation"),
+            Fixture.Commit(*Campaign, Conflict), EConstructionCommit::Rejected);
+        if (bUncertain)
+        {
+            {
+                TGuardValue<TObjectPtr<UDataTable>> MissingWeaponTable(Fixture.Camp->WeaponTable, nullptr);
+                TestEqual(TEXT("Missing catalog cannot report an uncertain purchase as rejected"),
+                    Fixture.Commit(*Campaign, Request), EConstructionCommit::Uncertain);
+            }
+            TestEqual(TEXT("Another purchase cannot publish while reconciliation fails"),
+                Fixture.Commit(*Campaign, Fixture.ShelterPurchase()), EConstructionCommit::Uncertain);
+            CheckConstructionSnapshot(*this, TEXT("After failed reconciliation"), *Campaign, 12, false, false);
+        }
+        TestEqual(TEXT("Conflicting and blocked attempts never write"), Fixture.Banks->WriteAttempts, InitialWrites + 1);
+        Fixture.Banks->UnavailableSlots.Reset();
+        Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+
+        auto* Reopened = Fixture.NewCampaign();
+        const bool bDamagedPartner = Fault == ECampaignTestWriteFault::WritePartialRecord;
+        if (!TestEqual(TEXT("Fresh subsystem opens readable stored bytes"),
+            Reopened->EnsureCampaignLoaded(*Fixture.Table, Fixture.Error),
+            bDamagedPartner ? EConstructionLoad::RecoveryRequired : EConstructionLoad::Ready))
+        {
+            return false;
+        }
+        if (bDamagedPartner)
+        {
+            const auto* Offer = Reopened->GetRecoveryOffer();
+            if (!TestNotNull(TEXT("Partial bank exposes the verified recovery candidate"), Offer))
+            {
+                return false;
+            }
+            const auto RecoveryOffer = *Offer;
+            if (!TestTrue(TEXT("Explicit recovery adopts the unchanged bank"),
+                Reopened->ConfirmCampaignRecovery(*Fixture.Table, RecoveryOffer, Fixture.Error)))
+            {
+                return false;
+            }
+            TestEqual(TEXT("Confirming recovery does not write"), Fixture.Banks->WriteAttempts, InitialWrites + 1);
+        }
+        CheckConstructionSnapshot(*this, TEXT("Cold snapshot before retry"), *Reopened,
+            bCandidateInstalled ? 6 : 12, bCandidateInstalled, false);
+        TestEqual(TEXT("Cold snapshot selects the valid generation"), Reopened->GetGeneration(),
+            bCandidateInstalled ? int64{2} : int64{1});
+
+        auto EquivalentRetry = Request;
+        EquivalentRetry.ShownCost.Swap(0, 1);
+        TestEqual(TEXT("Exact warm retry applies the original operation"),
+            Fixture.Commit(*Campaign, EquivalentRetry), EConstructionCommit::Applied);
+        CheckConstructionSnapshot(*this, TEXT("Warm snapshot after retry"), *Campaign, 6, true, false);
+        TestEqual(TEXT("Only one generation publishes"), Campaign->GetGeneration(), int64{2});
+        const int32 ExpectedWrites = InitialWrites + (bCandidateInstalled ? 1 : 2);
+        TestEqual(TEXT("Retry rewrites only if the candidate is absent"), Fixture.Banks->WriteAttempts, ExpectedWrites);
+        TestEqual(TEXT("Another warm retry returns already applied"), Fixture.Commit(*Campaign, Request),
+            EConstructionCommit::AlreadyApplied);
+        Reopened = Fixture.NewCampaign();
+        if (!TestEqual(TEXT("Fresh subsystem reopens the verified purchase"),
+            Reopened->EnsureCampaignLoaded(*Fixture.Table, Fixture.Error), EConstructionLoad::Ready))
+        {
+            return false;
+        }
+        CheckConstructionSnapshot(*this, TEXT("Cold snapshot after retry"), *Reopened, 6, true, false);
+        TestEqual(TEXT("Cold retry confirms the already applied operation"), Fixture.Commit(*Reopened, Request),
+            EConstructionCommit::AlreadyApplied);
+        TestEqual(TEXT("Warm and cold replays do not write"), Fixture.Banks->WriteAttempts, ExpectedWrites);
+    }
     return true;
 }
 
@@ -3713,6 +4049,36 @@ bool FGirlSaviorCampaignRescueRosterSettlementTest::RunTest(const FString& Param
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignConstructionBankValidationTest,
+    "GirlSavior.Save.Campaign.Construction.BankValidation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignConstructionBankValidationTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    FConstructionSaveFixture Fixture;
+    FBank Bank;
+    Bank.CampaignId = Fixture.CampaignId;
+    Bank.Generation = 2;
+    Bank.State.CampBuildings.ExpeditionTableLevel = 3;
+    TestFalse(TEXT("Reject a Table level outside the available transitions"), EncodeCampaignBank(Bank));
+    Bank.State.CampBuildings.ExpeditionTableLevel = 2;
+    TestFalse(TEXT("Reject an upgraded Table without a corresponding receipt"), EncodeCampaignBank(Bank));
+    const auto Purchase = Fixture.TablePurchase();
+    Bank.State.CampConstructionPurchaseReceipts = {Purchase, Purchase};
+    TestFalse(TEXT("Reject duplicate construction receipts"), EncodeCampaignBank(Bank));
+    Bank.State.CampConstructionPurchaseReceipts = {Purchase};
+    if (!TestTrue(TEXT("Encode a valid purchased level with its receipt"), EncodeCampaignBank(Bank)))
+    {
+        return false;
+    }
+
+    SetEnvelopeSchema(Bank.Bytes, 11);
+    FGirlSaviorSlotRead Relabelled{EGirlSaviorSlotReadStatus::Present, Bank.Bytes};
+    TestTrue(TEXT("A v11-labelled record cannot smuggle construction data"),
+        DecodeCampaignBank(MoveTemp(Relabelled)).Status == EBankStatus::Damaged);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignRescueV3MigrationTest,
     "GirlSavior.Save.Campaign.Rescue.V3Migration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -3816,6 +4182,19 @@ bool FGirlSaviorCampaignRescueV3MigrationTest::RunTest(const FString& Parameters
     TestTrue(TEXT("Loading leaves the original bytes and generation intact"),
         Fixture.Banks->BytesBySlot.FindRef(SourceSlot) == V3Bytes && Fixture.Banks->WriteAttempts == 0);
     TestTrue(TEXT("Migration fabricates no receipt"), Campaign->GetCommittedCampaignState()->RescueObjectiveReceipts.IsEmpty());
+    const auto* Camp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+    if (!TestNotNull(TEXT("Load the Camp for the legacy rescue gate"), Camp))
+    {
+        return false;
+    }
+    FGirlSaviorCampaignState LegacyQuote = *Campaign->GetCommittedCampaignState();
+    LegacyQuote.Warehouse.Add(ConstructionMaterials, 6);
+    LegacyQuote.Warehouse.Add(ConstructionAssembly, 1);
+    TestEqual(TEXT("The real v3 rescued roster qualifies for Table II with enough stock"),
+        GirlSavior::CampConstruction::EvaluateCampConstructionOffer(LegacyQuote, *Camp,
+            EGirlSaviorCampBuilding::ExpeditionTable).State,
+        EGirlSaviorCampConstructionOfferState::Available);
     TestEqual(TEXT("Exact historic terminal retry succeeds without an objective receipt"),
         Campaign->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Request, {}, Error), ECommit::AlreadyApplied);
     TestEqual(TEXT("Acknowledge the old report"), Campaign->TryAcknowledgeExpeditionResult(*Fixture.Table,
