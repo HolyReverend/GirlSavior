@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Camp/GirlSaviorCampConstruction.h"
 #include "Camp/GirlSaviorCampPreparation.h"
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Engine/GameInstance.h"
@@ -16,6 +17,7 @@
 #include "Save/GirlSaviorWeaponProfileSubsystem.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#include "Save/GirlSaviorCampaignSlotStorage.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionSessionTest, "GirlSavior.Camp.ExpeditionSession",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -894,4 +896,260 @@ bool FGirlSaviorPermanentBuildLaunchTest::RunTest(const FString& Parameters)
     return true;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorReconnaissanceLaunchAccessTest, "GirlSavior.Expeditions.Reconnaissance.LaunchAccess",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorReconnaissanceLaunchAccessTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionSessionTests;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    const auto* SavedCamp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+    if (!TestTrue(TEXT("Saved Camp supplies the weapon table and progression rules"),
+        SavedCamp && SavedCamp->WeaponTable && SavedCamp->ProgressionRules && SavedCamp->ExpeditionCatalog))
+    {
+        return false;
+    }
+
+    auto* CampDefinition = DuplicateObject(SavedCamp, GetTransientPackage());
+    auto* Catalog = NewObject<UGirlSaviorExpeditionCatalog>(CampDefinition);
+    CampDefinition->ExpeditionCatalog = Catalog;
+    const FName Start = Catalog->GetStartingRegionId();
+    const FName Borderland(TEXT("Abyss.Borderland"));
+    const FName Other(TEXT("Abyss.Other"));
+    const FName ShotgunMission(TEXT("WeaponSearch.Shotgun"));
+    FGirlSaviorExpeditionRegionDefinition StartRegion;
+    StartRegion.RegionId = Start;
+    StartRegion.DisplayName = FText::FromName(Start);
+    StartRegion.NeighborRegionIds = {Borderland, Other};
+    FGirlSaviorExpeditionRegionDefinition BorderlandRegion;
+    BorderlandRegion.RegionId = Borderland;
+    BorderlandRegion.DisplayName = FText::FromName(Borderland);
+    BorderlandRegion.NeighborRegionIds = {Start};
+    FGirlSaviorExpeditionRegionDefinition OtherRegion = BorderlandRegion;
+    OtherRegion.RegionId = Other;
+    OtherRegion.DisplayName = FText::FromName(Other);
+    Catalog->Regions = {StartRegion, BorderlandRegion, OtherRegion};
+
+    FText Error;
+    FGirlSaviorExpeditionSpec SavedSearch;
+    if (!TestTrue(TEXT("The saved search supplies an existing destination package"),
+        SavedCamp->ResolveExpedition(ShotgunMission, SavedSearch, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    auto* ClosedSearch = MakeWeaponSearch(*Catalog, ShotgunMission, SavedSearch.RewardWeaponId, SavedSearch.DestinationMap);
+    ClosedSearch->RegionId = Borderland;
+
+    auto* Survey = NewObject<UGirlSaviorExpeditionDefinition>(Catalog);
+    Survey->MissionId = TEXT("Reconnaissance.LaunchFixture");
+    Survey->DisplayName = FText::FromName(Survey->MissionId);
+    Survey->Description = FText::FromString(TEXT("Visit both landmarks and extract the map."));
+    Survey->LocationIcon = ClosedSearch->LocationIcon;
+    Survey->EnemyRoles = {EGirlSaviorEnemyRole::Pursuer};
+    Survey->DestinationMap = SavedSearch.DestinationMap;
+    Survey->Mode = EGirlSaviorExpeditionMode::Reconnaissance;
+    Survey->RegionId = Start;
+    Survey->Rooms = {
+        {TEXT("Entry"), EGirlSaviorExpeditionRoomRule::PassThrough},
+        {TEXT("Hall"), EGirlSaviorExpeditionRoomRule::PassThrough},
+        {TEXT("Survey"), EGirlSaviorExpeditionRoomRule::PassThrough}
+    };
+    Survey->Reconnaissance.TargetRegionId = Borderland;
+    Survey->Reconnaissance.ObjectiveId = TEXT("Survey.Objective");
+    Survey->Reconnaissance.FirstLandmarkId = TEXT("Survey.First");
+    Survey->Reconnaissance.SecondLandmarkId = TEXT("Survey.Second");
+    Survey->Reconnaissance.MapFindInstanceId = TEXT("Survey.Map");
+    Catalog->Expeditions.Add(Survey);
+
+    FGirlSaviorExpeditionSelection ClosedSelection;
+    FGirlSaviorExpeditionSelection SurveySelection;
+    const auto ResolveSelection = [&](const UGirlSaviorExpeditionDefinition& Definition, FGirlSaviorExpeditionSelection& Selection)
+    {
+        Selection.MissionDefinition = FSoftObjectPath(&Definition);
+        Selection.ProgressionRules = CampDefinition->ProgressionRules;
+        return CampDefinition->ResolveExpedition(Definition.MissionId, Selection.Mission, Error);
+    };
+    if (!TestTrue(TEXT("The closed destination and survey resolve statically"),
+        ResolveSelection(*ClosedSearch, ClosedSelection) && ResolveSelection(*Survey, SurveySelection)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+
+    auto* Instance = NewObject<UGameInstance>();
+    auto* Profile = NewObject<UGirlSaviorWeaponProfileSubsystem>(Instance);
+    Profile->SetTestStorage(FGuid::NewGuid(), false, true);
+    auto* Session = NewObject<UGirlSaviorExpeditionSessionSubsystem>(Instance);
+    Session->SetWeaponProfileForTest(Profile);
+    UWorld* Camp = MakeSessionWorld(*Instance, CampDefinition->CampMap);
+    if (!TestNotNull(TEXT("The isolated Camp has the saved Camp package identity"), Camp))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT { Camp->DestroyWorld(false); };
+
+    int32 DispatchCount = 0;
+    TSoftObjectPtr<UWorld> DispatchedMap;
+    FString DispatchedOptions;
+    const auto CaptureDispatch = [&](UWorld&, const TSoftObjectPtr<UWorld>& Destination, const FString& Options)
+    {
+        ++DispatchCount;
+        DispatchedMap = Destination;
+        DispatchedOptions = TEXT("?") + Options;
+        return true;
+    };
+    const auto Request = [&](UGirlSaviorExpeditionSessionSubsystem& Receiver, const FGirlSaviorExpeditionSelection& Offered)
+    {
+        Receiver.SetNextDispatchForTest(CaptureDispatch);
+        Error = FText::GetEmpty();
+        return Receiver.RequestLaunch(*Camp, *CampDefinition, [&](FGirlSaviorExpeditionSelection& Selected, FText&)
+        {
+            Selected = Offered;
+            return true;
+        }, Error);
+    };
+
+    FGirlSaviorCampPreparation Draft;
+    Draft.Begin(*CampDefinition);
+    if (!TestTrue(TEXT("Select the closed destination for inspection"),
+        Draft.SelectMission(ClosedSearch->MissionId, *CampDefinition, Error)))
+    {
+        return false;
+    }
+    Session->SetNextDispatchForTest(CaptureDispatch);
+    TestFalse(TEXT("The preparation draft cannot launch a closed-region card"),
+        Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *Session, Error));
+    TestFalse(TEXT("A direct request cannot launch the same closed-region card"), Request(*Session, ClosedSelection));
+    auto ForgedSource = ClosedSelection;
+    ForgedSource.Mission.RegionId = Start;
+    TestFalse(TEXT("A caller cannot make a closed mission appear to originate in Start"), Request(*Session, ForgedSource));
+    TestFalse(TEXT("A direct request cannot launch the survey at Table I"), Request(*Session, SurveySelection));
+    TestEqual(TEXT("No locked or forged request reaches dispatch"), DispatchCount, 0);
+
+    auto* Campaign = Profile->GetCampaignSave();
+    const FGuid CampaignId = Profile->GetCampaignId();
+    const auto* TableOffer = GirlSavior::CampConstruction::FindCampConstructionOffer(EGirlSaviorCampBuilding::ExpeditionTable);
+    if (!TestTrue(TEXT("The isolated campaign loaded and the Table upgrade has an authored offer"),
+        Campaign && CampaignId.IsValid() && TableOffer))
+    {
+        return false;
+    }
+    FGirlSaviorRescueObjectiveReceipt Rescue;
+    Rescue.RunId = FGuid::NewGuid();
+    Rescue.MissionId = TEXT("Rescue.Liora");
+    Rescue.HeroineId = TEXT("Liora");
+    Rescue.Awards = {{TEXT("HardenedCore"), 1}};
+    FGirlSaviorRescueObjectiveReceipt VerifiedRescue;
+    FGirlSaviorExpeditionReceipt Supply;
+    Supply.RunId = FGuid::NewGuid();
+    Supply.MissionId = TEXT("ResourceGathering.Weapon");
+    Supply.Outcome = EGirlSaviorExpeditionOutcome::Extracted;
+    TSet<FName> MaterialIds;
+    for (const auto& Cost : TableOffer->Cost)
+    {
+        Supply.ResourceCredits.Add(Cost.MaterialId, Cost.Count);
+        MaterialIds.Add(Cost.MaterialId);
+    }
+    const FGirlSaviorCampConstructionPurchaseRequest BuyTable{
+        CampaignId, FGuid::NewGuid(), TableOffer->Building, TableOffer->RequiredCurrentLevel, TableOffer->TargetLevel, TableOffer->Cost
+    };
+    if (!TestEqual(TEXT("Record the prerequisite rescue"),
+            Campaign->TryCommitRescueObjective(*CampDefinition->WeaponTable, CampaignId, Rescue, VerifiedRescue, Error), ECommit::Applied)
+        || !TestEqual(TEXT("Fund the upgrade through a verified receipt"),
+            Campaign->TryCommitLegacyExpeditionCredits(*CampDefinition->WeaponTable, CampaignId, Supply, MaterialIds, Error), ECommit::Applied)
+        || !TestEqual(TEXT("Buy Table II on the same campaign"), Campaign->TryCommitCampConstructionPurchase(*CampDefinition, BuyTable, Error),
+            ECommit::Applied))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+
+    FGirlSaviorExpeditionSpec SavedRifle;
+    if (!TestTrue(TEXT("A second saved expedition supplies a distinct existing map"),
+        SavedCamp->ResolveExpedition(TEXT("WeaponSearch.AssaultRifle"), SavedRifle, Error)
+        && SavedRifle.DestinationMap != Survey->DestinationMap))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    auto* OpenSearch = MakeWeaponSearch(*Catalog, SavedRifle.MissionId, SavedRifle.RewardWeaponId, SavedRifle.DestinationMap);
+    FGirlSaviorExpeditionSelection OpenSelection;
+    if (!TestTrue(TEXT("The starting-region search resolves for either campaign"), ResolveSelection(*OpenSearch, OpenSelection)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+
+    auto SwappedTarget = SurveySelection;
+    SwappedTarget.Mission.Reconnaissance.TargetRegionId = Other;
+    TestFalse(TEXT("A different closed neighbor cannot replace the authored survey target"), Request(*Session, SwappedTarget));
+    auto SwappedDestination = SurveySelection;
+    SwappedDestination.Mission.DestinationMap = SavedRifle.DestinationMap;
+    TestFalse(TEXT("A different existing map cannot replace the authored survey destination"), Request(*Session, SwappedDestination));
+    TestEqual(TEXT("Neither mutated survey reaches dispatch at Table II"), DispatchCount, 0);
+
+    auto* StaleSession = NewObject<UGirlSaviorExpeditionSessionSubsystem>(Instance);
+    StaleSession->SetWeaponProfileForTest(Profile);
+    const auto RotateCampaign = [&](FGirlSaviorExpeditionSelection& Selection, FText& SelectionError)
+    {
+        Selection = OpenSelection;
+        Campaign->Deinitialize();
+        Campaign->SetStorageForTests(MakeGirlSaviorMemoryCampaignSlotStorage(), FGuid::NewGuid(), false);
+        return Campaign->EnsureCampaignLoaded(*CampDefinition->WeaponTable, SelectionError) == EGirlSaviorCampaignLoadStatus::Ready;
+    };
+    if (!TestTrue(TEXT("The unchanged survey dispatches at Table II"), Request(*Session, SurveySelection)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("Only the untampered survey dispatches to the authored map"),
+        DispatchCount == 1 && DispatchedMap == Survey->DestinationMap);
+
+    UWorld* Destination = MakeSessionWorld(*Instance, DispatchedMap);
+    if (!TestNotNull(TEXT("The isolated destination has the dispatched map identity"), Destination))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT { Destination->DestroyWorld(false); };
+    Supply.RunId = FGuid::NewGuid();
+    if (!TestEqual(TEXT("A verified write advances the generation during travel"),
+        Campaign->TryCommitLegacyExpeditionCredits(*CampDefinition->WeaponTable, CampaignId, Supply, MaterialIds, Error), ECommit::Applied))
+    {
+        return false;
+    }
+    FGirlSaviorExpeditionLaunch ClaimedLaunch;
+    if (!TestEqual(TEXT("The destination still claims the frozen launch after an unrelated verified write"),
+        Session->ClaimLaunch(*Destination, DispatchedOptions, ClaimedLaunch, Error), EGirlSaviorExpeditionClaim::Claimed))
+    {
+        return false;
+    }
+    Supply.RunId = FGuid::NewGuid();
+    Profile->SetTestReadbackUnavailable(true);
+    const auto UnverifiedWrite = Campaign->TryCommitLegacyExpeditionCredits(
+        *CampDefinition->WeaponTable, CampaignId, Supply, MaterialIds, Error);
+    TestEqual(TEXT("The later write stays uncertain before destination commit"), UnverifiedWrite, ECommit::Uncertain);
+    TestFalse(TEXT("The claiming world cannot commit while the save outcome is uncertain"),
+        Session->CommitLaunch(*Destination, ClaimedLaunch.RunId, Error));
+    Profile->SetTestReadbackUnavailable(false);
+    TestEqual(TEXT("Reconcile the same write before retrying destination admission"),
+        Campaign->TryCommitLegacyExpeditionCredits(*CampDefinition->WeaponTable, CampaignId, Supply, MaterialIds, Error), ECommit::Applied);
+    TestTrue(TEXT("The claiming world commits after the unrelated write is verified"),
+        Session->CommitLaunch(*Destination, ClaimedLaunch.RunId, Error));
+
+    TestTrue(TEXT("Prepare the starting-region card during the original Table visit"),
+        Draft.SelectMission(OpenSearch->MissionId, *CampDefinition, Error));
+    StaleSession->SetNextDispatchForTest(CaptureDispatch);
+    TestFalse(TEXT("A campaign replaced during selection cannot launch the stale starting-region card"),
+        StaleSession->RequestLaunch(*Camp, *CampDefinition, RotateCampaign, Error));
+    TestTrue(TEXT("The callback verified a different campaign and did not dispatch"),
+        Profile->GetCampaignId().IsValid() && Profile->GetCampaignId() != CampaignId && DispatchCount == 1);
+    StaleSession->SetNextDispatchForTest(CaptureDispatch);
+    TestFalse(TEXT("An old Table visit cannot launch a card available on the replacement campaign"),
+        Draft.RequestExpeditionLaunch(*Camp, *CampDefinition, *StaleSession, Error, CampaignId));
+    TestEqual(TEXT("The stale visit did not dispatch"), DispatchCount, 1);
+    return true;
+}
 #endif

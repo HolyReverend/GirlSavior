@@ -5,8 +5,10 @@
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Progression/GirlSaviorProgressionRules.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Save/GirlSaviorWeaponProfileSubsystem.h"
 
@@ -76,7 +78,7 @@ bool FGirlSaviorGeneratedExpeditionLaunchTest::RunTest(const FString& Parameters
     };
     const auto Launch = [&]()
     {
-        return Session->RequestLaunch(*Camp, CampDefinition->CampMap, CampDefinition->WeaponTable, ResolveRescue, Error);
+        return Session->RequestLaunch(*Camp, *CampDefinition, ResolveRescue, Error);
     };
     Session->SetNextDispatchForTest(Capture);
     Session->SetGeneratedLaunchForTest(17, EGirlSaviorGeneratedLaunchFault::RejectPreflight);
@@ -126,9 +128,29 @@ bool FGirlSaviorGeneratedExpeditionLaunchTest::RunTest(const FString& Parameters
         return true;
     };
     const int32 DispatchesBeforeFallback = DispatchCount;
-    TestFalse(TEXT("Fallback with different objective timing stays at the Table"),
-        Session->RequestLaunch(*Camp, CampDefinition->CampMap, CampDefinition->WeaponTable, MismatchedRescue, Error));
-    TestEqual(TEXT("Mismatched fallback did not dispatch"), DispatchCount, DispatchesBeforeFallback);
+    TestFalse(TEXT("A selection that changes the authored objective timing stays at the Table"),
+        Session->RequestLaunch(*Camp, *CampDefinition, MismatchedRescue, Error));
+    TestEqual(TEXT("The stale selection did not dispatch"), DispatchCount, DispatchesBeforeFallback);
+
+    const auto* VerifiedState = Profile->GetCampaignSave()->GetCommittedCampaignState();
+    if (!TestNotNull(TEXT("The generated launch fixture has a committed campaign"), VerifiedState))
+    {
+        return false;
+    }
+    FGirlSaviorExpeditionLaunch FallbackCandidate;
+    FallbackCandidate.RunId = FGuid::NewGuid();
+    FallbackCandidate.MissionId = Rescue->MissionId;
+    FallbackCandidate.MissionSpec = Rescue->MakeSpec();
+    FallbackCandidate.ExpeditionMap = FallbackCandidate.MissionSpec.DestinationMap;
+    FallbackCandidate.PermanentBuild.ExperienceRules = CampDefinition->ProgressionRules->ExperienceRules;
+    auto MatchingFallback = FallbackCandidate;
+    TestTrue(TEXT("The fallback owner accepts the same fixture with the authored objective timing"),
+        GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedState, 17, {},
+            EGirlSaviorGeneratedLaunchFault::UseFallback, MatchingFallback, Error));
+    FallbackCandidate.MissionSpec.RescueChargeDurationSeconds += 1.f;
+    TestFalse(TEXT("The fallback owner rejects different objective timing independently of Table admission"),
+        GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedState, 17, {},
+            EGirlSaviorGeneratedLaunchFault::UseFallback, FallbackCandidate, Error));
     Session->SetGeneratedLaunchForTest(17, EGirlSaviorGeneratedLaunchFault::UseFallback);
     if (!TestTrue(TEXT("Verified same-mission fallback can depart"), Launch()))
     {

@@ -336,15 +336,19 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
     }
 
     const auto& Finds = Snapshot.Bag.IndividualFinds;
-    if (Finds.Num() > 1 || (!Finds.IsEmpty() && Init.WeaponPickupSourceId.IsNone()))
+    if (Finds.Num() > 1)
     {
         return false;
     }
     if (!Finds.IsEmpty())
     {
         const auto& Find = Finds[0];
-        if (!Find.FindInstanceId.IsValid() || Find.FindKind != EGirlSaviorRunFindKind::Weapon
-            || Find.DefinitionId != Init.RewardWeaponId || Find.SourceId != Init.WeaponPickupSourceId)
+        const bool bValidMap = !Init.Reconnaissance.TargetRegionId.IsNone()
+            && Find == Init.Reconnaissance.MakeRegionMapFind(Init.RunId);
+        const bool bValidWeapon = !Init.WeaponPickupSourceId.IsNone() && Find.FindInstanceId.IsValid()
+            && Find.FindKind == EGirlSaviorRunFindKind::Weapon
+            && Find.DefinitionId == Init.RewardWeaponId && Find.SourceId == Init.WeaponPickupSourceId;
+        if (!bValidMap && !bValidWeapon)
         {
             return false;
         }
@@ -440,6 +444,7 @@ void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& 
     PuzzleCacheId = Init.PuzzleCacheId;
     ResourceGathering = Init.ResourceGathering;
     ResourceGatheringFinalCacheId = Init.ResourceGatheringFinalCacheId;
+    Reconnaissance = Init.Reconnaissance;
     State = MoveTemp(Snapshot);
     OnRunLootStateReplaced.Broadcast();
 }
@@ -589,6 +594,47 @@ void UGirlSaviorExpeditionLootComponent::PublishVerifiedResourceGatheringAwards(
     {
         PublishLoot(MoveTemp(ObjectiveCommit));
     }
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryStageReconnaissanceMap(FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const
+{
+    if (!HasActiveRun() || Reconnaissance.TargetRegionId.IsNone() || Reconnaissance.MapFindInstanceId.IsNone()
+        || !State.Bag.IndividualFinds.IsEmpty())
+    {
+        OutError = LOCTEXT("RegionMapUnavailable", "Не удалось получить карту региона.");
+        return false;
+    }
+    OutSnapshot = State;
+    OutSnapshot.Bag.IndividualFinds.Add(Reconnaissance.MakeRegionMapFind(State.RunId));
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryApplyVerifiedReconnaissanceMap(const FGirlSaviorRunLootSnapshot& Snapshot)
+{
+    FGirlSaviorRunLootSnapshot Expected;
+    FText Error;
+    if (!TryStageReconnaissanceMap(Expected, Error)
+        || !FGirlSaviorRunLootSnapshot::StaticStruct()->CompareScriptStruct(&Expected, &Snapshot, 0))
+    {
+        return false;
+    }
+    State = Snapshot;
+    bHasUnpublishedReconnaissanceMap = true;
+    return true;
+}
+
+void UGirlSaviorExpeditionLootComponent::PublishVerifiedReconnaissanceMap()
+{
+    if (!bHasUnpublishedReconnaissanceMap || !HasActiveRun())
+    {
+        return;
+    }
+    bHasUnpublishedReconnaissanceMap = false;
+    FGirlSaviorLootCommit Commit;
+    Commit.SourceKind = EGirlSaviorLootSourceKind::Objective;
+    Commit.IndividualFinds = State.Bag.IndividualFinds;
+    PublishLoot(MoveTemp(Commit));
 }
 
 bool UGirlSaviorExpeditionLootComponent::TryCollectWeapon(FName SourceId, FName WeaponId, FText& OutError)
@@ -772,6 +818,7 @@ void UGirlSaviorExpeditionLootComponent::PublishLoot(FGirlSaviorLootCommit Commi
 
 void UGirlSaviorExpeditionLootComponent::ResetRun()
 {
+    bHasUnpublishedReconnaissanceMap = false;
     bHasUnpublishedResourceGatheringAwards = false;
     const bool bWasActive = HasActiveRun();
     State = {};
@@ -792,6 +839,7 @@ void UGirlSaviorExpeditionLootComponent::ResetRun()
     PuzzleCacheId = NAME_None;
     ResourceGathering = {};
     ResourceGatheringFinalCacheId = NAME_None;
+    Reconnaissance = {};
     if (bWasActive)
     {
         OnRunLootStateReplaced.Broadcast();

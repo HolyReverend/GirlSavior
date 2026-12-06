@@ -105,6 +105,7 @@ struct FGirlSaviorRunLootInit
     TArray<FGirlSaviorMaterialAward> PuzzleCacheAwards;
     FGirlSaviorResourceGatheringSpec ResourceGathering;
     FName ResourceGatheringFinalCacheId;
+    FGirlSaviorReconnaissanceSpec Reconnaissance;
 };
 
 enum class EGirlSaviorRescueAwardResult : uint8

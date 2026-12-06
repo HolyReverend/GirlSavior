@@ -22,7 +22,8 @@ struct GIRLSAVIOR_API FGirlSaviorMaterialAward
 UENUM()
 enum class EGirlSaviorRunFindKind : uint8
 {
-    Weapon
+    Weapon,
+    RegionMap
 };
 
 USTRUCT()
@@ -41,4 +42,6 @@ struct GIRLSAVIOR_API FGirlSaviorRunFind
 
     UPROPERTY()
     FName SourceId;
+
+    bool operator==(const FGirlSaviorRunFind&) const = default;
 };

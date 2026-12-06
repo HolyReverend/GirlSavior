@@ -31,7 +31,7 @@ struct GIRLSAVIOR_API FGirlSaviorCampPreparation
         FGirlSaviorSupportOffer& OutSecond, FText& OutError, FGirlSaviorExpeditionSpec* OutExpedition = nullptr) const;
 
     bool RequestExpeditionLaunch(UWorld& World, const UGirlSaviorCampDefinition& Catalog,
-        UGirlSaviorExpeditionSessionSubsystem& Session, FText& OutError) const;
+        UGirlSaviorExpeditionSessionSubsystem& Session, FText& OutError, TOptional<FGuid> ExpectedCampaignId = {}) const;
 
     FName GetMissionId() const { return MissionId; }
     TConstArrayView<FName> GetAbilityIds() const { return AbilityIds; }

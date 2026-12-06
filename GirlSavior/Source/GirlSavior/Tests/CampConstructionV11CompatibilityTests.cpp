@@ -134,8 +134,9 @@ struct FConstructionCompatibilityPair
     bool CheckFirstMutation(FAutomationTestBase& Test, FCompatibilityBankStorage& Storage) const
     {
         const FBank NewBank = DecodeCampaignBank(Storage.Read(Slot(1 - LatestIndex)));
-        return Test.TestTrue(TEXT("First mutation writes schema 12 once to the partner bank"),
-            Storage.WriteAttempts == 1 && NewBank.Status == EBankStatus::Valid && NewBank.SchemaVersion == 12
+        return Test.TestTrue(TEXT("First mutation writes the current schema once to the partner bank"),
+            Storage.WriteAttempts == 1 && NewBank.Status == EBankStatus::Valid
+            && NewBank.SchemaVersion == UGirlSaviorCampaignSaveGame::CurrentSchemaVersion
             && NewBank.CampaignId == Latest().CampaignId && NewBank.Generation == Latest().Generation + 1)
             && Test.TestTrue(TEXT("First mutation preserves the original newest v11 bank byte for byte"),
                 Storage.Read(Slot(LatestIndex)).Bytes == Latest().Bytes);
@@ -312,7 +313,7 @@ bool FGirlSaviorConstructionGenuineV11Test::RunTest(const FString& Parameters)
                 return false;
             }
             const auto* SavedCheckpoint = Campaign->GetCommittedCampaignState()->GetActiveExpeditionCheckpoint();
-            TestTrue(TEXT("The schema 12 bank preserves the captured revision 5 checkpoint exactly"),
+            TestTrue(TEXT("The current bank preserves the supplied checkpoint exactly"),
                 SavedCheckpoint && SavedCheckpoint->RecordVersion == 5 && SavedCheckpoint->MatchesIntent(*Advance));
         }
 

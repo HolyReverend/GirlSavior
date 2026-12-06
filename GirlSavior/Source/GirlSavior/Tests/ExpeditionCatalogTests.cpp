@@ -21,6 +21,7 @@
 #include "Engine/Level.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
+#include "Expeditions/GirlSaviorExpeditionAccess.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
@@ -39,6 +40,7 @@
 #include "Misc/DataValidation.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/LinkerInstancingContext.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
 namespace
@@ -215,8 +217,10 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     const FName RescueMission(TEXT("Rescue.Liora"));
     const FName HuntMission(TEXT("Hunt.Stonebreaker"));
     const FName GatheringMission(TEXT("ResourceGathering.Weapon"));
-    const TArray<FName> ExpectedOrder = {ShotgunMission, RifleMission, RescueMission, HuntMission, GatheringMission};
-    TestTrue(TEXT("Camp retains the previous mission order and appends Resource Gathering"), SavedCamp->GetListedMissionIds() == ExpectedOrder);
+    const TArray<FName> ExpectedOrder = {ShotgunMission, RifleMission, RescueMission, HuntMission, GatheringMission,
+        TEXT("Reconnaissance.Borderland"), TEXT("ResourceGathering.Borderland")};
+    TestTrue(TEXT("Camp retains the original order and appends the two Borderland entries"),
+        SavedCamp->GetListedMissionIds() == ExpectedOrder);
     FText Error;
     FDataValidationContext Validation;
     if (!TestTrue(TEXT("Camp and referenced expedition definitions pass Editor validation"),
@@ -832,4 +836,257 @@ bool FGirlSaviorExpeditionDefinitionTest::RunTest(const FString& Parameters)
     return true;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorReconnaissanceAccessTest, "GirlSavior.Expeditions.Reconnaissance.Access",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorReconnaissanceAccessTest::RunTest(const FString& Parameters)
+{
+    using EAccess = EGirlSaviorExpeditionCampaignAccess;
+    using GirlSavior::ExpeditionAccess::GetExpeditionCampaignAccess;
+    const FName Start = UGirlSaviorExpeditionCatalog::GetStartingRegionId();
+    const FName Borderland(TEXT("Abyss.Borderland"));
+
+    FGirlSaviorExpeditionSpec Survey;
+    Survey.Mode = EGirlSaviorExpeditionMode::Reconnaissance;
+    Survey.RegionId = Start;
+    Survey.Reconnaissance.TargetRegionId = Borderland;
+
+    FGirlSaviorCampaignState TableOne;
+    FGirlSaviorCampaignState ShelterOnly = TableOne;
+    ShelterOnly.CampBuildings.LivingShelterLevel = 1;
+    FGirlSaviorCampaignState TableTwo = TableOne;
+    TableTwo.CampBuildings.ExpeditionTableLevel = 2;
+    FGirlSaviorCampaignState BorderlandOpen = TableTwo;
+    BorderlandOpen.UnlockedRegionIds.Add(Borderland);
+
+    TestEqual(TEXT("Table I cannot prepare a survey"), GetExpeditionCampaignAccess(Survey, TableOne), EAccess::RequiresTableTwo);
+    TestEqual(TEXT("Shelter I alone cannot prepare a survey"),
+        GetExpeditionCampaignAccess(Survey, ShelterOnly), EAccess::RequiresTableTwo);
+    TestEqual(TEXT("Table II can prepare the survey to a closed neighbor"),
+        GetExpeditionCampaignAccess(Survey, TableTwo), EAccess::Available);
+    TestEqual(TEXT("Opening the target completes its survey"),
+        GetExpeditionCampaignAccess(Survey, BorderlandOpen), EAccess::ReconnaissanceCompleted);
+    BorderlandOpen.CampBuildings.ExpeditionTableLevel = 1;
+    TestEqual(TEXT("A completed survey stays complete at Table I"),
+        GetExpeditionCampaignAccess(Survey, BorderlandOpen), EAccess::ReconnaissanceCompleted);
+
+    FGirlSaviorExpeditionSpec Gathering;
+    Gathering.Mode = EGirlSaviorExpeditionMode::ResourceGathering;
+    Gathering.RegionId = Borderland;
+    TestEqual(TEXT("Table II alone cannot open a destination card"),
+        GetExpeditionCampaignAccess(Gathering, TableTwo), EAccess::RegionLocked);
+    TestEqual(TEXT("The committed destination unlock allows its card"),
+        GetExpeditionCampaignAccess(Gathering, BorderlandOpen), EAccess::Available);
+    TestEqual(TEXT("The unlock in one campaign never applies to another"),
+        GetExpeditionCampaignAccess(Gathering, TableOne), EAccess::RegionLocked);
+
+    Gathering.RegionId = Start;
+    TestEqual(TEXT("Start is always open without a persisted unlock"),
+        GetExpeditionCampaignAccess(Gathering, TableOne), EAccess::Available);
+
+    Survey.RegionId = TEXT("Abyss.Other");
+    TestEqual(TEXT("A closed source takes precedence over an open target"),
+        GetExpeditionCampaignAccess(Survey, BorderlandOpen), EAccess::RegionLocked);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorReconnaissanceCatalogTest, "GirlSavior.Expeditions.Reconnaissance.Catalog.Validation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorReconnaissanceCatalogTest::RunTest(const FString& Parameters)
+{
+    const auto* SavedCamp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+    if (!TestNotNull(TEXT("Saved Camp asset loads"), SavedCamp))
+    {
+        return false;
+    }
+
+    auto* Camp = DuplicateObject(SavedCamp, GetTransientPackage());
+    auto* Catalog = NewObject<UGirlSaviorExpeditionCatalog>(Camp);
+    Camp->ExpeditionCatalog = Catalog;
+    const FName Start(TEXT("Abyss.Start"));
+    const FName Borderland(TEXT("Abyss.Borderland"));
+    TestEqual(TEXT("Starting region identity is stable"), Catalog->GetStartingRegionId(), Start);
+    auto* Shotgun = MakeWeaponSearch(TEXT("WeaponSearch.Shotgun"), TEXT("Shotgun"),
+        TEXT("/Game/Maps/TestMaps/CombatPrototypeRoute.CombatPrototypeRoute"));
+    auto* Rifle = MakeWeaponSearch(TEXT("WeaponSearch.AssaultRifle"), TEXT("AssaultRifle"),
+        TEXT("/Game/Maps/Demo.Demo"));
+    Catalog->Expeditions = {Shotgun, Rifle};
+    FText Error;
+    FGirlSaviorExpeditionSpec Spec;
+    TestTrue(TEXT("A region-less old mission resolves with a region-less catalog"),
+        Camp->ResolveExpedition(Shotgun->MissionId, Spec, Error));
+    TestEqual(TEXT("An older definition belongs to Start"), Spec.RegionId, Start);
+    Camp->ExpeditionCatalog = nullptr;
+    TestTrue(TEXT("The legacy single-map Camp resolves"), Camp->ResolveExpedition(Camp->MissionId, Spec, Error));
+    TestEqual(TEXT("The legacy single-map Camp belongs to Start"), Spec.RegionId, Start);
+    Camp->ExpeditionCatalog = Catalog;
+
+    FGirlSaviorExpeditionRegionDefinition StartRegion;
+    StartRegion.RegionId = Start;
+    StartRegion.DisplayName = FText::FromString(TEXT("Starting District"));
+    StartRegion.NeighborRegionIds.Add(Borderland);
+    FGirlSaviorExpeditionRegionDefinition BorderlandRegion;
+    BorderlandRegion.RegionId = Borderland;
+    BorderlandRegion.DisplayName = FText::FromName(Borderland);
+    BorderlandRegion.NeighborRegionIds.Add(Start);
+    const TArray<FGirlSaviorExpeditionRegionDefinition> Regions = {StartRegion, BorderlandRegion};
+    Catalog->Regions = Regions;
+
+    auto* Survey = DuplicateObject(Shotgun, GetTransientPackage());
+    Survey->MissionId = TEXT("Reconnaissance.Fixture");
+    Survey->Mode = EGirlSaviorExpeditionMode::Reconnaissance;
+    Survey->RegionId = Start;
+    Survey->RewardWeaponId = NAME_None;
+    Survey->Rooms = {
+        {TEXT("Entry"), EGirlSaviorExpeditionRoomRule::PassThrough},
+        {TEXT("Hall"), EGirlSaviorExpeditionRoomRule::PassThrough},
+        {TEXT("Survey"), EGirlSaviorExpeditionRoomRule::PassThrough}
+    };
+    Survey->Reconnaissance.TargetRegionId = Borderland;
+    Survey->Reconnaissance.ObjectiveId = TEXT("Survey.Objective");
+    Survey->Reconnaissance.FirstLandmarkId = TEXT("Survey.First");
+    Survey->Reconnaissance.SecondLandmarkId = TEXT("Survey.Second");
+    Survey->Reconnaissance.MapFindInstanceId = TEXT("Survey.Map");
+    Catalog->Expeditions.Add(Survey);
+    const auto AuthoredSurvey = Survey->Reconnaissance;
+
+    if (!TestTrue(TEXT("The survey resolves against reciprocal regions"),
+        Camp->ResolveExpedition(Survey->MissionId, Spec, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("The resolved survey preserves all identities and the landmark order"),
+        Spec.RegionId == Start && Spec.Reconnaissance.TargetRegionId == Borderland
+        && Spec.Reconnaissance.ObjectiveId == AuthoredSurvey.ObjectiveId
+        && Spec.Reconnaissance.FirstLandmarkId == AuthoredSurvey.FirstLandmarkId
+        && Spec.Reconnaissance.SecondLandmarkId == AuthoredSurvey.SecondLandmarkId
+        && Spec.Reconnaissance.MapFindInstanceId == AuthoredSurvey.MapFindInstanceId);
+    TestTrue(TEXT("Adding the survey preserves the older mission order"),
+        Camp->GetListedMissionIds() == TArray<FName>{Shotgun->MissionId, Rifle->MissionId, Survey->MissionId});
+
+    const auto RejectResolvedSurvey = [&](const TCHAR* Label)
+    {
+        FText ValidationError;
+        TestFalse(Label, Camp->ResolveExpedition(Survey->MissionId, Spec, ValidationError));
+        TestFalse(TEXT("The invalid content returns a diagnostic"), ValidationError.IsEmpty());
+        Catalog->Regions = Regions;
+        Survey->Reconnaissance = AuthoredSurvey;
+    };
+    Catalog->Regions.Add(StartRegion);
+    RejectResolvedSurvey(TEXT("Duplicate region IDs are rejected"));
+    Catalog->Regions[1].RegionId = NAME_None;
+    RejectResolvedSurvey(TEXT("Missing region IDs are rejected"));
+    Catalog->Regions[1].DisplayName = FText::GetEmpty();
+    RejectResolvedSurvey(TEXT("Missing region display names are rejected"));
+    Catalog->Regions[1].NeighborRegionIds.Reset();
+    RejectResolvedSurvey(TEXT("One-way adjacency is rejected"));
+    Catalog->Regions[0].NeighborRegionIds.Add(Start);
+    RejectResolvedSurvey(TEXT("Self-links are rejected"));
+    Catalog->Regions[0].NeighborRegionIds.Add(TEXT("Abyss.Unknown"));
+    RejectResolvedSurvey(TEXT("Unknown neighbors are rejected"));
+    Catalog->Regions[0].NeighborRegionIds.Reset();
+    Catalog->Regions[1].NeighborRegionIds.Reset();
+    RejectResolvedSurvey(TEXT("A known but non-adjacent target is rejected"));
+    Survey->Reconnaissance.TargetRegionId = Start;
+    RejectResolvedSurvey(TEXT("A survey cannot target its own region"));
+    Survey->Reconnaissance.TargetRegionId = TEXT("Abyss.Unknown");
+    RejectResolvedSurvey(TEXT("A survey target must be known"));
+    Survey->RegionId = Borderland;
+    Survey->Reconnaissance.TargetRegionId = Start;
+    RejectResolvedSurvey(TEXT("A survey cannot target the region open by default"));
+    Survey->RegionId = Start;
+
+    Survey->Reconnaissance.FirstLandmarkId = NAME_None;
+    RejectResolvedSurvey(TEXT("The first landmark must have an identity"));
+    Survey->Reconnaissance.SecondLandmarkId = Survey->Reconnaissance.FirstLandmarkId;
+    RejectResolvedSurvey(TEXT("The ordered landmarks must have distinct identities"));
+    Survey->Reconnaissance.ObjectiveId = NAME_None;
+    RejectResolvedSurvey(TEXT("A survey needs an objective identity"));
+    Survey->Reconnaissance.MapFindInstanceId = NAME_None;
+    RejectResolvedSurvey(TEXT("A survey needs a map find identity"));
+
+    auto* DuplicatePair = DuplicateObject(Survey, GetTransientPackage());
+    DuplicatePair->MissionId = TEXT("Reconnaissance.SamePair");
+    DuplicatePair->Reconnaissance.ObjectiveId = TEXT("Survey.OtherObjective");
+    DuplicatePair->Reconnaissance.MapFindInstanceId = TEXT("Survey.OtherMap");
+    Catalog->Expeditions.Add(DuplicatePair);
+    RejectResolvedSurvey(TEXT("A second mission cannot survey the same ordered pair"));
+    Catalog->Expeditions.Pop();
+
+    const FName Farland(TEXT("Abyss.Farland"));
+    FGirlSaviorExpeditionRegionDefinition FarlandRegion;
+    FarlandRegion.RegionId = Farland;
+    FarlandRegion.DisplayName = FText::FromName(Farland);
+    FarlandRegion.NeighborRegionIds.Add(Start);
+    Catalog->Regions[0].NeighborRegionIds.Add(Farland);
+    Catalog->Regions.Add(FarlandRegion);
+    DuplicatePair->Reconnaissance.TargetRegionId = Farland;
+    DuplicatePair->Reconnaissance.ObjectiveId = AuthoredSurvey.ObjectiveId;
+    Catalog->Expeditions.Add(DuplicatePair);
+    RejectResolvedSurvey(TEXT("Two surveys to distinct regions cannot reuse the objective identity"));
+    Catalog->Regions[0].NeighborRegionIds.Add(Farland);
+    Catalog->Regions.Add(FarlandRegion);
+    DuplicatePair->Reconnaissance.ObjectiveId = TEXT("Survey.OtherObjective");
+    DuplicatePair->Reconnaissance.MapFindInstanceId = AuthoredSurvey.MapFindInstanceId;
+    RejectResolvedSurvey(TEXT("Two surveys to distinct regions cannot reuse the map find identity"));
+    Catalog->Expeditions.Pop();
+
+    Shotgun->Reconnaissance = AuthoredSurvey;
+    TestFalse(TEXT("Another mode cannot carry a survey payload"),
+        Camp->ResolveExpedition(Shotgun->MissionId, Spec, Error));
+    FDataValidationContext WrongReceiver;
+    TestEqual(TEXT("A real saved map with a different receiver cannot validate as a survey map"),
+        Survey->IsDataValid(WrongReceiver), EDataValidationResult::Invalid);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorSavedReconnaissanceRegionsTest, "GirlSavior.Expeditions.Reconnaissance.Catalog.SavedRegions",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorSavedReconnaissanceRegionsTest::RunTest(const FString& Parameters)
+{
+    const auto* SavedCamp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+    if (!TestTrue(TEXT("The saved Camp references its published catalog"), SavedCamp && SavedCamp->ExpeditionCatalog))
+    {
+        return false;
+    }
+    const FName Start(TEXT("Abyss.Start"));
+    const FName Borderland(TEXT("Abyss.Borderland"));
+    const auto& Regions = SavedCamp->ExpeditionCatalog->Regions;
+    TestEqual(TEXT("The published catalog has two explicitly authored region rows"), Regions.Num(), 2);
+    const auto* StartRow = Regions.FindByPredicate([Start](const auto& Row) { return Row.RegionId == Start; });
+    const auto* BorderlandRow = Regions.FindByPredicate([Borderland](const auto& Row) { return Row.RegionId == Borderland; });
+    TestTrue(TEXT("The published catalog names both regions and connects them in both directions"),
+        StartRow && BorderlandRow && !StartRow->DisplayName.IsEmptyOrWhitespace() && !BorderlandRow->DisplayName.IsEmptyOrWhitespace()
+        && StartRow->NeighborRegionIds == TArray<FName>{Borderland} && BorderlandRow->NeighborRegionIds == TArray<FName>{Start});
+
+    const TArray<FName> BaselineOrder = {TEXT("WeaponSearch.Shotgun"), TEXT("WeaponSearch.AssaultRifle"),
+        TEXT("Rescue.Liora"), TEXT("Hunt.Stonebreaker"), TEXT("ResourceGathering.Weapon")};
+    const TArray<FName> ListedIds = SavedCamp->GetListedMissionIds();
+    TArray<FName> ListedBaselineOrder;
+    for (const FName MissionId : ListedIds)
+    {
+        if (BaselineOrder.Contains(MissionId))
+        {
+            FGirlSaviorExpeditionSpec Spec;
+            FText Error;
+            if (TestTrue(FString::Printf(TEXT("The published mission %s resolves"), *MissionId.ToString()),
+                SavedCamp->ResolveExpedition(MissionId, Spec, Error)))
+            {
+                TestEqual(TEXT("The baseline mission still belongs to Start"), Spec.RegionId, Start);
+            }
+            ListedBaselineOrder.Add(MissionId);
+        }
+    }
+    TestTrue(TEXT("All baseline missions retain their published order"), ListedBaselineOrder == BaselineOrder);
+    FDataValidationContext Validation;
+    TestEqual(TEXT("The published Camp and its mission receivers validate"),
+        SavedCamp->IsDataValid(Validation), EDataValidationResult::Valid);
+    return true;
+}
 #endif

@@ -16,6 +16,7 @@
 #include "Encounters/GirlSaviorWaveSettings.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/TriggerBox.h"
+#include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
@@ -27,6 +28,7 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Progression/GirlSaviorExpeditionSettlementTypes.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionRoute"
@@ -61,6 +63,35 @@ bool ContainsZone(const AGirlSaviorCombatRoom& Room, const UBoxComponent& Zone)
         }
     }
     return true;
+}
+
+bool ResolveReconnaissanceGate(const AGirlSaviorExpeditionRoute& Route,
+    const TArray<AGirlSaviorCombatRoom*>& RoomsInSpecOrder, AGirlSaviorCombatDoor*& OutGate, FText& OutError)
+{
+    const auto& Fixed = Route.FixedReconnaissanceRoute;
+    const auto* Layout = Fixed.Layout.Get();
+    TArray<FString> Errors;
+    if (!IsValid(Layout) || Layout->GetLevel() != Route.GetLevel()
+        || !ValidateRoomConnectionLayout(*Layout, Errors)
+        || Layout->Rooms.Num() != RoomsInSpecOrder.Num() || Layout->Connections.Num() != RoomsInSpecOrder.Num() - 1
+        || RoomsInSpecOrder.Num() < 5
+        || RoomsInSpecOrder[RoomsInSpecOrder.Num() - 2]->RoomId != Fixed.SecondLandmarkRoomId)
+    {
+        OutError = LOCTEXT("ReconnaissanceLayout", "Проверьте последовательность комнат и схему маршрута разведки.");
+        return false;
+    }
+    TMap<FName, const AGirlSaviorExpeditionRoomModule*> ModulesById;
+    for (const AGirlSaviorExpeditionRoomModule* Module : Layout->Rooms)
+    {
+        if (!RoomsInSpecOrder.Contains(Module->CombatRoom.Get()))
+        {
+            OutError = LOCTEXT("ReconnaissanceLayoutRoom", "Комнаты разведки не совпадают со схемой маршрута.");
+            return false;
+        }
+        ModulesById.Add(Module->RoomInstanceId, Module);
+    }
+    return GirlSavior::RoomConnection::TryResolveClosedRoomConnectionGate(*Layout, ModulesById,
+        Fixed.FinalGateConnectionId, Fixed.SecondLandmarkRoomId, RoomsInSpecOrder.Last()->RoomId, NAME_None, OutGate, OutError);
 }
 
 bool MatchesHuntArenaBounds(const AGirlSaviorEnemyCharacter& Target, const AGirlSaviorCombatRoom& Arena)
@@ -139,18 +170,21 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     const bool bInRescue = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
     const bool bInFixedRescue = Spec.RouteTopology == EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue;
     const bool bInResourceGathering = Spec.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
+    const bool bInReconnaissance = Spec.Mode == EGirlSaviorExpeditionMode::Reconnaissance;
     const bool bInCombatClear = Spec.Mode == EGirlSaviorExpeditionMode::CombatClear;
     const bool bInWeaponSearch = Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
     const bool bInHunt = Spec.Mode == EGirlSaviorExpeditionMode::Hunt;
-    if (Encounter.IsValid() || InEncounter.GetWorld() != World || (InEncounter.bWavesEnabled && !bInRescue)
-        || (!bInCombatClear && !bInWeaponSearch && !bInRescue && !bInHunt && !bInResourceGathering)
+    if (Encounter.IsValid() || InEncounter.GetWorld() != World || (InEncounter.bWavesEnabled && !bInRescue && !bInReconnaissance)
+        || (!bInCombatClear && !bInWeaponSearch && !bInRescue && !bInHunt && !bInResourceGathering && !bInReconnaissance)
         || MissionId.IsNone() || Spec.MissionId != MissionId
         || (bInWeaponSearch && (Spec.RewardWeaponId.IsNone() || !RewardRow || RewardRow->DisplayName.IsEmptyOrWhitespace()))
         || (!bInWeaponSearch && (!Spec.RewardWeaponId.IsNone() || WeaponPickup || bInResourceReplay))
         || (bInHunt && (!IsValid(MarkedHuntTarget) || MarkedHuntTarget->GetWorld() != World
             || RescuePortal || ActiveRescueWaveProfile || Campfire || !IsValid(UpgradeCatalog)))
         || (!bInHunt && MarkedHuntTarget)
-        || (bInResourceGathering && (RescuePortal || ActiveRescueWaveProfile || Campfire || GeneratedAssemblyCatalog))
+        || ((bInResourceGathering || bInReconnaissance) && (RescuePortal || ActiveRescueWaveProfile || Campfire || GeneratedAssemblyCatalog))
+        || (!bInReconnaissance && (FixedReconnaissanceRoute.Layout || FixedReconnaissanceRoute.FirstLandmark
+            || FixedReconnaissanceRoute.SecondLandmark))
         || (GeneratedLayout && (!bInFixedRescue || !bInRescue))
         || (bInRescue && (Spec.RescuedHeroineId.IsNone() || !FMath::IsFinite(Spec.RescueChargeDurationSeconds)
             || Spec.RescueChargeDurationSeconds <= 0.f
@@ -165,7 +199,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     {
         return false;
     }
-    if (!Spec.ValidateHunt(OutError))
+    if (!Spec.ValidateHunt(OutError) || !Spec.ValidateReconnaissance(OutError))
     {
         return false;
     }
@@ -259,6 +293,11 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     int32 FirstClearanceRoomIndex = INDEX_NONE;
     AGirlSaviorCombatDoor* BoundRescueDoor = FixedRoute.FinalGate;
     AGirlSaviorCombatDoor* BoundHuntDoor = nullptr;
+    AGirlSaviorCombatDoor* BoundReconnaissanceDoor = nullptr;
+    if (bInReconnaissance && !ResolveReconnaissanceGate(*this, RoomsInSpecOrder, BoundReconnaissanceDoor, OutError))
+    {
+        return false;
+    }
     const int32 LinearRoomCount = bInFixedRescue || bInResourceGathering ? 0 : RoomsInSpecOrder.Num();
     for (int32 RoomIndex = 0; RoomIndex < LinearRoomCount; ++RoomIndex)
     {
@@ -298,7 +337,22 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         const bool bRequiresClearance = Rule == EGirlSaviorExpeditionRoomRule::DefeatPlacedEnemies;
         const bool bRescueGate = Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine;
         const bool bHuntGate = Rule == EGirlSaviorExpeditionRoomRule::DefeatMarkedElite;
-        const bool bRequiresClosedDoor = bRequiresClearance || bRescueGate || bHuntGate;
+        const bool bReconnaissanceGate = bInReconnaissance && RoomIndex == LinearRoomCount - 2;
+        const bool bRequiresClosedDoor = bRequiresClearance || bRescueGate || bHuntGate || bReconnaissanceGate;
+        if (bInReconnaissance)
+        {
+            const auto& Connections = FixedReconnaissanceRoute.Layout->Connections;
+            const auto* Seam = Connections.FindByPredicate([Room, NextRoom](const auto& Connection)
+            {
+                return (Connection.First.RoomInstanceId == Room->RoomId && Connection.Second.RoomInstanceId == NextRoom->RoomId)
+                    || (Connection.Second.RoomInstanceId == Room->RoomId && Connection.First.RoomInstanceId == NextRoom->RoomId);
+            });
+            if (!Seam || Door != (bReconnaissanceGate ? BoundReconnaissanceDoor : nullptr))
+            {
+                OutError = LOCTEXT("ReconnaissanceRoomLink", "Схема разведки должна вести к выходу через одни финальные ворота.");
+                return false;
+            }
+        }
         if (bRequiresClosedDoor ? (!Door || Door->bStartsOpen || Door->IsOpen())
             : (Door && (!Door->bStartsOpen || !Door->IsOpen())))
         {
@@ -345,7 +399,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         || !IsAuthoredPoint(EarlyExtraction, World, EGirlSaviorExpeditionInteractionKind::EarlyExtraction)
         || !IsAuthoredPoint(FinalExtraction, World, EGirlSaviorExpeditionInteractionKind::FinalExtraction)
         || !RewardRoom->ContainsPoint(FinalExtraction->GetActorLocation())
-        || ((bInFixedRescue || bInResourceGathering) && !ContainsZone(*RewardRoom, *FinalExtraction->InteractionVolume))
+        || ((bInFixedRescue || bInResourceGathering || bInReconnaissance) && !ContainsZone(*RewardRoom, *FinalExtraction->InteractionVolume))
         || (bInResourceGathering && (!GatheringRoute.EarlyHub->ContainsPoint(EarlyExtraction->GetActorLocation())
             || !ContainsZone(*GatheringRoute.EarlyHub, *EarlyExtraction->InteractionVolume)))
         || RewardRoom->ContainsPoint(EarlyExtraction->GetActorLocation()))
@@ -358,6 +412,57 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     const FBox FinalBox = GetWorldBox(*FinalExtraction->InteractionVolume);
     const FBox SafeBox = GetWorldBox(*InEncounter.SafeArea->SafeVolume);
     TArray<FBox> InteractionBoxes{EarlyBox, FinalBox};
+    if (bInReconnaissance)
+    {
+        const auto& Fixed = FixedReconnaissanceRoute;
+        const auto FindIndex = [&RoomsInSpecOrder](FName RoomId)
+        {
+            return RoomsInSpecOrder.IndexOfByPredicate([RoomId](const auto* Room) { return Room->RoomId == RoomId; });
+        };
+        const int32 EarlyHubIndex = FindIndex(Fixed.EarlyHubRoomId);
+        const int32 FirstLandmarkIndex = FindIndex(Fixed.FirstLandmarkRoomId);
+        const int32 SecondLandmarkIndex = FindIndex(Fixed.SecondLandmarkRoomId);
+        if (EarlyHubIndex < 1 || EarlyHubIndex >= FirstLandmarkIndex || FirstLandmarkIndex >= SecondLandmarkIndex
+            || !ContainsZone(*RoomsInSpecOrder[EarlyHubIndex], *EarlyExtraction->InteractionVolume))
+        {
+            OutError = LOCTEXT("ReconnaissanceEarlyHub", "Разместите досрочный выход перед обоими ориентирами.");
+            return false;
+        }
+        const auto ValidateLandmark = [&](const AGirlSaviorExpeditionInteractionPoint* Point, const AGirlSaviorCombatRoom& Room, FName Id)
+        {
+            const FTransform* Resume = CheckpointLandmarks.Find(Id);
+            if (!IsAuthoredPoint(Point, World, EGirlSaviorExpeditionInteractionKind::ReconnaissanceLandmark)
+                || Point->GetLevel() != GetLevel() || Point->SourceId != Id
+                || !Room.ContainsPoint(Point->GetActorLocation()) || !ContainsZone(Room, *Point->InteractionVolume)
+                || !Resume || Resume->ContainsNaN() || !Room.ContainsPoint(Resume->GetLocation()))
+            {
+                return false;
+            }
+            const FBox Box = GetWorldBox(*Point->InteractionVolume);
+            if (SafeBox.Intersect(Box) || InteractionBoxes.ContainsByPredicate([&Box](const FBox& Other) { return Box.Intersect(Other); }))
+            {
+                return false;
+            }
+            InteractionBoxes.Add(Box);
+            return true;
+        };
+        if (!ValidateLandmark(Fixed.FirstLandmark, *RoomsInSpecOrder[FirstLandmarkIndex], Spec.Reconnaissance.FirstLandmarkId)
+            || !ValidateLandmark(Fixed.SecondLandmark, *RoomsInSpecOrder[SecondLandmarkIndex], Spec.Reconnaissance.SecondLandmarkId))
+        {
+            OutError = LOCTEXT("ReconnaissanceLandmarkBinding", "Проверьте расположение, идентификаторы и точки возврата обоих ориентиров.");
+            return false;
+        }
+        for (TActorIterator<AGirlSaviorExpeditionInteractionPoint> Point(GetWorld()); Point; ++Point)
+        {
+            if (*Point != Fixed.FirstLandmark.Get() && *Point != Fixed.SecondLandmark.Get()
+                && (Point->InteractionKind == EGirlSaviorExpeditionInteractionKind::ReconnaissanceLandmark
+                    || Point->SourceId == Spec.Reconnaissance.FirstLandmarkId || Point->SourceId == Spec.Reconnaissance.SecondLandmarkId))
+            {
+                OutError = LOCTEXT("ReconnaissanceDuplicateLandmark", "Ориентиры разведки должны быть уникальными.");
+                return false;
+            }
+        }
+    }
     if (bInWeaponSearch)
     {
         if (!IsWeaponExitOnOpenApproach(RoomsInSpecOrder, FirstClearanceRoomIndex, *BoundGates[0].Door,
@@ -484,11 +589,39 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     TSet<AGirlSaviorEnemyCharacter*> AuthoredEnemies;
     TSet<EGirlSaviorEnemyRole> AuthoredEnemyRoles;
     FGirlSaviorWavePopulation PlacedPopulation;
-    if (InEncounter.bWavesEnabled
+    if (InEncounter.bWavesEnabled && bInRescue
         && !TryGetAuthoredRescueWaveRoles(InEncounter, *BoundRescueRoom, AuthoredEnemyRoles))
     {
         OutError = LOCTEXT("InvalidRescueWaves", "Проверьте входы подкреплений, профили волн и лимиты ролей.");
         return false;
+    }
+    if (InEncounter.bWavesEnabled && bInReconnaissance)
+    {
+        if (!InEncounter.ValidateWaveRoute() || InEncounter.Rooms[0].Get() != RoomsInSpecOrder[0]
+            || RoomsInSpecOrder.Last()->bAllowsReinforcements)
+        {
+            OutError = LOCTEXT("InvalidReconnaissanceWaves", "Проверьте профили волн разведки и тихую комнату финального выхода.");
+            return false;
+        }
+        for (const AGirlSaviorCombatRoom* Room : RoomsInSpecOrder)
+        {
+            if (const auto* Profile = Room->Profile.Get())
+            {
+                if (Profile->bHasIntroduction) { AuthoredEnemyRoles.Add(Profile->IntroductionRole); }
+                for (const FGirlSaviorWaveRecipe& Recipe : Profile->Recipes)
+                {
+                    for (const EGirlSaviorEnemyRole EnemyRole : Recipe.Roles)
+                    {
+                        if (InEncounter.WaveSettings->GetRoleCap(EnemyRole) == 0)
+                        {
+                            OutError = LOCTEXT("ReconnaissanceWaveRoleCap", "Роли волн разведки должны быть разрешены в настройках.");
+                            return false;
+                        }
+                        AuthoredEnemyRoles.Add(EnemyRole);
+                    }
+                }
+            }
+        }
     }
     for (AGirlSaviorEnemyCharacter* Enemy : InEncounter.PlacedEnemies)
     {
@@ -618,6 +751,13 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     RewardWeaponName = bInWeaponSearch ? RewardRow->DisplayName : FText::GetEmpty();
     bResourceReplay = bInResourceReplay;
     bCombatClear = bInCombatClear;
+    if (bInReconnaissance)
+    {
+        Reconnaissance = Spec.Reconnaissance;
+        ReconnaissanceFinalGate = BoundReconnaissanceDoor;
+        NavigationEarlyRoomId = FixedReconnaissanceRoute.EarlyHubRoomId;
+        NavigationFinalRoomId = RoomsInSpecOrder.Last()->RoomId;
+    }
     if (bInResourceGathering)
     {
         ResourceGathering = Spec.ResourceGathering;
@@ -757,7 +897,8 @@ bool AGirlSaviorExpeditionRoute::ValidateLootPoints(const FGirlSaviorExpeditionS
 {
     TSet<FName> SourceIds;
     const AGirlSaviorExpeditionInteractionPoint* const RoutePoints[] = {
-        WeaponPickup.Get(), RescuePortal.Get(), EarlyExtraction.Get(), FinalExtraction.Get(), Campfire.Get()};
+        WeaponPickup.Get(), RescuePortal.Get(), EarlyExtraction.Get(), FinalExtraction.Get(), Campfire.Get(),
+        FixedReconnaissanceRoute.FirstLandmark.Get(), FixedReconnaissanceRoute.SecondLandmark.Get()};
     for (const AGirlSaviorExpeditionInteractionPoint* Point : RoutePoints)
     {
         if (IsValid(Point) && !Point->SourceId.IsNone())
@@ -842,6 +983,7 @@ bool AGirlSaviorExpeditionRoute::ValidateLootPoints(const FGirlSaviorExpeditionS
 
 void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Init) const
 {
+    Init.Reconnaissance = Reconnaissance;
     const bool bHasWeaponFind = !WeaponPickupSourceId.IsNone() && !bResourceReplay;
     Init.WeaponPickupSourceId = bHasWeaponFind ? WeaponPickupSourceId : NAME_None;
     Init.RewardWeaponId = bResourceReplay ? NAME_None : RewardWeaponId;
@@ -1010,6 +1152,10 @@ bool AGirlSaviorExpeditionRoute::AreProgressionGatesOpen() const
 
 bool AGirlSaviorExpeditionRoute::IsObjectiveComplete() const
 {
+    if (!Reconnaissance.ObjectiveId.IsNone())
+    {
+        return SurveyedLandmarkCount == 2;
+    }
     if (!ResourceGathering.ObjectiveId.IsNone())
     {
         return GetResourceGatheringTargetCount() == 2;
@@ -1058,7 +1204,12 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
     if (&Point == FinalExtraction)
     {
         return IsObjectiveComplete() && (ResourceGathering.ObjectiveId.IsNone()
-            || (ResourceGatheringFinalGate.IsValid() && ResourceGatheringFinalGate->IsOpen()));
+            || (ResourceGatheringFinalGate.IsValid() && ResourceGatheringFinalGate->IsOpen()))
+            && (Reconnaissance.ObjectiveId.IsNone() || (ReconnaissanceFinalGate.IsValid() && ReconnaissanceFinalGate->IsOpen()));
+    }
+    if (&Point == FixedReconnaissanceRoute.FirstLandmark || &Point == FixedReconnaissanceRoute.SecondLandmark)
+    {
+        return &Point == GetNextReconnaissanceLandmark();
     }
     if (&Point == Campfire)
     {
@@ -1108,6 +1259,7 @@ AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAv
         Consider(Point);
     }
     Consider(Campfire.Get());
+    Consider(GetNextReconnaissanceLandmark());
     for (AGirlSaviorExpeditionInteractionPoint* Point : GetFixedPuzzleActionPoints())
     {
         Consider(Point);
@@ -1131,7 +1283,18 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
     const bool bObjectiveComplete = IsObjectiveComplete();
     const bool bGathering = !ResourceGathering.ObjectiveId.IsNone();
     const int32 GatheringTargetCount = bGathering ? GetResourceGatheringTargetCount() : 0;
-    if (bGathering)
+    const bool bReconnaissance = !Reconnaissance.ObjectiveId.IsNone();
+    if (bReconnaissance)
+    {
+        View.Objective = FText::Format(LOCTEXT("ReconnaissanceObjective", "Активируйте ориентиры · {0}/2"),
+            FText::AsNumber(SurveyedLandmarkCount));
+        if (bObjectiveComplete)
+        {
+            View.Objective = LOCTEXT("ReconnaissanceComplete", "Ориентиры активированы · 2/2");
+            View.NextStep = LOCTEXT("ExtractRegionMap", "Вынесите карту через любой выход.");
+        }
+    }
+    else if (bGathering)
     {
         View.Objective = FText::Format(LOCTEXT("GatheringObjective", "Открыто отмеченных сундуков: {0}/2"),
             FText::AsNumber(GatheringTargetCount));
@@ -1215,7 +1378,11 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
     const AGirlSaviorExpeditionInteractionPoint* Point = FindNearestAvailablePoint(Hero);
     if (Point)
     {
-        if (Point == RescuePortal)
+        if (Point == GetNextReconnaissanceLandmark())
+        {
+            View.Prompt = LOCTEXT("ActivateLandmark", "Активировать ориентир");
+        }
+        else if (Point == RescuePortal)
         {
             View.Prompt = LOCTEXT("ActivateRescuePortal", "Активировать портал эвакуации");
         }
@@ -1254,6 +1421,18 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
             }
         }
     }
+    else if (bReconnaissance && SurveyedLandmarkCount == 0 && IsValid(FixedReconnaissanceRoute.SecondLandmark)
+        && FixedReconnaissanceRoute.SecondLandmark->IsPawnInReach(Hero))
+    {
+        View.Status = LOCTEXT("SurveyFirstLandmark", "Сначала активируйте первый ориентир.");
+    }
+    else if (bReconnaissance && SurveyedLandmarkCount > 0
+        && ((IsValid(FixedReconnaissanceRoute.FirstLandmark) && FixedReconnaissanceRoute.FirstLandmark->IsPawnInReach(Hero))
+            || (bObjectiveComplete && IsValid(FixedReconnaissanceRoute.SecondLandmark)
+                && FixedReconnaissanceRoute.SecondLandmark->IsPawnInReach(Hero))))
+    {
+        View.Status = LOCTEXT("LandmarkSurveyed", "Ориентир активирован");
+    }
     else if (!bObjectiveComplete)
     {
         if (bGathering && GatheringTargetCount == 0 && ResourceGatheringSharedCache.IsValid()
@@ -1279,7 +1458,8 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         }
         else if (IsValid(FinalExtraction) && FinalExtraction->IsPawnInReach(Hero))
         {
-            View.Status = bGathering ? LOCTEXT("GatheringExitLocked", "Финальный выход откроется после двух отмеченных сундуков.")
+            View.Status = bReconnaissance ? LOCTEXT("ReconnaissanceExitLocked", "Финальный выход откроется после активации обоих ориентиров.")
+                : bGathering ? LOCTEXT("GatheringExitLocked", "Финальный выход откроется после двух отмеченных сундуков.")
                 : !HuntTargetInstanceId.IsNone()
                 ? LOCTEXT("HuntExitLocked", "Финальный выход откроется после завершения охоты.")
                 : (bResourceReplay || bCombatClear)
@@ -1337,7 +1517,12 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     AGirlSaviorExpeditionInteractionPoint* Point = FindNearestAvailablePoint(Hero);
     if (!Point)
     {
-        if (ResourceGatheringSharedCache.IsValid() && ResourceGatheringSharedCache->IsPawnInReach(Hero)
+        if (!Reconnaissance.ObjectiveId.IsNone() && SurveyedLandmarkCount == 0 && IsValid(FixedReconnaissanceRoute.SecondLandmark)
+            && FixedReconnaissanceRoute.SecondLandmark->IsPawnInReach(Hero))
+        {
+            OutError = LOCTEXT("SurveyFirstLandmark", "Сначала активируйте первый ориентир.");
+        }
+        else if (ResourceGatheringSharedCache.IsValid() && ResourceGatheringSharedCache->IsPawnInReach(Hero)
             && GetResourceGatheringTargetCount() == 0)
         {
             OutError = LOCTEXT("GatheringReturnToEarlyCache", "Сначала откройте отмеченный сундук у досрочного выхода.");
@@ -1345,6 +1530,10 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         return false;
     }
 
+    if (Point == GetNextReconnaissanceLandmark())
+    {
+        return Encounter->QueueCheckpointReconnaissanceLandmark(Hero, *Point);
+    }
     if (Point == Campfire)
     {
         const FGuid RunId = Encounter->GetCampRunId();
@@ -1427,6 +1616,62 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         ExtractionRequest = FExtractionRequest{&Hero, Point, Encounter->GetCampRunId(), GFrameCounter};
     }
     return true;
+}
+
+AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::GetNextReconnaissanceLandmark() const
+{
+    if (Reconnaissance.ObjectiveId.IsNone() || SurveyedLandmarkCount >= 2)
+    {
+        return nullptr;
+    }
+    return SurveyedLandmarkCount == 0 ? FixedReconnaissanceRoute.FirstLandmark.Get()
+        : FixedReconnaissanceRoute.SecondLandmark.Get();
+}
+
+bool AGirlSaviorExpeditionRoute::CanStageReconnaissanceLandmark(const AGirlSaviorCharacter& Hero,
+    const AGirlSaviorExpeditionInteractionPoint& Point, FGuid RunId) const
+{
+    return CanHeroInteract(Hero) && RunId == Encounter->GetCampRunId() && !ExtractionRequest.IsSet()
+        && !Encounter->HasMandatoryExpeditionUpgradeChoice() && ReconnaissanceFinalGate.IsValid()
+        && !ReconnaissanceFinalGate->IsOpen() && &Point == GetNextReconnaissanceLandmark()
+        && Point.SourceId == (SurveyedLandmarkCount == 0 ? Reconnaissance.FirstLandmarkId : Reconnaissance.SecondLandmarkId)
+        && FindNearestAvailablePoint(Hero) == &Point;
+}
+
+bool AGirlSaviorExpeditionRoute::TryApplyVerifiedReconnaissanceLandmark(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    const int32 Count = Checkpoint.Objective.CurrentCount;
+    auto* BoundLoot = Loot.Get();
+    if (!Encounter.IsValid() || Checkpoint.RunId != Encounter->GetCampRunId() || Checkpoint.MissionId != MissionId
+        || Checkpoint.Reconnaissance != Reconnaissance || Count < 1 || Count > 2 || Count != SurveyedLandmarkCount + 1
+        || !IsValid(FixedReconnaissanceRoute.FirstLandmark) || !IsValid(FixedReconnaissanceRoute.SecondLandmark)
+        || !ReconnaissanceFinalGate.IsValid() || !BoundLoot
+        || (Count == 2 && !BoundLoot->TryApplyVerifiedReconnaissanceMap(Checkpoint.Loot)))
+    {
+        return false;
+    }
+    SurveyedLandmarkCount = Count;
+    ApplyReconnaissancePresentation(true);
+    return true;
+}
+
+void AGirlSaviorExpeditionRoute::ApplyReconnaissancePresentation(bool bPlayActivationCue)
+{
+    if (auto* Gate = ReconnaissanceFinalGate.Get())
+    {
+        Gate->SetOpen(SurveyedLandmarkCount == 2);
+    }
+    if (IsValid(FixedReconnaissanceRoute.FirstLandmark))
+    {
+        FixedReconnaissanceRoute.FirstLandmark->SetReconnaissanceSurveyed(SurveyedLandmarkCount >= 1,
+            bPlayActivationCue && SurveyedLandmarkCount == 1);
+    }
+    if (IsValid(FixedReconnaissanceRoute.SecondLandmark))
+    {
+        FixedReconnaissanceRoute.SecondLandmark->SetReconnaissanceSurveyed(SurveyedLandmarkCount == 2,
+            bPlayActivationCue && SurveyedLandmarkCount == 2);
+    }
+    RefreshNavigationCues();
 }
 
 bool AGirlSaviorExpeditionRoute::TryStageResourceGatheringCompletion(const AGirlSaviorCharacter& Hero,

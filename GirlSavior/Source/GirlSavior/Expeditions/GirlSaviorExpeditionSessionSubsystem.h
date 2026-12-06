@@ -58,8 +58,9 @@ public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
 
-    bool RequestLaunch(UWorld& World, const TSoftObjectPtr<UWorld>& CampMap, const UDataTable* WeaponTable,
-        TFunctionRef<bool(FGirlSaviorExpeditionSelection&, FText&)> ResolveSelection, FText& OutError);
+    bool RequestLaunch(UWorld& World, const UGirlSaviorCampDefinition& Camp,
+        TFunctionRef<bool(FGirlSaviorExpeditionSelection&, FText&)> ResolveSelection, FText& OutError,
+        TOptional<FGuid> ExpectedCampaignId = {});
     bool RequestResume(UWorld& World, const UGirlSaviorCampDefinition& Camp, FGuid CampaignId, FGuid RunId,
         int64 Generation, FText& OutError);
     EGirlSaviorExpeditionClaim ClaimLaunch(UWorld& World, const FString& Options,
@@ -129,7 +130,7 @@ private:
     };
 
     bool OwnsWorld(const UWorld& World) const;
-    bool ValidateLaunchCampaignAccess(FText& OutError) const;
+    bool ValidateLaunchCampaignAccess(FText& OutError, int64* OutVerifiedGeneration = nullptr) const;
     bool ValidateCheckpointForLaunch(const UWorld& World, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
         FText& OutError) const;
     bool TryDescribeActiveRescue(const UWorld& World, FGuid RunId, FGirlSaviorRescueObjectiveReceipt& OutExpected) const;
@@ -149,6 +150,7 @@ private:
     UPROPERTY(Transient)
     FGirlSaviorExpeditionLaunch Launch;
 
+    TSharedPtr<const FGirlSaviorExpeditionCheckpoint> ResumeSourceCheckpoint;
     FGuid LaunchCampaignId;
     int64 ExpeditionGeneration = 0;
 

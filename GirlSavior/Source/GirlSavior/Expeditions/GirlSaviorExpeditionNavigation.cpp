@@ -116,6 +116,11 @@ void AGirlSaviorExpeditionRoute::ActivateNavigationCues()
             {Gathering.MergeRoomId, Gathering.QuietBranchRoomId, Gathering.RiskBranchRoomId});
         return;
     }
+    if (IsValid(FixedReconnaissanceRoute.Layout) && ReconnaissanceFinalGate.IsValid())
+    {
+        InitializeNavigationCues(*FixedReconnaissanceRoute.Layout, NavigationEarlyRoomId, NavigationFinalRoomId, {}, {});
+        return;
+    }
     const FGirlSaviorNavigationJunction AuthoredFork{FixedRescueRoute.ForkRoomId,
         FixedRescueRoute.QuietBranchRoomId, FixedRescueRoute.RiskBranchRoomId};
     const FGirlSaviorNavigationJunction AuthoredMerge{FixedRescueRoute.ApproachRoomId,
@@ -163,8 +168,9 @@ void AGirlSaviorExpeditionRoute::InitializeNavigationCues(const AGirlSaviorRoomC
         const bool bAtJunction = From.RoomInstanceId == Fork.RoomId || From.RoomInstanceId == Merge.RoomId;
         Cue.Transform = GirlSavior::ExpeditionNavigation::MakeCueTransform(
             FromModule, *FromOpening, Layout.Standard->GridStepCm, bAtJunction);
-        const FName ObjectiveRoomId = ResourceGatheringSharedCache.IsValid()
-            ? FixedResourceGatheringRoute.SharedCacheRoomId : (RescueRoom.IsValid() ? RescueRoom->RoomId : NAME_None);
+        const FName ObjectiveRoomId = ReconnaissanceFinalGate.IsValid() ? FixedReconnaissanceRoute.SecondLandmarkRoomId
+            : ResourceGatheringSharedCache.IsValid() ? FixedResourceGatheringRoute.SharedCacheRoomId
+            : (RescueRoom.IsValid() ? RescueRoom->RoomId : NAME_None);
         Cue.bFromObjectiveToFinal = From.RoomInstanceId == ObjectiveRoomId && To.RoomInstanceId == NavigationFinalRoomId;
         const auto LinksJunction = [&](const FGirlSaviorNavigationJunction& Junction, FName BranchRoom)
         {
@@ -252,8 +258,10 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
 
     const bool bGathering = ResourceGatheringSharedCache.IsValid();
     const int32 GatheringTargetCount = bGathering ? GetResourceGatheringTargetCount() : 0;
-    const bool bObjectiveComplete = bGathering ? GatheringTargetCount == 2 : RescuePhase == EGirlSaviorRescuePhase::Evacuated;
-    const auto* FinalDoor = bGathering ? ResourceGatheringFinalGate.Get() : RescueDoor.Get();
+    const bool bReconnaissance = ReconnaissanceFinalGate.IsValid();
+    const bool bObjectiveComplete = bReconnaissance || bGathering ? IsObjectiveComplete() : RescuePhase == EGirlSaviorRescuePhase::Evacuated;
+    const auto* FinalDoor = bReconnaissance ? ReconnaissanceFinalGate.Get()
+        : bGathering ? ResourceGatheringFinalGate.Get() : RescueDoor.Get();
     const bool bFinalGateOpen = IsValid(FinalDoor) && FinalDoor->IsOpen();
     FName ForwardRoomId;
     if (bObjectiveComplete && bFinalGateOpen)

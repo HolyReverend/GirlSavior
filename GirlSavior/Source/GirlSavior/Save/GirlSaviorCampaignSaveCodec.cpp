@@ -1,4 +1,6 @@
 #include "Save/GirlSaviorCampaignSaveCodec.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
+#include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Crc.h"
@@ -22,7 +24,8 @@ constexpr uint32 ProgressionPurchaseSchemaVersion = 9;
 constexpr uint32 ExpeditionCheckpointSchemaVersion = 10;
 constexpr uint32 ResourceGatheringSchemaVersion = 11;
 constexpr uint32 CampConstructionSchemaVersion = 12;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == CampConstructionSchemaVersion,
+constexpr uint32 ReconnaissanceSchemaVersion = 13;
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == ReconnaissanceSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -144,7 +147,8 @@ bool HasPositiveCounts(const TMap<FName, int32>& Counts)
     return true;
 }
 
-bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<FName>& Owned, int64 BankedExperience)
+bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<FName>& Owned,
+    const TArray<FName>& OpenRegions, int64 BankedExperience)
 {
     const auto& Report = Receipt.Report;
     const auto& Request = Report.Request;
@@ -170,6 +174,7 @@ bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<
     }
 
     FName DeliveredWeaponId;
+    FName DeliveredRegionId;
     TMap<FName, int32> AwardedResources;
     for (int32 RowIndex = 0; RowIndex < Request.BagRows.Num(); ++RowIndex)
     {
@@ -185,10 +190,19 @@ bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<
         }
         if (Result.bFindDelivered)
         {
-            DeliveredWeaponId = Row.Find.DefinitionId;
+            if (Row.Find.FindKind == EGirlSaviorRunFindKind::RegionMap)
+            {
+                DeliveredRegionId = Row.Find.DefinitionId;
+            }
+            else
+            {
+                DeliveredWeaponId = Row.Find.DefinitionId;
+            }
         }
     }
     return DeliveredWeaponId == Receipt.ExtractedWeaponId
+        && DeliveredRegionId == Report.NewlyUnlockedRegionId
+        && (DeliveredRegionId.IsNone() || OpenRegions.Contains(DeliveredRegionId))
         && AwardedResources.OrderIndependentCompareEqual(Receipt.ResourceCredits)
         && (Report.NewlyUnlockedWeaponId.IsNone()
             || (Report.NewlyUnlockedWeaponId == DeliveredWeaponId && Owned.Contains(DeliveredWeaponId)));
@@ -292,13 +306,18 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
 {
     const FGirlSaviorExpeditionCheckpoint* Checkpoint = State.GetActiveExpeditionCheckpoint();
     FGirlSaviorExpeditionCheckpoint EmptyCheckpoint;
-    if (SchemaVersion < ResourceGatheringSchemaVersion)
+    if (SchemaVersion < ReconnaissanceSchemaVersion)
     {
         // An older Camp bank can contain its own version of the empty record.
         EmptyCheckpoint.RecordVersion = State.ActiveExpeditionCheckpoint.RecordVersion;
     }
     if (!HasPositiveCounts(State.Warehouse) || !HasValidCampConstruction(State, CampaignId, SchemaVersion)
+        || (SchemaVersion < ReconnaissanceSchemaVersion && !State.UnlockedRegionIds.IsEmpty())
         || (Checkpoint && (SchemaVersion < ExpeditionCheckpointSchemaVersion
+            || (SchemaVersion < ReconnaissanceSchemaVersion
+                && Checkpoint->RecordVersion >= FGirlSaviorExpeditionCheckpoint::ReconnaissanceRecordVersion)
+            || (Checkpoint->RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance
+                && State.UnlockedRegionIds.Contains(Checkpoint->Reconnaissance.TargetRegionId))
             || (SchemaVersion < ResourceGatheringSchemaVersion
                 && Checkpoint->RecordVersion >= FGirlSaviorExpeditionCheckpoint::ResourceGatheringRecordVersion)
             || State.ResumeDestination != EGirlSaviorResumeDestination::Expedition
@@ -308,6 +327,18 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
             || !State.ActiveExpeditionCheckpoint.MatchesIntent(EmptyCheckpoint))))
     {
         return false;
+    }
+
+    FName PreviousRegionId;
+    for (const FName RegionId : State.UnlockedRegionIds)
+    {
+        if (!GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(RegionId)
+            || RegionId == UGirlSaviorExpeditionCatalog::GetStartingRegionId()
+            || (!PreviousRegionId.IsNone() && !PreviousRegionId.LexicalLess(RegionId)))
+        {
+            return false;
+        }
+        PreviousRegionId = RegionId;
     }
 
     TSet<FName> Rescued;
@@ -400,6 +431,7 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
         }
     }
     TSet<FName> PreviouslyDeliveredWeapons{GirlSavior::Weapons::GetStarterWeaponId()};
+    TSet<FName> PreviouslyDeliveredRegions;
     FGuid LatestFullResultRunId;
     for (const FGirlSaviorExpeditionReceipt& Receipt : State.ExpeditionReceipts)
     {
@@ -426,12 +458,20 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
         if (Receipt.bHasFullReport)
         {
             if ((SchemaVersion < HuntSchemaVersion && Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::Hunt)
+                || (SchemaVersion < ReconnaissanceSchemaVersion
+                    && Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance)
                 || (SchemaVersion < ProgressionSchemaVersion && Receipt.Report.Request.Experience.bHasExperience)
-                || !HasValidFullReport(Receipt, Owned, State.Progression.BankedExperience)
+                || !HasValidFullReport(Receipt, Owned, State.UnlockedRegionIds, State.Progression.BankedExperience)
                 || (!Receipt.Report.NewlyUnlockedWeaponId.IsNone()
-                    && PreviouslyDeliveredWeapons.Contains(Receipt.Report.NewlyUnlockedWeaponId)))
+                    && PreviouslyDeliveredWeapons.Contains(Receipt.Report.NewlyUnlockedWeaponId))
+                || (!Receipt.Report.NewlyUnlockedRegionId.IsNone()
+                    && PreviouslyDeliveredRegions.Contains(Receipt.Report.NewlyUnlockedRegionId)))
             {
                 return false;
+            }
+            if (!Receipt.Report.NewlyUnlockedRegionId.IsNone())
+            {
+                PreviouslyDeliveredRegions.Add(Receipt.Report.NewlyUnlockedRegionId);
             }
             LatestFullResultRunId = Receipt.RunId;
         }
@@ -439,6 +479,7 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
             || !Receipt.Report.Request.MissionName.IsEmpty() || !Receipt.Report.Request.Objective.ObjectiveId.IsNone()
             || !Receipt.Report.Request.DeathCause.IsEmpty() || !Receipt.Report.Request.BagRows.IsEmpty()
             || !Receipt.Report.RowResults.IsEmpty() || !Receipt.Report.NewlyUnlockedWeaponId.IsNone()
+            || !Receipt.Report.NewlyUnlockedRegionId.IsNone()
             || Receipt.Report.Request.Experience.bHasExperience)
         {
             return false;
@@ -664,6 +705,13 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
             return false;
         }
         break;
+    case EGirlSaviorExpeditionResultRunType::Reconnaissance:
+        if (Objective.Kind != EGirlSaviorExpeditionObjectiveKind::SurveyLandmarks || Objective.TargetCount != 2
+            || !Request.Experience.bHasExperience)
+        {
+            return false;
+        }
+        break;
     default:
         return false;
     }
@@ -683,7 +731,7 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
     }
 
     TSet<FName> MaterialIds;
-    bool bHasWeaponFind = false;
+    bool bHasFind = false;
     for (const auto& Row : Request.BagRows)
     {
         if (!Row.MaterialId.IsNone())
@@ -697,15 +745,21 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
             MaterialIds.Add(Row.MaterialId);
             continue;
         }
-        if (bHasWeaponFind || Row.OriginalCount != 0 || !Row.Find.FindInstanceId.IsValid()
-            || Row.Find.FindKind != EGirlSaviorRunFindKind::Weapon || Row.Find.DefinitionId.IsNone()
-            || Row.Find.SourceId.IsNone() || Request.RunType != EGirlSaviorExpeditionResultRunType::Weapon)
+        const bool bWeaponFind = Request.RunType == EGirlSaviorExpeditionResultRunType::Weapon
+            && Row.Find.FindKind == EGirlSaviorRunFindKind::Weapon;
+        const bool bMapFind = Request.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance
+            && Row.Find.FindKind == EGirlSaviorRunFindKind::RegionMap
+            && GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Row.Find.DefinitionId)
+            && Row.Find.DefinitionId != UGirlSaviorExpeditionCatalog::GetStartingRegionId();
+        if (bHasFind || Row.OriginalCount != 0 || !Row.Find.FindInstanceId.IsValid()
+            || Row.Find.DefinitionId.IsNone() || Row.Find.SourceId.IsNone() || (!bWeaponFind && !bMapFind))
         {
             return false;
         }
-        bHasWeaponFind = true;
+        bHasFind = true;
     }
-    return Request.RunType != EGirlSaviorExpeditionResultRunType::Weapon || Objective.bCompleted == bHasWeaponFind;
+    return (Request.RunType != EGirlSaviorExpeditionResultRunType::Weapon
+        && Request.RunType != EGirlSaviorExpeditionResultRunType::Reconnaissance) || Objective.bCompleted == bHasFind;
 }
 
 bool EncodeCampaignBank(FBank& Bank)
@@ -798,6 +852,18 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     {
         return Bank;
     }
+    if (SchemaVersion < ReconnaissanceSchemaVersion
+        && (!Save->Campaign.UnlockedRegionIds.IsEmpty() || Save->Campaign.ExpeditionReceipts.ContainsByPredicate([](const auto& Receipt)
+        {
+            return Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance
+                || Receipt.Report.Request.Objective.Kind == EGirlSaviorExpeditionObjectiveKind::SurveyLandmarks
+                || !Receipt.Report.NewlyUnlockedRegionId.IsNone()
+                || Receipt.Report.Request.BagRows.ContainsByPredicate([](const auto& Row)
+                    { return Row.Find.FindKind == EGirlSaviorRunFindKind::RegionMap; });
+        })))
+    {
+        return Bank;
+    }
     if ((SchemaVersion < 6 && (!Save->Campaign.HistoryPageRoot.IsEmpty() || !Save->Campaign.ArchivedCreditIntentsV1.IsEmpty()))
         || (SchemaVersion >= 6 && int64(Save->Campaign.ArchivedCreditIntentsV1.Num()) + Save->Campaign.ArchivedExpeditionIntentsV1.Num() >= IntentsPerPage)
         || (SchemaVersion < 5 && !Save->Campaign.ArchivedExpeditionIntentsV1.IsEmpty()))
@@ -832,6 +898,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case ExpeditionCheckpointSchemaVersion:
     case ResourceGatheringSchemaVersion:
     case CampConstructionSchemaVersion:
+    case ReconnaissanceSchemaVersion:
         break;
     default:
         return Bank;

@@ -67,6 +67,12 @@ FText ResourceHeading(int32 Column)
     }
 }
 
+const FText& RegionUnlockDisposition()
+{
+    static const FText Disposition = LOCTEXT("RegionUnlock", "Вылазки доступны у стола экспедиций");
+    return Disposition;
+}
+
 FText Number(int64 Count)
 {
     FNumberFormattingOptions Options;
@@ -236,6 +242,9 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
     case EGirlSaviorExpeditionResultRunType::Hunt:
         View.MissionType = LOCTEXT("HuntType", "Охота");
         break;
+    case EGirlSaviorExpeditionResultRunType::Reconnaissance:
+        View.MissionType = LOCTEXT("ReconnaissanceType", "Разведка");
+        break;
     }
     if (View.MissionType.EqualTo(View.MissionName))
     {
@@ -288,6 +297,11 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
         View.ObjectiveDescription = FText::Format(LOCTEXT("OpenedMarkedCaches", "Открыто отмеченных тайников · {0} из {1}"),
             ResultUI::Number(Objective.CurrentCount), ResultUI::Number(Objective.TargetCount));
     }
+    else if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::SurveyLandmarks)
+    {
+        View.ObjectiveDescription = FText::Format(LOCTEXT("SurveyLandmarkCount", "Отмечено ориентиров · {0} из {1}"),
+            ResultUI::Number(Objective.CurrentCount), ResultUI::Number(Objective.TargetCount));
+    }
     else if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat)
     {
         const FText TargetName = Hunt && Hunt->Hunt.TargetInstanceId == Objective.ObjectiveId
@@ -338,12 +352,14 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
         }
         else
         {
-            if (const auto* Find = ResultUI::FindWeapon(Camp, Original.Find.DefinitionId))
+            const auto* Weapon = Original.Find.FindKind == EGirlSaviorRunFindKind::Weapon
+                ? ResultUI::FindWeapon(Camp, Original.Find.DefinitionId) : nullptr;
+            if (Weapon)
             {
-                Row.Icon = Find->Icon;
-                if (!Find->DisplayName.IsEmpty())
+                Row.Icon = Weapon->Icon;
+                if (!Weapon->DisplayName.IsEmpty())
                 {
-                    Row.Name = Find->DisplayName;
+                    Row.Name = Weapon->DisplayName;
                 }
             }
             if (Row.Name.IsEmpty())
@@ -352,6 +368,13 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
             }
             Row.bLostFind = Result.bFindLost;
             Row.Disposition = Row.bLostFind ? ResultUI::ResourceHeading(3) : ResultUI::DeliveredLabel();
+            if (Original.Find.FindKind == EGirlSaviorRunFindKind::RegionMap)
+            {
+                Row.Name = LOCTEXT("RegionMapFind", "Карта региона");
+                Row.Disposition = Row.bLostFind
+                    ? LOCTEXT("RegionMapLost", "Карта потеряна. Регион закрыт.")
+                    : LOCTEXT("RegionMapDelivered", "Карта доставлена в лагерь.");
+            }
             View.Finds.Add(MoveTemp(Row));
         }
     }
@@ -380,6 +403,15 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
             Unlock.Name = Find ? Find->DisplayName : LOCTEXT("UnknownWeapon", "Оружие");
         }
         Unlock.Disposition = LOCTEXT("WorkshopUnlock", "Доступно в мастерской");
+    }
+    if (!Report.NewlyUnlockedRegionId.IsNone())
+    {
+        const auto* Region = IsValid(Camp.ExpeditionCatalog)
+            ? Camp.ExpeditionCatalog->Regions.FindByPredicate([&Report](const auto& Entry)
+                { return Entry.RegionId == Report.NewlyUnlockedRegionId; }) : nullptr;
+        auto& Unlock = View.Unlocks.AddDefaulted_GetRef();
+        Unlock.Name = Region && !Region->DisplayName.IsEmptyOrWhitespace() ? Region->DisplayName : FText::FromName(Report.NewlyUnlockedRegionId);
+        Unlock.Disposition = ResultUI::RegionUnlockDisposition();
     }
     return View;
 }
@@ -451,6 +483,18 @@ void UGirlSaviorExpeditionResultLootRowWidget::RenderRow()
     auto& Tree = *WidgetTree;
     if (bCompact && bHeader)
     {
+        return;
+    }
+
+    if (Row.Disposition.IdenticalTo(ResultUI::RegionUnlockDisposition()))
+    {
+        auto* RegionName = ResultUI::MakeText(Tree, Row.Name, 19);
+        RegionName->SetAutoWrapText(true);
+        RowBody->AddChildToVerticalBox(RegionName)->SetPadding(FMargin(0.f, 4.f, 0.f, 2.f));
+        auto* Availability = ResultUI::MakeText(Tree, Row.Disposition, 18, ResultUI::Kept);
+        Availability->SetAutoWrapText(true);
+        RowBody->AddChildToVerticalBox(Availability)->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
+        ResultUI::AddSeparator(Tree, *RowBody);
         return;
     }
 

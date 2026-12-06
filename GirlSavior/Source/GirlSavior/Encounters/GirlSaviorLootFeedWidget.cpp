@@ -153,7 +153,11 @@ void UGirlSaviorLootFeedWidget::AddCommit(const FGirlSaviorLootCommit& Commit,
     const bool bHasWeaponTable = WeaponTable && WeaponTable->GetRowStruct() == FGirlSaviorWeaponRow::StaticStruct();
     for (const auto& Find : Commit.IndividualFinds)
     {
-        if (Find.FindKind == EGirlSaviorRunFindKind::Weapon && !Find.DefinitionId.IsNone())
+        if (Find.FindKind == EGirlSaviorRunFindKind::RegionMap && !Find.DefinitionId.IsNone())
+        {
+            InsertEntry(NSLOCTEXT("GirlSaviorExpeditionBag", "RegionMap", "Карта региона"), nullptr, 1);
+        }
+        else if (Find.FindKind == EGirlSaviorRunFindKind::Weapon && !Find.DefinitionId.IsNone())
         {
             const auto* Weapon = bHasWeaponTable
                 ? WeaponTable->FindRow<FGirlSaviorWeaponRow>(Find.DefinitionId, TEXT("LootFeed"), false) : nullptr;

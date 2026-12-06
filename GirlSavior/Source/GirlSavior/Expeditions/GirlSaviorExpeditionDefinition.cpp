@@ -1,4 +1,5 @@
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Texture2D.h"
@@ -110,6 +111,18 @@ bool GirlSavior::ExpeditionValidation::ValidateRoomRules(EGirlSaviorExpeditionMo
         OutError = LOCTEXT("MissingFinalRoom", "End with the room rule required by the mission mode.");
         return false;
     }
+    if (Mode == EGirlSaviorExpeditionMode::Reconnaissance)
+    {
+        for (const FGirlSaviorExpeditionRoomStep& Room : Rooms)
+        {
+            if (Room.Rule != EGirlSaviorExpeditionRoomRule::PassThrough)
+            {
+                OutError = LOCTEXT("ReconnaissanceRoomRule", "Use pass-through rooms for Reconnaissance. The landmarks control the final gate.");
+                return false;
+            }
+        }
+        return true;
+    }
 
     int32 EvacuationSteps = 0;
     int32 MarkedEliteSteps = 0;
@@ -212,7 +225,8 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     }
     const bool bWeaponSearch = Mode == EGirlSaviorExpeditionMode::WeaponSearch;
     if (!bWeaponSearch && Mode != EGirlSaviorExpeditionMode::CombatClear && Mode != EGirlSaviorExpeditionMode::HeroineRescue
-        && Mode != EGirlSaviorExpeditionMode::Hunt && Mode != EGirlSaviorExpeditionMode::ResourceGathering)
+        && Mode != EGirlSaviorExpeditionMode::Hunt && Mode != EGirlSaviorExpeditionMode::ResourceGathering
+        && Mode != EGirlSaviorExpeditionMode::Reconnaissance)
     {
         return Reject(TEXT("Mode"), LOCTEXT("InvalidMode", "Choose a supported authored mission mode."));
     }
@@ -266,6 +280,10 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     {
         return Reject(TEXT("ResourceGathering"), AwardsError);
     }
+    if (!Spec.ValidateReconnaissance(AwardsError))
+    {
+        return Reject(TEXT("Reconnaissance"), AwardsError);
+    }
     OutError = FText::GetEmpty();
     return true;
 }
@@ -276,6 +294,7 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
     Spec.Mode = Mode;
     Spec.RouteTopology = RouteTopology;
     Spec.MissionId = MissionId;
+    Spec.RegionId = RegionId.IsNone() ? UGirlSaviorExpeditionCatalog::GetStartingRegionId() : RegionId;
     Spec.DisplayName = DisplayName;
     Spec.Description = Description;
     Spec.LocationIcon = LocationIcon;
@@ -293,6 +312,7 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
     Spec.CombatLootProfile = CombatLootProfile;
     Spec.Hunt = Hunt;
     Spec.ResourceGathering = ResourceGathering;
+    Spec.Reconnaissance = Reconnaissance;
     const auto SortByMaterialId = [](const FGirlSaviorMaterialAward& A, const FGirlSaviorMaterialAward& B)
     {
         return A.MaterialId.LexicalLess(B.MaterialId);
@@ -301,6 +321,43 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
     Spec.Hunt.ObjectiveAwards.Sort(SortByMaterialId);
     Spec.ResourceGathering.ObjectiveAwards.Sort(SortByMaterialId);
     return Spec;
+}
+
+FGirlSaviorRunFind FGirlSaviorReconnaissanceSpec::MakeRegionMapFind(FGuid RunId) const
+{
+    const FString FindPath = RunId.ToString(EGuidFormats::Digits) + TEXT("/") + MapFindInstanceId.ToString().ToLower();
+    return {FGuid::NewDeterministicGuid(FindPath), EGirlSaviorRunFindKind::RegionMap, TargetRegionId, SecondLandmarkId};
+}
+
+bool FGirlSaviorExpeditionSpec::ValidateReconnaissance(FText& OutError) const
+{
+    if (Mode != EGirlSaviorExpeditionMode::Reconnaissance)
+    {
+        if (Reconnaissance == FGirlSaviorReconnaissanceSpec{})
+        {
+            return true;
+        }
+        OutError = LOCTEXT("UnexpectedReconnaissanceSpec", "Only Reconnaissance can define landmarks and a region map.");
+        return false;
+    }
+    if (Reconnaissance.TargetRegionId == UGirlSaviorExpeditionCatalog::GetStartingRegionId()
+        || !RewardWeaponId.IsNone() || !RescuedHeroineId.IsNone())
+    {
+        OutError = LOCTEXT("InvalidReconnaissanceReward", "Reconnaissance must target a new region and use its map as the objective find.");
+        return false;
+    }
+    TSet<FName> SeenIds;
+    for (const FName Id : {MissionId, RegionId, Reconnaissance.TargetRegionId, Reconnaissance.ObjectiveId,
+        Reconnaissance.FirstLandmarkId, Reconnaissance.SecondLandmarkId, Reconnaissance.MapFindInstanceId})
+    {
+        if (!GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Id) || SeenIds.Contains(Id))
+        {
+            OutError = LOCTEXT("InvalidReconnaissanceIdentity", "Use distinct stable IDs for the mission, regions, objective, landmarks and map.");
+            return false;
+        }
+        SeenIds.Add(Id);
+    }
+    return GirlSavior::ExpeditionValidation::ValidateRoomRules(Mode, RouteTopology, Rooms, OutError);
 }
 
 bool FGirlSaviorResourceGatheringSpec::IsEmpty() const

@@ -792,6 +792,363 @@ bool FGirlSaviorGatheringCampaignTransactionTest::RunTest(const FString& Paramet
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorReconnaissanceCampaignTransactionTest,
+    "GirlSavior.Expeditions.Reconnaissance.Persistence.CampaignTransaction",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorReconnaissanceCampaignTransactionTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    using EEnding = EGirlSaviorExpeditionEnding;
+    using ETrigger = EGirlSaviorExpeditionCheckpointTrigger;
+
+    struct FEndingScenario
+    {
+        int32 LandmarkCount;
+        EEnding Ending;
+    };
+    const FEndingScenario Scenarios[] = {
+        {0, EEnding::EarlyExit},
+        {0, EEnding::Defeated},
+        {1, EEnding::EarlyExit},
+        {1, EEnding::Defeated},
+        {2, EEnding::EarlyExit},
+        {2, EEnding::FinalExit},
+        {2, EEnding::Defeated}
+    };
+    const FName Supply(TEXT("Supply"));
+    const TSet<FName> Materials{Supply};
+
+    for (const auto& Scenario : Scenarios)
+    {
+        FCampaignSaveFixture Fixture;
+        FText Error;
+        using namespace GirlSavior::CampaignStorage;
+        const auto* TableOffer = GirlSavior::CampConstruction::FindCampConstructionOffer(EGirlSaviorCampBuilding::ExpeditionTable);
+        FBank TableTwoBank;
+        TableTwoBank.CampaignId = FGuid::NewGuid();
+        TableTwoBank.Generation = 1;
+        TableTwoBank.State.CampBuildings.ExpeditionTableLevel = TableOffer->TargetLevel;
+        TableTwoBank.State.CampConstructionPurchaseReceipts.Add({TableTwoBank.CampaignId, FGuid::NewGuid(),
+            TableOffer->Building, TableOffer->RequiredCurrentLevel, TableOffer->TargetLevel, TableOffer->Cost});
+        if (!TestTrue(TEXT("Seed the verified Table II prerequisite"), EncodeCampaignBank(TableTwoBank)))
+        {
+            return false;
+        }
+        Fixture.Banks->BytesBySlot.Add(Fixture.SlotName(false, TEXT('A')), MoveTemp(TableTwoBank.Bytes));
+        auto* Campaign = Fixture.NewCampaign();
+        if (!TestEqual(TEXT("Open a new campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+        {
+            return false;
+        }
+
+        auto Launch = MakeRescueCheckpoint();
+        Launch.MissionId = TEXT("Reconnaissance.Ash");
+        Launch.RunType = EGirlSaviorExpeditionResultRunType::Reconnaissance;
+        Launch.Reconnaissance.TargetRegionId = TEXT("Ash");
+        Launch.Reconnaissance.ObjectiveId = TEXT("Survey.Ash");
+        Launch.Reconnaissance.FirstLandmarkId = TEXT("Survey.First");
+        Launch.Reconnaissance.SecondLandmarkId = TEXT("Survey.Second");
+        Launch.Reconnaissance.MapFindInstanceId = TEXT("Survey.Map");
+        Launch.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::SurveyLandmarks;
+        Launch.Objective.ObjectiveId = Launch.Reconnaissance.ObjectiveId;
+        Launch.Objective.CurrentCount = 0;
+        Launch.Objective.TargetCount = 2;
+        Launch.Marker.MarkerId = TEXT("Start");
+        Launch.Loot.MissionId = Launch.MissionId;
+        Launch.ReconnaissanceFinalGateId = TEXT("FinalGate");
+        Launch.Route.Rooms[0].ActiveOpeningIds = {TEXT("TowardsFinal")};
+        auto& FinalRoom = Launch.Route.Rooms.AddDefaulted_GetRef();
+        FinalRoom.RoomId = TEXT("FinalRoom");
+        FinalRoom.ActiveOpeningIds = {TEXT("FromSurvey")};
+        auto& Gate = Launch.Route.Connections.AddDefaulted_GetRef();
+        Gate.ConnectionId = Launch.ReconnaissanceFinalGateId;
+        Gate.First = {Launch.Route.Rooms[0].RoomId, TEXT("TowardsFinal")};
+        Gate.Second = {FinalRoom.RoomId, TEXT("FromSurvey")};
+        Gate.InsertKind = EGirlSaviorRoomInsert::Gate;
+        Gate.GatePurpose = EGirlSaviorExpeditionGatePurpose::Objective;
+
+        const FGuid CampaignId = Campaign->GetCampaignId();
+        const auto CommitCheckpoint = [&](const FGirlSaviorExpeditionCheckpoint& Candidate)
+        {
+            return Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, Campaign->GetGeneration(),
+                Candidate, Error);
+        };
+        if (!TestEqual(TEXT("Persist the closed gate and empty survey"), CommitCheckpoint(Launch), ECommit::Applied))
+        {
+            AddError(Error.ToString());
+            return false;
+        }
+
+        auto FirstLandmark = Launch;
+        FirstLandmark.OperationId = FGuid::NewGuid();
+        FirstLandmark.Trigger = ETrigger::ReconnaissanceLandmarkActivated;
+        FirstLandmark.Marker.MarkerId = Launch.Reconnaissance.FirstLandmarkId;
+        FirstLandmark.Objective.CurrentCount = 1;
+        auto Completed = FirstLandmark;
+        Completed.OperationId = FGuid::NewGuid();
+        Completed.Trigger = ETrigger::ObjectiveCompleted;
+        Completed.Marker.MarkerId = Launch.Reconnaissance.SecondLandmarkId;
+        Completed.Objective.CurrentCount = 2;
+        Completed.Objective.bCompleted = true;
+        Completed.Route.Connections[0].bGateOpen = true;
+        const auto MapFind = Launch.Reconnaissance.MakeRegionMapFind(Launch.RunId);
+        Completed.Loot.Bag.IndividualFinds.Add(MapFind);
+        Completed.Experience.EarnedExperience.ObjectiveExperience = Completed.Experience.Rules.ExperiencePerObjective;
+
+        const int32 WritesAfterLaunch = Fixture.Banks->WriteAttempts;
+        TestEqual(TEXT("The complete snapshot cannot skip the first landmark"), CommitCheckpoint(Completed), ECommit::Rejected);
+        auto WrongFirstLandmark = FirstLandmark;
+        WrongFirstLandmark.Marker.MarkerId = Launch.Reconnaissance.SecondLandmarkId;
+        TestEqual(TEXT("The first landmark is tied to its marker"), CommitCheckpoint(WrongFirstLandmark), ECommit::Rejected);
+        TestEqual(TEXT("Rejected checkpoints leave both banks untouched"), Fixture.Banks->WriteAttempts, WritesAfterLaunch);
+        if (Scenario.LandmarkCount >= 1
+            && !TestEqual(TEXT("Persist the first landmark without a map"), CommitCheckpoint(FirstLandmark), ECommit::Applied))
+        {
+            return false;
+        }
+        if (Scenario.LandmarkCount == 2)
+        {
+            auto WrongMap = Completed;
+            WrongMap.Loot.Bag.IndividualFinds[0].FindInstanceId = FGuid::NewGuid();
+            TestEqual(TEXT("A different map instance cannot close the survey"), CommitCheckpoint(WrongMap), ECommit::Rejected);
+            Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+            TestEqual(TEXT("An unchanged write keeps the first landmark verified"),
+                CommitCheckpoint(Completed), ECommit::FailedUnchanged);
+            const auto* Saved = GetCommittedCheckpoint(*Campaign);
+            TestTrue(TEXT("A failed completion keeps the gate closed and the bag empty"),
+                Saved && Saved->MatchesIntent(FirstLandmark));
+            const int32 WritesAfterUnchanged = Fixture.Banks->WriteAttempts;
+            Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+            TestEqual(TEXT("An unreadable completion write stays uncertain"), CommitCheckpoint(Completed), ECommit::Uncertain);
+            Saved = GetCommittedCheckpoint(*Campaign);
+            TestTrue(TEXT("Uncertain completion publishes neither checkpoint, map, gate nor XP"),
+                Saved && Saved->MatchesIntent(FirstLandmark) && Campaign->HasUncertainWrite());
+            Fixture.Banks->UnavailableSlots.Reset();
+            Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+            if (!TestEqual(TEXT("Retry verifies the installed completed survey"), CommitCheckpoint(Completed), ECommit::Applied))
+            {
+                return false;
+            }
+            TestEqual(TEXT("Repeating a verified completion is idempotent"), CommitCheckpoint(Completed), ECommit::AlreadyApplied);
+            TestEqual(TEXT("Completion reconciliation needs only the one successful write"),
+                Fixture.Banks->WriteAttempts, WritesAfterUnchanged + 1);
+        }
+
+        auto LaterEntry = Completed;
+        if (Scenario.Ending == EEnding::FinalExit)
+        {
+            LaterEntry.OperationId = FGuid::NewGuid();
+            LaterEntry.Trigger = ETrigger::FirstRoomEntry;
+            auto& ArrivalRoom = LaterEntry.Route.Rooms[1];
+            ArrivalRoom.bVisited = true;
+            ArrivalRoom.bEntryCheckpointHandled = true;
+            LaterEntry.Marker.RoomId = ArrivalRoom.RoomId;
+            LaterEntry.Marker.MarkerId = TEXT("FinalRoom.Entry");
+            LaterEntry.Marker.DisplayLabelKey = TEXT("FinalRoom");
+            LaterEntry.Marker.ConnectionId = LaterEntry.ReconnaissanceFinalGateId;
+            LaterEntry.Marker.OpeningId = ArrivalRoom.ActiveOpeningIds[0];
+            auto ChangedEntry = LaterEntry;
+            ChangedEntry.Reconnaissance.FirstLandmarkId = TEXT("Survey.OtherFirst");
+            TestEqual(TEXT("An arrival checkpoint cannot replace a verified landmark"),
+                CommitCheckpoint(ChangedEntry), ECommit::Rejected);
+            if (!TestEqual(TEXT("A later room entry retains the map and completed survey"),
+                CommitCheckpoint(LaterEntry), ECommit::Applied))
+            {
+                return false;
+            }
+        }
+
+        Campaign = Fixture.NewCampaign();
+        if (!TestEqual(TEXT("Reopen from the written checkpoint banks"),
+            Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+        {
+            return false;
+        }
+        const auto& ExpectedCheckpoint = Scenario.LandmarkCount == 2 ? LaterEntry
+            : (Scenario.LandmarkCount == 1 ? FirstLandmark : Launch);
+        const auto* Saved = GetCommittedCheckpoint(*Campaign);
+        if (!TestTrue(TEXT("Reopening retains the survey proof, trigger, gate, bag and experience"),
+            Saved && Saved->MatchesIntent(ExpectedCheckpoint)))
+        {
+            return false;
+        }
+        TestTrue(TEXT("The verified checkpoint does not itself open a region"),
+            Campaign->GetCommittedCampaignState()->UnlockedRegionIds.IsEmpty());
+        if (Scenario.Ending == EEnding::FinalExit)
+        {
+            using namespace GirlSavior::CampaignStorage;
+            auto CheckpointBytes = Fixture.Banks->BytesBySlot.FindChecked(Fixture.SlotName(false, TEXT('B')));
+            auto Current = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, CheckpointBytes});
+            if (Current.Generation != Campaign->GetGeneration())
+            {
+                CheckpointBytes = Fixture.Banks->BytesBySlot.FindChecked(Fixture.SlotName(false, TEXT('A')));
+                Current = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, CheckpointBytes});
+            }
+            TestTrue(TEXT("The newest bank uses the current schema and preserves the completed checkpoint"),
+                Current.Status == EBankStatus::Valid && Current.Generation == Campaign->GetGeneration()
+                && Current.SchemaVersion == UGirlSaviorCampaignSaveGame::CurrentSchemaVersion);
+            SetEnvelopeSchema(CheckpointBytes, 12);
+            TestTrue(TEXT("A Reconnaissance checkpoint is invalid under a v12 envelope"),
+                DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, MoveTemp(CheckpointBytes)}).Status == EBankStatus::Damaged);
+        }
+
+        FGirlSaviorExpeditionSettlementRequest Terminal;
+        Terminal.RunId = Launch.RunId;
+        Terminal.MissionId = Launch.MissionId;
+        Terminal.MissionName = FText::AsCultureInvariant(TEXT("Ash reconnaissance"));
+        Terminal.RunType = Launch.RunType;
+        Terminal.Ending = Scenario.Ending;
+        Terminal.Objective = Saved->Objective;
+        Terminal.Experience = Saved->Experience;
+        auto& MaterialRow = Terminal.BagRows.AddDefaulted_GetRef();
+        MaterialRow.MaterialId = Supply;
+        MaterialRow.OriginalCount = 3;
+        MaterialRow.DisplayName = FText::AsCultureInvariant(TEXT("Supply"));
+        if (Saved->Objective.bCompleted)
+        {
+            auto& FindRow = Terminal.BagRows.AddDefaulted_GetRef();
+            FindRow.Find = MapFind;
+            FindRow.DisplayName = FText::AsCultureInvariant(TEXT("Map of Ash"));
+        }
+
+        const auto CommitResult = [&](const FGirlSaviorExpeditionSettlementRequest& Candidate)
+        {
+            return Campaign->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Candidate, Materials, Error);
+        };
+        auto Invalid = Terminal;
+        if (Saved->Objective.bCompleted)
+        {
+            Invalid.BagRows.Last().Find.SourceId = Launch.Reconnaissance.FirstLandmarkId;
+        }
+        else
+        {
+            Invalid.Ending = EEnding::FinalExit;
+        }
+        TestEqual(TEXT("Settlement rejects an unverified find or premature final exit"), CommitResult(Invalid), ECommit::Rejected);
+        const int32 WritesBeforeSettlement = Fixture.Banks->WriteAttempts;
+        Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+        TestEqual(TEXT("Unreadable settlement remains uncertain"), CommitResult(Terminal), ECommit::Uncertain);
+        TestNull(TEXT("Uncertain settlement publishes no result"), Campaign->GetPendingExpeditionResult());
+        TestTrue(TEXT("Uncertain settlement keeps the checkpoint and grants no region or materials"),
+            GetCommittedCheckpoint(*Campaign) && Campaign->GetCommittedCampaignState()->UnlockedRegionIds.IsEmpty()
+            && Campaign->GetCommittedCampaignState()->Warehouse.IsEmpty());
+        Fixture.Banks->UnavailableSlots.Reset();
+        Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+        if (!TestEqual(TEXT("Exact retry verifies the installed settlement"), CommitResult(Terminal), ECommit::Applied))
+        {
+            return false;
+        }
+        TestEqual(TEXT("Exact settlement replay is idempotent while the result is pending"),
+            CommitResult(Terminal), ECommit::AlreadyApplied);
+        TestEqual(TEXT("Settlement reconciliation does not write twice"),
+            Fixture.Banks->WriteAttempts, WritesBeforeSettlement + 1);
+
+        Campaign = Fixture.NewCampaign();
+        if (!TestEqual(TEXT("Reopen the settled campaign"),
+            Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+        {
+            return false;
+        }
+        const auto* State = Campaign->GetCommittedCampaignState();
+        const auto* Receipt = Campaign->GetPendingExpeditionResult();
+        if (!TestNotNull(TEXT("The settled result is pending"), Receipt))
+        {
+            return false;
+        }
+        if (Scenario.LandmarkCount == 0)
+        {
+            using namespace GirlSavior::CampaignStorage;
+            FBank Report;
+            Report.CampaignId = CampaignId;
+            Report.Generation = Campaign->GetGeneration();
+            Report.State = *State;
+            Report.State.CampBuildings = {};
+            Report.State.CampConstructionPurchaseReceipts.Reset();
+            if (!TestTrue(TEXT("Encode a report before testing legacy migration"), EncodeCampaignBank(Report)))
+            {
+                return false;
+            }
+            SetEnvelopeSchema(Report.Bytes, 1);
+            TestEqual(TEXT("Schema 1 rejects a survey result before stripping the report"),
+                DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, MoveTemp(Report.Bytes)}).Status, EBankStatus::Damaged);
+        }
+        const bool bCompleted = Scenario.LandmarkCount == 2;
+        const bool bDefeated = Scenario.Ending == EEnding::Defeated;
+        const FName ExpectedRegion = bCompleted && !bDefeated ? Launch.Reconnaissance.TargetRegionId : NAME_None;
+        const auto& Report = Receipt->Report;
+        TestTrue(TEXT("The verified end clears the checkpoint and preserves survey progress and XP"),
+            !State->GetActiveExpeditionCheckpoint() && Report.Request.Objective == ExpectedCheckpoint.Objective
+            && State->Progression.BankedExperience == Terminal.Experience.EarnedExperience.ObjectiveExperience);
+        TestEqual(TEXT("Ordinary materials obey the existing extraction and defeat rules"),
+            State->Warehouse.FindRef(Supply), bDefeated ? 1 : 3);
+        TestEqual(TEXT("The result identifies the delivered region"), Report.NewlyUnlockedRegionId, ExpectedRegion);
+        const TArray<FName> ExpectedUnlocks = ExpectedRegion.IsNone() ? TArray<FName>{} : TArray<FName>{ExpectedRegion};
+        TestTrue(TEXT("Only a delivered map opens its region"), State->UnlockedRegionIds == ExpectedUnlocks);
+        const int32 FindIndex = Report.Request.BagRows.IndexOfByPredicate([](const auto& Row) { return Row.MaterialId.IsNone(); });
+        if (bCompleted)
+        {
+            TestTrue(TEXT("The receipt preserves exact map identity and its delivery or loss"),
+                Report.Request.BagRows.IsValidIndex(FindIndex) && Report.RowResults.IsValidIndex(FindIndex)
+                && Report.Request.BagRows[FindIndex].Find == MapFind
+                && Report.RowResults[FindIndex].bFindDelivered == !bDefeated
+                && Report.RowResults[FindIndex].bFindLost == bDefeated);
+        }
+        else
+        {
+            TestEqual(TEXT("An incomplete survey has no map receipt"), FindIndex, INDEX_NONE);
+        }
+        if (!TestEqual(TEXT("Acknowledge the survey result"), Campaign->TryAcknowledgeExpeditionResult(
+            *Fixture.Table, CampaignId, Terminal.RunId, Error), ECommit::Applied))
+        {
+            return false;
+        }
+        const int32 WritesAfterAcknowledgement = Fixture.Banks->WriteAttempts;
+        TestEqual(TEXT("Exact replay remains idempotent after acknowledgment"), CommitResult(Terminal), ECommit::AlreadyApplied);
+        Invalid = Terminal;
+        ++Invalid.BagRows[0].OriginalCount;
+        TestEqual(TEXT("A conflicting replay is rejected after acknowledgment"), CommitResult(Invalid), ECommit::Rejected);
+        TestEqual(TEXT("Both replays leave storage untouched"), Fixture.Banks->WriteAttempts, WritesAfterAcknowledgement);
+        if (Scenario.Ending == EEnding::FinalExit)
+        {
+            using GirlSavior::CampaignStorage::RecentOrdinaryReports;
+            auto LaterHunt = MakeHuntResult();
+            LaterHunt.Ending = EEnding::EarlyExit;
+            LaterHunt.Objective.CurrentCount = 0;
+            LaterHunt.Objective.bCompleted = false;
+            for (int32 Index = 0; Index < RecentOrdinaryReports; ++Index)
+            {
+                LaterHunt.RunId = FGuid::NewGuid();
+                if (!TestEqual(TEXT("Settle a later run to age the full receipt"), CommitResult(LaterHunt), ECommit::Applied)
+                    || !TestEqual(TEXT("Acknowledge the later run"), Campaign->TryAcknowledgeExpeditionResult(
+                        *Fixture.Table, CampaignId, LaterHunt.RunId, Error), ECommit::Applied))
+                {
+                    return false;
+                }
+            }
+            Campaign = Fixture.NewCampaign();
+            if (!TestEqual(TEXT("Reopen after Reconnaissance history compacts"),
+                Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+            {
+                return false;
+            }
+            const auto* Compacted = Campaign->GetCommittedCampaignState();
+            TestTrue(TEXT("The delivered region survives compaction of its full receipt"),
+                Compacted->UnlockedRegionIds == ExpectedUnlocks
+                && !Compacted->ExpeditionReceipts.ContainsByPredicate([&Terminal](const auto& Entry)
+                    { return Entry.RunId == Terminal.RunId; })
+                && Compacted->ArchivedExpeditionIntentsV1.ContainsByPredicate([&Terminal](const auto& Entry)
+                    { return Entry.RunId == Terminal.RunId; }));
+            const int32 WritesAfterCompaction = Fixture.Banks->WriteAttempts;
+            TestEqual(TEXT("Exact compacted replay remains idempotent"), CommitResult(Terminal), ECommit::AlreadyApplied);
+            TestEqual(TEXT("Conflicting compacted replay is rejected"), CommitResult(Invalid), ECommit::Rejected);
+            TestEqual(TEXT("Compacted replays leave storage untouched"), Fixture.Banks->WriteAttempts, WritesAfterCompaction);
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointSettlementTest, "GirlSavior.Save.Campaign.Checkpoints.RescueAndSettlement",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

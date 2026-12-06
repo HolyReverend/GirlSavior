@@ -5,6 +5,7 @@
 #include "GirlSaviorExpeditionInteractionPoint.generated.h"
 
 class UBoxComponent;
+class USoundBase;
 class UStaticMesh;
 class UStaticMeshComponent;
 enum class EGirlSaviorRescuePhase : uint8;
@@ -18,7 +19,8 @@ enum class EGirlSaviorExpeditionInteractionKind : uint8
     LootCache,
     RescuePortal,
     Campfire,
-    PuzzleAction
+    PuzzleAction,
+    ReconnaissanceLandmark
 };
 
 UCLASS(Blueprintable)
@@ -45,10 +47,22 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<UStaticMeshComponent> RescueSubjectVisual;
 
+    // Метка без коллизии, которая появляется после подтверждения ориентира.
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Reconnaissance",
+        meta = (EditCondition = "InteractionKind == EGirlSaviorExpeditionInteractionKind::ReconnaissanceLandmark"))
+    TObjectPtr<AActor> SurveyedMarker;
+
+    // Короткий звук подтверждения в мире. При загрузке контрольной точки не воспроизводится.
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Reconnaissance",
+        meta = (EditCondition = "InteractionKind == EGirlSaviorExpeditionInteractionKind::ReconnaissanceLandmark"))
+    TObjectPtr<USoundBase> LandmarkActivationSound;
+
     void SetPickupMesh(UStaticMesh* Mesh);
     void HideCollectedPickup();
     void SetPickupCollected(bool bCollected);
     bool IsPawnInReach(const APawn& Pawn) const;
+    UFUNCTION(BlueprintNativeEvent, Category = "Expedition")
+    void SetReconnaissanceSurveyed(bool bSurveyed, bool bPlayActivationCue);
     virtual void SetRescueVisualState(EGirlSaviorRescuePhase Phase, bool bHeroInChargeZone) {}
     virtual void PlayVerifiedRescueVisual() { SetActorHiddenInGame(true); }
 

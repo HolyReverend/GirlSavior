@@ -25,6 +25,9 @@ public:
     bool TryStageResourceGatheringCompletion(FName SharedCacheId, FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const;
     bool TryApplyVerifiedResourceGatheringCompletion(const FGirlSaviorRunLootSnapshot& Snapshot);
     void PublishVerifiedResourceGatheringAwards();
+    bool TryStageReconnaissanceMap(FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const;
+    bool TryApplyVerifiedReconnaissanceMap(const FGirlSaviorRunLootSnapshot& Snapshot);
+    void PublishVerifiedReconnaissanceMap();
     bool TryCollectWeapon(FName SourceId, FName WeaponId, FText& OutError);
     // Returns a candidate only for a newly applicable receipt. The live bag stays at its current checkpoint.
     EGirlSaviorRescueAwardResult TryProjectRescueAwards(const FGirlSaviorRescueObjectiveReceipt& Receipt,
@@ -76,6 +79,7 @@ private:
 
     FCombatLootRules Rules;
     bool bHasUnpublishedResourceGatheringAwards = false;
+    bool bHasUnpublishedReconnaissanceMap = false;
 
     UPROPERTY(Transient)
     TObjectPtr<const UDataTable> MaterialTable;
@@ -96,4 +100,5 @@ private:
     FName PuzzleCacheId;
     FGirlSaviorResourceGatheringSpec ResourceGathering;
     FName ResourceGatheringFinalCacheId;
+    FGirlSaviorReconnaissanceSpec Reconnaissance;
 };

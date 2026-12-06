@@ -205,6 +205,7 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
     const FTransform& Spawn, FText& OutError)
 {
     const bool bGathering = !ResourceGathering.ObjectiveId.IsNone();
+    const bool bReconnaissance = !Reconnaissance.ObjectiveId.IsNone();
     OutError = LOCTEXT("CheckpointBindings", "Не удалось связать контрольные точки маршрута.");
     if (!Encounter.IsValid() || !EntryRoom.IsValid() || Launch.MissionId != MissionId || CheckpointBindings)
     {
@@ -259,6 +260,7 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
             Connection.GatePurpose = EGirlSaviorExpeditionGatePurpose::Puzzle;
         }
         else if (Door && (Door == RescueDoor.Get() || Door == HuntGate.Get() || Door == ResourceGatheringFinalGate.Get()
+            || Door == ReconnaissanceFinalGate.Get()
             || ProgressionGates.ContainsByPredicate([Door](const auto& Gate) { return Gate.Door.Get() == Door; })))
         {
             Connection.GatePurpose = EGirlSaviorExpeditionGatePurpose::Objective;
@@ -269,7 +271,8 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         return true;
     };
 
-    const auto* Manifest = bGathering ? FixedResourceGatheringRoute.Layout.Get()
+    const auto* Manifest = bReconnaissance ? FixedReconnaissanceRoute.Layout.Get()
+        : bGathering ? FixedResourceGatheringRoute.Layout.Get()
         : (GeneratedRescueLayout ? GeneratedRescueLayout.Get() : FixedRescueRoute.Layout.Get());
     if (Manifest)
     {
@@ -342,6 +345,7 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
 
     const auto AddLandmark = [&](FName Key, FName RoomId, const FTransform& Fallback)
     {
+        if (Binding->Landmarks.Contains(Key)) { return false; }
         auto& Entry = Binding->Landmarks.Add(Key);
         Entry.Identity.RoomId = RoomId;
         Entry.Identity.MarkerId = Key;
@@ -369,11 +373,30 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
     }
     const FVector GoalLocation = GoalTransform.GetLocation();
     const auto* GoalRoom = FindRoom(GoalLocation);
-    if (!GoalRoom || !AddLandmark(StartKey, EntryRoom->RoomId, Spawn)
-        || !AddLandmark(ObjectiveKey, GoalRoom->RoomId, GoalTransform)
+    if (!AddLandmark(StartKey, EntryRoom->RoomId, Spawn)
+        || (!bReconnaissance && (!GoalRoom || !AddLandmark(ObjectiveKey, GoalRoom->RoomId, GoalTransform)))
         || (RescuePortal && (!RescueRoom.IsValid() || !AddLandmark(PortalKey, RescueRoom->RoomId, RescuePortal->GetActorTransform()))))
     {
         return false;
+    }
+    if (bReconnaissance)
+    {
+        const auto* Pawn = Encounter->GetHero();
+        const auto AddSurveyMarker = [&](FName PointId, FName RoomId)
+        {
+            const auto* Authored = CheckpointLandmarks.Find(PointId);
+            const auto* Room = Rooms.FindRef(RoomId);
+            return Pawn && Authored && Room && FindRoom(Authored->GetLocation()) == Room
+                && MarkerHasLocalRetreat(*GetWorld(), *Pawn, *Room, *Authored)
+                && AddLandmark(PointId, RoomId, *Authored);
+        };
+        if (Launch.MissionSpec.Reconnaissance != Reconnaissance
+            || !AddSurveyMarker(Reconnaissance.FirstLandmarkId, FixedReconnaissanceRoute.FirstLandmarkRoomId)
+            || !AddSurveyMarker(Reconnaissance.SecondLandmarkId, FixedReconnaissanceRoute.SecondLandmarkRoomId))
+        {
+            OutError = LOCTEXT("ReconnaissanceRetreat", "Для каждого ориентира разведки нужна безопасная точка возврата.");
+            return false;
+        }
     }
 
     if (Launch.AssemblyRecord)
@@ -412,7 +435,9 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         };
         if (!AddPointSource(EarlyExtraction, TEXT("EarlyExit")) || !AddPointSource(FinalExtraction, TEXT("FinalExit"))
             || !AddPointSource(RescuePortal, TEXT("RescuePortal")) || !AddPointSource(WeaponPickup, TEXT("WeaponPickup"))
-            || !AddPointSource(Campfire, TEXT("Campfire")))
+            || !AddPointSource(Campfire, TEXT("Campfire"))
+            || !AddPointSource(FixedReconnaissanceRoute.FirstLandmark, TEXT("ReconnaissanceLandmark"))
+            || !AddPointSource(FixedReconnaissanceRoute.SecondLandmark, TEXT("ReconnaissanceLandmark")))
         {
             return false;
         }
@@ -496,6 +521,16 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         {
             WriteId(Entry->Identity.RoomId);
             WriteTransform(Entry->Transform);
+        }
+    }
+    if (bReconnaissance)
+    {
+        for (const FName Landmark : {Reconnaissance.FirstLandmarkId, Reconnaissance.SecondLandmarkId})
+        {
+            const auto& Entry = Binding->Landmarks.FindChecked(Landmark);
+            WriteId(Landmark);
+            WriteId(Entry.Identity.RoomId);
+            WriteTransform(Entry.Transform);
         }
     }
     const auto Signature = FBlake3::HashBuffer(SignatureBytes.GetData(), SignatureBytes.Num());
@@ -606,7 +641,14 @@ FGirlSaviorExpeditionObjectiveSnapshot AGirlSaviorExpeditionRoute::DescribeObjec
     using EKind = EGirlSaviorExpeditionObjectiveKind;
     FGirlSaviorExpeditionObjectiveSnapshot Result;
     Result.bCompleted = IsObjectiveComplete();
-    if (!ResourceGathering.ObjectiveId.IsNone())
+    if (!Reconnaissance.ObjectiveId.IsNone())
+    {
+        Result.ObjectiveId = Reconnaissance.ObjectiveId;
+        Result.Kind = EKind::SurveyLandmarks;
+        Result.CurrentCount = SurveyedLandmarkCount;
+        Result.TargetCount = 2;
+    }
+    else if (!ResourceGathering.ObjectiveId.IsNone())
     {
         Result.ObjectiveId = ResourceGathering.ObjectiveId;
         Result.Kind = EKind::OpenMarkedCaches;
@@ -642,16 +684,22 @@ FGirlSaviorExpeditionObjectiveSnapshot AGirlSaviorExpeditionRoute::DescribeObjec
 
 bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FGirlSaviorExpeditionCheckpoint& OutCheckpoint,
-    FText& OutError, const FGirlSaviorRunLootSnapshot* StagedGatheringLoot) const
+    FText& OutError, const FGirlSaviorRunLootSnapshot* StagedObjectiveLoot) const
 {
     const auto* BoundLoot = Loot.Get();
     const bool bGathering = !ResourceGathering.ObjectiveId.IsNone();
+    const bool bReconnaissance = !Reconnaissance.ObjectiveId.IsNone();
+    const bool bStageFirstLandmark = bReconnaissance && Trigger == ETrigger::ReconnaissanceLandmarkActivated;
+    const bool bStageSecondLandmark = bReconnaissance && Trigger == ETrigger::ObjectiveCompleted;
+    const bool bStageGathering = bGathering && StagedObjectiveLoot && Trigger == ETrigger::ObjectiveCompleted;
     const bool bStageEvacuation = RescueReceipt && RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit
         && Trigger == ETrigger::ObjectiveCompleted;
     if (!CheckpointBindings || !BoundLoot || !BoundLoot->HasActiveRun() || bOutcomeFinalized
-        || (StagedGatheringLoot && (!bGathering || Trigger != ETrigger::ObjectiveCompleted
-            || StagedGatheringLoot->RunId != CheckpointBindings->RunId || StagedGatheringLoot->MissionId != MissionId
-            || StagedGatheringLoot->AppliedResourceGatheringObjectiveId != ResourceGathering.ObjectiveId))
+        || (StagedObjectiveLoot && ((!bStageGathering && !bStageSecondLandmark)
+            || StagedObjectiveLoot->RunId != CheckpointBindings->RunId || StagedObjectiveLoot->MissionId != MissionId
+            || (bStageGathering && StagedObjectiveLoot->AppliedResourceGatheringObjectiveId != ResourceGathering.ObjectiveId)))
+        || (Trigger == ETrigger::ReconnaissanceLandmarkActivated && (!bStageFirstLandmark || SurveyedLandmarkCount != 0))
+        || (bStageSecondLandmark && (SurveyedLandmarkCount != 1 || !StagedObjectiveLoot))
         || (Trigger == ETrigger::BeforeRescueActivation && RescuePhase != EGirlSaviorRescuePhase::AwaitingActivation)
         || (!bStageEvacuation && (RescuePhase == EGirlSaviorRescuePhase::Charging || RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit
             || (RescueReceipt != nullptr) != (RescuePhase == EGirlSaviorRescuePhase::Evacuated))))
@@ -674,11 +722,24 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     }
     else
     {
-        const auto* Landmark = Binding.Landmarks.Find(LandmarkKey(Trigger));
+        const FName Key = bStageFirstLandmark ? Reconnaissance.FirstLandmarkId
+            : bStageSecondLandmark ? Reconnaissance.SecondLandmarkId : LandmarkKey(Trigger);
+        const auto* Landmark = Binding.Landmarks.Find(Key);
         if (!Landmark)
         {
             OutError = LOCTEXT("CheckpointNoLandmark", "Не найден маркер для контрольной точки.");
             return false;
+        }
+        if (bStageFirstLandmark || bStageSecondLandmark)
+        {
+            const auto* Pawn = Encounter.IsValid() ? Encounter->GetHero() : nullptr;
+            const auto* Room = CheckpointRoomsInSpecOrder.FindByPredicate([Landmark](const auto& CandidateRoom)
+                { return CandidateRoom.IsValid() && CandidateRoom->RoomId == Landmark->Identity.RoomId; });
+            if (!Pawn || !Room || !MarkerHasLocalRetreat(*GetWorld(), *Pawn, *Room->Get(), Landmark->Transform))
+            {
+                OutError = LOCTEXT("ReconnaissanceRetreat", "Для каждого ориентира разведки нужна безопасная точка возврата.");
+                return false;
+            }
         }
         Candidate.Marker = Landmark->Identity;
     }
@@ -691,14 +752,25 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     {
         SavedRoom->bEntryCheckpointHandled = true;
     }
-    if ((Trigger == ETrigger::ObjectiveCompleted || Trigger == ETrigger::BeforeRescueActivation) && Binding.PendingArrival)
+    if ((Trigger == ETrigger::ObjectiveCompleted || Trigger == ETrigger::BeforeRescueActivation || bStageFirstLandmark)
+        && Binding.PendingArrival)
     {
         const FName ArrivalRoom = Binding.PendingArrival->RoomId;
         auto* Arrival = Route.Rooms.FindByPredicate([ArrivalRoom](const auto& Room) { return Room.RoomId == ArrivalRoom; });
         Arrival->bEntryCheckpointHandled = true;
     }
 
-    Candidate.Loot = StagedGatheringLoot ? *StagedGatheringLoot : BoundLoot->CaptureRunLoot();
+    Candidate.Loot = StagedObjectiveLoot ? *StagedObjectiveLoot : BoundLoot->CaptureRunLoot();
+    if (bReconnaissance)
+    {
+        Candidate.Reconnaissance = Reconnaissance;
+        Candidate.ReconnaissanceFinalGateId = FixedReconnaissanceRoute.FinalGateConnectionId;
+        if (bStageFirstLandmark || bStageSecondLandmark)
+        {
+            Candidate.Objective.CurrentCount = SurveyedLandmarkCount + 1;
+            Candidate.Objective.bCompleted = bStageSecondLandmark;
+        }
+    }
     if (bGathering)
     {
         if (!ResourceGatheringFinalCache.IsValid()) { return false; }
@@ -706,7 +778,7 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
         Candidate.ResourceGatheringSharedTargetCacheId = ResourceGathering.SharedTargetCacheId;
         Candidate.ResourceGatheringFinalCacheId = ResourceGatheringFinalCache->CacheId;
         Candidate.ResourceGatheringFinalGateId = FixedResourceGatheringRoute.FinalGateConnectionId;
-        if (StagedGatheringLoot)
+        if (bStageGathering)
         {
             Candidate.Objective.CurrentCount = Candidate.Objective.TargetCount;
             Candidate.Objective.bCompleted = true;
@@ -764,7 +836,8 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
         }
         const auto* Door = Seam->Door.Get();
         Connection.bGateOpen = Door && (Door->IsOpen() || (bStageEvacuation && Door == RescueDoor.Get())
-            || (StagedGatheringLoot && Door == ResourceGatheringFinalGate.Get()));
+            || (bStageGathering && Door == ResourceGatheringFinalGate.Get())
+            || (bStageSecondLandmark && Door == ReconnaissanceFinalGate.Get()));
     }
     for (const auto& Enemy : Binding.RequiredEnemies)
     {
@@ -802,9 +875,18 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
     const auto& SavedRoute = Checkpoint.Route;
     const auto& BoundRoute = Binding.Route;
     const bool bEvacuated = SavedRoute.RescuePhase == EStoredRescuePhase::Evacuated;
-    const auto* Marker = Checkpoint.Trigger == ETrigger::FirstRoomEntry
-        ? Binding.FindMarker(Checkpoint.Marker) : Binding.Landmarks.Find(LandmarkKey(Checkpoint.Trigger));
     const auto Objective = DescribeObjective();
+    const bool bReconnaissance = Objective.Kind == EGirlSaviorExpeditionObjectiveKind::SurveyLandmarks;
+    const FName LandmarkId = bReconnaissance && Checkpoint.Trigger == ETrigger::ReconnaissanceLandmarkActivated
+        ? Reconnaissance.FirstLandmarkId : bReconnaissance && Checkpoint.Trigger == ETrigger::ObjectiveCompleted
+        ? Reconnaissance.SecondLandmarkId : LandmarkKey(Checkpoint.Trigger);
+    const auto* Marker = Checkpoint.Trigger == ETrigger::FirstRoomEntry
+        ? Binding.FindMarker(Checkpoint.Marker) : Binding.Landmarks.Find(LandmarkId);
+    if (bReconnaissance && (Checkpoint.Reconnaissance != Reconnaissance
+        || Checkpoint.ReconnaissanceFinalGateId != FixedReconnaissanceRoute.FinalGateConnectionId))
+    {
+        return false;
+    }
     if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches
         && (Checkpoint.ResourceGatheringEarlyTargetCacheId != ResourceGathering.EarlyTargetCacheId
             || Checkpoint.ResourceGatheringSharedTargetCacheId != ResourceGathering.SharedTargetCacheId
@@ -890,7 +972,7 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
         if (Connection.InsertKind != EGirlSaviorRoomInsert::Gate) { continue; }
         auto* Door = Seam->Door.Get();
         if (!IsValid(Door) || (Door == RescueDoor.Get() && bOpen != bEvacuated)
-            || ((Door == HuntGate.Get() || Door == ResourceGatheringFinalGate.Get())
+            || ((Door == HuntGate.Get() || Door == ResourceGatheringFinalGate.Get() || Door == ReconnaissanceFinalGate.Get())
                 && bOpen != Checkpoint.Objective.bCompleted)) { return false; }
         if (!bOpen)
         {
@@ -924,6 +1006,7 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
         GateIndexByRequiredEnemy = MoveTemp(RequiredEnemiesToDefeat);
         for (int32 Index = 0; Index < RemainingEnemies.Num(); ++Index) { ProgressionGates[Index].RemainingEnemies = RemainingEnemies[Index]; }
         if (HuntGate.IsValid()) { bHuntObjectiveComplete = Checkpoint.Objective.bCompleted; }
+        if (bReconnaissance) { SurveyedLandmarkCount = Checkpoint.Objective.CurrentCount; }
         if (RescuePortal)
         {
             RescuePhase = bEvacuated ? EGirlSaviorRescuePhase::Evacuated : EGirlSaviorRescuePhase::AwaitingActivation;
@@ -946,7 +1029,8 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
     }
     OutSpawn = Marker->Transform;
     ResetCheckpointArrival(OutSpawn.GetLocation());
-    RefreshNavigationCues();
+    if (bReconnaissance) { ApplyReconnaissancePresentation(false); }
+    else { RefreshNavigationCues(); }
     OutError = FText::GetEmpty();
     return true;
 }

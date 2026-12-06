@@ -6,6 +6,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 AGirlSaviorExpeditionInteractionPoint::AGirlSaviorExpeditionInteractionPoint()
 {
@@ -46,6 +48,18 @@ void AGirlSaviorExpeditionInteractionPoint::HideCollectedPickup()
 void AGirlSaviorExpeditionInteractionPoint::SetPickupCollected(bool bCollected)
 {
     VisualMesh->SetVisibility(!bCollected, true);
+}
+
+void AGirlSaviorExpeditionInteractionPoint::SetReconnaissanceSurveyed_Implementation(bool bSurveyed, bool bPlayActivationCue)
+{
+    if (IsValid(SurveyedMarker) && SurveyedMarker->GetWorld() == GetWorld())
+    {
+        SurveyedMarker->SetActorHiddenInGame(!bSurveyed);
+    }
+    if (bSurveyed && bPlayActivationCue && LandmarkActivationSound)
+    {
+        UGameplayStatics::PlaySoundAtLocation(this, LandmarkActivationSound, GetActorLocation(), 0.45f);
+    }
 }
 
 bool AGirlSaviorExpeditionInteractionPoint::IsPawnInReach(const APawn& Pawn) const

@@ -103,6 +103,12 @@ TArray<FSortableBagRow> BuildOrderedRows(const FGirlSaviorRunBagState& Bag, cons
     const bool bHasWeaponTable = WeaponTable && WeaponTable->GetRowStruct() == FGirlSaviorWeaponRow::StaticStruct();
     for (const auto& Find : Bag.IndividualFinds)
     {
+        if (Find.FindKind == EGirlSaviorRunFindKind::RegionMap && !Find.DefinitionId.IsNone())
+        {
+            SortedRows.Add({{Find.DefinitionId, NSLOCTEXT("GirlSaviorExpeditionBag", "RegionMap", "Карта региона"),
+                {}, nullptr, 1, true, Find.FindInstanceId}, EBagRowCategory::Find, MAX_int32, &Find, true});
+            continue;
+        }
         const bool bWeaponFind = Find.FindKind == EGirlSaviorRunFindKind::Weapon && !Find.DefinitionId.IsNone();
         const auto* Weapon = bWeaponFind && bHasWeaponTable
             ? WeaponTable->FindRow<FGirlSaviorWeaponRow>(Find.DefinitionId, TEXT("ExpeditionBag"), false) : nullptr;

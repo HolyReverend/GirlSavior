@@ -10,7 +10,7 @@ Open the Unreal console with the Tilde key during PIE or in a Development build.
 
 Use `1`–`3` to select the granted weapons. The command keeps existing slot assignments, the active weapon and the current cooldown. If the slots already contain all weapons, entering the command again leaves the set as it is.
 
-The grant lasts for the current expedition. The confirmed Camp loadout and weapon unlocks are stored separately. Shipping builds omit the command.
+The grant lasts until leaving the current expedition world. Checkpoints keep the equipment admitted at launch. When the active slot came from the cheat, Continue selects the first saved weapon and carries over the shared firing cooldown. The command leaves the confirmed Camp loadout and weapon unlocks intact. Shipping builds omit the command.
 
 `sv_giveallheroines` persists in the current campaign and can be repeated safely. The Expedition Table refreshes immediately in Camp. An expedition already in progress keeps its selected support. Choose the newly available heroines at the table for the next expedition.
 

@@ -220,8 +220,9 @@ bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSavio
         const bool bWeaponSearch = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
         const bool bRescue = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
         const bool bHunt = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt;
+        const bool bReconnaissance = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Reconnaissance;
         const bool bSettlementRoute = bWeaponSearch || bRescue || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear
-            || bHunt || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
+            || bHunt || bReconnaissance || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
         const auto* RewardRow = bWeaponSearch && Launch.WeaponTable
             ? Launch.WeaponTable->FindRow<FGirlSaviorWeaponRow>(Launch.MissionSpec.RewardWeaponId, TEXT("ExpeditionRoute"), false)
             : nullptr;
@@ -247,6 +248,7 @@ bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSavio
             : (bWeaponSearch ? EGirlSaviorExpeditionResultRunType::Weapon
                 : bRescue ? EGirlSaviorExpeditionResultRunType::HeroineRescue
                 : bHunt ? EGirlSaviorExpeditionResultRunType::Hunt
+                : bReconnaissance ? EGirlSaviorExpeditionResultRunType::Reconnaissance
                 : Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering
                     ? EGirlSaviorExpeditionResultRunType::ResourceGathering : EGirlSaviorExpeditionResultRunType::CombatClear);
         ExpeditionLootWeaponTable = Launch.WeaponTable;
@@ -844,7 +846,7 @@ AGirlSaviorExpeditionRoute* AGirlSaviorCombatEncounter::GetBoundExpeditionRoute(
 
 bool AGirlSaviorCombatEncounter::StageRouteCheckpoint(EGirlSaviorExpeditionCheckpointTrigger Trigger,
     const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FGirlSaviorExpeditionCheckpoint& OutCheckpoint,
-    FText& OutError, const FGirlSaviorRunLootSnapshot* StagedGatheringLoot) const
+    FText& OutError, const FGirlSaviorRunLootSnapshot* StagedObjectiveLoot) const
 {
     const auto* Route = GetBoundExpeditionRoute();
     const auto* Session = GetExpeditionSession();
@@ -867,7 +869,7 @@ bool AGirlSaviorCombatEncounter::StageRouteCheckpoint(EGirlSaviorExpeditionCheck
     Candidate.Launch.MaximumHealthMultiplier = RunPermanentMaxHealthMultiplier;
     Candidate.Launch.RewardWeaponId = Launch->MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
         ? Launch->MissionSpec.RewardWeaponId : NAME_None;
-    if (!Route->CaptureRouteCheckpoint(Trigger, RescueReceipt, Candidate, OutError, StagedGatheringLoot))
+    if (!Route->CaptureRouteCheckpoint(Trigger, RescueReceipt, Candidate, OutError, StagedObjectiveLoot))
     {
         return false;
     }

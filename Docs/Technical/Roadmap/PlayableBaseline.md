@@ -1,6 +1,6 @@
 # Playable baseline
 
-Steps 1–18 establish the current playable routes. For technical details, use the system owner and its dated acceptance record. [Roadmap](../DevelopmentRoadmap.md)
+Steps 1–19 establish the current playable routes. For technical details, use the system owner and its dated acceptance record. [Roadmap](../DevelopmentRoadmap.md)
 
 ## Starting point
 
@@ -67,6 +67,8 @@ Use the [Step 15 plan](../ExpeditionPuzzles/ImplementationPlan.md) for guidance,
 | 16 | Expedition XP, Maximum Health I and Pistol Damage I accepted. | [Player verdict](../HeroWeaponProgression/Acceptance.md#manual-acceptance) · [Clean campaign reference](../HeroWeaponProgression/Acceptance.md#earning-both-purchases-from-a-clean-campaign) · [Balance checks](../../OpenItems/GS-016-HeroProgressionPlaytest.md) |
 | 17 | Player accepted checkpoint playtest. Cold restart verified the Start checkpoint through early extraction on fixed, generated short and long, and authored fallback Liora routes. | [17E checks and scope](../ExpeditionCheckpoints/Acceptance.md#17e-integrated-acceptance) · [Remaining cold checks](../ExpeditionCheckpoints/Acceptance.md#remaining-acceptance) · [Save playtest](../../OpenItems/GS-022-SaveProgressPlaytest.md) |
 | 18 | Repeatable Resource Gathering accepted. The fixed route supports two branches, early and final extraction, and checkpoint continuation before and after the second marked cache. | [18D technical checks](../ResourceGathering/Acceptance.md#18d-execution-record) · [Player acceptance](../ResourceGathering/Acceptance.md#manual-player-acceptance) · [Implementation plan](../ResourceGathering/ImplementationPlan.md) |
+| 19 | **Camp construction accepted on 2026-12-06.** The Table shows price, shortage and immediate benefit for Expedition Table II and Living Shelter I after Liora's rescue. Each purchase saves the warehouse debit and building level together before updating the card and the matching site. The player confirmed both purchase orders and persistence after restart in Win64 Development. Technical checks covered insufficient funds, repeated confirmation, both Resource Gathering payouts and the Table II prerequisite for step 20. | [Player acceptance](../CampConstruction/Acceptance.md#player-acceptance) · [Win64 verification](../CampConstruction/Acceptance.md#19d-win64-development-and-player-acceptance) · [Implementation plan](../CampConstruction/ImplementationPlan.md) · [Camp economy check](../../OpenItems/GS-007-ShelterEconomy.md) |
+| 20 | Regions and Reconnaissance accepted on 2026-12-06. Expedition Table II opens the two-landmark route. Extracting with the map unlocks Borderland and its repeatable Gathering expedition. | [Win64 verification and player acceptance](../RegionsAndReconnaissance/Acceptance.md#20d--win64-development-and-player-acceptance) |
 
 Use the step 18 evidence as the reward and replay control for Camp construction. Live route pacing, discovery on first use and time to an affordable purchase remain playtest questions. [First playable loop](../../GameDesign/FirstSession.md) · [Loot comparisons](../../GameDesign/Mechanics/Progression/UpgradeLootBalance.md#как-сравнить-темп-и-доступные-покупки)
 

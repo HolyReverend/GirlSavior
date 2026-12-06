@@ -121,9 +121,9 @@ bool FGirlSaviorResourceGatheringCheckpointCodecTest::RunTest(const FString& Par
     }
     const auto Reopened = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Bank.Bytes});
     const auto* Saved = Reopened.State.GetActiveExpeditionCheckpoint();
-    TestTrue(TEXT("The current campaign schema preserves the complete v5 checkpoint intent"),
+    TestTrue(TEXT("The current campaign schema preserves the complete checkpoint intent"),
         Reopened.Status == EBankStatus::Valid && Reopened.SchemaVersion == UGirlSaviorCampaignSaveGame::CurrentSchemaVersion
-        && Saved && Saved->RecordVersion == 5 && Saved->MatchesIntent(Checkpoint));
+        && Saved && Saved->RecordVersion == Checkpoint.RecordVersion && Saved->MatchesIntent(Checkpoint));
     RelabelGatheringBankAsV10(Bank.Bytes);
     TestTrue(TEXT("A checksummed v10 bank cannot carry a gathering checkpoint"),
         DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, MoveTemp(Bank.Bytes)}).Status == EBankStatus::Damaged);

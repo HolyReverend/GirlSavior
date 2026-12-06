@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Expeditions/GirlSaviorExpeditionAccess.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
@@ -73,6 +74,8 @@ EGirlSaviorExpeditionResultRunType GetRunType(const FGirlSaviorExpeditionLaunch&
         return FRunType::Hunt;
     case EGirlSaviorExpeditionMode::ResourceGathering:
         return FRunType::ResourceGathering;
+    case EGirlSaviorExpeditionMode::Reconnaissance:
+        return FRunType::Reconnaissance;
     default:
         return FRunType::CombatClear;
     }
@@ -107,6 +110,12 @@ bool MatchesCheckpointMission(const FGirlSaviorExpeditionLaunch& Launch, const F
             && Checkpoint.ResourceGatheringSharedTargetCacheId == Spec.ResourceGathering.SharedTargetCacheId
             && (!Checkpoint.Objective.bCompleted
                 || Checkpoint.ResourceGatheringObjectiveAwards == Spec.ResourceGathering.ObjectiveAwards);
+    }
+    if (Spec.Mode == EGirlSaviorExpeditionMode::Reconnaissance)
+    {
+        return Checkpoint.Reconnaissance == Spec.Reconnaissance
+            && Checkpoint.Objective.Kind == EGirlSaviorExpeditionObjectiveKind::SurveyLandmarks
+            && Checkpoint.Objective.ObjectiveId == Spec.Reconnaissance.ObjectiveId;
     }
     if (Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue)
     {
@@ -318,7 +327,8 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         || MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear
         || MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
         || MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt
-        || MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering
+        || MissionSpec.Mode == EGirlSaviorExpeditionMode::Reconnaissance;
     if (!bValidMode || MissionId.IsNone() || MissionSpec.MissionId != MissionId
         || ExpeditionMap.IsNull() || ExpeditionMap != MissionSpec.DestinationMap || CampMap.IsNull()
         || CampMap.ToSoftObjectPath().GetLongPackageFName() == ExpeditionMap.ToSoftObjectPath().GetLongPackageFName()
@@ -345,6 +355,7 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         && MissionSpec.ValidateRescueObjectiveAwards(OutError)
         && MissionSpec.ValidateHunt(OutError)
         && MissionSpec.ValidateResourceGathering(OutError)
+        && MissionSpec.ValidateReconnaissance(OutError)
         && (MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering
             || !MissionSpec.CombatLootProfile || MissionSpec.CombatLootProfile->ValidateProfile(OutError));
 }
@@ -420,11 +431,14 @@ UGirlSaviorWeaponProfileSubsystem* UGirlSaviorExpeditionSessionSubsystem::GetWea
 }
 
 // Confirm and retain the entire draft before queuing the one effective travel request.
-bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const TSoftObjectPtr<UWorld>& CampMap,
-    const UDataTable* WeaponTable, TFunctionRef<bool(FGirlSaviorExpeditionSelection&, FText&)> ResolveSelection, FText& OutError)
+bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const UGirlSaviorCampDefinition& Camp,
+    TFunctionRef<bool(FGirlSaviorExpeditionSelection&, FText&)> ResolveSelection, FText& OutError,
+    TOptional<FGuid> ExpectedCampaignId)
 {
     using namespace GirlSavior::ExpeditionTravel;
 
+    const auto& CampMap = Camp.CampMap;
+    const auto* WeaponTable = Camp.WeaponTable.Get();
     if (Phase != EPhase::Idle || !OwnsWorld(World) || !MatchesMap(World, CampMap))
     {
         OutError = LOCTEXT("LaunchUnavailable", "Сейчас нельзя отправиться на вылазку.");
@@ -459,6 +473,11 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
         OutError = LOCTEXT("ExpeditionCheckpointPending", "Сначала продолжите сохранённую вылазку.");
         return false;
     }
+    if (ExpectedCampaignId.IsSet() && ExpectedCampaignId.GetValue() != CampaignId)
+    {
+        OutError = LOCTEXT("TableCampaignChanged", "Кампания изменилась. Откройте Стол экспедиций снова.");
+        return false;
+    }
 
     FGirlSaviorExpeditionSelection Selection;
     FText ValidationError;
@@ -469,13 +488,40 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
         OutError = LOCTEXT("ValidateDraft", "Проверьте карты вылазки и выбранные умения.");
         return false;
     }
-    auto& SelectedExpedition = Selection.Mission;
     VerifiedCampaign = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
     if (!VerifiedCampaign || !CampaignId.IsValid() || Campaign != Profile->GetCampaignSave()
         || CampaignId != Campaign->GetCampaignId() || Campaign->HasUncertainWrite()
         || VerifiedCampaign->PendingExpeditionResultRunId.IsValid() || VerifiedCampaign->GetActiveExpeditionCheckpoint())
     {
         OutError = LOCTEXT("LaunchCampaignUnavailable", "Не удалось подтвердить данные этой кампании для вылазки.");
+        return false;
+    }
+    FGirlSaviorExpeditionSpec SelectedExpedition;
+    if (!Camp.ResolveExpedition(Selection.Mission.MissionId, SelectedExpedition, OutError))
+    {
+        return false;
+    }
+    FSoftObjectPath MissionDefinition;
+    if (IsValid(Camp.ExpeditionCatalog))
+    {
+        const auto* Definition = Camp.ExpeditionCatalog->FindUniqueExpedition(SelectedExpedition.MissionId, OutError);
+        if (!Definition)
+        {
+            return false;
+        }
+        MissionDefinition = FSoftObjectPath(Definition);
+    }
+    if ((!Selection.MissionDefinition.IsNull() && Selection.MissionDefinition != MissionDefinition)
+        || Selection.Mission.Mode != SelectedExpedition.Mode || Selection.Mission.RegionId != SelectedExpedition.RegionId
+        || Selection.Mission.DestinationMap != SelectedExpedition.DestinationMap
+        || Selection.Mission.Reconnaissance != SelectedExpedition.Reconnaissance
+        || Selection.Mission.RescueChargeDurationSeconds != SelectedExpedition.RescueChargeDurationSeconds)
+    {
+        OutError = LOCTEXT("SelectionChanged", "Карточка вылазки изменилась. Выберите её снова.");
+        return false;
+    }
+    if (!GirlSavior::ExpeditionAccess::ValidateExpeditionCampaignAccess(SelectedExpedition, *VerifiedCampaign, OutError))
+    {
         return false;
     }
     const auto* Rules = Selection.ProgressionRules;
@@ -524,7 +570,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
     LaunchCampaignId = CampaignId;
     ExpeditionGeneration = Campaign->GetGeneration();
     Launch.MissionId = SelectedExpedition.MissionId;
-    Launch.MissionDefinition = MoveTemp(Selection.MissionDefinition);
+    Launch.MissionDefinition = MoveTemp(MissionDefinition);
     Launch.PermanentBuild = MoveTemp(PermanentBuild);
     Launch.bReplayForResources = bRewardOwned;
     TSet<FName> RescuedHeroineIds;
@@ -719,7 +765,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const T
     }
 #endif
     if ((Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt
-            || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering || Launch.AssemblyRecord.IsValid())
+            || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering
+            || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Reconnaissance || Launch.AssemblyRecord.IsValid())
         && !Launch.ValidateMission(OutError))
     {
         ClearRun();
@@ -758,7 +805,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestResume(UWorld& World, const U
     }
 
     FGirlSaviorExpeditionLaunch Candidate;
-    if (!Camp.ResolveExpedition(Checkpoint->MissionId, Candidate.MissionSpec, OutError))
+    if (!Camp.ResolveExpedition(Checkpoint->MissionId, Candidate.MissionSpec, OutError)
+        || !GirlSavior::ExpeditionAccess::ValidateExpeditionCampaignAccess(Candidate.MissionSpec, *State, OutError))
     {
         return false;
     }
@@ -811,7 +859,16 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestResume(UWorld& World, const U
     {
         return RejectContent();
     }
-    if (!TryResolveCheckpointWeapons(*Profile, *Camp.WeaponTable, Checkpoint->Hero, Candidate, OutError))
+    auto RestoredCheckpoint = MakeShared<FGirlSaviorExpeditionCheckpoint>(*Checkpoint);
+    const auto IsUnlocked = [State](FName WeaponId) { return State->UnlockedWeaponIds.Contains(WeaponId); };
+    const bool bHasUnownedCheckpointWeapons = Checkpoint->Hero.WeaponSlots.ContainsByPredicate([&IsUnlocked](const auto& Slot)
+        { return !Slot.WeaponId.IsNone() && !IsUnlocked(Slot.WeaponId); });
+    if (bHasUnownedCheckpointWeapons
+        && !RestoredCheckpoint->Hero.TryKeepCheckpointWeapons([&IsUnlocked](int32, FName WeaponId) { return IsUnlocked(WeaponId); }))
+    {
+        return RejectContent();
+    }
+    if (!TryResolveCheckpointWeapons(*Profile, *Camp.WeaponTable, RestoredCheckpoint->Hero, Candidate, OutError))
     {
         return false;
     }
@@ -844,7 +901,12 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestResume(UWorld& World, const U
         return false;
     }
 
-    Candidate.ResumeCheckpoint = MakeShared<FGirlSaviorExpeditionCheckpoint>(*Checkpoint);
+    // Older builds captured cheat grants. Recheck the original bank record during travel.
+    if (bHasUnownedCheckpointWeapons)
+    {
+        ResumeSourceCheckpoint = MakeShared<FGirlSaviorExpeditionCheckpoint>(*Checkpoint);
+    }
+    Candidate.ResumeCheckpoint = MoveTemp(RestoredCheckpoint);
     Launch = MoveTemp(Candidate);
     LaunchCampaignId = CampaignId;
     ExpeditionGeneration = Generation;
@@ -927,10 +989,12 @@ EGirlSaviorExpeditionClaim UGirlSaviorExpeditionSessionSubsystem::ClaimLaunch(UW
 // The pair becomes the remembered selection only after the encounter has attached support.
 bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid RunId, FText& OutError)
 {
+    int64 VerifiedGeneration = 0;
     if (Phase != EPhase::LaunchPending || ExpeditionWorld.Get() != &World || !OwnsWorld(World)
         || bTravelFailed || !RunId.IsValid() || Launch.RunId != RunId
         || (Launch.IsGeneratedLayout() && (!bGeneratedLayoutReady || !IsGeneratedLayoutPending(World, RunId)))
-        || !Launch.ValidateMission(OutError) || !ValidateLaunchCampaignAccess(OutError) || !Launch.ValidateAbilities(OutError)
+        || !Launch.ValidateMission(OutError) || !ValidateLaunchCampaignAccess(OutError, &VerifiedGeneration)
+        || !Launch.ValidateAbilities(OutError)
         || !Launch.ValidateWeapons(OutError))
     {
         if (OutError.IsEmpty())
@@ -942,6 +1006,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
 
     LastConfirmedAbilityIds = Launch.AbilityIds;
     LastSupportCampaignId = LaunchCampaignId;
+    ExpeditionGeneration = VerifiedGeneration;
+    ResumeSourceCheckpoint.Reset();
     CancelLoadedWorldAcknowledgement();
     Phase = EPhase::InExpedition;
     OriginWorld.Reset();
@@ -1009,33 +1075,45 @@ const FGirlSaviorExpeditionLaunch* UGirlSaviorExpeditionSessionSubsystem::GetAdm
     return bActive || bReadyClaim ? &Launch : nullptr;
 }
 
-bool UGirlSaviorExpeditionSessionSubsystem::ValidateLaunchCampaignAccess(FText& OutError) const
+bool UGirlSaviorExpeditionSessionSubsystem::ValidateLaunchCampaignAccess(FText& OutError, int64* OutVerifiedGeneration) const
 {
     const auto* Profile = GetWeaponProfile();
     const auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
-    if (!Campaign || !LaunchCampaignId.IsValid() || Campaign->GetCampaignId() != LaunchCampaignId)
+    const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+    if (!State || !LaunchCampaignId.IsValid() || Campaign->GetCampaignId() != LaunchCampaignId)
     {
         OutError = LOCTEXT("LaunchCampaignChanged", "Кампания изменилась во время перехода на вылазку.");
         return false;
     }
-    if (Launch.ResumeCheckpoint)
+    const auto* Checkpoint = State->GetActiveExpeditionCheckpoint();
+    const int64 VerifiedGeneration = Campaign->GetGeneration();
+    const auto* ResumeSource = ResumeSourceCheckpoint ? ResumeSourceCheckpoint.Get() : Launch.ResumeCheckpoint.Get();
+    const bool bRunStateChanged = ResumeSource
+        ? !Checkpoint || VerifiedGeneration != ExpeditionGeneration || !Checkpoint->MatchesIntent(*ResumeSource)
+        : Checkpoint != nullptr || State->ResumeDestination != EGirlSaviorResumeDestination::Camp
+            || State->Progression.BankedExperience != Launch.PermanentBuild.StartingExperience;
+    if (Campaign->HasUncertainWrite() || State->PendingExpeditionResultRunId.IsValid() || bRunStateChanged)
     {
-        const auto* State = Campaign->GetCommittedCampaignState();
-        const auto* Checkpoint = State ? State->GetActiveExpeditionCheckpoint() : nullptr;
-        if (!Checkpoint || Campaign->GetGeneration() != ExpeditionGeneration || Campaign->HasUncertainWrite()
-            || !Checkpoint->MatchesIntent(*Launch.ResumeCheckpoint))
-        {
-            OutError = LOCTEXT("ResumeCheckpointChanged", "Сохранённая контрольная точка недоступна или изменилась.");
-            return false;
-        }
+        OutError = Launch.ResumeCheckpoint
+            ? LOCTEXT("ResumeCheckpointChanged", "Сохранённая контрольная точка недоступна или изменилась.")
+            : LOCTEXT("LaunchCampaignSaveChanged", "Сохранение кампании изменилось во время перехода на вылазку.");
+        return false;
     }
-    if (Launch.MissionSpec.Mode != EGirlSaviorExpeditionMode::Hunt
-        || Campaign->HasCommittedHeroineRescue(LaunchCampaignId, Launch.MissionSpec.Hunt.RequiredRescuedHeroineId))
+    if (!GirlSavior::ExpeditionAccess::ValidateExpeditionCampaignAccess(Launch.MissionSpec, *State, OutError))
     {
-        return true;
+        return false;
     }
-    OutError = LOCTEXT("HuntCampaignUnavailable", "Подтверждённое спасение героини в этой кампании недоступно.");
-    return false;
+    if (Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt
+        && !Campaign->HasCommittedHeroineRescue(LaunchCampaignId, Launch.MissionSpec.Hunt.RequiredRescuedHeroineId))
+    {
+        OutError = LOCTEXT("HuntCampaignUnavailable", "Подтверждённое спасение героини в этой кампании недоступно.");
+        return false;
+    }
+    if (OutVerifiedGeneration)
+    {
+        *OutVerifiedGeneration = VerifiedGeneration;
+    }
+    return true;
 }
 
 bool UGirlSaviorExpeditionSessionSubsystem::IsExpeditionActive(const UWorld& World, FGuid RunId) const
@@ -1222,6 +1300,7 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
         && !Launch.bReplayForResources;
     const bool bHunt = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt;
     const bool bGathering = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
+    const bool bReconnaissance = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Reconnaissance;
     const auto ExpectedRunType = GirlSavior::ExpeditionTravel::GetRunType(Launch);
     if (!IsExpeditionActive(World, Request.RunId) || Request.MissionId != Launch.MissionId
         || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat
@@ -1231,12 +1310,24 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
         || (bGathering && (Request.Objective.Kind != EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches
             || Request.Objective.ObjectiveId != Launch.MissionSpec.ResourceGathering.ObjectiveId
             || Request.Objective.TargetCount != 2))
+        || (bReconnaissance && (Request.Objective.Kind != EGirlSaviorExpeditionObjectiveKind::SurveyLandmarks
+            || Request.Objective.ObjectiveId != Launch.MissionSpec.Reconnaissance.ObjectiveId
+            || Request.Objective.TargetCount != 2))
         || (ExpectedRunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
             && Request.Objective.ObjectiveId != Launch.MissionSpec.RescuedHeroineId)
         || Request.RunType != ExpectedRunType || !IsValid(Launch.WeaponTable)
-        || Request.BagRows.ContainsByPredicate([this, bWeaponFind](const FGirlSaviorExpeditionSettlementBagRow& Row)
+        || Request.BagRows.ContainsByPredicate([this, bWeaponFind, bReconnaissance](const FGirlSaviorExpeditionSettlementBagRow& Row)
         {
-            return Row.MaterialId.IsNone() && (!bWeaponFind || Row.Find.DefinitionId != Launch.MissionSpec.RewardWeaponId);
+            if (!Row.MaterialId.IsNone())
+            {
+                return false;
+            }
+            if (bReconnaissance)
+            {
+                return Row.Find != Launch.MissionSpec.Reconnaissance.MakeRegionMapFind(Launch.RunId);
+            }
+            return !bWeaponFind || Row.Find.FindKind != EGirlSaviorRunFindKind::Weapon
+                || Row.Find.DefinitionId != Launch.MissionSpec.RewardWeaponId;
         }))
     {
         OutError = LOCTEXT("InvalidFullSettlement", "Не удалось подтвердить итог вылазки.");
@@ -1422,6 +1513,7 @@ void UGirlSaviorExpeditionSessionSubsystem::ClearRun()
     Phase = EPhase::Idle;
     PhaseBeforeReturn = EPhase::Idle;
     Launch = {};
+    ResumeSourceCheckpoint.Reset();
     LaunchCampaignId = {};
     ExpeditionGeneration = 0;
     OriginWorld.Reset();

@@ -8,6 +8,8 @@ Shared ownership at the Camp, route and save boundaries. [Current project archit
 
 The Table validates a mission and its confirmed weapon and heroine slots separately. At encounter commit the session publishes the admitted launch for the expected world and run. [Weapon loadout](../Weapons/WeaponLoadout.md) · [Camp handoff](../CampPrototype/ExpeditionHandoff.md)
 
+The saved expedition catalog defines `Abyss.Start` and its neighbor `Abyss.Borderland`. Missions without a region use `Abyss.Start`. The Table and session share the campaign access evaluator for the source region, Table II and completed Reconnaissance. A new Table visit starts in `Abyss.Start`. The Missions page shows the current region's cards in catalog order and cycles through the regions in the visit's verified campaign. Region changes keep the weapon and support draft and focus the selected mission. The session re-resolves the mission from Camp data and checks campaign access and competing save operations during destination admission. Continue requires the original verified generation and checkpoint. A fresh launch commits against the latest compatible save generation and keeps its frozen equipment and purchased stats. [Step 20 execution record](../RegionsAndReconnaissance/Acceptance.md#20c--saved-routes-and-region-selection)
+
 ## Support slots and lifecycle
 
 - Camp validates the roster independently of mission selection. It can send zero, one or two different rescued heroine IDs with fixed slot positions. Direct slot assignment and the Blueprint toggle preserve those positions. The toggle removes the selected heroine from her own slot or fills the first empty slot. The expedition session dispatches travel with a single `CampRunId`, commits the selected slots after successful encounter setup, and clears the active run on return. The remembered slots seed the next Table visit for the same campaign within the GameInstance. [Support selection](../HeroineSupport/SelectionAndTravel.md)
@@ -26,7 +28,9 @@ Navigation reflects live gate state and the committed objective. Step 15 covers 
 
 Resource Gathering has its own mission mode and fixed two-branch manifest. `DA_ExpeditionCatalog` lists `ResourceGathering.Weapon`, which points to the nine-room `/Game/Maps/TestMaps/ResourceGathering` map and weapon loot profile. Native admission checks that both branches meet before the shared cache and return to the early hub. The Camp card reads the posted awards from the mission. Navigation uses the bound cache, exit and gate state. The encounter queues the shared claim through end-of-update checkpoint arbitration. The verified checkpoint supplies progress, loot, objective XP and the open gate. The terminal receipt supplies the Camp report. [Resource Gathering route](../ResourceGathering/RouteAndPresentation.md) · [Checkpoint and terminal settlement](../ResourceGathering/Persistence.md)
 
-The checkpoint contract reconstructs layout, entry opening, route and committed run state. Step 17 introduced campaign schema v10. Resource Gathering added schema v11 and checkpoint revision 5. Campaign schema v12 retains checkpoint revision 5 and reads the earlier formats. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md) · [Storage and campaign recovery](../SaveSystem/Storage.md)
+The checkpoint contract reconstructs layout, entry opening, route and committed run state. Step 17 introduced campaign schema v10. Resource Gathering added schema v11 and checkpoint revision 5. Camp construction used schema v12 with checkpoint revision 5. Reconnaissance adds campaign schema v13 and checkpoint revision 6. The current reader accepts the earlier formats. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md) · [Storage and campaign recovery](../SaveSystem/Storage.md)
+
+Reconnaissance queues ordered landmark interactions at the encounter's end-of-update checkpoint boundary. The first verified write commits `1/2` and a retreat marker. The second commits `2/2`, the exact region map find, objective XP and the open final gate together. Restore requires the same landmark, gate and map identities from the admitted route. [Reconnaissance checkpoint and route contract](../RegionsAndReconnaissance/Persistence.md)
 
 ## Loot and rescue transactions
 
@@ -48,6 +52,8 @@ The expected Camp controller reads the verified pending report before enabling o
 Weapon Search and Combat Clear share the managed return. Direct combat keeps the current-map retry action. [Win64 Camp loop evidence](../CampPrototype/Acceptance.md) · [Mixed-support package evidence](../MixedCombatSupport/Acceptance.md#9d-execution-record--2026-12-01)
 
 The encounter passes the settled ending to the route to finalize the local outcome once. The durable receipt retains the exit kind. The route outcome supplies the HUD with objective completion, weapon disposition and credited materials. [Codebase audit](../CodebaseAudit20261206.md)
+
+Reconnaissance settlement compares the map in the original run bag with the verified survey proof. Early and final extraction with the map write the unlocked region, pending result and active checkpoint removal in one campaign generation. Defeat records the map as lost. Repeating the same settlement uses the saved receipt or its archived digest. [Map delivery and recovery](../RegionsAndReconnaissance/Persistence.md)
 
 ## Progression, hearth and upgrades
 

@@ -4,6 +4,7 @@
 #include "Combat/GirlSaviorDamageTypes.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
+#include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
@@ -19,7 +20,8 @@ enum class EGirlSaviorExpeditionCheckpointTrigger : uint8
     InitialLaunch,
     FirstRoomEntry,
     BeforeRescueActivation,
-    ObjectiveCompleted
+    ObjectiveCompleted,
+    ReconnaissanceLandmarkActivated
 };
 
 // Charging and awaiting commit occur between durable capture boundaries.
@@ -366,6 +368,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointHero
     int32 ActiveWeaponSlot = INDEX_NONE;
     UPROPERTY()
     TArray<FGirlSaviorExpeditionCheckpointWeapon> WeaponSlots;
+
+    bool TryKeepCheckpointWeapons(TFunctionRef<bool(int32, FName)> CanKeepWeapon);
 };
 
 // Phase time is relative to the captured game clock, including actions due immediately.
@@ -735,8 +739,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
 {
     GENERATED_BODY()
 
-    static constexpr int32 CurrentRecordVersion = 5;
     static constexpr int32 ResourceGatheringRecordVersion = 5;
+    static constexpr int32 ReconnaissanceRecordVersion = 6;
+    static constexpr int32 CurrentRecordVersion = ReconnaissanceRecordVersion;
     UPROPERTY()
     int32 RecordVersion = CurrentRecordVersion;
     UPROPERTY()
@@ -785,6 +790,10 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
     FName ResourceGatheringFinalGateId;
     UPROPERTY()
     TArray<FGirlSaviorMaterialAward> ResourceGatheringObjectiveAwards;
+    UPROPERTY()
+    FGirlSaviorReconnaissanceSpec Reconnaissance;
+    UPROPERTY()
+    FName ReconnaissanceFinalGateId;
 
     bool IsStructurallyValid() const;
     bool MatchesRescueReceipt(const FGirlSaviorRescueObjectiveReceipt& Receipt) const;

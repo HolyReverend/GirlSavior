@@ -6,7 +6,7 @@
 
 **Engine** — GirlSavior on Unreal Engine 5.9 Preview, native gameplay C++, saved Blueprint actors and Data Assets, Win64 Development acceptance. [Project architecture](../Architecture.md)
 
-**Design** — [Roadmap Step 18](../DevelopmentRoadmap.md#c-progress-between-expeditions) · [Mission rules](../../GameDesign/Mechanics/Expeditions/Expeditions.md#типы-вылазок) · [Route shape](../../GameDesign/Mechanics/Expeditions/ExpeditionRouteVision.md#что-меняется-по-типу-вылазки) · [Cache and objective loot](../../GameDesign/Mechanics/Progression/UpgradeLoot.md#сундуки-и-награды-за-цели) · [Construction rewards](../../GameDesign/Mechanics/Camp/ShelterDevelopment.md#строительные-ресурсы)
+**Design** — [Roadmap Step 18](../Roadmap/PlayableBaseline.md#c-progress-between-expeditions) · [Mission rules](../../GameDesign/Mechanics/Expeditions/Expeditions.md#типы-вылазок) · [Route shape](../../GameDesign/Mechanics/Expeditions/ExpeditionRouteVision.md#что-меняется-по-типу-вылазки) · [Cache and objective loot](../../GameDesign/Mechanics/Progression/UpgradeLoot.md#сундуки-и-награды-за-цели) · [Construction rewards](../../GameDesign/Mechanics/Camp/ShelterDevelopment.md#строительные-ресурсы)
 
 ## Scope and planning decisions
 

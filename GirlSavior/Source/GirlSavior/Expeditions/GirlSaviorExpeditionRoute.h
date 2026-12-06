@@ -171,6 +171,33 @@ struct FGirlSaviorFixedResourceGatheringRouteBindings
     FName FinalGateConnectionId;
 };
 
+USTRUCT(BlueprintType)
+struct FGirlSaviorFixedReconnaissanceRouteBindings
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, Category = "Reconnaissance")
+    TObjectPtr<AGirlSaviorRoomConnectionLayout> Layout;
+
+    UPROPERTY(EditAnywhere, Category = "Reconnaissance")
+    FName EarlyHubRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Reconnaissance")
+    FName FirstLandmarkRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Reconnaissance")
+    FName SecondLandmarkRoomId;
+
+    UPROPERTY(EditAnywhere, Category = "Reconnaissance")
+    FName FinalGateConnectionId;
+
+    UPROPERTY(EditAnywhere, Category = "Reconnaissance")
+    TObjectPtr<AGirlSaviorExpeditionInteractionPoint> FirstLandmark;
+
+    UPROPERTY(EditAnywhere, Category = "Reconnaissance")
+    TObjectPtr<AGirlSaviorExpeditionInteractionPoint> SecondLandmark;
+};
+
 UCLASS(Blueprintable)
 class GIRLSAVIOR_API AGirlSaviorExpeditionRoute : public AActor
 {
@@ -187,6 +214,9 @@ public:
 
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Resource Gathering")
     FGirlSaviorFixedResourceGatheringRouteBindings FixedResourceGatheringRoute;
+
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Reconnaissance")
+    FGirlSaviorFixedReconnaissanceRouteBindings FixedReconnaissanceRoute;
 
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Puzzle")
     TObjectPtr<AGirlSaviorExpeditionPuzzle> FixedPuzzle;
@@ -281,7 +311,7 @@ public:
     FGirlSaviorExpeditionObjectiveSnapshot DescribeObjective() const;
     bool CaptureRouteCheckpoint(EGirlSaviorExpeditionCheckpointTrigger Trigger,
         const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FGirlSaviorExpeditionCheckpoint& OutCheckpoint,
-        FText& OutError, const FGirlSaviorRunLootSnapshot* StagedGatheringLoot = nullptr) const;
+        FText& OutError, const FGirlSaviorRunLootSnapshot* StagedObjectiveLoot = nullptr) const;
     bool RestoreRouteCheckpoint(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const FGirlSaviorRunLootInit& LootInit,
         UGirlSaviorExpeditionLootComponent& InLoot, const FGirlSaviorRescueObjectiveReceipt* VerifiedRescue,
         const AGirlSaviorCharacter& Pawn, FTransform& OutSpawn, FText& OutError);
@@ -302,6 +332,9 @@ public:
     bool TryStageResourceGatheringCompletion(const AGirlSaviorCharacter& Hero, const AGirlSaviorLootCache& Cache,
         FGuid RunId, FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const;
     bool TryApplyVerifiedResourceGatheringCompletion(const FGirlSaviorRunLootSnapshot& Snapshot);
+    bool CanStageReconnaissanceLandmark(const AGirlSaviorCharacter& Hero,
+        const AGirlSaviorExpeditionInteractionPoint& Point, FGuid RunId) const;
+    bool TryApplyVerifiedReconnaissanceLandmark(const FGirlSaviorExpeditionCheckpoint& Checkpoint);
     bool BeginVerifiedRescueActivation(const AGirlSaviorCharacter& Hero);
     void StopCampfire();
 
@@ -405,6 +438,11 @@ private:
     TWeakObjectPtr<AGirlSaviorCombatRoom> RescueRoom;
     TWeakObjectPtr<AGirlSaviorCombatDoor> RescueDoor;
     FGirlSaviorResourceGatheringSpec ResourceGathering;
+    FGirlSaviorReconnaissanceSpec Reconnaissance;
+    int32 SurveyedLandmarkCount = 0;
+    TWeakObjectPtr<AGirlSaviorCombatDoor> ReconnaissanceFinalGate;
+    AGirlSaviorExpeditionInteractionPoint* GetNextReconnaissanceLandmark() const;
+    void ApplyReconnaissancePresentation(bool bPlayActivationCue);
     TWeakObjectPtr<AGirlSaviorLootCache> ResourceGatheringEarlyCache;
     TWeakObjectPtr<AGirlSaviorLootCache> ResourceGatheringSharedCache;
     TWeakObjectPtr<AGirlSaviorLootCache> ResourceGatheringFinalCache;

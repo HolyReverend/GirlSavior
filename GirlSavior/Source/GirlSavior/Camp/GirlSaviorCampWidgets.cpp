@@ -488,6 +488,9 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     PageSwitcher->AddChild(MakePage(Tree, MissionCardAreaWidth, MissionColumn));
     MissionPageWidth = CastChecked<USizeBox>(MissionColumn->GetParent());
     AddTableTabs(Tree, *MissionColumn, false);
+    RegionButton = ActionButton(Tree, TEXT("MissionRegionButton"), FText::GetEmpty(), false, &RegionButtonLabel);
+    RegionButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectNextRegion);
+    MissionColumn->AddChildToVerticalBox(RegionButton)->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
     LegacyMissionPlate = Border(Tree, FMargin(15.f, 12.f), Field);
     MissionColumn->AddChildToVerticalBox(LegacyMissionPlate)->SetPadding(FMargin(0.f, 13.f, 0.f, 0.f));
     auto* MissionBody = Tree.ConstructWidget<UVerticalBox>();
@@ -497,7 +500,7 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     MissionBody->AddChildToVerticalBox(MissionName);
     MissionBody->AddChildToVerticalBox(MissionDescription)->SetPadding(FMargin(0.f, 5.f, 0.f, 0.f));
     auto* ScrollHeight = Tree.ConstructWidget<USizeBox>();
-    ScrollHeight->SetMaxDesiredHeight(432.f);
+    ScrollHeight->SetMaxDesiredHeight(392.f);
     MissionColumn->AddChildToVerticalBox(ScrollHeight)->SetPadding(FMargin(0.f, 13.f, 0.f, 0.f));
     MissionScroll = Tree.ConstructWidget<UScrollBox>();
     MissionScroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
@@ -708,6 +711,10 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     MissionStatus->SetText(Status);
     MissionStatus->SetVisibility(bMissionError ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     ConfigureButton->SetIsEnabled(bCanPrepare);
+    const auto* InspectedCard = GetExpeditionCard(SelectedExpeditionMissionId);
+    const bool bHidePrepare = !bCanPrepare && Catalog.ExpeditionCatalog
+        && (ExpeditionCardViews.IsEmpty() || (InspectedCard && InspectedCard->GetCardView().bReconnaissance));
+    ConfigureButton->SetVisibility(bHidePrepare ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     MissionWeaponActionLabel->SetText(WeaponActionLabel);
     PreparationWeaponActionLabel->SetText(WeaponActionLabel);
     MissionWeaponsButton->SetIsEnabled(bEnableWeaponAction);
@@ -851,6 +858,24 @@ UGirlSaviorExpeditionCardWidget* UGirlSaviorCampPreparationWidget::GetExpedition
     return Card ? Card->Get() : nullptr;
 }
 
+void UGirlSaviorCampPreparationWidget::RefreshRegionSelector(const FText& RegionName, FName NextOpenRegionId)
+{
+    NextRegionId = NextOpenRegionId;
+    if (!RegionButton || !RegionButtonLabel) return;
+    RegionButtonLabel->SetText(FText::Format(NextRegionId.IsNone()
+        ? LOCTEXT("OnlyOpenRegion", "Регион: {0}") : LOCTEXT("SwitchOpenRegion", "Регион: {0} · Сменить"), RegionName));
+    RegionButton->SetIsEnabled(!NextRegionId.IsNone());
+    RegionButton->SetVisibility(RegionName.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+}
+
+void UGirlSaviorCampPreparationWidget::SelectNextRegion()
+{
+    if (auto* Controller = Cast<AGirlSaviorCampPlayerController>(GetOwningPlayer()))
+    {
+        Controller->TrySelectExpeditionRegion(NextRegionId);
+    }
+}
+
 void UGirlSaviorCampPreparationWidget::FocusMissionSelection()
 {
     auto* Card = GetExpeditionCard(SelectedExpeditionMissionId);
@@ -861,7 +886,7 @@ void UGirlSaviorCampPreparationWidget::FocusMissionSelection()
     if (auto* Owner = GetOwningPlayer())
     {
         auto* CardButton = Card ? Card->GetActivationButton() : nullptr;
-        UWidget* FocusTarget = CardButton ? CardButton : MissionBackButton.Get();
+        UWidget* FocusTarget = CardButton ? CardButton : (NextRegionId.IsNone() ? MissionBackButton.Get() : RegionButton.Get());
         (FocusTarget ? FocusTarget : this)->SetUserFocus(Owner);
         if (Card && MissionScroll)
         {

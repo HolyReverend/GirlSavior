@@ -15,6 +15,7 @@
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
@@ -132,8 +133,10 @@ bool AGirlSaviorCombatEncounter::StageCombatCheckpoint(FGirlSaviorExpeditionChec
     OutError = LOCTEXT("CaptureFailed", "Не удалось записать состояние боя.");
     const auto* Pawn = Hero.Get();
     const auto* Route = GetBoundExpeditionRoute();
+    const auto* Session = GetExpeditionSession();
+    const auto* Admitted = Session ? Session->GetAdmittedLaunch(*GetWorld(), CampRunId) : nullptr;
     const auto* Movement = Pawn ? Cast<UGirlSaviorCharacterMovementComponent>(Pawn->GetCharacterMovement()) : nullptr;
-    if (!Pawn || !Route || !Movement || !Pawn->GetDamageReceiver()->IsAlive() || bCheckpointCombatHeld
+    if (!Pawn || !Route || !Admitted || !Movement || !Pawn->GetDamageReceiver()->IsAlive() || bCheckpointCombatHeld
         || Checkpoint.RunId != CampRunId || (RunState != EGirlSaviorRunState::Waiting && RunState != EGirlSaviorRunState::Active)
         || !PendingRetirements.IsEmpty())
     {
@@ -153,7 +156,12 @@ bool AGirlSaviorCombatEncounter::StageCombatCheckpoint(FGirlSaviorExpeditionChec
     Staged.Hero.BaseBarrier = Vitals->GetBaseBarrier();
     Staged.Hero.MaximumBaseBarrier = Vitals->GetInitialBarrier();
     Movement->CaptureCheckpointDash(Staged.Hero, Now);
-    if (!Pawn->GetFireComponent()->CaptureCheckpointWeapons(Staged.Hero, Now) || !CaptureCheckpointWaves(Staged, Now))
+    const auto WasEquippedAtLaunch = [Admitted](int32 Index, FName WeaponId)
+    {
+        return Admitted->WeaponSlots.IsValidIndex(Index) && Admitted->WeaponSlots[Index].WeaponId == WeaponId;
+    };
+    if (!Pawn->GetFireComponent()->CaptureCheckpointWeapons(Staged.Hero, Now)
+        || !Staged.Hero.TryKeepCheckpointWeapons(WasEquippedAtLaunch) || !CaptureCheckpointWaves(Staged, Now))
     {
         return false;
     }

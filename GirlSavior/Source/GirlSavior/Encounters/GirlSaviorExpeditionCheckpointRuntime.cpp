@@ -100,6 +100,21 @@ bool AGirlSaviorCombatEncounter::QueueCheckpointResourceGatheringClaim(AGirlSavi
     return true;
 }
 
+bool AGirlSaviorCombatEncounter::QueueCheckpointReconnaissanceLandmark(AGirlSaviorCharacter& Pawn,
+    AGirlSaviorExpeditionInteractionPoint& Point)
+{
+    const auto* Route = GetBoundExpeditionRoute();
+    if (!bLiveCheckpoints || PendingCheckpointTrigger || QueuedReconnaissanceLandmark || bCheckpointObjectiveCommitted
+        || ResultRunType != EGirlSaviorExpeditionResultRunType::Reconnaissance || !Route
+        || !Route->CanStageReconnaissanceLandmark(Pawn, Point, CampRunId))
+    {
+        return false;
+    }
+
+    QueuedReconnaissanceLandmark = FQueuedReconnaissanceLandmark{&Pawn, &Point, CampRunId};
+    return true;
+}
+
 void AGirlSaviorCombatEncounter::AtCheckpointUpdateEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
     if (World != GetWorld() || World->bIsTearingDown || World->IsPaused() || PendingCheckpointTrigger || !bLiveCheckpoints)
@@ -112,31 +127,57 @@ void AGirlSaviorCombatEncounter::AtCheckpointUpdateEnd(UWorld* World, ELevelTick
     {
         QueuedCheckpointPortalPawn.Reset();
         QueuedResourceGatheringClaim.Reset();
+        QueuedReconnaissanceLandmark.Reset();
         return;
     }
-    FGirlSaviorRunLootSnapshot GatheringLoot;
-    bool bGatheringReady = false;
+    FGirlSaviorRunLootSnapshot StagedObjectiveLoot;
+    bool bHasStagedObjectiveLoot = false;
+    bool bFirstLandmarkReady = false;
+    if (const auto* Activation = QueuedReconnaissanceLandmark.GetPtrOrNull())
+    {
+        const auto* Point = Activation->Point.Get();
+        if (Activation->Pawn.Get() == Pawn && Point && !bCheckpointObjectiveCommitted
+            && Route->CanStageReconnaissanceLandmark(*Pawn, *Point, Activation->RunId))
+        {
+            bFirstLandmarkReady = Route->DescribeObjective().CurrentCount == 0;
+            if (!bFirstLandmarkReady)
+            {
+                FText Error;
+                if (!ExpeditionLoot->TryStageReconnaissanceMap(StagedObjectiveLoot, Error))
+                {
+                    EnterCampRecovery(Pawn->GetController(), Error);
+                    return;
+                }
+                bHasStagedObjectiveLoot = true;
+            }
+        }
+    }
+    QueuedReconnaissanceLandmark.Reset();
     if (const auto* Claim = QueuedResourceGatheringClaim.GetPtrOrNull())
     {
         const auto* Cache = Claim->Cache.Get();
         FText ClaimError;
-        bGatheringReady = Claim->Pawn.Get() == Pawn && Cache && !bCheckpointObjectiveCommitted
-            && Route->TryStageResourceGatheringCompletion(*Pawn, *Cache, Claim->RunId, GatheringLoot, ClaimError);
+        bHasStagedObjectiveLoot = Claim->Pawn.Get() == Pawn && Cache && !bCheckpointObjectiveCommitted
+            && Route->TryStageResourceGatheringCompletion(*Pawn, *Cache, Claim->RunId, StagedObjectiveLoot, ClaimError);
     }
     QueuedResourceGatheringClaim.Reset();
     const auto RescuePhase = Route->GetRescuePhase();
     const bool bCharging = RescuePhase == EGirlSaviorRescuePhase::Charging || RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit;
     const bool bObjectiveReady = !bCheckpointObjectiveCommitted
-        && (bGatheringReady || Route->IsObjectiveComplete() || Route->IsRescueCommitReady(*Pawn));
+        && (bHasStagedObjectiveLoot || Route->IsObjectiveComplete() || Route->IsRescueCommitReady(*Pawn));
     const bool bPortalReady = QueuedCheckpointPortalPawn.Get() == Pawn && Route->CanStageCheckpointRescueActivation(*Pawn);
     QueuedCheckpointPortalPawn.Reset();
     FGirlSaviorExpeditionCheckpointMarker Arrival;
-    PendingCheckpointTrigger = GirlSavior::ExpeditionCheckpoint::SelectUpdateCheckpoint(true, bObjectiveReady,
-        bPortalReady, !bCharging && Route->GetPendingCheckpointEntry(Arrival));
+    if (bFirstLandmarkReady) { PendingCheckpointTrigger = ETrigger::ReconnaissanceLandmarkActivated; }
+    else
+    {
+        PendingCheckpointTrigger = GirlSavior::ExpeditionCheckpoint::SelectUpdateCheckpoint(true, bObjectiveReady,
+            bPortalReady, !bCharging && Route->GetPendingCheckpointEntry(Arrival));
+    }
     if (PendingCheckpointTrigger)
     {
         FText Error;
-        if (!TryPublishCheckpoint(Error, bGatheringReady ? &GatheringLoot : nullptr)) { PresentCheckpointWriteFailure(Error); }
+        if (!TryPublishCheckpoint(Error, bHasStagedObjectiveLoot ? &StagedObjectiveLoot : nullptr)) { PresentCheckpointWriteFailure(Error); }
     }
 }
 
@@ -150,12 +191,13 @@ bool AGirlSaviorCombatEncounter::ShouldDeferUpgradeForCheckpoint() const
         && ((!bCheckpointObjectiveCommitted && (Route->IsObjectiveComplete() || Route->IsRescueCommitReady(*Pawn)))
             || QueuedCheckpointPortalPawn.IsValid()
             || QueuedResourceGatheringClaim.IsSet()
+            || QueuedReconnaissanceLandmark.IsSet()
             || (Route->GetRescuePhase() != EGirlSaviorRescuePhase::Charging
                 && Route->GetRescuePhase() != EGirlSaviorRescuePhase::AwaitingCommit
                 && Route->GetPendingCheckpointEntry(Arrival))));
 }
 
-bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGirlSaviorRunLootSnapshot* StagedGatheringLoot)
+bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGirlSaviorRunLootSnapshot* StagedObjectiveLoot)
 {
 #if UE_BUILD_DEVELOPMENT
     static const bool bMeasureCheckpoint = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorMeasureCheckpoint"));
@@ -171,6 +213,8 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGi
     const ETrigger Trigger = PendingCheckpointTrigger.GetValue();
     const bool bCommitsGathering = Trigger == ETrigger::ObjectiveCompleted
         && ResultRunType == EGirlSaviorExpeditionResultRunType::ResourceGathering;
+    const bool bCommitsReconnaissance = ResultRunType == EGirlSaviorExpeditionResultRunType::Reconnaissance
+        && (Trigger == ETrigger::ReconnaissanceLandmarkActivated || Trigger == ETrigger::ObjectiveCompleted);
     const bool bCommitsRescue = Trigger == ETrigger::ObjectiveCompleted
         && Route->GetRescuePhase() == EGirlSaviorRescuePhase::AwaitingCommit;
     FGirlSaviorRescueObjectiveReceipt ProposedReceipt;
@@ -195,7 +239,7 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGi
         const double CaptureStartSeconds = bMeasureCheckpoint ? FPlatformTime::Seconds() : 0.0;
 #endif
         auto Candidate = MakeShared<FGirlSaviorExpeditionCheckpoint>();
-        if (!StageRouteCheckpoint(Trigger, Receipt, *Candidate, OutError, StagedGatheringLoot)
+        if (!StageRouteCheckpoint(Trigger, Receipt, *Candidate, OutError, StagedObjectiveLoot)
             || !StageCombatCheckpoint(*Candidate, OutError))
         {
             EnterCampRecovery(Hero->GetController(), OutError);
@@ -254,6 +298,20 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGi
         }
         TryAwardCompletedObjectiveExperience();
         ExpeditionLoot->PublishVerifiedResourceGatheringAwards();
+    }
+    if (bCommitsReconnaissance)
+    {
+        if (!Route->TryApplyVerifiedReconnaissanceLandmark(*Published))
+        {
+            OutError = LOCTEXT("ReconnaissanceProjectionUnavailable", "Не удалось восстановить подтверждённое состояние разведки.");
+            EnterCampRecovery(Hero->GetController(), OutError);
+            return false;
+        }
+        if (Published->Objective.bCompleted)
+        {
+            TryAwardCompletedObjectiveExperience();
+            ExpeditionLoot->PublishVerifiedReconnaissanceMap();
+        }
     }
     if (Trigger == ETrigger::BeforeRescueActivation && !Route->BeginVerifiedRescueActivation(*Hero.Get()))
     {
@@ -463,6 +521,7 @@ void AGirlSaviorCombatEncounter::ClearCheckpointRuntime()
     PendingCheckpointCandidate.Reset();
     QueuedCheckpointPortalPawn.Reset();
     QueuedResourceGatheringClaim.Reset();
+    QueuedReconnaissanceLandmark.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

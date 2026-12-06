@@ -43,7 +43,8 @@ enum class EGirlSaviorExpeditionMode : uint8
     CombatClear,
     HeroineRescue,
     Hunt,
-    ResourceGathering
+    ResourceGathering,
+    Reconnaissance
 };
 
 UENUM(BlueprintType)
@@ -109,6 +110,35 @@ struct GIRLSAVIOR_API FGirlSaviorResourceGatheringSpec
     bool Validate(const UGirlSaviorCombatLootProfile* CombatLootProfile, FText& OutError) const;
 };
 
+USTRUCT(BlueprintType)
+struct GIRLSAVIOR_API FGirlSaviorReconnaissanceSpec
+{
+    GENERATED_BODY()
+
+    // Регион, вылазки которого открываются при подтверждённом выносе этой карты.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Reconnaissance")
+    FName TargetRegionId;
+
+    // Ключ общей цели, которая засчитывается после активации обоих ориентиров.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Reconnaissance")
+    FName ObjectiveId;
+
+    // Ключ первого ориентира. Его активация позволяет отметить второй.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Reconnaissance")
+    FName FirstLandmarkId;
+
+    // Ключ второго ориентира. После его активации игрок получает карту.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Reconnaissance")
+    FName SecondLandmarkId;
+
+    // Ключ штучной находки, связывающий карту в сумке с результатом этой Разведки.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Reconnaissance")
+    FName MapFindInstanceId;
+
+    FGirlSaviorRunFind MakeRegionMapFind(FGuid RunId) const;
+    bool operator==(const FGirlSaviorReconnaissanceSpec&) const = default;
+};
+
 USTRUCT()
 struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
 {
@@ -122,6 +152,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
 
     UPROPERTY()
     FName MissionId;
+
+    UPROPERTY()
+    FName RegionId;
 
     UPROPERTY()
     FText DisplayName;
@@ -175,9 +208,13 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
     UPROPERTY()
     FGirlSaviorResourceGatheringSpec ResourceGathering;
 
+    UPROPERTY()
+    FGirlSaviorReconnaissanceSpec Reconnaissance;
+
     bool ValidateRescueObjectiveAwards(FText& OutError) const;
     bool ValidateHunt(FText& OutError) const;
     bool ValidateResourceGathering(FText& OutError) const;
+    bool ValidateReconnaissance(FText& OutError) const;
 
     bool CanReplayForResources() const
     {
@@ -202,6 +239,10 @@ public:
     // Постоянный ключ вылазки. Оставьте его прежним при переименовании карточки или ассета.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
     FName MissionId;
+
+    // Регион, в котором Стол показывает карточку. Пустое значение означает стартовый район.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
+    FName RegionId;
 
     // Название локации на карточке и экране подготовки.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
@@ -254,6 +295,10 @@ public:
     // Отмеченные сундуки и награда за их открытие в вылазке за ресурсами.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(EditCondition="Mode == EGirlSaviorExpeditionMode::ResourceGathering"))
     FGirlSaviorResourceGatheringSpec ResourceGathering;
+
+    // Целевой регион, порядок ориентиров и ключ карты. Используется в режиме Reconnaissance.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition", meta=(EditCondition="Mode == EGirlSaviorExpeditionMode::Reconnaissance"))
+    FGirlSaviorReconnaissanceSpec Reconnaissance;
 
     bool ValidateDefinition(FText& OutError) const;
     FGirlSaviorExpeditionSpec MakeSpec() const;

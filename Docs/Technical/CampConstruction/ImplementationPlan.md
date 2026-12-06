@@ -1,6 +1,6 @@
 # Camp construction implementation plan
 
-**Goal** — Implement [roadmap step 19](../DevelopmentRoadmap.md#c-progress-between-expeditions). After rescuing Liora, the player can compare, fund and buy either Expedition Table II or Living Shelter I at the saved Expedition Table.
+**Goal** — Implement [roadmap step 19](../Roadmap/PlayableBaseline.md#c-progress-between-expeditions). After rescuing Liora, the player can compare, fund and buy either Expedition Table II or Living Shelter I at the saved Expedition Table.
 
 **Architecture** — The Camp controller projects offers from a verified campaign snapshot. The campaign save subsystem commits the warehouse debit, level and purchase receipt together. The Table and the marked shelter site display the committed levels. Step 20 reads Table II as its construction prerequisite.
 

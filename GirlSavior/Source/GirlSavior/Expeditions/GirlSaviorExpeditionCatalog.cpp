@@ -1,6 +1,7 @@
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Support/GirlSaviorSupportValidation.h"
 
 #if WITH_EDITOR
@@ -10,6 +11,102 @@
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionCatalog"
 
 using GirlSavior::SupportValidation::Fail;
+
+FName UGirlSaviorExpeditionCatalog::GetStartingRegionId()
+{
+    static const FName StartingRegionId(TEXT("Abyss.Start"));
+    return StartingRegionId;
+}
+
+bool UGirlSaviorExpeditionCatalog::ValidateRegions(FText& OutError) const
+{
+    using GirlSavior::ExpeditionUpgrades::IsStableUpgradeId;
+    TMap<FName, const FGirlSaviorExpeditionRegionDefinition*> RegionsById;
+    for (const FGirlSaviorExpeditionRegionDefinition& Region : Regions)
+    {
+        if (!IsStableUpgradeId(Region.RegionId) || RegionsById.Contains(Region.RegionId) || Region.DisplayName.IsEmptyOrWhitespace())
+        {
+            return Fail(*this, TEXT("Regions"), FText::Format(
+                LOCTEXT("InvalidRegion", "Region {0} must have a unique stable ID and a display name."),
+                FText::FromName(Region.RegionId)), OutError);
+        }
+        RegionsById.Add(Region.RegionId, &Region);
+    }
+    if (!Regions.IsEmpty() && !RegionsById.Contains(GetStartingRegionId()))
+    {
+        return Fail(*this, TEXT("Regions"), LOCTEXT("MissingStartingRegion", "Include the starting region in the catalog."), OutError);
+    }
+
+    for (const FGirlSaviorExpeditionRegionDefinition& Region : Regions)
+    {
+        TSet<FName> NeighborIds;
+        for (const FName NeighborId : Region.NeighborRegionIds)
+        {
+            const auto* Neighbor = RegionsById.FindRef(NeighborId);
+            if (!Neighbor || NeighborId == Region.RegionId || NeighborIds.Contains(NeighborId)
+                || !Neighbor->NeighborRegionIds.Contains(Region.RegionId))
+            {
+                return Fail(*this, TEXT("Regions.NeighborRegionIds"), FText::Format(
+                    LOCTEXT("InvalidNeighbor", "Region {0} needs a distinct, reciprocal neighbor for {1}."),
+                    FText::FromName(Region.RegionId), FText::FromName(NeighborId)), OutError);
+            }
+            NeighborIds.Add(NeighborId);
+        }
+    }
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool UGirlSaviorExpeditionCatalog::ValidateMissionRegions(const UGirlSaviorExpeditionDefinition& Mission, FText& OutError) const
+{
+    if (!ValidateRegions(OutError))
+    {
+        return false;
+    }
+    const FName StartingRegionId = GetStartingRegionId();
+    const FName SourceRegionId = Mission.RegionId.IsNone() ? StartingRegionId : Mission.RegionId;
+    const auto* SourceRegion = Regions.FindByPredicate([SourceRegionId](const FGirlSaviorExpeditionRegionDefinition& Region)
+    {
+        return Region.RegionId == SourceRegionId;
+    });
+    if (!SourceRegion && !(Regions.IsEmpty() && SourceRegionId == StartingRegionId))
+    {
+        return Fail(Mission, TEXT("RegionId"), LOCTEXT("UnknownSourceRegion", "The source region must exist in the catalog."), OutError);
+    }
+    if (Mission.Mode == EGirlSaviorExpeditionMode::Reconnaissance)
+    {
+        const FName TargetRegionId = Mission.Reconnaissance.TargetRegionId;
+        if (!SourceRegion || TargetRegionId == StartingRegionId || !SourceRegion->NeighborRegionIds.Contains(TargetRegionId))
+        {
+            return Fail(Mission, TEXT("Reconnaissance.TargetRegionId"),
+                LOCTEXT("InvalidTargetRegion", "Choose a neighboring region other than the starting region."), OutError);
+        }
+        for (const UGirlSaviorExpeditionDefinition* Other : Expeditions)
+        {
+            if (!IsValid(Other) || Other == &Mission || Other->Mode != EGirlSaviorExpeditionMode::Reconnaissance)
+            {
+                continue;
+            }
+            const FName OtherSourceRegionId = Other->RegionId.IsNone() ? StartingRegionId : Other->RegionId;
+            if (OtherSourceRegionId == SourceRegionId && Other->Reconnaissance.TargetRegionId == TargetRegionId)
+            {
+                return Fail(Mission, TEXT("Reconnaissance.TargetRegionId"),
+                    LOCTEXT("DuplicateReconRoute", "Assign one Reconnaissance mission for this source and target pair."), OutError);
+            }
+            if (Other->Reconnaissance.ObjectiveId == Mission.Reconnaissance.ObjectiveId)
+            {
+                return Fail(Mission, TEXT("Reconnaissance.ObjectiveId"),
+                    LOCTEXT("DuplicateReconObjective", "Use a different objective ID for each Reconnaissance mission."), OutError);
+            }
+            if (Other->Reconnaissance.MapFindInstanceId == Mission.Reconnaissance.MapFindInstanceId)
+            {
+                return Fail(Mission, TEXT("Reconnaissance.MapFindInstanceId"),
+                    LOCTEXT("DuplicateReconMap", "Use a different map find ID for each Reconnaissance mission."), OutError);
+            }
+        }
+    }
+    return true;
+}
 
 void UGirlSaviorExpeditionCatalog::InspectMissionIds(TArray<FName>& OutListedMissionIds, TArray<FText>& OutErrors) const
 {
@@ -95,7 +192,31 @@ EDataValidationResult UGirlSaviorExpeditionCatalog::IsDataValid(FDataValidationC
     {
         Context.AddError(Error);
     }
-    return Errors.IsEmpty() ? EDataValidationResult::Valid : EDataValidationResult::Invalid;
+    FText RegionError;
+    if (!ValidateRegions(RegionError))
+    {
+        Context.AddError(RegionError);
+        return EDataValidationResult::Invalid;
+    }
+    bool bValid = Errors.IsEmpty();
+    for (const UGirlSaviorExpeditionDefinition* Expedition : Expeditions)
+    {
+        if (!IsValid(Expedition))
+        {
+            continue;
+        }
+        if (!ValidateMissionRegions(*Expedition, RegionError))
+        {
+            Context.AddError(RegionError);
+            bValid = false;
+        }
+        else if (Expedition->Mode == EGirlSaviorExpeditionMode::Reconnaissance
+            && Expedition->IsDataValid(Context) == EDataValidationResult::Invalid)
+        {
+            bValid = false;
+        }
+    }
+    return bValid ? EDataValidationResult::Valid : EDataValidationResult::Invalid;
 }
 #endif
 

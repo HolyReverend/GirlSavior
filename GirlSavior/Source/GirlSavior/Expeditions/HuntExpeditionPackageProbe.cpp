@@ -522,7 +522,7 @@ private:
                 Selection.ProgressionRules = Catalog.ProgressionRules;
                 return Catalog.ResolveExpedition(HuntMission, Selection.Mission, SelectionError);
             };
-            const bool bAccepted = Session.RequestLaunch(World, Catalog.CampMap, Catalog.WeaponTable, ResolveSelection, Error);
+            const bool bAccepted = Session.RequestLaunch(World, Catalog, ResolveSelection, Error);
             if (bAccepted || Error.IsEmpty() || Session.IsLaunchPendingFrom(World)
                 || Camp.GetCurrentPage() != EGirlSaviorCampPage::Missions)
             {

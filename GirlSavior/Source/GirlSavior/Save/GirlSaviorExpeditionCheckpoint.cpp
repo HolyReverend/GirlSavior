@@ -1,6 +1,7 @@
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 #include "Containers/StringConv.h"
+#include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Misc/PackageName.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Serialization/Archive.h"
@@ -23,6 +24,44 @@ void FGirlSaviorExpeditionCheckpointWeapon::ApplySavedTuningTo(FGirlSaviorWeapon
     Row.TightSpreadDegrees = TightSpreadDegrees;
     Row.SustainedSpreadDegrees = SustainedSpreadDegrees;
     Row.SpreadResetSeconds = SpreadResetSeconds;
+}
+
+bool FGirlSaviorExpeditionCheckpointHero::TryKeepCheckpointWeapons(TFunctionRef<bool(int32, FName)> CanKeepWeapon)
+{
+    if (!WeaponSlots.IsValidIndex(ActiveWeaponSlot) || WeaponSlots[ActiveWeaponSlot].WeaponId.IsNone())
+    {
+        return false;
+    }
+
+    const double FireCooldownSeconds = WeaponSlots[ActiveWeaponSlot].FireCooldownSeconds;
+    int32 FirstKeptSlot = INDEX_NONE;
+    for (int32 Index = 0; Index < WeaponSlots.Num(); ++Index)
+    {
+        auto& Slot = WeaponSlots[Index];
+        if (Slot.WeaponId.IsNone())
+        {
+            continue;
+        }
+        if (!CanKeepWeapon(Index, Slot.WeaponId))
+        {
+            Slot = {};
+        }
+        else if (FirstKeptSlot == INDEX_NONE)
+        {
+            FirstKeptSlot = Index;
+        }
+    }
+    if (FirstKeptSlot == INDEX_NONE)
+    {
+        return false;
+    }
+    if (WeaponSlots[ActiveWeaponSlot].WeaponId.IsNone())
+    {
+        // The shot deadline is shared across weapons, even when the active slot is removed.
+        ActiveWeaponSlot = FirstKeptSlot;
+        WeaponSlots[ActiveWeaponSlot].FireCooldownSeconds = FireCooldownSeconds;
+    }
+    return true;
 }
 
 namespace GirlSavior::ExpeditionCheckpoint
@@ -764,7 +803,10 @@ bool HasValidObjective(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
         }
         break;
     case EGirlSaviorExpeditionResultRunType::ResourceGathering:
-        ExpectedKind = EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches;
+    case EGirlSaviorExpeditionResultRunType::Reconnaissance:
+        ExpectedKind = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering
+            ? EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches
+            : EGirlSaviorExpeditionObjectiveKind::SurveyLandmarks;
         bUsesCount = true;
         if (Objective.TargetCount != 2)
         {
@@ -808,6 +850,9 @@ bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
         return Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue && !Checkpoint.Objective.bCompleted;
     case EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted:
         return Checkpoint.Objective.bCompleted;
+    case EGirlSaviorExpeditionCheckpointTrigger::ReconnaissanceLandmarkActivated:
+        return Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance
+            && Checkpoint.Objective.CurrentCount == 1;
     default:
         return false;
     }
@@ -848,6 +893,58 @@ bool HasValidResourceGatheringState(const FGirlSaviorExpeditionCheckpoint& Check
         && Awards.IsEmpty() != Objective.bCompleted && HasValidAwards(Awards);
 }
 
+bool HasValidReconnaissanceState(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    const auto& Survey = Checkpoint.Reconnaissance;
+    const FName FinalGateId = Checkpoint.ReconnaissanceFinalGateId;
+    if (Checkpoint.RunType != EGirlSaviorExpeditionResultRunType::Reconnaissance)
+    {
+        return Survey == FGirlSaviorReconnaissanceSpec{} && FinalGateId.IsNone();
+    }
+
+    const auto& Objective = Checkpoint.Objective;
+    if (Checkpoint.RecordVersion < FGirlSaviorExpeditionCheckpoint::ReconnaissanceRecordVersion
+        || Objective.ObjectiveId != Survey.ObjectiveId || !Checkpoint.Launch.RewardWeaponId.IsNone())
+    {
+        return false;
+    }
+
+    TSet<FName> SeenIds{Checkpoint.MissionId};
+    for (const FName Id : {Survey.TargetRegionId, Survey.ObjectiveId, Survey.FirstLandmarkId,
+        Survey.SecondLandmarkId, Survey.MapFindInstanceId})
+    {
+        if (!GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Id) || SeenIds.Contains(Id))
+        {
+            return false;
+        }
+        SeenIds.Add(Id);
+    }
+
+    const auto* FinalGate = Checkpoint.Route.Connections.FindByPredicate(
+        [FinalGateId](const auto& Connection) { return Connection.ConnectionId == FinalGateId; });
+    if (FinalGateId.IsNone() || !FinalGate || FinalGate->InsertKind != EGirlSaviorRoomInsert::Gate
+        || FinalGate->GatePurpose != EGirlSaviorExpeditionGatePurpose::Objective
+        || FinalGate->bGateOpen != Objective.bCompleted)
+    {
+        return false;
+    }
+
+    using FTrigger = EGirlSaviorExpeditionCheckpointTrigger;
+    switch (Checkpoint.Trigger)
+    {
+    case FTrigger::InitialLaunch:
+        return Objective.CurrentCount == 0;
+    case FTrigger::ReconnaissanceLandmarkActivated:
+        return Checkpoint.Marker.MarkerId == Survey.FirstLandmarkId;
+    case FTrigger::ObjectiveCompleted:
+        return Checkpoint.Marker.MarkerId == Survey.SecondLandmarkId;
+    case FTrigger::FirstRoomEntry:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<FName>& RoomIds)
 {
     const auto& Loot = Checkpoint.Loot;
@@ -859,9 +956,12 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
         && Checkpoint.Objective.bCompleted;
     const bool bCompletedWeaponPickup = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::Weapon
         && Checkpoint.Objective.bCompleted;
+    const bool bCompletedReconnaissance = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance
+        && Checkpoint.Objective.bCompleted;
 
     if (Loot.RunId != Checkpoint.RunId || Loot.MissionId != Checkpoint.MissionId
-        || Bag.MaterialCounts.Num() > MaxMaterials || Bag.IndividualFinds.Num() != int32(bCompletedWeaponPickup)
+        || Bag.MaterialCounts.Num() > MaxMaterials
+        || Bag.IndividualFinds.Num() != int32(bCompletedWeaponPickup || bCompletedReconnaissance)
         || Loot.CombatByRoom.Num() > RoomIds.Num() || Loot.Caches.Num() > MaxSources
         || Loot.AppliedRescueObjectiveId != (bCompletedRescue ? Checkpoint.Objective.ObjectiveId : NAME_None)
         || Loot.AppliedHuntEliteId != (bCompletedHunt ? Checkpoint.Objective.ObjectiveId : NAME_None)
@@ -881,7 +981,14 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
     }
     for (const auto& Find : Bag.IndividualFinds)
     {
-        if (!Find.FindInstanceId.IsValid() || Find.FindKind != EGirlSaviorRunFindKind::Weapon
+        if (bCompletedReconnaissance)
+        {
+            if (Find != Checkpoint.Reconnaissance.MakeRegionMapFind(Checkpoint.RunId))
+            {
+                return false;
+            }
+        }
+        else if (!Find.FindInstanceId.IsValid() || Find.FindKind != EGirlSaviorRunFindKind::Weapon
             || Find.DefinitionId.IsNone() || Find.SourceId.IsNone())
         {
             return false;
@@ -1497,7 +1604,7 @@ bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
 
     TSet<FName> RoomIds;
     TSet<FName> EnemyIds;
-    return HasValidRoute(*this, RoomIds) && HasValidLoot(*this, RoomIds)
+    return HasValidRoute(*this, RoomIds) && HasValidReconnaissanceState(*this) && HasValidLoot(*this, RoomIds)
         && HasValidCombat(Combat, RoomIds, EnemyIds) && HasValidSupport(SupportSlots, RoomIds, EnemyIds)
         && HasValidCampfires(Campfires, RoomIds);
 }
@@ -1627,6 +1734,32 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
         Transfer(Ar, ResourceGatheringFinalCacheId);
         Transfer(Ar, ResourceGatheringFinalGateId);
         Transfer(Ar, ResourceGatheringObjectiveAwards, MaxAwards);
+    }
+    if (RecordVersion >= ReconnaissanceRecordVersion)
+    {
+        Transfer(Ar, Reconnaissance.TargetRegionId);
+        Transfer(Ar, Reconnaissance.ObjectiveId);
+        Transfer(Ar, Reconnaissance.FirstLandmarkId);
+        Transfer(Ar, Reconnaissance.SecondLandmarkId);
+        Transfer(Ar, Reconnaissance.MapFindInstanceId);
+        Transfer(Ar, ReconnaissanceFinalGateId);
+    }
+    else
+    {
+        if (Ar.IsLoading())
+        {
+            Reconnaissance = {};
+            ReconnaissanceFinalGateId = NAME_None;
+        }
+        if (RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance
+            || Objective.Kind == EGirlSaviorExpeditionObjectiveKind::SurveyLandmarks
+            || Trigger == EGirlSaviorExpeditionCheckpointTrigger::ReconnaissanceLandmarkActivated
+            || Reconnaissance != FGirlSaviorReconnaissanceSpec{} || !ReconnaissanceFinalGateId.IsNone()
+            || Loot.Bag.IndividualFinds.ContainsByPredicate([](const auto& Find)
+                { return Find.FindKind == EGirlSaviorRunFindKind::RegionMap; }))
+        {
+            Ar.SetError();
+        }
     }
     return true;
 }

@@ -129,6 +129,22 @@ bool ContainsCheckpointBag(const FGirlSaviorRunBagState& Bag, const FGirlSaviorR
     return true;
 }
 
+bool PreservesReconnaissanceProgress(const FGirlSaviorExpeditionCheckpoint& Previous,
+    const FGirlSaviorExpeditionCheckpoint& Next)
+{
+    using FTrigger = EGirlSaviorExpeditionCheckpointTrigger;
+    if (Previous.Reconnaissance != Next.Reconnaissance
+        || Previous.ReconnaissanceFinalGateId != Next.ReconnaissanceFinalGateId)
+    {
+        return false;
+    }
+    const int32 Count = Next.Objective.CurrentCount;
+    return Next.Trigger == FTrigger::FirstRoomEntry
+        ? Count == Previous.Objective.CurrentCount
+        : Count == Previous.Objective.CurrentCount + 1
+            && (Next.Trigger == FTrigger::ReconnaissanceLandmarkActivated || Next.Trigger == FTrigger::ObjectiveCompleted);
+}
+
 bool PreservesCheckpointLoot(const FGirlSaviorRunLootSnapshot& Previous, const FGirlSaviorRunLootSnapshot& Next,
     const FGirlSaviorRescueObjectiveReceipt* NewRescueReceipt,
     TConstArrayView<FGirlSaviorMaterialAward> NewResourceGatheringAwards)
@@ -1466,6 +1482,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
     using FTrigger = EGirlSaviorExpeditionCheckpointTrigger;
     const bool bRescue = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue;
     const bool bResourceGathering = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering;
+    const bool bReconnaissance = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance;
     const bool bCompletingRescue = bRescue && Checkpoint.Trigger == FTrigger::ObjectiveCompleted;
     if (!Checkpoint.IsStructurallyValid() || bCompletingRescue != (RescueReceipt != nullptr)
         || (RescueReceipt && !Checkpoint.MatchesRescueReceipt(*RescueReceipt)))
@@ -1489,7 +1506,9 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
     const bool bCanStart = !Current && Committed->ResumeDestination == EGirlSaviorResumeDestination::Camp
         && !Committed->PendingExpeditionResultRunId.IsValid() && !FindExpeditionReceipt(*Committed, Checkpoint.RunId)
         && !StorageState->FindArchivedIntent(Checkpoint.RunId).IsSet() && !FindRescueObjective(*Committed, Checkpoint.RunId)
-        && (!bRescue || !Committed->RescuedHeroineIds.Contains(Checkpoint.Objective.ObjectiveId));
+        && (!bRescue || !Committed->RescuedHeroineIds.Contains(Checkpoint.Objective.ObjectiveId))
+        && (!bReconnaissance || (Committed->CampBuildings.ExpeditionTableLevel == 2
+            && !Committed->UnlockedRegionIds.Contains(Checkpoint.Reconnaissance.TargetRegionId)));
     FGirlSaviorExpeditionCheckpointLaunch CurrentLaunch = Current ? Current->Launch : FGirlSaviorExpeditionCheckpointLaunch{};
     if (Current && Current->RecordVersion < 4 && Checkpoint.RecordVersion >= 4)
     {
@@ -1505,6 +1524,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
         && MatchesActiveExpedition(*Current, Checkpoint.RunId, Checkpoint.MissionId, Checkpoint.RunType,
             Checkpoint.Objective, Checkpoint.Experience)
         && (!bResourceGathering || PreservesResourceGatheringProgress(*Current, Checkpoint))
+        && (!bReconnaissance || PreservesReconnaissanceProgress(*Current, Checkpoint))
         && PreservesCheckpointLoot(Current->Loot, Checkpoint.Loot, RescueReceipt,
             bResourceGathering && !Current->Objective.bCompleted
                 ? TConstArrayView<FGirlSaviorMaterialAward>(Checkpoint.ResourceGatheringObjectiveAwards)
@@ -1902,9 +1922,12 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
     CommittedState = GetCommittedCampaignState();
     const auto* Checkpoint = CommittedState->GetActiveExpeditionCheckpoint();
     const bool bResourceGathering = Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering;
+    const bool bReconnaissance = Request.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance;
     if ((Checkpoint && !MatchesActiveExpedition(*Checkpoint, Request.RunId, Request.MissionId, Request.RunType,
             Request.Objective, Request.Experience))
-        || (bResourceGathering && (!Checkpoint || Checkpoint->Objective.bCompleted != Request.Objective.bCompleted)))
+        || (bResourceGathering && (!Checkpoint || Checkpoint->Objective.bCompleted != Request.Objective.bCompleted))
+        || (bReconnaissance && (!Checkpoint || Checkpoint->Objective != Request.Objective
+            || CommittedState->UnlockedRegionIds.Contains(Checkpoint->Reconnaissance.TargetRegionId))))
     {
         OutError = LOCTEXT("CheckpointResultMismatch", "Итоги не совпадают с сохранённой вылазкой.");
         return FCommitResult::Rejected;
@@ -1981,6 +2004,22 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
                 }
                 WarehouseCount += Result.AwardedCount;
                 Receipt.ResourceCredits.Add(Row.MaterialId, Result.AwardedCount);
+            }
+            continue;
+        }
+
+        if (Row.Find.FindKind == EGirlSaviorRunFindKind::RegionMap)
+        {
+            if (!Checkpoint || Row.Find != Checkpoint->Reconnaissance.MakeRegionMapFind(Request.RunId))
+            {
+                OutError = LOCTEXT("InvalidRegionMap", "Карта региона не совпадает с сохранённой вылазкой.");
+                return FCommitResult::Rejected;
+            }
+            if (Result.bFindDelivered)
+            {
+                Candidate.State.UnlockedRegionIds.Add(Row.Find.DefinitionId);
+                Candidate.State.UnlockedRegionIds.Sort(FNameLexicalLess());
+                Receipt.Report.NewlyUnlockedRegionId = Row.Find.DefinitionId;
             }
             continue;
         }

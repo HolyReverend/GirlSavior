@@ -21,7 +21,8 @@ enum class EGirlSaviorExpeditionResultRunType : uint8
     CombatClear,
     HeroineRescue,
     Hunt,
-    ResourceGathering
+    ResourceGathering,
+    Reconnaissance
 };
 
 UENUM()
@@ -31,7 +32,8 @@ enum class EGirlSaviorExpeditionObjectiveKind : uint8
     CombatClear,
     HeroineRescue,
     MarkedEliteDefeat,
-    OpenMarkedCaches
+    OpenMarkedCaches,
+    SurveyLandmarks
 };
 
 USTRUCT()
@@ -179,6 +181,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionResultReport
 
     UPROPERTY()
     FName NewlyUnlockedWeaponId;
+
+    UPROPERTY()
+    FName NewlyUnlockedRegionId;
 
     UPROPERTY()
     FGirlSaviorHeroLevelView LevelBefore;

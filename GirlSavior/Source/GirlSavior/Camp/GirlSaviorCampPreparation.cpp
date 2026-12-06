@@ -139,9 +139,9 @@ bool FGirlSaviorCampPreparation::ResolveForLaunch(const UGirlSaviorCampDefinitio
 #undef LOCTEXT_NAMESPACE
 
 bool FGirlSaviorCampPreparation::RequestExpeditionLaunch(UWorld& World, const UGirlSaviorCampDefinition& Catalog,
-    UGirlSaviorExpeditionSessionSubsystem& Session, FText& OutError) const
+    UGirlSaviorExpeditionSessionSubsystem& Session, FText& OutError, TOptional<FGuid> ExpectedCampaignId) const
 {
-    return Session.RequestLaunch(World, Catalog.CampMap, Catalog.WeaponTable.Get(),
+    return Session.RequestLaunch(World, Catalog,
         [this, &Catalog](FGirlSaviorExpeditionSelection& Selection, FText& Error)
         {
             FGirlSaviorSupportOffer First;
@@ -165,5 +165,5 @@ bool FGirlSaviorCampPreparation::RequestExpeditionLaunch(UWorld& World, const UG
                 return false;
             }
             return true;
-        }, OutError);
+        }, OutError, ExpectedCampaignId);
 }

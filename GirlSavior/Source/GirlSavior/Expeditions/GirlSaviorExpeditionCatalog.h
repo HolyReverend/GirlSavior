@@ -6,6 +6,24 @@
 
 class UGirlSaviorExpeditionDefinition;
 
+USTRUCT(BlueprintType)
+struct GIRLSAVIOR_API FGirlSaviorExpeditionRegionDefinition
+{
+    GENERATED_BODY()
+
+    // Постоянный ключ региона для карточек миссий и сохранения открытых маршрутов.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expeditions")
+    FName RegionId;
+
+    // Название района на Столе экспедиций и в итогах выноса карты.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expeditions")
+    FText DisplayName;
+
+    // Соседние регионы, к границам которых из этого района могут вести разведывательные маршруты.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expeditions")
+    TArray<FName> NeighborRegionIds;
+};
+
 UCLASS(BlueprintType)
 class GIRLSAVIOR_API UGirlSaviorExpeditionCatalog : public UDataAsset
 {
@@ -16,10 +34,19 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expeditions")
     TArray<TObjectPtr<UGirlSaviorExpeditionDefinition>> Expeditions;
 
+    // Районы и их соседство для показа карточек и проверки маршрутов Разведки.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expeditions", meta=(TitleProperty="RegionId"))
+    TArray<FGirlSaviorExpeditionRegionDefinition> Regions;
+
+    static FName GetStartingRegionId();
+    bool ValidateMissionRegions(const UGirlSaviorExpeditionDefinition& Mission, FText& OutError) const;
     void InspectMissionIds(TArray<FName>& OutListedMissionIds, TArray<FText>& OutErrors) const;
     const UGirlSaviorExpeditionDefinition* FindUniqueExpedition(FName MissionId, FText& OutError) const;
 
 #if WITH_EDITOR
     virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
+
+private:
+    bool ValidateRegions(FText& OutError) const;
 };

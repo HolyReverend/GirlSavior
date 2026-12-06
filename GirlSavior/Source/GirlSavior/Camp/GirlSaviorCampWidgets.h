@@ -187,6 +187,9 @@ struct FGirlSaviorExpeditionCardView
     FName MissionId;
 
     UPROPERTY(BlueprintReadOnly, Category="Expedition")
+    bool bReconnaissance = false;
+
+    UPROPERTY(BlueprintReadOnly, Category="Expedition")
     FText DisplayName;
 
     UPROPERTY(BlueprintReadOnly, Category="Expedition")
@@ -293,6 +296,7 @@ public:
         const FText& SelectedMissionDescription, const FGirlSaviorRescueCardView& Rescue, TConstArrayView<FName> SelectedIds,
         bool bShowPreparation, bool bValidSelection, const FText& Status,
         TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare);
+    void RefreshRegionSelector(const FText& RegionName, FName NextOpenRegionId);
     void RefreshExpeditionCards(TConstArrayView<FGirlSaviorExpeditionCardView> Views, FName SelectedMissionId);
     void ShowCheckpoint(const FText& Marker, const FText& Status, bool bCanResume);
     void ShowBuildings(EGirlSaviorCampBuilding SelectedBuilding, const FGirlSaviorCampConstructionOfferView& Table,
@@ -353,6 +357,10 @@ private:
     TObjectPtr<UButton> ResumeButton;
 
     void BuildConstructionPage(UWidgetTree& Tree);
+    UFUNCTION() void SelectNextRegion();
+    UPROPERTY(Transient) TObjectPtr<UButton> RegionButton;
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> RegionButtonLabel;
+    FName NextRegionId;
     void AddTableTabs(UWidgetTree& Tree, UVerticalBox& Column, bool bBuildings);
     UFUNCTION() void RequestBuildings();
     UFUNCTION() void RequestMissions();

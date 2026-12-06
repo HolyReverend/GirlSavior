@@ -231,6 +231,7 @@ bool UGirlSaviorCampDefinition::ResolveExpedition(FName RequestedMissionId, FGir
             return false;
         }
         ResolvedSpec.MissionId = MissionId;
+        ResolvedSpec.RegionId = UGirlSaviorExpeditionCatalog::GetStartingRegionId();
         ResolvedSpec.DisplayName = MissionName;
         ResolvedSpec.Description = MissionDescription;
         ResolvedSpec.DestinationMap = ExpeditionMap;
@@ -242,7 +243,7 @@ bool UGirlSaviorCampDefinition::ResolveExpedition(FName RequestedMissionId, FGir
             return Fail(*this, TEXT("ExpeditionCatalog"), LOCTEXT("InvalidCatalog", "The expedition catalog is unavailable."), OutError);
         }
         const auto* Definition = ExpeditionCatalog->FindUniqueExpedition(RequestedMissionId, OutError);
-        if (!Definition || !Definition->ValidateDefinition(OutError))
+        if (!Definition || !Definition->ValidateDefinition(OutError) || !ExpeditionCatalog->ValidateMissionRegions(*Definition, OutError))
         {
             return false;
         }

@@ -40,6 +40,12 @@ The expedition pawn uses `DA_ExpeditionTorchSettings`. The bound light and alter
 
 `DA_CampPrototype` owns the ordered roster and references `DA_ExpeditionCatalog`. The heroine assets provide portraits, active and passive skill references. The Table uses `WBP_CampPreparation` with `WBP_ExpeditionCard`. The campaign query gates support cards, Camp actors and their attached visual actors. Development probes can provide rescued IDs through an isolated campaign namespace. The saved `CombatPrototypeRoute` reference supports the legacy regression path. [Support selection](../HeroineSupport/SelectionAndTravel.md)
 
+## Reconnaissance and neighboring Gathering
+
+`DA_Expedition_ReconnaissanceBorderland` points to the seven-room `/Game/Maps/TestMaps/ReconnaissanceBorderland`. It reads Table II access in `Abyss.Start` and authorizes `Abyss.Borderland` after map delivery. The saved fixed manifest binds `LandmarkOne`, `LandmarkTwo`, the early retreat, both checkpoint positions and the final gate. Each landmark has a nonblocking surveyed marker and a one-shot confirmation sound. [Saved route and bindings](../RegionsAndReconnaissance/RouteAndPresentation.md)
+
+`DA_Expedition_ResourceGatheringBorderland` points to `/Game/Maps/TestMaps/ResourceGatheringBorderland`. The new mission shares the accepted Gathering room kit, cache definitions and tuning. Its world owns its own room, cache and gate actor references. Both maps are listed in `DefaultGame.ini` for cooking. [Camp and region presentation](../RegionsAndReconnaissance/CampAndRegions.md#20c--table-and-results)
+
 ## Liora rescue and weapon expeditions
 
 The ordinary Table launches `/Game/Maps/TestMaps/RescueLiora` from `DA_Expedition_RescueLiora`. Arena `Supply.Storage` serves the `EvacuateHeroine` objective. The 13-room assembly uses the four `BP_RescueRoom*` templates and single native gate from the 13B draft. [Saved blockout](../FixedTwoBranchRescue/RoomLayout.md#13b-saved-blockout) · [Rescue gate, portal and cache bindings](../HeroineRescue/UnrealAuthoringAndInterface.md) · [Route cache and wave readback](../FixedTwoBranchRescue/EncountersAndRewards.md)

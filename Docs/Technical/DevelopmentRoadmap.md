@@ -1,11 +1,11 @@
 # Technical development roadmap
 
-Updated 2026-12-06. Steps 1–19 have passed player acceptance and form the playable baseline. Regions and Reconnaissance are next at step 20. [Step 17 player acceptance](ExpeditionCheckpoints/Acceptance.md#player-acceptance) · [Step 18 player acceptance](ResourceGathering/Acceptance.md#manual-player-acceptance) · [Step 19 player acceptance](CampConstruction/Acceptance.md#player-acceptance) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-06. Steps 1–20 have passed player acceptance and form the playable baseline. [Step 19 player acceptance](CampConstruction/Acceptance.md#player-acceptance) · [Step 20 player acceptance](RegionsAndReconnaissance/Acceptance.md#20d--win64-development-and-player-acceptance) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–18, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
-| Steps 19–20, Camp construction and regions | [Progress between expeditions](#c-progress-between-expeditions) |
+| Steps 1–20, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
+| Step 20, regions and Reconnaissance | [Progress between expeditions](#c-progress-between-expeditions) |
 | Steps 21–27, Liora’s story, menus and environments | [Heroine stories and an integrated first session](Roadmap/FirstSession.md) |
 | Steps 28–31, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
 | Steps 32–33, reusable UI elements and final interface | [Final interface production](#final-interface-production) |
@@ -16,18 +16,17 @@ Review the [Blender asset register](../../Assets/Blender/AssetRegister.md) whene
 
 ## C. Progress between expeditions
 
-Steps 16–18 are in the [playable baseline](Roadmap/PlayableBaseline.md#c-progress-between-expeditions).
+Steps 16–20 are in the [playable baseline](Roadmap/PlayableBaseline.md#c-progress-between-expeditions). Step 20 builds on the saved Expedition Table II purchase from step 19. [Step 20 implementation plan](RegionsAndReconnaissance/ImplementationPlan.md)
 
 | Step | System and increment | Playable check |
 | --- | --- | --- |
-| 19 | **Camp construction. Accepted on 2026-12-06.** The saved rescue, repeatable Resource Gathering and Camp warehouse support the first choice between Expedition Table II and Living Shelter I. The Table shows the price, shortage and immediate benefit. Each purchase saves the warehouse debit and building level together before updating the card and the matching site. [Implementation plan](CampConstruction/ImplementationPlan.md) | The player confirmed both purchase orders and persistence after a restart in Win64 Development. The technical checks also covered insufficient funds, repeated confirmation, both Gathering payouts and the Table II prerequisite for step 20. [Player acceptance](CampConstruction/Acceptance.md#player-acceptance) · [Win64 verification](CampConstruction/Acceptance.md#19d-win64-development-and-player-acceptance) · [Camp economy check](../OpenItems/GS-007-ShelterEconomy.md) |
-| 20 | **Regions and Reconnaissance. Next.** Unlock one Reconnaissance mission with Table II. Put two distinguishable landmarks on the main path with a readable approach and a way to retreat. After the second landmark, carry the map as a separate objective item and show extraction as the next action. Open the region's cards after verified extraction. | Check the first landmark's local response and the 1/2 objective state, walk back to the early exit before the second, and read the map objective at 2/2. Lose the map on one attempt and repeat the mission. Extract on the next and verify the region's card after restart. [Mission and region rules](../GameDesign/Mechanics/Expeditions/Expeditions.md#типы-вылазок) |
+| 20 | **Regions and Reconnaissance accepted on 2026-12-06.** Table II opens a two-landmark Reconnaissance route with a retreat and a final exit. Returning with its map opens the region's Gathering card. [Execution record](RegionsAndReconnaissance/Acceptance.md) | The player reported a quick and clear route with no issues during ordinary acceptance. Win64 checks covered loss, retry, continuation at both landmarks and the new region's Gathering card after restart. [Player checklist](RegionsAndReconnaissance/ManualAcceptance.md) |
 
 **Playtest milestone.** Follow consecutive runs on one new profile from the Table through a rescue, a repeatable earning route and a first purchase. Continue through Reconnaissance once Table II is available. Observe the first attempt without coaching and compare a familiar repeat. Record the time and decisions at each beat, what reached the warehouse, the next affordable purchase and how the player recovered from an early return or defeat. [First playable loop](../GameDesign/FirstSession.md) · [Expedition pacing](../OpenItems/GS-006-ExpeditionPacing.md)
 
 ## Final interface production
 
-Use the approved [interface visual system](../GameDesign/Mechanics/Interface/InterfaceVisualSystem.md) for both steps. Asset production can start once the visual system is approved. Final integration follows the reusable UI kit and uses the playable flows and representative environments from [steps 19–20](#c-progress-between-expeditions) and [steps 21–24 and 27](Roadmap/FirstSession.md).
+Use the approved [interface visual system](../GameDesign/Mechanics/Interface/InterfaceVisualSystem.md) for both steps. Asset production can start once the visual system is approved. Final integration follows the reusable UI kit and uses the playable flows and representative environments from [step 19](Roadmap/PlayableBaseline.md#c-progress-between-expeditions), [step 20](#c-progress-between-expeditions) and [steps 21–24 and 27](Roadmap/FirstSession.md).
 
 | Step | System and increment | Playable check |
 | --- | --- | --- |

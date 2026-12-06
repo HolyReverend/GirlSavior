@@ -48,6 +48,8 @@ class GIRLSAVIOR_API AGirlSaviorCampPlayerController : public AGirlSaviorPlayerC
 
 public:
     void OpenExpeditionTable(const UGirlSaviorCampDefinition& Catalog);
+    bool TrySelectExpeditionRegion(FName RegionId);
+    FName GetSelectedExpeditionRegionId() const { return SelectedRegionId; }
     bool TrySelectExpeditionMission(FName MissionId, FText& OutError);
     void OpenHeroineInfo(const UGirlSaviorHeroineDefinition& Heroine);
     void OpenPreparationPage();
@@ -118,7 +120,8 @@ private:
     bool TryLoadWeaponProfile();
     void RefreshCampHeroines();
     void RestoreSupportDraft(const UGirlSaviorCampDefinition& Catalog);
-    void SelectInitialExpedition(const UGirlSaviorCampDefinition& Catalog, const UGirlSaviorWeaponProfileSubsystem& Profile);
+    void SelectInitialExpedition(const UGirlSaviorCampDefinition& Catalog, const UGirlSaviorWeaponProfileSubsystem& Profile,
+        bool bPreferUnfinishedMission = true);
     bool ResolvePreparableExpedition(FGirlSaviorExpeditionSpec& OutSpec, FText& OutError) const;
     void HandleLaunchFailure(UWorld& OriginWorld, const FText& Error);
     void RefreshWeaponLoadout(const FText& Status = FText::GetEmpty());
@@ -195,6 +198,7 @@ private:
     FTimerHandle InteractionPoll;
     EGirlSaviorCampPage Page = EGirlSaviorCampPage::Walking;
     FGirlSaviorCampPreparation Draft;
+    FName SelectedRegionId;
     FName InspectedMissionId;
     EGirlSaviorCampPage TableReturnPage = EGirlSaviorCampPage::Missions;
     TOptional<FGirlSaviorCampaignRecoveryOffer> PresentedRecoveryOffer;
