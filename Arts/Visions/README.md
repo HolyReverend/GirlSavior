@@ -5,6 +5,7 @@ Choose the subject needed for the current art or documentation task. Current ref
 | Folder | Content |
 | --- | --- |
 | [Camp/](Camp/) | Starting and inhabited camp environment concepts. |
+| [Camp/ExpeditionTable/](Camp/ExpeditionTable/PromptsAndReferences.md) | Approved chibi field chest for Expedition Table I and four upgrade concepts. |
 | [Abyss/FirstEncounter/](Abyss/FirstEncounter/) | First encounter, character proportions, and starting torch lighting variants. |
 | [Abyss/Rooms/](Abyss/Rooms/) | Room concepts inspired by Liora, Ida, and Saira. |
 | [Abyss/Props/](Abyss/Props/) | Draft closed and open supply chest for the expedition loot pilot. |
