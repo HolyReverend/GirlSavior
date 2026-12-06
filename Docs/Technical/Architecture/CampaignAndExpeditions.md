@@ -20,6 +20,8 @@ A Camp-origin route binds all selected abilities before publishing the hero. An 
 
 The Table defaults to the fixed Liora route. Opt-in generated launch prepares a layout from the campaign budget or fixture inputs. The destination admits the live room geometry, paths and scheduler-ready entrances before releasing input. Layout replay restores the recorded content and budget against the current campaign build. [Selection](../ExpeditionRoomSelection/BudgetAndSelection.md) · [Admission, fallback and replay](../ExpeditionRoomSelection/LaunchAndReplay.md)
 
+The layout planner owns the seeded requested length used by planning, generated launch preflight and replay. Checkpoint restore and generated Development replay use the same recorded-layout preparation after their respective identity and fallback checks. [Codebase audit](../CodebaseAudit20261206.md)
+
 Navigation reflects live gate state and the committed objective. Step 15 covers authored and generated guidance plus Gate I and Musical Plates I/III fixtures. [Navigation](../ExpeditionPuzzles/Navigation.md) · [Runtime](../ExpeditionPuzzles/PuzzleRuntime.md) · [Layout record compatibility](../ExpeditionPuzzles/SelectionAndAuthoring.md#15d-execution-record)
 
 Resource Gathering has its own mission mode and fixed two-branch manifest. `DA_ExpeditionCatalog` lists `ResourceGathering.Weapon`, which points to the nine-room `/Game/Maps/TestMaps/ResourceGathering` map and weapon loot profile. Native admission checks that both branches meet before the shared cache and return to the early hub. The Camp card reads the posted awards from the mission. Navigation uses the bound cache, exit and gate state. The encounter queues the shared claim through end-of-update checkpoint arbitration. The verified checkpoint supplies progress, loot, objective XP and the open gate. The terminal receipt supplies the Camp report. [Resource Gathering route](../ResourceGathering/RouteAndPresentation.md) · [Checkpoint and terminal settlement](../ResourceGathering/Persistence.md)
@@ -44,6 +46,8 @@ The [rescue state machine](../HeroineRescue/RouteAndState.md) owns charge and th
 The expected Camp controller reads the verified pending report before enabling ordinary Table actions. Acknowledgement clears the pending RunId and restores Camp input. Esc opens the Camp pause above the report. [Camp result UI](../ExpeditionSettlement/ResultsUI.md) · [Retry and return flow](../ExpeditionSettlement/ReturnFlow.md#recover-failures)
 
 Weapon Search and Combat Clear share the managed return. Direct combat keeps the current-map retry action. [Win64 Camp loop evidence](../CampPrototype/Acceptance.md) · [Mixed-support package evidence](../MixedCombatSupport/Acceptance.md#9d-execution-record--2026-12-01)
+
+The encounter passes the settled ending to the route to finalize the local outcome once. The durable receipt retains the exit kind. The route outcome supplies the HUD with objective completion, weapon disposition and credited materials. [Codebase audit](../CodebaseAudit20261206.md)
 
 ## Progression, hearth and upgrades
 

@@ -70,24 +70,29 @@ bool UGirlSaviorFireComponent::TryRestoreCheckpointWeapons(const FGirlSaviorExpe
 		auto Row = Firearm->GetDefinition();
 		if (Saved.FirearmClass != FSoftObjectPath(Firearm->GetClass())
 			|| Saved.ProjectileClass != FSoftObjectPath(Row.ProjectileClass.Get())) { return false; }
-		Row.DamagePerProjectile = Saved.DamagePerProjectile;
-		Row.ShotsPerSecond = Saved.ShotsPerSecond;
-		Row.ProjectileRadius = Saved.ProjectileRadiusCm;
-		Row.ProjectileSpeed = Saved.ProjectileSpeedCmPerSecond;
-		Row.FullDamageDistance = Saved.FullDamageDistanceCm;
-		Row.MaxDistance = Saved.MaxDistanceCm;
-		Row.ProjectileCount = Saved.ProjectileCount;
-		Row.PelletStepDegrees = Saved.PelletStepDegrees;
-		Row.TightShotCount = Saved.TightShotCount;
-		Row.TightSpreadDegrees = Saved.TightSpreadDegrees;
-		Row.SustainedSpreadDegrees = Saved.SustainedSpreadDegrees;
-		Row.SpreadResetSeconds = Saved.SpreadResetSeconds;
+		Saved.ApplySavedTuningTo(Row);
 		Restored[Index] = {Saved.WeaponId, MoveTemp(Row)};
 	}
-	if (!ConfigureExpeditionWeapons(Restored, State.ActiveWeaponSlot, OutError)) { return false; }
-	for (int32 Index = 0; Index < Firearms.Num(); ++Index)
+	if (ValidateSlotsAndGetFirstEquippedWeaponIndex(Restored, OutError) == INDEX_NONE)
 	{
-		if (auto* Rifle = Cast<UGirlSaviorAssaultRifle>(Firearms[Index].Get());
+		return false;
+	}
+	OutError = FText::GetEmpty();
+	// Reject an invalid burst before constructing rifles, which draw from the global random stream.
+	for (int32 Index = 0; Index < Restored.Num(); ++Index)
+	{
+		const auto& Slot = Restored[Index];
+		if (!Slot.WeaponId.IsNone() && Slot.Row.FirearmClass->IsChildOf(UGirlSaviorAssaultRifle::StaticClass())
+			&& !UGirlSaviorAssaultRifle::CanRestoreCheckpointBurst(State.WeaponSlots[Index], Slot.Row))
+		{
+			return false;
+		}
+	}
+
+	auto RestoredFirearms = CreateExpeditionFirearms(Restored, false);
+	for (int32 Index = 0; Index < RestoredFirearms.Num(); ++Index)
+	{
+		if (auto* Rifle = Cast<UGirlSaviorAssaultRifle>(RestoredFirearms[Index].Get());
 			Rifle && !Rifle->TryRestoreCheckpointBurst(State.WeaponSlots[Index], Now))
 		{
 			return false;
@@ -96,6 +101,7 @@ bool UGirlSaviorFireComponent::TryRestoreCheckpointWeapons(const FGirlSaviorExpe
 	Schedule = {};
 	Schedule.PreserveDeadline(Now + State.WeaponSlots[State.ActiveWeaponSlot].FireCooldownSeconds);
 	OutSlots = MoveTemp(Restored);
+	EquipExpeditionFirearms(MoveTemp(RestoredFirearms), State.ActiveWeaponSlot);
 	return true;
 }
 
@@ -139,12 +145,29 @@ bool UGirlSaviorFireComponent::ConfigurePistol(const UDataTable& Table, FText& O
 bool UGirlSaviorFireComponent::ConfigureExpeditionWeapons(TConstArrayView<FGirlSaviorResolvedWeaponSlot> Slots,
 	int32 PreferredIndex, FText& OutError, bool bKeepEquippedInstances)
 {
+	const int32 FirstSlot = ValidateSlotsAndGetFirstEquippedWeaponIndex(Slots, OutError);
+	if (FirstSlot == INDEX_NONE)
+	{
+		return false;
+	}
+	auto NewFirearms = CreateExpeditionFirearms(Slots, bKeepEquippedInstances);
+	const int32 NewActiveSlotIndex = NewFirearms.IsValidIndex(PreferredIndex) && NewFirearms[PreferredIndex]
+		? PreferredIndex : FirstSlot;
+	CancelFireSeries();
+	OutError = FText::GetEmpty();
+	EquipExpeditionFirearms(MoveTemp(NewFirearms), NewActiveSlotIndex);
+	return true;
+}
+
+int32 UGirlSaviorFireComponent::ValidateSlotsAndGetFirstEquippedWeaponIndex(TConstArrayView<FGirlSaviorResolvedWeaponSlot> Slots,
+	FText& OutError) const
+{
 	const auto* Hero = Cast<AGirlSaviorCharacter>(GetOwner());
 	const auto* Capsule = Hero ? Hero->GetCapsuleComponent() : nullptr;
 	if (!Capsule || Slots.Num() != FGirlSaviorWeaponLoadout::SlotCount)
 	{
 		OutError = NSLOCTEXT("GirlSaviorWeapons", "InvalidSlotCount", "Проверьте три слота оружия и капсулу героя.");
-		return false;
+		return INDEX_NONE;
 	}
 
 	int32 FirstSlot = INDEX_NONE;
@@ -159,16 +182,16 @@ bool UGirlSaviorFireComponent::ConfigureExpeditionWeapons(TConstArrayView<FGirlS
 		if (WeaponIds.Contains(Slot.WeaponId) || Slot.Row.ProjectileRadius >= Capsule->GetScaledCapsuleRadius())
 		{
 			OutError = NSLOCTEXT("GirlSaviorWeapons", "InvalidEquippedWeapon", "Проверьте набор и размер снаряда оружия.");
-			return false;
+			return INDEX_NONE;
 		}
 		if (!Slot.Row.Validate(OutError))
 		{
-			return false;
+			return INDEX_NONE;
 		}
 		if (!FMath::IsFinite(Slot.Row.ShotsPerSecond * SupportRateMultiplier))
 		{
 			OutError = NSLOCTEXT("GirlSaviorWeapons", "InvalidEffectiveRate", "Итоговый темп стрельбы недопустим.");
-			return false;
+			return INDEX_NONE;
 		}
 		WeaponIds.Add(Slot.WeaponId);
 		if (FirstSlot == INDEX_NONE)
@@ -179,9 +202,13 @@ bool UGirlSaviorFireComponent::ConfigureExpeditionWeapons(TConstArrayView<FGirlS
 	if (FirstSlot == INDEX_NONE)
 	{
 		OutError = NSLOCTEXT("GirlSaviorWeapons", "EmptyEquipment", "Выберите хотя бы одно оружие.");
-		return false;
 	}
+	return FirstSlot;
+}
 
+TArray<TObjectPtr<UGirlSaviorFirearm>> UGirlSaviorFireComponent::CreateExpeditionFirearms(
+	TConstArrayView<FGirlSaviorResolvedWeaponSlot> Slots, bool bKeepEquippedInstances)
+{
 	TArray<TObjectPtr<UGirlSaviorFirearm>> NewFirearms;
 	NewFirearms.SetNum(Slots.Num());
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
@@ -199,13 +226,15 @@ bool UGirlSaviorFireComponent::ConfigureExpeditionWeapons(TConstArrayView<FGirlS
 			NewFirearms[Index] = Firearm;
 		}
 	}
+	return NewFirearms;
+}
 
-	ActiveSlotIndex = NewFirearms.IsValidIndex(PreferredIndex) && NewFirearms[PreferredIndex] ? PreferredIndex : FirstSlot;
+void UGirlSaviorFireComponent::EquipExpeditionFirearms(TArray<TObjectPtr<UGirlSaviorFirearm>>&& NewFirearms,
+	int32 NewActiveSlotIndex)
+{
+	ActiveSlotIndex = NewActiveSlotIndex;
 	Firearms = MoveTemp(NewFirearms);
-	CancelFireSeries();
-	OutError = FText::GetEmpty();
 	OnWeaponChanged.Broadcast(ActiveSlotIndex);
-	return true;
 }
 
 UGirlSaviorFirearm* UGirlSaviorFireComponent::GetActiveFirearm() const

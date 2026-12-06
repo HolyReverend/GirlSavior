@@ -911,6 +911,7 @@ bool AGirlSaviorCombatHUD::ShowCheckpointPause(const FText& CommittedMarker, con
     if (!Player || !Player->ViewportClient || !Viewport || !Encounter.IsValid()) return false;
     if (!CheckpointPauseWidget || !CheckpointPauseWidget->IsInViewport())
     {
+        HideCheckpointPause();
         CheckpointPauseWidget = CreateAttachedWidget(Controller, *Player, *Viewport, CheckpointPauseClass, 40);
         if (!CheckpointPauseWidget || !CheckpointPauseWidget->HasRequiredControls())
         {
@@ -984,6 +985,7 @@ void AGirlSaviorCombatHUD::HideCheckpointPause()
 {
     if (CheckpointPauseWidget)
     {
+        CheckpointPauseWidget->UnbindActions();
         CheckpointPauseWidget->RemoveFromParent();
         CheckpointPauseWidget = nullptr;
     }

@@ -8,9 +8,15 @@ void UGirlSaviorAssaultRifle::CaptureCheckpointBurst(FGirlSaviorExpeditionCheckp
     State.ShotsInBurst = State.SpreadResetRemainingSeconds > 0.0 ? TightShotsUsed : 0;
 }
 
+bool UGirlSaviorAssaultRifle::CanRestoreCheckpointBurst(const FGirlSaviorExpeditionCheckpointWeapon& State,
+    const FGirlSaviorWeaponRow& Row)
+{
+    return !(State.ShotsInBurst > Row.TightShotCount || State.SpreadResetRemainingSeconds > Row.SpreadResetSeconds);
+}
+
 bool UGirlSaviorAssaultRifle::TryRestoreCheckpointBurst(const FGirlSaviorExpeditionCheckpointWeapon& State, double Now)
 {
-    if (State.ShotsInBurst > GetDefinition().TightShotCount || State.SpreadResetRemainingSeconds > GetDefinition().SpreadResetSeconds)
+    if (!CanRestoreCheckpointBurst(State, GetDefinition()))
     {
         return false;
     }

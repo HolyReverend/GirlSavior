@@ -172,18 +172,7 @@ bool TryResolveCheckpointWeapons(const UGirlSaviorWeaponProfileSubsystem& Profil
             OutError = LOCTEXT("CheckpointWeaponClassUnavailable", "Класс оружия из контрольной точки изменился.");
             return false;
         }
-        Row.DamagePerProjectile = Saved.DamagePerProjectile;
-        Row.ShotsPerSecond = Saved.ShotsPerSecond;
-        Row.ProjectileRadius = Saved.ProjectileRadiusCm;
-        Row.ProjectileSpeed = Saved.ProjectileSpeedCmPerSecond;
-        Row.FullDamageDistance = Saved.FullDamageDistanceCm;
-        Row.MaxDistance = Saved.MaxDistanceCm;
-        Row.ProjectileCount = Saved.ProjectileCount;
-        Row.PelletStepDegrees = Saved.PelletStepDegrees;
-        Row.TightShotCount = Saved.TightShotCount;
-        Row.TightSpreadDegrees = Saved.TightSpreadDegrees;
-        Row.SustainedSpreadDegrees = Saved.SustainedSpreadDegrees;
-        Row.SpreadResetSeconds = Saved.SpreadResetSeconds;
+        Saved.ApplySavedTuningTo(Row);
     }
     return Launch.ValidateWeapons(OutError);
 }

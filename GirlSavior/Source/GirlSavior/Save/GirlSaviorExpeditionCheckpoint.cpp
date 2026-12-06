@@ -6,7 +6,24 @@
 #include "Serialization/Archive.h"
 #include "Support/GirlSaviorSupportTypes.h"
 #include "UObject/Class.h"
+#include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "Weapons/GirlSaviorWeaponLoadout.h"
+
+void FGirlSaviorExpeditionCheckpointWeapon::ApplySavedTuningTo(FGirlSaviorWeaponRow& Row) const
+{
+    Row.DamagePerProjectile = DamagePerProjectile;
+    Row.ShotsPerSecond = ShotsPerSecond;
+    Row.ProjectileRadius = ProjectileRadiusCm;
+    Row.ProjectileSpeed = ProjectileSpeedCmPerSecond;
+    Row.FullDamageDistance = FullDamageDistanceCm;
+    Row.MaxDistance = MaxDistanceCm;
+    Row.ProjectileCount = ProjectileCount;
+    Row.PelletStepDegrees = PelletStepDegrees;
+    Row.TightShotCount = TightShotCount;
+    Row.TightSpreadDegrees = TightSpreadDegrees;
+    Row.SustainedSpreadDegrees = SustainedSpreadDegrees;
+    Row.SpreadResetSeconds = SpreadResetSeconds;
+}
 
 namespace GirlSavior::ExpeditionCheckpoint
 {

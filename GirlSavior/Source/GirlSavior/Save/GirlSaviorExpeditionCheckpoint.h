@@ -11,6 +11,7 @@
 #include "GirlSaviorExpeditionCheckpoint.generated.h"
 
 struct FGirlSaviorRescueObjectiveReceipt;
+struct FGirlSaviorWeaponRow;
 
 UENUM()
 enum class EGirlSaviorExpeditionCheckpointTrigger : uint8
@@ -278,6 +279,8 @@ USTRUCT()
 struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointWeapon
 {
     GENERATED_BODY()
+
+    void ApplySavedTuningTo(FGirlSaviorWeaponRow& Row) const;
 
     UPROPERTY()
     FName WeaponId;

@@ -16,6 +16,7 @@ public:
 
     virtual bool ValidateBehavior(const FGirlSaviorWeaponRow& Row, FText& OutError) const override;
     void CaptureCheckpointBurst(FGirlSaviorExpeditionCheckpointWeapon& State, double Now) const;
+    static bool CanRestoreCheckpointBurst(const FGirlSaviorExpeditionCheckpointWeapon& State, const FGirlSaviorWeaponRow& Row);
     bool TryRestoreCheckpointBurst(const FGirlSaviorExpeditionCheckpointWeapon& State, double Now);
 
 protected:

@@ -1113,7 +1113,6 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
             }
         }
     }
-    const bool bFinalExit = Ending == EGirlSaviorExpeditionEnding::FinalExit;
     PendingSettlementEnding.Reset();
     PendingExtractionSave.Reset();
     ExtractionSaveMessage = FText::GetEmpty();
@@ -1146,20 +1145,11 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
     }
 
     DeferredRescueAward.Reset();
-    if (bDefeated)
+    ExpeditionRoute->FinalizeOutcome(Ending, CreditedUnits);
+    CloseRun(bDefeated ? EGirlSaviorRunState::Defeated : EGirlSaviorRunState::Succeeded);
+    if (bDefeated && bWasPending)
     {
-        ExpeditionRoute->RecordDefeat(CreditedUnits);
-        CloseRun(EGirlSaviorRunState::Defeated);
-        if (bWasPending)
-        {
-            OutcomeVisibleAt = GetWorld()->GetTimeSeconds();
-        }
-    }
-    else
-    {
-        ExpeditionRoute->CompleteExtraction(bFinalExit ? EGirlSaviorExpeditionInteractionKind::FinalExtraction
-            : EGirlSaviorExpeditionInteractionKind::EarlyExtraction, CreditedUnits);
-        CloseRun(EGirlSaviorRunState::Succeeded);
+        OutcomeVisibleAt = GetWorld()->GetTimeSeconds();
     }
     return true;
 }
@@ -1820,7 +1810,7 @@ void AGirlSaviorCombatEncounter::OnHeroDied(const FGirlSaviorDamageResult& Resul
                 TryFinishExpedition(EGirlSaviorExpeditionEnding::Defeated, Error);
                 return;
             }
-            Route->RecordDefeat();
+            Route->FinalizeOutcome(EGirlSaviorExpeditionEnding::Defeated, 0);
         }
         CloseRun(EGirlSaviorRunState::Defeated);
     }

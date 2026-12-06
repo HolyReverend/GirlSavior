@@ -7,6 +7,7 @@
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Camp/GirlSaviorCampWidgets.h"
+#include "Camp/GirlSaviorExpeditionResultsWidget.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Components/Button.h"
 #include "Components/CapsuleComponent.h"
@@ -1001,6 +1002,10 @@ bool AGirlSaviorCampPlayerController::PresentCampaignRecovery(const UGirlSaviorC
     }
     else if (PreviousModal)
     {
+        if (SecondaryModal)
+        {
+            SecondaryModal->UnbindActions();
+        }
         PreviousModal->RemoveFromParent();
         SecondaryModal = nullptr;
     }

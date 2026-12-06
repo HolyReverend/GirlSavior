@@ -702,6 +702,18 @@ bool ContainsExactRecords(const TArray<T>& Actual, const TArray<T>& Expected)
 }
 }
 
+int32 ResolveRequestedExpeditionPathLength(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    const FGirlSaviorExpeditionAssemblyRequest& Request)
+{
+    int32 MinimumPathLength = 12;
+    for (const auto& Shape : Catalog.Shapes)
+    {
+        MinimumPathLength = FMath::Min(MinimumPathLength, Shape.PathLength);
+    }
+    const auto LengthRandom = MakeExpeditionSelectionStream(Request.Seed, EGirlSaviorExpeditionRandomPurpose::Length);
+    return ResolveExpeditionPathLength(Request.Budget, MinimumPathLength, ResolveExpeditionLengthDelta(LengthRandom.GetFraction()));
+}
+
 bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Request, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
     FGirlSaviorResolvedExpeditionLayout& OutLayout, FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics)
 {
@@ -712,13 +724,7 @@ bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Reques
         return false;
     }
 
-    int32 MinimumPathLength = 12;
-    for (const auto& Shape : Catalog.Shapes)
-    {
-        MinimumPathLength = FMath::Min(MinimumPathLength, Shape.PathLength);
-    }
-    const auto LengthRandom = MakeExpeditionSelectionStream(Request.Seed, EGirlSaviorExpeditionRandomPurpose::Length);
-    const int32 PathLength = ResolveExpeditionPathLength(Request.Budget, MinimumPathLength, ResolveExpeditionLengthDelta(LengthRandom.GetFraction()));
+    const int32 PathLength = ResolveRequestedExpeditionPathLength(Catalog, Request);
     OutDiagnostics.RequestedPathLength = PathLength;
     TArray<const FGirlSaviorExpeditionAssemblyShape*> Shapes;
     for (const auto& Shape : Catalog.Shapes)

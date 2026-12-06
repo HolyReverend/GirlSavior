@@ -210,6 +210,7 @@ class GIRLSAVIOR_API UGirlSaviorCampPauseMenuWidget : public UUserWidget
     GENERATED_BODY()
 
 public:
+    void UnbindActions();
     void FocusPrimaryAction();
     void SetActions(const FText& Title, const FText& Status, const FText& PrimaryLabel);
     void SetSecondaryActionLabel(const FText& Label);

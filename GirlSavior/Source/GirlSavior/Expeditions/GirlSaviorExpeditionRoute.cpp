@@ -26,6 +26,7 @@
 #include "Expeditions/Rooms/GirlSaviorFixedResourceGatheringRouteValidation.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
+#include "Progression/GirlSaviorExpeditionSettlementTypes.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionRoute"
@@ -1620,16 +1621,20 @@ bool AGirlSaviorExpeditionRoute::TakeReadyExtractionRequest(const AGirlSaviorCha
     return true;
 }
 
-void AGirlSaviorExpeditionRoute::CompleteExtraction(EGirlSaviorExpeditionInteractionKind Kind, int64 CreditedResourceUnits)
+void AGirlSaviorExpeditionRoute::FinalizeOutcome(EGirlSaviorExpeditionEnding Ending, int64 CreditedResourceUnits)
 {
     if (bOutcomeFinalized)
     {
         return;
     }
-    const bool bExtractedWeapon = !GetPendingWeaponId().IsNone();
-    Outcome = {Kind, IsObjectiveComplete(),
-        bExtractedWeapon ? EGirlSaviorExpeditionWeaponOutcome::Extracted : EGirlSaviorExpeditionWeaponOutcome::None,
-        bExtractedWeapon ? RewardWeaponName : FText::GetEmpty(), CreditedResourceUnits};
+    Outcome.bObjectiveCompleted = IsObjectiveComplete();
+    Outcome.CreditedResourceUnits = CreditedResourceUnits;
+    if (!GetPendingWeaponId().IsNone())
+    {
+        Outcome.WeaponStatus = Ending == EGirlSaviorExpeditionEnding::Defeated
+            ? EGirlSaviorExpeditionWeaponOutcome::Lost : EGirlSaviorExpeditionWeaponOutcome::Extracted;
+        Outcome.WeaponName = RewardWeaponName;
+    }
     LegacyPendingWeaponFind.Reset();
     ExtractionRequest.Reset();
     bOutcomeFinalized = true;
@@ -1638,21 +1643,6 @@ void AGirlSaviorExpeditionRoute::CompleteExtraction(EGirlSaviorExpeditionInterac
 void AGirlSaviorExpeditionRoute::RecordExtractionFailure()
 {
     InteractionStatus = LOCTEXT("SaveFailed", "Не удалось сохранить добычу. Попробуйте вернуться ещё раз.");
-}
-
-void AGirlSaviorExpeditionRoute::RecordDefeat(int64 CreditedResourceUnits)
-{
-    if (bOutcomeFinalized)
-    {
-        return;
-    }
-    const bool bLostWeapon = !GetPendingWeaponId().IsNone();
-    Outcome = {{}, IsObjectiveComplete(),
-        bLostWeapon ? EGirlSaviorExpeditionWeaponOutcome::Lost : EGirlSaviorExpeditionWeaponOutcome::None,
-        bLostWeapon ? RewardWeaponName : FText::GetEmpty(), CreditedResourceUnits};
-    LegacyPendingWeaponFind.Reset();
-    ExtractionRequest.Reset();
-    bOutcomeFinalized = true;
 }
 
 #undef LOCTEXT_NAMESPACE

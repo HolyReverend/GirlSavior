@@ -101,6 +101,10 @@ public:
 protected:
 	virtual void BeginPlay() override;
 private:
+	int32 ValidateSlotsAndGetFirstEquippedWeaponIndex(TConstArrayView<FGirlSaviorResolvedWeaponSlot> Slots, FText& OutError) const;
+	TArray<TObjectPtr<UGirlSaviorFirearm>> CreateExpeditionFirearms(TConstArrayView<FGirlSaviorResolvedWeaponSlot> Slots,
+		bool bKeepEquippedInstances);
+	void EquipExpeditionFirearms(TArray<TObjectPtr<UGirlSaviorFirearm>>&& NewFirearms, int32 NewActiveSlotIndex);
 	UGirlSaviorFirearm* GetActiveFirearm() const;
 	FGirlSaviorFireSchedule Schedule;
 	UPROPERTY(Transient)

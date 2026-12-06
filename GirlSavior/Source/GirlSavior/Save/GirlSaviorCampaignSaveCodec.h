@@ -67,10 +67,10 @@ bool VerifyHistoryPages(const FPreparedPages& Pages, IGirlSaviorCampaignSlotStor
 void IndexHistoryPages(TConstArrayView<TSharedRef<const FHistoryPage>> Pages, TMap<FGuid, FHistoryValue>& Index);
 bool EncodeCampaignBank(FBank& Bank);
 void CompactExpeditionHistory(FGirlSaviorCampaignState& State);
-TArray<uint8> SerializeExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest& Request);
 FBlake3Hash HashExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest& Request);
-TArray<uint8> SerializeExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Request);
 FBlake3Hash HashExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Request);
+bool HaveSameExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Left,
+    const FGirlSaviorExpeditionSettlementRequest& Right);
 bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementRequest& Request);
 FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot);
 FBank DecodeLegacyBank(FGirlSaviorSlotRead Slot);

@@ -958,6 +958,13 @@ void UGirlSaviorCampPauseMenuWidget::NativeDestruct()
     Super::NativeDestruct();
 }
 
+void UGirlSaviorCampPauseMenuWidget::UnbindActions()
+{
+    OnPrimary.Unbind();
+    OnQuit.Unbind();
+    OnBack.Unbind();
+}
+
 void UGirlSaviorCampPauseMenuWidget::SetActions(const FText& Title, const FText& Status, const FText& Label)
 {
     ResultUI::ApplyText(MenuTitle, Title);

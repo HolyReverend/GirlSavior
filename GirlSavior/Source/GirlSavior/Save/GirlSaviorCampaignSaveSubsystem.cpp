@@ -79,13 +79,6 @@ bool EqualExpeditionSettlements(const FGirlSaviorExpeditionReceipt& Left, const 
         && Left.ResourceCredits.OrderIndependentCompareEqual(Right.ResourceCredits);
 }
 
-bool EqualExpeditionRequests(const FGirlSaviorExpeditionSettlementRequest& Left,
-    const FGirlSaviorExpeditionSettlementRequest& Right)
-{
-    using GirlSavior::CampaignStorage::SerializeExpeditionIntent;
-    return SerializeExpeditionIntent(Left) == SerializeExpeditionIntent(Right);
-}
-
 const FGirlSaviorExpeditionReceipt* FindExpeditionReceipt(const FGirlSaviorCampaignState& State, FGuid RunId)
 {
     return State.ExpeditionReceipts.FindByPredicate([RunId](const auto& Receipt) { return Receipt.RunId == RunId; });
@@ -263,11 +256,6 @@ const FGirlSaviorExpeditionReceipt* FindLatestFullReceipt(const FGirlSaviorCampa
         }
     }
     return nullptr;
-}
-
-bool EqualLoadouts(const FGirlSaviorWeaponLoadout& Left, const FGirlSaviorWeaponLoadout& Right)
-{
-    return Left.Slot1 == Right.Slot1 && Left.Slot2 == Right.Slot2 && Left.Slot3 == Right.Slot3;
 }
 
 bool MatchesBank(const FGirlSaviorSlotRead& Slot, const FBankRecord& Bank)
@@ -1304,13 +1292,13 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitWeaponLoadout(const UDa
     {
         const auto& Pending = *StorageState->Pending;
         const bool bIsExactRetry = Pending.Kind == ECampaignWriteKind::WeaponLoadout
-            && EqualLoadouts(Draft, Pending.Candidate.State.ConfirmedLoadout);
+            && Draft == Pending.Candidate.State.ConfirmedLoadout;
         if (const auto Result = StorageState->ResolvePendingForCommand(WeaponTable, bIsExactRetry, OutError); Result.IsSet())
         {
             return *Result;
         }
     }
-    if (EqualLoadouts(Draft, StorageState->Committed->State.ConfirmedLoadout))
+    if (Draft == StorageState->Committed->State.ConfirmedLoadout)
     {
         OutError = FText::GetEmpty();
         return FCommitResult::NoChange;
@@ -1761,7 +1749,8 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
     }
     if (const auto* Existing = FindExpeditionReceipt(*CommittedState, Request.RunId))
     {
-        if (Existing->bHasFullReport && EqualExpeditionRequests(Existing->Report.Request, CanonicalRequest))
+        if (Existing->bHasFullReport
+            && GirlSavior::CampaignStorage::HaveSameExpeditionIntent(Existing->Report.Request, CanonicalRequest))
         {
             OutError = FText::GetEmpty();
             return FCommitResult::AlreadyApplied;
@@ -1784,7 +1773,8 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
     {
         const auto& Pending = *StorageState->Pending;
         const bool bIsExactRetry = Pending.Kind == ECampaignWriteKind::ExpeditionResult
-            && EqualExpeditionRequests(Pending.Candidate.State.ExpeditionReceipts.Last().Report.Request, CanonicalRequest);
+            && GirlSavior::CampaignStorage::HaveSameExpeditionIntent(
+                Pending.Candidate.State.ExpeditionReceipts.Last().Report.Request, CanonicalRequest);
         if (const auto Result = StorageState->ResolvePendingForCommand(WeaponTable, bIsExactRetry, OutError); Result.IsSet())
         {
             return *Result;

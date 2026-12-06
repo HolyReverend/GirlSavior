@@ -40,19 +40,6 @@ constexpr TCHAR SideWitnessPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Expedition_RescueLioraPuzzleSide.DA_Expedition_RescueLioraPuzzleSide");
 constexpr TCHAR FixedWitnessReason[] = TEXT("Development fixed puzzle witness.");
 
-int32 ResolveRequestedPathLength(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
-    const FGirlSaviorExpeditionAssemblyRequest& Request)
-{
-    using namespace GirlSavior::ExpeditionSelection;
-    int32 MinimumPathLength = 12;
-    for (const auto& Shape : Catalog.Shapes)
-    {
-        MinimumPathLength = FMath::Min(MinimumPathLength, Shape.PathLength);
-    }
-    const auto LengthRandom = MakeExpeditionSelectionStream(Request.Seed, EGirlSaviorExpeditionRandomPurpose::Length);
-    return ResolveExpeditionPathLength(Request.Budget, MinimumPathLength, ResolveExpeditionLengthDelta(LengthRandom.GetFraction()));
-}
-
 bool RequiresGateForLength(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, int32 Length)
 {
     return Catalog.Shapes.ContainsByPredicate([Length](const auto& Shape)
@@ -501,6 +488,14 @@ bool PrepareGeneratedSpec(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
     return true;
 }
 
+bool TryPrepareRecordedGeneratedSpec(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    FGirlSaviorResolvedExpeditionLayout& Layout, FGirlSaviorExpeditionLaunch& Launch,
+    FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics)
+{
+    return ValidateResolvedExpeditionLayout(Layout, Catalog, OutDiagnostics)
+        && PreparePuzzleSpec(Layout, Launch, true) && PrepareGeneratedSpec(Catalog, Layout, Launch);
+}
+
 bool TryReadRecordedAuthoredFallback(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
     const FGirlSaviorExpeditionLayoutRecord& Recorded, FGirlSaviorExpeditionLayoutRecord& Actual,
     FGirlSaviorExpeditionLaunch& Launch, FString& OutReason)
@@ -876,8 +871,7 @@ bool TryPrepareGeneratedCheckpointLaunch(const FGirlSaviorExpeditionCheckpoint& 
     {
         FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
         if (Record.Destination != Catalog->DestinationMap.ToSoftObjectPath()
-            || !ValidateResolvedExpeditionLayout(Record.Layout, *Catalog, Diagnostics)
-            || !PreparePuzzleSpec(Record.Layout, Candidate, true) || !PrepareGeneratedSpec(*Catalog, Record.Layout, Candidate))
+            || !TryPrepareRecordedGeneratedSpec(*Catalog, Record.Layout, Candidate, Diagnostics))
         {
             return Reject(Diagnostics.Reason.IsEmpty() ? TEXT("The recorded generated layout or its assets are incompatible.")
                 : Diagnostics.Reason);
@@ -1084,7 +1078,7 @@ bool TryPrepareGeneratedExpeditionLaunch(const FGirlSaviorCampaignState& Verifie
         Request.Seed = Seed;
         Request.Budget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Catalog->Profile, Progress);
         Request.Eligibility.UnlockIds.Append(VerifiedCampaignState.UnlockedWeaponIds);
-        Record->RequestedPathLength = ResolveRequestedPathLength(*Catalog, Request);
+        Record->RequestedPathLength = ResolveRequestedExpeditionPathLength(*Catalog, Request);
     }
     const bool bImpossibleFixture = Fault == EGirlSaviorGeneratedLaunchFault::ImpossibleGeometry
         || Fault == EGirlSaviorGeneratedLaunchFault::ImpossibleGeometryWithoutFallback;
@@ -1125,7 +1119,8 @@ bool TryPrepareGeneratedExpeditionLaunch(const FGirlSaviorCampaignState& Verifie
             && TryDeserializeLayoutRecord(Json, Replay, Reason) && Replay.RunId == ReplayRunId && Replay.Catalog == Record->Catalog
             && (!bUsePuzzleCatalog || Replay.SchemaVersion >= 2) && Replay.Layout.CatalogRevision == Catalog->Revision
             && MatchesRecordedBudget(*Catalog, Replay.Layout.Request) && MatchesRecordedPathChoice(*Catalog, Replay)
-            && (Replay.FallbackReason == FixedWitnessReason || Replay.RequestedPathLength == ResolveRequestedPathLength(*Catalog, Replay.Layout.Request));
+            && (Replay.FallbackReason == FixedWitnessReason
+                || Replay.RequestedPathLength == ResolveRequestedExpeditionPathLength(*Catalog, Replay.Layout.Request));
         if (bCanReplay && Replay.bAuthoredFallback)
         {
             FGirlSaviorExpeditionLayoutRecord Actual;
@@ -1138,8 +1133,7 @@ bool TryPrepareGeneratedExpeditionLaunch(const FGirlSaviorCampaignState& Verifie
         else if (bCanReplay)
         {
             bCanReplay = Replay.Destination == Record->Destination && MatchesCanonicalEntry(Replay)
-                && ValidateResolvedExpeditionLayout(Replay.Layout, *Catalog, Diagnostics) && PreparePuzzleSpec(Replay.Layout, Launch, true)
-                && PrepareGeneratedSpec(*Catalog, Replay.Layout, Launch);
+                && TryPrepareRecordedGeneratedSpec(*Catalog, Replay.Layout, Launch, Diagnostics);
         }
         if (!bCanReplay)
         {

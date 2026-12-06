@@ -2050,8 +2050,7 @@ private:
 
     bool IsLoadoutUnchanged(const UGirlSaviorWeaponProfileSubsystem& Profile) const
     {
-        const auto& Confirmed = Profile.GetConfirmedLoadout();
-        return Confirmed.Slot1 == RunLoadout.Slot1 && Confirmed.Slot2 == RunLoadout.Slot2 && Confirmed.Slot3 == RunLoadout.Slot3;
+        return Profile.GetConfirmedLoadout() == RunLoadout;
     }
 
     bool VerifyReplaySettlement(const FSearch& Search)

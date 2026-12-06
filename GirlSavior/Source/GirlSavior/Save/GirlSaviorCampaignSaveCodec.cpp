@@ -418,7 +418,7 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
 }
 }
 
-TArray<uint8> SerializeExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest& Request)
+static TArray<uint8> SerializeExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest& Request)
 {
     TArray<uint8> Bytes;
     FMemoryWriter Writer(Bytes, true);
@@ -474,7 +474,7 @@ FBlake3Hash HashExpeditionIntentV1(const FGirlSaviorExpeditionSettlementRequest&
     return FBlake3::HashBuffer(Bytes.GetData(), Bytes.Num());
 }
 
-TArray<uint8> SerializeExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Request)
+static TArray<uint8> SerializeExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Request)
 {
     TArray<uint8> Bytes = SerializeExpeditionIntentV1(Request);
     if (!Request.Experience.bHasExperience)
@@ -507,6 +507,12 @@ FBlake3Hash HashExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& R
 {
     const TArray<uint8> Bytes = SerializeExpeditionIntent(Request);
     return FBlake3::HashBuffer(Bytes.GetData(), Bytes.Num());
+}
+
+bool HaveSameExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Left,
+    const FGirlSaviorExpeditionSettlementRequest& Right)
+{
+    return SerializeExpeditionIntent(Left) == SerializeExpeditionIntent(Right);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

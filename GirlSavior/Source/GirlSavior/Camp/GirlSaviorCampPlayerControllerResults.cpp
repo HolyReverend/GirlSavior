@@ -114,9 +114,7 @@ void AGirlSaviorCampPlayerController::PresentCampEntryStatus(const FText& Status
     }
     if (SecondaryModal)
     {
-        SecondaryModal->OnPrimary.Unbind();
-        SecondaryModal->OnQuit.Unbind();
-        SecondaryModal->OnBack.Unbind();
+        SecondaryModal->UnbindActions();
     }
     if (Previous)
     {
@@ -168,9 +166,7 @@ bool AGirlSaviorCampPlayerController::PresentExpeditionResult(const FGirlSaviorE
     }
     if (SecondaryModal)
     {
-        SecondaryModal->OnPrimary.Unbind();
-        SecondaryModal->OnQuit.Unbind();
-        SecondaryModal->OnBack.Unbind();
+        SecondaryModal->UnbindActions();
         SecondaryModal = nullptr;
     }
     if (Previous)
@@ -267,9 +263,7 @@ void AGirlSaviorCampPlayerController::CloseResultsPause()
         return;
     }
     ReleaseResultsPause();
-    SecondaryModal->OnPrimary.Unbind();
-    SecondaryModal->OnQuit.Unbind();
-    SecondaryModal->OnBack.Unbind();
+    SecondaryModal->UnbindActions();
     SecondaryModal->RemoveFromParent();
     SecondaryModal = nullptr;
 
@@ -333,9 +327,7 @@ void AGirlSaviorCampPlayerController::ResetResultModals()
     ReleaseResultsPause();
     if (SecondaryModal)
     {
-        SecondaryModal->OnPrimary.Unbind();
-        SecondaryModal->OnQuit.Unbind();
-        SecondaryModal->OnBack.Unbind();
+        SecondaryModal->UnbindActions();
         if (SecondaryModal.Get() != ModalWidget.Get())
         {
             SecondaryModal->RemoveFromParent();

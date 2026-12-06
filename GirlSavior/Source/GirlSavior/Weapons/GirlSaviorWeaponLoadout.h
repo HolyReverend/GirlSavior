@@ -23,4 +23,6 @@ struct GIRLSAVIOR_API FGirlSaviorWeaponLoadout
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapons")
     FName Slot3;
+
+    bool operator==(const FGirlSaviorWeaponLoadout&) const = default;
 };

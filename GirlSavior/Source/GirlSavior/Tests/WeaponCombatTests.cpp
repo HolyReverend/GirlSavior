@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "Support/GirlSaviorSupportRun.h"
 #include "Support/GirlSaviorSupportTypes.h"
@@ -255,6 +256,107 @@ bool FGirlSaviorWeaponSwitchScheduleTest::RunTest(const FString& Parameters)
         FMath::IsNearlyEqual(IdaSchedule.GetNextShotGameTime(), DelayedPistolTime + 0.25 / 1.06, 1.e-6));
     AddInfo(FString::Printf(TEXT("Switch schedule shotgun deadline %.6f s, pistol sample %.6f s, next deadline %.6f s"),
         ShotgunDeadline, DelayedPistolTime, IdaSchedule.GetNextShotGameTime()));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorWeaponCheckpointRestoreTest, "GirlSavior.Weapons.Combat.CheckpointRestore",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorWeaponCheckpointRestoreTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    if (!TestNotNull(TEXT("Weapon checkpoint fixture world"), World))
+    {
+        return false;
+    }
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+
+    auto* Hero = World->SpawnActor<AGirlSaviorCharacter>();
+    const auto* WeaponTable = LoadObject<UDataTable>(nullptr,
+        TEXT("/Game/Data/DataTables/Weapons/DT_Weapons.DT_Weapons"));
+    if (!TestNotNull(TEXT("Weapon checkpoint fixture hero"), Hero)
+        || !TestNotNull(TEXT("Saved weapon table"), WeaponTable))
+    {
+        return false;
+    }
+
+    auto* Fire = Hero->GetFireComponent();
+    FGirlSaviorWeaponLoadout Loadout;
+    Loadout.Slot2 = TEXT("AssaultRifle");
+    FText Error;
+    TArray<FGirlSaviorResolvedWeaponSlot> RestoredSlots;
+    FGirlSaviorExpeditionCheckpointHero Saved;
+    constexpr double Now = 10.0;
+    if (!TestTrue(TEXT("Equip the saved pistol and rifle"), ResolveWeaponLoadout(*WeaponTable, Loadout, RestoredSlots, Error)
+        && Fire->ConfigureExpeditionWeapons(RestoredSlots, 0, Error))
+        || !TestTrue(TEXT("Capture the equipped checkpoint"), Fire->CaptureCheckpointWeapons(Saved, Now)))
+    {
+        return false;
+    }
+    Saved.WeaponSlots[0].FireCooldownSeconds = 0.25;
+    if (!TestTrue(TEXT("Restore the original pistol with a paid cooldown"),
+        Fire->TryRestoreCheckpointWeapons(Saved, Now, RestoredSlots, Error)))
+    {
+        return false;
+    }
+
+    int32 Notifications = 0;
+    int32 NotifiedSlot = INDEX_NONE;
+    double NotifiedDeadline = 0.0;
+    float NotifiedRifleDamage = 0.f;
+    constexpr int32 RifleSlotIndex = 1;
+    const FDelegateHandle Subscription = Fire->OnWeaponChanged.AddLambda([&](int32 SlotIndex)
+    {
+        ++Notifications;
+        NotifiedSlot = SlotIndex;
+        NotifiedDeadline = Fire->GetNextShotGameTime();
+        NotifiedRifleDamage = RestoredSlots[RifleSlotIndex].Row.DamagePerProjectile;
+    });
+    ON_SCOPE_EXIT { Fire->OnWeaponChanged.Remove(Subscription); };
+
+    const float PreviousRifleDamage = RestoredSlots[RifleSlotIndex].Row.DamagePerProjectile;
+    Saved.ActiveWeaponSlot = RifleSlotIndex;
+    auto& SavedRifle = Saved.WeaponSlots[RifleSlotIndex];
+    SavedRifle.DamagePerProjectile = PreviousRifleDamage + 1.f;
+    SavedRifle.FireCooldownSeconds = 0.5;
+    SavedRifle.ShotsInBurst = SavedRifle.TightShotCount + 1;
+    TestFalse(TEXT("Reject a rifle burst exceeding its checkpoint limit"),
+        Fire->TryRestoreCheckpointWeapons(Saved, Now, RestoredSlots, Error));
+    TestEqual(TEXT("A rejected restore keeps the pistol active"), Fire->GetActiveWeaponSlot(), 0);
+    TestEqual(TEXT("A rejected restore preserves the paid deadline"), Fire->GetNextShotGameTime(), Now + 0.25);
+    TestEqual(TEXT("A rejected restore publishes no weapon change"), Notifications, 0);
+    TestEqual(TEXT("A rejected restore keeps the output slots"),
+        RestoredSlots[RifleSlotIndex].Row.DamagePerProjectile, PreviousRifleDamage);
+    FGirlSaviorExpeditionCheckpointHero LiveAfterRejection;
+    if (TestTrue(TEXT("Capture the live weapons after rejection"), Fire->CaptureCheckpointWeapons(LiveAfterRejection, Now)))
+    {
+        TestEqual(TEXT("A rejected restore keeps live rifle tuning"),
+            LiveAfterRejection.WeaponSlots[RifleSlotIndex].DamagePerProjectile, static_cast<double>(PreviousRifleDamage));
+    }
+
+    Notifications = 0;
+    SavedRifle.ShotsInBurst = 1;
+    SavedRifle.SpreadResetRemainingSeconds = SavedRifle.SpreadResetSeconds;
+    if (!TestTrue(TEXT("Restore the same checkpoint with a valid burst"),
+        Fire->TryRestoreCheckpointWeapons(Saved, Now, RestoredSlots, Error)))
+    {
+        return false;
+    }
+    TestEqual(TEXT("A successful restore publishes one weapon change"), Notifications, 1);
+    TestEqual(TEXT("The notification identifies the restored rifle slot"), NotifiedSlot, RifleSlotIndex);
+    TestEqual(TEXT("The notification sees the restored cooldown"), NotifiedDeadline, Now + 0.5);
+    TestEqual(TEXT("The notification sees the restored output tuning"), NotifiedRifleDamage,
+        static_cast<float>(SavedRifle.DamagePerProjectile));
+    TestEqual(TEXT("The restored rifle is active"), Fire->GetActiveWeaponSlot(), RifleSlotIndex);
+    TestEqual(TEXT("A successful restore returns the saved rifle tuning"),
+        RestoredSlots[RifleSlotIndex].Row.DamagePerProjectile, static_cast<float>(SavedRifle.DamagePerProjectile));
+    FGirlSaviorExpeditionCheckpointHero LiveAfterSuccess;
+    if (TestTrue(TEXT("Capture the live weapons after successful restore"), Fire->CaptureCheckpointWeapons(LiveAfterSuccess, Now)))
+    {
+        TestEqual(TEXT("The live rifle retains the saved burst"), LiveAfterSuccess.WeaponSlots[RifleSlotIndex].ShotsInBurst, 1);
+        TestEqual(TEXT("The live rifle retains the saved random state"),
+            LiveAfterSuccess.WeaponSlots[RifleSlotIndex].RandomSeed, SavedRifle.RandomSeed);
+    }
     return true;
 }
 

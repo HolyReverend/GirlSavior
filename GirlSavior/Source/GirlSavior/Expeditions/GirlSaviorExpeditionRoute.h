@@ -35,6 +35,7 @@ struct FGirlSaviorExpeditionObjectiveSnapshot;
 struct FGirlSaviorRescueObjectiveReceipt;
 struct FGirlSaviorRouteCheckpointBindings;
 enum class EGirlSaviorExpeditionCheckpointTrigger : uint8;
+enum class EGirlSaviorExpeditionEnding : uint8;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorCampfireIgnited, FGuid, FName);
 
@@ -63,7 +64,6 @@ enum class EGirlSaviorExpeditionWeaponOutcome : uint8
 
 struct FGirlSaviorExpeditionOutcome
 {
-    TOptional<EGirlSaviorExpeditionInteractionKind> ExtractionKind;
     bool bObjectiveCompleted = false;
     EGirlSaviorExpeditionWeaponOutcome WeaponStatus = EGirlSaviorExpeditionWeaponOutcome::None;
     FText WeaponName;
@@ -327,9 +327,8 @@ public:
     float GetRescueChargeFraction() const { return FMath::Clamp(RescueChargeSeconds / RescueTargetSeconds, 0.f, 1.f); }
     int32 GetRequiredEnemyCount() const { return RequiredEnemyCount; }
     int32 GetDefeatedRequiredEnemyCount() const;
-    void CompleteExtraction(EGirlSaviorExpeditionInteractionKind Kind, int64 CreditedResourceUnits);
+    void FinalizeOutcome(EGirlSaviorExpeditionEnding Ending, int64 CreditedResourceUnits);
     void RecordExtractionFailure();
-    void RecordDefeat(int64 CreditedResourceUnits = 0);
     const FGirlSaviorExpeditionOutcome& GetOutcome() const { return Outcome; }
 
 protected:
