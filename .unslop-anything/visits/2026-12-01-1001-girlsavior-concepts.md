@@ -12,7 +12,7 @@
 
 ## Выбор усиления
 
-[До](../../Arts/Visions/Interface/Expedition/ExpeditionUpgradeChoice-Interface-v1.png) · [После](../../Arts/Visions/Interface/Expedition/ExpeditionUpgradeChoice-Interface-v1-Unslop.png)
+[До](../../Arts/Archive/Visions/Interface/Expedition/ExpeditionUpgradeChoice-Interface-v1.png) · [После](../../Arts/Archive/Visions/Interface/Expedition/ExpeditionUpgradeChoice-Interface-v1-Unslop.png)
 
 Задача игрока — сравнить три карточки, увидеть изменение сборки и подтвердить выбор. Линии вокруг заголовка, между строками и внутри карточек конкурировали с этим порядком. Убраны декоративные разделители, следы движения у револьвера, ореол руны и свечение кнопки. Названия и эффекты выровнены слева и начинаются на одинаковой высоте. Редкости по-прежнему различаются подписью и фигурой. У «Крепости» есть контур и галочка. Костёр и герой видны по краю, а «Применить» осталось справа внизу.
 

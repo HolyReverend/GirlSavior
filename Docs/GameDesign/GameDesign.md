@@ -16,6 +16,8 @@
 
 ## Управление
 
+- [Визуальная система интерфейса](Mechanics/Interface/InterfaceVisualSystem.md) — оформление экранов, общие элементы и макеты.
+
 - [Главное меню и пауза](Mechanics/Interface/GameMenus.md) — новая игра, продолжение, настройки и выход.
 - [Интерфейс вылазки](Mechanics/Interface/ExpeditionHUD.md) — здоровье, поддержка, цель, добыча и указатели выхода.
 - [Опыт и уровень в вылазке](Mechanics/Interface/ExpeditionExperience.md) — прибавки за врагов и цель, прогресс и сигнал повышения.

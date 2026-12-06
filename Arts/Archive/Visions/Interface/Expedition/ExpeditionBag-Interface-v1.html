@@ -15,7 +15,7 @@
       aspect-ratio: 16 / 9;
       margin-inline: auto;
       max-width: 1920px;
-      background: #201c26 url('../../Abyss/Rooms/AbyssRoom-Saira-CaravanAntechamber-v2.png') center / cover;
+      background: #201c26 url('../../../../Visions/Abyss/Rooms/AbyssRoom-Saira-CaravanAntechamber-v2.png') center / cover;
     }
     .frame::before { content: ''; position: absolute; inset: 0; z-index: -1; background: #14141a35; pointer-events: none; }
     .frame:focus-visible { outline: 2px solid #edc994; outline-offset: -2px; }
@@ -77,8 +77,8 @@
         </section>
         <div class="counter-strip" aria-label="Счётчики добычи">
           <span><kbd>Tab</kbd>Сумка</span>
-          <span class="counter" aria-label="Осколок сумеречного сплава"><img src="../../../Items/UpgradeMaterials/T_UI_Upgrade_TwilightAlloyShard.png" alt=""><b id="shards">0</b></span>
-          <span class="counter" aria-label="Закалённый сердечник"><img src="../../../Items/UpgradeMaterials/T_UI_Upgrade_HardenedCore.png" alt=""><b id="cores">0</b></span>
+          <span class="counter" aria-label="Осколок сумеречного сплава"><img src="../../../../Items/UpgradeMaterials/T_UI_Upgrade_TwilightAlloyShard.png" alt=""><b id="shards">0</b></span>
+          <span class="counter" aria-label="Закалённый сердечник"><img src="../../../../Items/UpgradeMaterials/T_UI_Upgrade_HardenedCore.png" alt=""><b id="cores">0</b></span>
           <span class="counter" aria-label="Стройматериалы"><span class="counter-glyph" aria-hidden="true">▤</span>0</span>
           <span class="counter" aria-label="Монтажные узлы"><span class="counter-glyph" aria-hidden="true">⬡</span>0</span>
           <span class="counter" id="find-counter" aria-label="Штучные находки"><span class="counter-glyph" aria-hidden="true">✦</span>1</span>
@@ -106,7 +106,7 @@
       { id: 'Shotgun', name: 'Дробовик', description: 'Находку нужно вынести через точку возврата.', individualFind: true }
     ];
     const sampleCounts = { TwilightAlloyShard: 6, HardenedCore: 1, ThunderIronBolt: 1, Shotgun: 1 };
-    const iconFolder = '../../../Items/UpgradeMaterials/';
+    const iconFolder = '../../../../Items/UpgradeMaterials/';
     const frame = document.querySelector('.frame');
     const bag = document.querySelector('#bag');
     const itemList = document.querySelector('#items');

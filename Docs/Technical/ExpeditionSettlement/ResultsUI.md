@@ -1,6 +1,6 @@
 # Expedition results UI and UX
 
-This is the UMG handoff for [roadmap step 4](ImplementationPlan.md). Use the approved mockups for layout, contrast and visual hierarchy. Use the live Camp scene under a dimmed backdrop. All counts, labels and icons are individual widgets. [Results design](../../GameDesign/Mechanics/Interface/ExpeditionResults.md) · [Success mockup](../../../Arts/Visions/Interface/Expedition/ExpeditionResults-Success-Interface-v1.png) · [Death mockup](../../../Arts/Visions/Interface/Expedition/ExpeditionResults-Death-Interface-v1.png)
+This is the UMG handoff for [roadmap step 4](ImplementationPlan.md). The archived mockups show the layout, contrast and visual hierarchy approved for this step. Use the live Camp scene under a dimmed backdrop. All counts, labels and icons are individual widgets. [Results design](../../GameDesign/Mechanics/Interface/ExpeditionResults.md) · [Archived success mockup](../../../Arts/Archive/Visions/Interface/Expedition/ExpeditionResults-Success-Interface-v1.png) · [Archived death mockup](../../../Arts/Archive/Visions/Interface/Expedition/ExpeditionResults-Death-Interface-v1.png)
 
 ## Required skills
 

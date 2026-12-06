@@ -1,6 +1,6 @@
 # L3 · Draft expedition bag
 
-**Depends on** [L1 combat materials](Stage01-CombatMaterials.md) and [L2 finds](Stage02-Caches.md). [Interactive bag draft](../../../Arts/Visions/Interface/Expedition/ExpeditionBag-Interface-v1.html) · [Design](../../GameDesign/Mechanics/Interface/ExpeditionInventory.md#как-открыть-сумку)
+**Depends on** [L1 combat materials](Stage01-CombatMaterials.md) and [L2 finds](Stage02-Caches.md). [Archived interactive bag draft](../../../Arts/Archive/Visions/Interface/Expedition/ExpeditionBag-Interface-v1.html) · [Design](../../GameDesign/Mechanics/Interface/ExpeditionInventory.md#как-открыть-сумку)
 
 ## Required skills
 
