@@ -1,6 +1,6 @@
 # Technical development roadmap
 
-Updated 2026-12-05. Steps 1–18 form the playable baseline. The player accepted Resource Gathering after the 18D manual check. Camp construction is next at step 19. [Step 18 player acceptance](ResourceGathering/Acceptance.md#manual-player-acceptance) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-06. Steps 1–18 form the playable baseline. Expedition checkpoints and repeatable Resource Gathering have passed player acceptance. Camp construction is next at step 19. [Step 17 player acceptance](ExpeditionCheckpoints/Acceptance.md#player-acceptance) · [Step 18 player acceptance](ResourceGathering/Acceptance.md#manual-player-acceptance) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
@@ -19,7 +19,7 @@ Steps 16–18 are in the [playable baseline](Roadmap/PlayableBaseline.md#c-progr
 
 | Step | System and increment | Playable check |
 | --- | --- | --- |
-| 19 | **Camp construction.** Add the first choice between Expedition Table II and Living Shelter I. Persist the purchase together with its resource cost. Tune the first path to one purchase using rescue and repeatable resource gathering. | Complete Liora's rescue, choose one building and earn the other on a later run. Verify the construction spends only the listed building resources. [Camp economy check](../OpenItems/GS-007-ShelterEconomy.md) |
+| 19 | **Camp construction. Next.** Use the accepted rescue, repeatable Resource Gathering and Camp warehouse to introduce the first choice between Expedition Table II and Living Shelter I. Persist the purchase together with its resource cost. Use the existing early and completed Resource Gathering outcomes when checking the first purchase and the path to the second. | After Liora's rescue, fund either first purchase and earn the other through later runs. Check availability against the required materials, verify the warehouse debit and building state after restart, and confirm the Table II upgrade supplies the unlock condition for step 20. [Building rules](../GameDesign/Mechanics/Camp/ShelterDevelopment.md#набор-построек) · [Resource Gathering evidence](ResourceGathering/Acceptance.md#18d-execution-record) · [Camp economy check](../OpenItems/GS-007-ShelterEconomy.md) |
 | 20 | **Regions and Reconnaissance.** Unlock one Reconnaissance mission with Table II. Put two different landmarks on the main path. Award the map after the second landmark and open the new region's cards after extraction. | Lose the map on the first attempt and repeat the mission. Extract the map on the next attempt and verify that the region remains available after restart. [Region rules](../GameDesign/Mechanics/Expeditions/Expeditions.md) |
 
 **Playtest milestone.** Play two or three consecutive expeditions on one profile. Verify that the player can earn, spend, resume and see a new destination appear on the Table.
