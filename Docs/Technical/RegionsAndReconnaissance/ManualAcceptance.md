@@ -4,6 +4,8 @@
 
 ## С какого места начать
 
+Профили и файлы запуска сохранены. После удаления локальной сборки для запуска потребуется заново упаковать Win64 Development.
+
 - Запуск с начала открывает новый лагерь. Спасите Лиору и при необходимости заработайте материалы в обычном «Сборе ресурсов». [Play20D_Fresh.cmd](../../../GirlSavior/Saved/RegionsAndReconnaissance/20D/Play20D_Fresh.cmd)
 - Запуск перед покупкой открывает отдельную копию кампании. Лиора спасена, на складе 18 стройматериалов и 2 монтажных узла. Можно сразу купить Стол II. [Play20D_BeforeTableII.cmd](../../../GirlSavior/Saved/RegionsAndReconnaissance/20D/Play20D_BeforeTableII.cmd)
 - Запуск перед разведкой открывает отдельный профиль сразу после покупки Стола II. В «Стартовом районе» уже можно выбрать «Разведка Пограничья». [Play20D_BeforeReconnaissance.cmd](../../../GirlSavior/Saved/RegionsAndReconnaissance/20D/Play20D_BeforeReconnaissance.cmd)

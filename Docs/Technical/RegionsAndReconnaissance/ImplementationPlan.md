@@ -1,6 +1,6 @@
 # Regions and Reconnaissance implementation plan
 
-**Goal** — Implement [roadmap step 20](../DevelopmentRoadmap.md#c-progress-between-expeditions). After buying Expedition Table II, the player can survey two landmarks, carry a map out of the expedition, and start a mission from the newly opened region after restarting the game.
+**Goal** — Implement [roadmap step 20](../Roadmap/PlayableBaseline.md#c-progress-between-expeditions). After buying Expedition Table II, the player can survey two landmarks, carry a map out of the expedition, and start a mission from the newly opened region after restarting the game.
 
 **Architecture** — The Table and travel session read region access and construction level from the verified campaign. The encounter stages landmark progress, gate state, and the map in the active expedition checkpoint. The existing terminal settlement commits delivery, region ownership, and the pending Camp result together.
 
@@ -14,7 +14,7 @@
 
 - Start from the accepted [Table II purchase](../CampConstruction/Acceptance.md#player-acceptance), [Resource Gathering route](../ResourceGathering/Acceptance.md#manual-player-acceptance) and [expedition Continue](../ExpeditionCheckpoints/ImplementationPlan.md). Verify the starting revision and capture pre-change v12 fixtures and readers before changing save formats.
 - Ship one Reconnaissance card in the starting region and one neighboring region with a launchable card. Table I shows the Reconnaissance requirement. Table II opens the attempt. The two landmarks complete the run objective. Returning alive with the map through either available exit opens the region. Defeat after `2/2` retains the completed objective in the result and loses the map. A new attempt starts at `0/2`.
-- The assembly selector already has a [Reconnaissance profile and graph contract](../ExpeditionRoomSelection/LayoutAndValidation.md). Step 20 ships a fixed route using the existing room, checkpoint and expedition systems. Later generated content uses its own admission and playtest coverage. Final interface production remains in [steps 32–33](../DevelopmentRoadmap.md#final-interface-production).
+- The assembly selector already has a [Reconnaissance profile and graph contract](../ExpeditionRoomSelection/LayoutAndValidation.md). Step 20 ships a fixed route using the existing room, checkpoint and expedition systems. Later generated content uses its own admission and playtest coverage. Final interface production remains in [steps 32–33](../Roadmap/FinalInterface.md).
 - Proposed implementation choices are a compact linear graybox, E interaction at both landmarks, a checkpoint after each verified activation, and one Gathering card built from the existing route kit to prove region launch. Identifiers, labels and content bindings are specified in the companion documents. Region naming and route presentation remain subject to player review.
 
 ## Delivery order

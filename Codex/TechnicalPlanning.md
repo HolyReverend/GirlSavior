@@ -7,6 +7,7 @@ Use this guide when writing or revising implementation documentation for a mecha
 - Start from the requested [roadmap step](../Docs/Technical/DevelopmentRoadmap.md) when one is specified. Link the exact [game design](../Docs/GameDesign/GameDesign.md) documents that govern the mechanic. Check relevant [open items](../Docs/OpenItems/Index.md). Flag unresolved decisions or tuning targets before an implementer depends on them.
 - Read the relevant [current architecture](../Docs/Technical/Architecture.md), [implementation rules](../Docs/Technical/ImplementationRules.md), and existing code and asset references. Use the project's Unreal version and conventions. Identify the existing entry points, systems, data and assets to reuse. Clearly mark proposed types, paths and behavior.
 - When creating or updating the development roadmap or any plan that integrates Blender assets, review the [Blender asset register](../Assets/Blender/AssetRegister.md). Apply the [roadmap integration rule](../Docs/Technical/DevelopmentRoadmap.md#blender-asset-integration) before scheduling asset-specific integration work.
+- Keep each numbered roadmap step in one section. After player acceptance, move the step to the [playable baseline](../Docs/Technical/Roadmap/PlayableBaseline.md) with its evidence link. Update the roadmap's next step and any links that pointed to the old section. Leave remaining checks with their open items.
 
 ## Build the plan package
 
