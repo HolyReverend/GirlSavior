@@ -28,6 +28,10 @@ At the end of every task, create the required [work reports](Codex/WorkReports.m
 
 For Unreal work that needs a design decision or a review of what the player experiences, also open the matching section of the [game design skill guide](Codex/GameDesignSkills.md).
 
+## Narrative writing
+
+Delegate to [`narrative-writter`](.codex/agents/narrative-writter.toml) when GirlSavior needs Russian-language dialogue, player choices, in-game descriptions of items, abilities, weapons or characters, or lore. Start from the [narrative index](Docs/Narrative/README.md). Provide the scene or display context, the character or mechanic references, what the player knows, and any length or file constraints.
+
 ## Visual production in Blender and Unreal
 
 - Delegate to [`blender-artist`](.codex/agents/blender-artist.toml) when an assigned GirlSavior asset needs direct Blender work, such as modeling, retopology, UVs, texturing, rigging, animation, or Blender-side export. Supply the reference, target scene, allowed outputs, and asset acceptance checks.
