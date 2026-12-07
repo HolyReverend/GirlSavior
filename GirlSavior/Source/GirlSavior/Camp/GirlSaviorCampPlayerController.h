@@ -6,6 +6,7 @@
 #include "Progression/GirlSaviorProgressionRules.h"
 #include "Core/GirlSaviorPlayerController.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#include "Story/GirlSaviorStorySave.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "GirlSaviorCampPlayerController.generated.h"
 
@@ -22,7 +23,10 @@ class UGirlSaviorExpeditionSessionSubsystem;
 class UUserWidget;
 class UGirlSaviorWeaponLoadoutWidget;
 class UGirlSaviorWeaponProfileSubsystem;
+class UGirlSaviorVisualNovelSession;
+enum class EGirlSaviorVisualNovelAction : uint8;
 struct FGirlSaviorExpeditionSpec;
+struct FGirlSaviorCampUpgradeView;
 
 enum class EGirlSaviorCampPage : uint8
 {
@@ -38,7 +42,8 @@ enum class EGirlSaviorCampPage : uint8
     CampEntryStatus,
     Results,
     ResultsPause,
-    Progression
+    Progression,
+    VisualNovel
 };
 
 UCLASS(Blueprintable)
@@ -73,6 +78,8 @@ public:
     void ConfirmWeapons();
     void OpenProgressionStation(EGirlSaviorCampProgressionStation Station);
     void ConfirmProgressionPurchase();
+    void RequestCampfireStory();
+    void RequestStoryRecovery(bool bRestart);
     void ConfirmCampaignRecovery();
 
     EGirlSaviorCampPage GetCurrentPage() const { return Page; }
@@ -147,10 +154,30 @@ private:
     const UGirlSaviorCampDefinition* ResolveAuthoredCampCatalog() const;
     UGirlSaviorCampaignSaveSubsystem* GetCampaignSave() const;
     void RefreshProgressionStation(const FText& Status = FText::GetEmpty());
+    void RefreshCampfireStoryOffer(FGirlSaviorCampUpgradeView& View) const;
+    void OpenCampfireStory(bool bResume, bool bRestartFromRecovery = false);
+    bool TryClearStoryRecoveryPoint();
+    void HandleStoryAction(EGirlSaviorVisualNovelAction Action, FName Argument);
+    void CommitStoryAction(EGirlSaviorVisualNovelAction Action);
+    void TickStoryReader();
+    void RefreshStoryReader();
+    void ResetStoryVisit();
     EGirlSaviorCampProgressionStation CurrentStation = EGirlSaviorCampProgressionStation::Campfire;
     TOptional<FGirlSaviorProgressionPurchaseRequest> PresentedPurchase;
     TOptional<FGirlSaviorProgressionPurchaseRequest> PendingPurchase;
     bool bPurchasing = false;
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorVisualNovelSession> StoryVisit;
+    FGirlSaviorStoryCheckpoint StoryExpectedCheckpoint;
+    FGuid StoryCampaignId;
+    FTimerHandle StoryReaderTimer;
+    double LastStoryReaderTickSeconds = 0.0;
+    bool bStoryExitQueued = false;
+    bool bStoryWriteInProgress = false;
+    TOptional<EGirlSaviorVisualNovelAction> PendingStoryAction;
+    TOptional<FGirlSaviorStoryCheckpoint> StoryRecoveryPoint;
+    TOptional<bool> StoryRecoveryRestart;
+    FText StoryOfferStatus;
     void RefreshCampConstructionPresentation();
     void RefreshBuildings(const FText& Status = FText::GetEmpty());
     EGirlSaviorCampBuilding SelectedBuilding = EGirlSaviorCampBuilding::ExpeditionTable;

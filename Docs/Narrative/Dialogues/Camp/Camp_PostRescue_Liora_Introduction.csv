@@ -1,2 +1,9 @@
 Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
-C01_M01_Liora_D01,C01_M01,Campfire,Meet,Liora,1,Костёр я увидела сразу. А тебя пришлось подождать.,,Line,,,None,,,Лиора вспоминает переход через портал.
+C01_M01_Liora_D01,C01_M01,Campfire,Meet,Liora,1,Костёр я увидела сразу. А тебя пришлось подождать.,,Line,,C01_M01_Hero_D02,None,,,Лиора вспоминает переход через портал.
+C01_M01_Hero_D02,C01_M01,Campfire,Meet,Hero,2,Я тоже увидел огонь в арке. А потом она погасла. Хорошо хоть ты успела пройти.,,Line,,C01_M01_Liora_D03,None,,,
+C01_M01_Liora_D03,C01_M01,Campfire,Meet,Liora,3,"Я Лиора. Дома я водила воздушные суда между островами. Иногда гавань уже рядом, а за грозой не видно даже носа корабля.",,Line,,,None,,,Лиора поворачивается к герою.
+C01_M01_Hero_D04,C01_M01,Campfire,Meet,Hero,4,Расскажи о переходе. Что ты увидела за аркой?,,Choice,C01_M01_Liora_D03,C01_M01_Liora_D06,None,,,
+C01_M01_Hero_D05,C01_M01,Campfire,Meet,Hero,5,Как ты находила дорогу в грозу?,,Choice,C01_M01_Liora_D03,C01_M01_Liora_D07,None,,,
+C01_M01_Liora_D06,C01_M01,Campfire,Meet,Liora,6,"Сначала только огонь. Шагнула к нему и услышала, как трещат дрова. Оглянулась поискать тебя, а между деревьями уже было темно.",,Line,,C01_M01_Liora_D08,None,,,Лиора смотрит на огонь.
+C01_M01_Liora_D07,C01_M01,Campfire,Meet,Liora,7,"Слушала кольца. Если они начинали звенеть, уводила судно под скалу и ждала, пока стихнет. Капитан мог ругаться сколько угодно. До гавани мы всё равно доходили.",,Line,,C01_M01_Liora_D08,None,,,Лиора касается колец.
+C01_M01_Liora_D08,C01_M01,Campfire,Meet,Liora,8,"Садись ближе. Я подложила дров, пока ждала тебя.",,Line,,,Complete,,,Лиора освобождает место у Костра.

@@ -48,6 +48,10 @@ void AGirlSaviorCampPlayerController::RefreshProgressionStation(const FText& Sta
     View.Attribute = bCampfire ? LOCTEXT("Health", "Максимальное здоровье") : LOCTEXT("Damage", "Урон пистолета");
     View.Action = LOCTEXT("Purchase", "Купить ранг I");
     View.Status = Status;
+    if (bCampfire)
+    {
+        RefreshCampfireStoryOffer(View);
+    }
     FText CatalogError;
     if (!State || !Rules || !Rules->ValidatePurchaseCatalog(CatalogError) || !Catalog->WeaponTable
         || Catalog->WeaponTable->GetRowStruct() != FGirlSaviorWeaponRow::StaticStruct())
@@ -139,6 +143,10 @@ void AGirlSaviorCampPlayerController::RefreshProgressionStation(const FText& Sta
     {
         View.Action = LOCTEXT("Owned", "Ранг приобретён");
     }
+    if (bCampfire && PendingStoryAction.IsSet())
+    {
+        View.bCanPurchase = false;
+    }
     Widget->Refresh(View);
 }
 
@@ -147,7 +155,8 @@ void AGirlSaviorCampPlayerController::ConfirmProgressionPurchase()
     auto* Widget = Cast<UGirlSaviorCampUpgradeWidget>(ModalWidget);
     const auto* Catalog = ResolveAuthoredCampCatalog();
     auto* Save = GetCampaignSave();
-    if ((Save && PendingConstruction && PendingConstruction->CampaignId == Save->GetCampaignId()) || bPurchasing || Page != EGirlSaviorCampPage::Progression || !Widget || !PresentedPurchase || !Save
+    if ((Save && PendingConstruction && PendingConstruction->CampaignId == Save->GetCampaignId()) || bPurchasing
+        || PendingStoryAction.IsSet() || Page != EGirlSaviorCampPage::Progression || !Widget || !PresentedPurchase || !Save
         || !Catalog || !Catalog->WeaponTable || !Catalog->ProgressionRules)
     {
         return;

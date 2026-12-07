@@ -8,6 +8,7 @@ class IGirlSaviorCampaignSlotStorage;
 class UDataTable;
 class UGirlSaviorCampDefinition;
 class UGirlSaviorProgressionRules;
+class UGirlSaviorVisualNovelCatalog;
 enum class EGirlSaviorProgressionUpgrade : uint8;
 struct FGirlSaviorCampConstructionPurchaseRequest;
 struct FGirlSaviorCampaignProgression;
@@ -18,6 +19,8 @@ struct FGirlSaviorExpeditionCheckpoint;
 struct FGirlSaviorExpeditionReceipt;
 struct FGirlSaviorExpeditionSettlementRequest;
 struct FGirlSaviorRescueObjectiveReceipt;
+struct FGirlSaviorStoryCheckpoint;
+struct FGirlSaviorStoryWriteIntent;
 struct FGirlSaviorWeaponLoadout;
 
 struct FGirlSaviorCampaignStorageStateDeleter
@@ -84,6 +87,14 @@ public:
     bool HasExpeditionTableLevelTwo(FGuid ExpectedCampaignId) const;
     EGirlSaviorCampaignCommitResult TryCommitCampConstructionPurchase(const UGirlSaviorCampDefinition& Camp,
         const FGirlSaviorCampConstructionPurchaseRequest& Request, FText& OutError);
+    EGirlSaviorCampaignCommitResult TrySaveStoryCheckpoint(const UGirlSaviorCampDefinition& Camp,
+        FGuid CampaignId, const FGirlSaviorStoryCheckpoint& Checkpoint,
+        const FGirlSaviorStoryCheckpoint& ExpectedCheckpoint, TConstArrayView<FName> ReadLineIds, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryDiscardStoryCheckpoint(const UDataTable& WeaponTable,
+        FGuid CampaignId, const FGirlSaviorStoryCheckpoint& ExpectedCheckpoint, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCompleteStoryScene(const UGirlSaviorCampDefinition& Camp,
+        FGuid CampaignId, const FGirlSaviorStoryCheckpoint& TerminalPosition,
+        TConstArrayView<FName> ReadLineIds, FText& OutError);
     bool TryGetBankedExperience(FGuid ExpectedCampaignId, int64& OutExperience) const;
     bool GetCommittedProgression(FGuid ExpectedCampaignId, FGirlSaviorCampaignProgression& OutProgression) const;
     FText GetProgressionPurchaseBlockReason(const UGirlSaviorProgressionRules& Rules,
@@ -138,6 +149,8 @@ public:
 #endif
 
 private:
+    EGirlSaviorCampaignCommitResult CommitStoryWrite(const UDataTable* WeaponTable,
+        const UGirlSaviorVisualNovelCatalog* Catalog, FGuid CampaignId, FGirlSaviorStoryWriteIntent Intent, FText& OutError);
     EGirlSaviorCampaignCommitResult CommitExpeditionCheckpoint(const UDataTable& WeaponTable,
         FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
         const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError);

@@ -1,1 +1,3 @@
 Name,SpeakerId,EmotionId,Portrait
+Hero_Default,Hero,Default,/Game/Art/Textures/Story/T_VN_Hero_Default.T_VN_Hero_Default
+Liora_Default,Liora,Default,/Game/Art/Textures/Story/T_VN_Liora_Default.T_VN_Liora_Default

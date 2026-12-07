@@ -33,6 +33,20 @@ TSharedRef<SWidget> UGirlSaviorCampUpgradeWidget::RebuildWidget()
     ExperienceLabel = Text(Tree, {}, 16, Ink, false, 530.f, TEXT("UpgradeExperience"));
     Page->AddChildToVerticalBox(ExperienceLabel)->SetPadding(FMargin(0.f, 4.f, 0.f, 14.f));
 
+    StoryStatusLabel = Text(Tree, {}, 15, Accent, true, 502.f, TEXT("CampfireStoryStatus"));
+    Page->AddChildToVerticalBox(StoryStatusLabel);
+    StoryButton = ActionButton(Tree, TEXT("CampfireStory"), {}, true, &StoryLabel);
+    StoryRestartButton = ActionButton(Tree, TEXT("CampfireStoryRestart"), {}, false, &StoryRestartLabel);
+    StoryDiscardButton = ActionButton(Tree, TEXT("CampfireStoryDiscard"), {}, false, &StoryDiscardLabel);
+    StoryButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestStory);
+    StoryRestartButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestStoryRestart);
+    StoryDiscardButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestStoryDiscard);
+    for (UButton* StoryAction : {StoryButton.Get(), StoryRestartButton.Get(), StoryDiscardButton.Get()})
+    {
+        StoryAction->SetPressMethod(EButtonPressMethod::DownAndUp);
+        Page->AddChildToVerticalBox(StoryAction)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+    }
+
     auto* Plate = Border(Tree, FMargin(16.f, 12.f), Field);
     Page->AddChildToVerticalBox(Plate);
     auto* Offer = Tree.ConstructWidget<UVerticalBox>();
@@ -63,12 +77,23 @@ void UGirlSaviorCampUpgradeWidget::Refresh(const FGirlSaviorCampUpgradeView& Vie
     StationLabel->SetText(View.Station);
     AttributeLabel->SetText(View.Attribute);
     ExperienceLabel->SetText(View.Experience);
+    StoryStatusLabel->SetText(View.StoryStatus);
+    StoryStatusLabel->SetVisibility(View.StoryStatus.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    const auto ShowStoryAction = [](UButton* Button, UTextBlock* Label, const FText& Text)
+    {
+        Label->SetText(Text);
+        Button->SetVisibility(Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    };
+    ShowStoryAction(StoryButton, StoryLabel, View.StoryAction);
+    ShowStoryAction(StoryRestartButton, StoryRestartLabel, View.StoryRestartAction);
+    ShowStoryAction(StoryDiscardButton, StoryDiscardLabel, View.StoryDiscardAction);
     EffectLabel->SetText(View.Effect);
     RequirementLabel->SetText(View.Requirement);
     StatusLabel->SetText(View.Status);
     StatusLabel->SetVisibility(View.Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     ActionLabel->SetText(View.Action);
     PurchaseButton->SetIsEnabled(View.bCanPurchase);
+    BackButton->SetIsEnabled(View.bCanBack);
     MaterialList->ClearChildren();
     for (const auto& Material : View.Materials)
     {
@@ -89,7 +114,39 @@ void UGirlSaviorCampUpgradeWidget::FocusAvailableAction()
 {
     if (GetOwningPlayer() && PurchaseButton && BackButton)
     {
+        for (UButton* StoryAction : {StoryButton.Get(), StoryRestartButton.Get(), StoryDiscardButton.Get()})
+        {
+            if (StoryAction && StoryAction->GetVisibility() == ESlateVisibility::Visible)
+            {
+                StoryAction->SetUserFocus(GetOwningPlayer());
+                return;
+            }
+        }
         (PurchaseButton->GetIsEnabled() ? PurchaseButton : BackButton)->SetUserFocus(GetOwningPlayer());
+    }
+}
+
+void UGirlSaviorCampUpgradeWidget::RequestStory()
+{
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+    {
+        Controller->RequestCampfireStory();
+    }
+}
+
+void UGirlSaviorCampUpgradeWidget::RequestStoryRestart()
+{
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+    {
+        Controller->RequestStoryRecovery(true);
+    }
+}
+
+void UGirlSaviorCampUpgradeWidget::RequestStoryDiscard()
+{
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+    {
+        Controller->RequestStoryRecovery(false);
     }
 }
 

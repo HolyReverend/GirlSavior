@@ -20,8 +20,13 @@ struct FGirlSaviorCampUpgradeView
     FText Requirement;
     FText Status;
     FText Action;
+    FText StoryAction;
+    FText StoryRestartAction;
+    FText StoryDiscardAction;
+    FText StoryStatus;
     TArray<FGirlSaviorUpgradeMaterialView> Materials;
     bool bCanPurchase = false;
+    bool bCanBack = true;
 };
 
 UCLASS(Blueprintable)
@@ -39,6 +44,12 @@ protected:
 private:
     UFUNCTION()
     void RequestPurchase();
+    UFUNCTION()
+    void RequestStory();
+    UFUNCTION()
+    void RequestStoryRestart();
+    UFUNCTION()
+    void RequestStoryDiscard();
 
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> StationLabel;
@@ -60,4 +71,18 @@ private:
     TObjectPtr<UButton> PurchaseButton;
     UPROPERTY(Transient)
     TObjectPtr<UButton> BackButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> StoryStatusLabel;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> StoryButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> StoryLabel;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> StoryRestartButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> StoryRestartLabel;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> StoryDiscardButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> StoryDiscardLabel;
 };

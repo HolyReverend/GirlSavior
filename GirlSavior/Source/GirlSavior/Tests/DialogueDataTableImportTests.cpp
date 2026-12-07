@@ -1,9 +1,119 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Camp/GirlSaviorCampDefinition.h"
+#include "DataTableUtils.h"
+#include "Engine/Texture2D.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/Csv/CsvParser.h"
 #include "Story/GirlSaviorDialogueTableRows.h"
+#include "Story/GirlSaviorDialogueRunner.h"
+#include "Story/GirlSaviorVisualNovelCatalog.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorSavedDialogueContentTest, "GirlSavior.Story.SavedDialogueContent",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorSavedDialogueContentTest::RunTest(const FString& Parameters)
+{
+    const auto* Camp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+    if (!TestNotNull(TEXT("Saved Camp definition"), Camp)
+        || !TestNotNull(TEXT("Saved visual novel catalog reference"), Camp->VisualNovelCatalog.Get()))
+    {
+        return false;
+    }
+
+    const auto* Catalog = Camp->VisualNovelCatalog.Get();
+    const FName SceneId(TEXT("C01_M01"));
+    const UDataTable* Lines = nullptr;
+    const auto* Scene = Catalog->FindBoundVisualNovelScene(SceneId, Lines);
+    if (!TestNotNull(TEXT("Saved introduction binding"), Scene))
+    {
+        return false;
+    }
+
+    const auto CompareToSource = [this](const UDataTable* Saved, UScriptStruct* RowType, const FString& RelativePath)
+    {
+        if (!TestNotNull(RelativePath + TEXT(" has a saved table"), Saved)
+            || !TestTrue(RelativePath + TEXT(" has the expected row type"), Saved->GetRowStruct() == RowType))
+        {
+            return;
+        }
+        FString Csv;
+        if (!TestTrue(RelativePath + TEXT(" is readable"),
+            FFileHelper::LoadFileToString(Csv, *(FPaths::ProjectDir() / TEXT("../Docs/Narrative/Dialogues") / RelativePath))))
+        {
+            return;
+        }
+        UDataTable* Source = NewObject<UDataTable>();
+        Source->RowStruct = RowType;
+        for (const FString& Problem : Source->CreateTableFromCSVString(Csv))
+        {
+            AddError(RelativePath + TEXT(": ") + Problem);
+        }
+        TestEqual(RelativePath + TEXT(" row count"), Saved->GetRowMap().Num(), Source->GetRowMap().Num());
+        for (const auto& Pair : Source->GetRowMap())
+        {
+            const uint8* SavedRow = Saved->FindRowUnchecked(Pair.Key);
+            if (!TestNotNull(Pair.Key.ToString() + TEXT(" exists in the saved table"), SavedRow))
+            {
+                continue;
+            }
+            for (TFieldIterator<FProperty> Property(RowType); Property; ++Property)
+            {
+                TestEqual(Pair.Key.ToString() + TEXT(".") + Property->GetName(),
+                    DataTableUtils::GetPropertyValueAsString(*Property, SavedRow, EDataTableExportFlags::UseSimpleText),
+                    DataTableUtils::GetPropertyValueAsString(*Property, Pair.Value, EDataTableExportFlags::UseSimpleText));
+            }
+        }
+    };
+
+    CompareToSource(Catalog->Scenes, FGirlSaviorDialogueSceneRow::StaticStruct(), TEXT("Scenes.csv"));
+    CompareToSource(Catalog->Speakers, FGirlSaviorDialogueSpeakerRow::StaticStruct(), TEXT("Speakers.csv"));
+    CompareToSource(Catalog->Emotions, FGirlSaviorDialogueEmotionRow::StaticStruct(), TEXT("Emotions.csv"));
+    CompareToSource(Lines, FGirlSaviorDialogueRow::StaticStruct(), Scene->SourceFile);
+    TestNotNull(TEXT("Saved Campfire background"), Catalog->CampfireBackground.Get());
+    if (Catalog->Emotions && Catalog->Emotions->GetRowStruct() == FGirlSaviorDialogueEmotionRow::StaticStruct())
+    {
+        for (const FName Key : {FName(TEXT("Hero_Default")), FName(TEXT("Liora_Default"))})
+        {
+            const auto* Emotion = Catalog->Emotions->FindRow<FGirlSaviorDialogueEmotionRow>(Key, TEXT("Portrait"));
+            if (TestNotNull(Key.ToString() + TEXT(" is authored"), Emotion))
+            {
+                TestNotNull(Key.ToString() + TEXT(" resolves its portrait"), Emotion->Portrait.LoadSynchronous());
+            }
+        }
+    }
+    const auto* Entry = Lines->FindRow<FGirlSaviorDialogueRow>(Scene->EntryRowName, TEXT("Introduction entry"));
+    if (TestNotNull(TEXT("Stable intro entry"), Entry))
+    {
+        TestEqual(TEXT("Authored Cyrillic survives saved import"), Entry->Text.ToString(),
+            FString(TEXT("Костёр я увидела сразу. А тебя пришлось подождать.")));
+    }
+
+    const FName Replies[] = {TEXT("C01_M01_Hero_D04"), TEXT("C01_M01_Hero_D05")};
+    const FName Reactions[] = {TEXT("C01_M01_Liora_D06"), TEXT("C01_M01_Liora_D07")};
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Replies); ++Index)
+    {
+        FGirlSaviorDialogueRunner Runner;
+        FString Error;
+        if (!TestTrue(TEXT("Runner accepts the saved introduction"),
+            Runner.StartScene(SceneId, *Scene, *Lines, {true}, Error)))
+        {
+            AddError(Error);
+            return false;
+        }
+        TestTrue(TEXT("Advance from the imported entry to the choice"), Runner.AdvanceLine() && Runner.AdvanceLine());
+        TestTrue(TEXT("Select the imported reply"), Runner.SelectChoice(Replies[Index]));
+        TestEqual(TEXT("Imported branch shows its own reaction"), Runner.GetCurrentLineId(), Reactions[Index]);
+        TestTrue(TEXT("Advance to the imported terminal"), Runner.AdvanceLine());
+        TestEqual(TEXT("Imported branches share the terminal"),
+            Runner.GetCurrentLineId(), FName(TEXT("C01_M01_Liora_D08")));
+        TestTrue(TEXT("Confirm completion on the imported terminal"), Runner.RequestCompletion());
+    }
+    return !HasAnyErrors();
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorDialogueDataTableImportTest, "GirlSavior.Story.DialogueDataTableImport",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -18,6 +128,23 @@ bool FGirlSaviorDialogueDataTableImportTest::RunTest(const FString& Parameters)
             FFileHelper::LoadFileToString(Csv, *(SourceDirectory / File))))
         {
             return nullptr;
+        }
+
+        const FCsvParser Parser(Csv);
+        const auto& RawRows = Parser.GetRows();
+        TSet<FString> RawKeys;
+        for (int32 RowIndex = 1; RowIndex < RawRows.Num(); ++RowIndex)
+        {
+            if (!TestFalse(File + TEXT(" has a row without cells"), RawRows[RowIndex].IsEmpty()))
+            {
+                return nullptr;
+            }
+            const FString Key = FString(RawRows[RowIndex][0]).ToLower();
+            if (!TestTrue(File + TEXT(" has a unique key: ") + Key, !Key.IsEmpty() && !RawKeys.Contains(Key)))
+            {
+                return nullptr;
+            }
+            RawKeys.Add(Key);
         }
 
         UDataTable* Table = NewObject<UDataTable>();

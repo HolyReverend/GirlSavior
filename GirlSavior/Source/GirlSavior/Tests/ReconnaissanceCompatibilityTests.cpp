@@ -150,19 +150,21 @@ bool FGirlSaviorReconnaissanceV12Test::RunTest(const FString& Parameters)
                 const FBank Written = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Entry.Value});
                 if (Written.Generation == Latest.Generation + 1)
                 {
-                    TestTrue(TEXT("The normal acknowledgement writes a valid v13 bank"),
-                        Written.Status == EBankStatus::Valid && Written.SchemaVersion == 13
+                    TestTrue(TEXT("The normal acknowledgement writes a valid current-schema bank"),
+                        Written.Status == EBankStatus::Valid
+                        && Written.SchemaVersion == UGirlSaviorCampaignSaveGame::CurrentSchemaVersion
                         && Written.State.Warehouse.OrderIndependentCompareEqual(Latest.State.Warehouse));
                 }
             }
         }
-        Latest.SchemaVersion = 13;
+        Latest.SchemaVersion = UGirlSaviorCampaignSaveGame::CurrentSchemaVersion;
         ++Latest.Generation;
         if (TestTrue(Case + TEXT(" encodes an upgraded copy"), EncodeCampaignBank(Latest)))
         {
             const auto Reopened = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Latest.Bytes});
             TestTrue(Case + TEXT(" upgraded bank is readable"), Reopened.Status == EBankStatus::Valid
-                && Reopened.SchemaVersion == 13 && Reopened.Generation == Latest.Generation);
+                && Reopened.SchemaVersion == UGirlSaviorCampaignSaveGame::CurrentSchemaVersion
+                && Reopened.Generation == Latest.Generation);
         }
     }
     return true;

@@ -79,11 +79,10 @@ UWorld* LoadIsolatedRescueWorld(const TSoftObjectPtr<UWorld>& DestinationMap)
     return LoadedPackage ? UWorld::FindWorldInPackage(LoadedPackage) : nullptr;
 }
 
-using ERole = EGirlSaviorEnemyRole;
-
 void CheckSavedRescueProfile(FAutomationTestBase& Test, const FString& Binding, const UGirlSaviorWaveProfile* Profile,
-    const TCHAR* AssetName, int32 TargetCount, int32 RefillThreshold, float Interval, TOptional<ERole> Introduction,
-    bool bAccelerateEmptyFrame, const TArray<TArray<ERole>>& Recipes)
+    const TCHAR* AssetName, int32 TargetCount, int32 RefillThreshold, float Interval,
+    TOptional<EGirlSaviorEnemyRole> Introduction, bool bAccelerateEmptyFrame,
+    const TArray<TArray<EGirlSaviorEnemyRole>>& Recipes)
 {
     if (!Test.TestNotNull(Binding + TEXT(" has a saved wave profile"), Profile))
     {

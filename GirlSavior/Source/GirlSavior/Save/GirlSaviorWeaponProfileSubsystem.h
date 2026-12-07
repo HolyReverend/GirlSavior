@@ -4,6 +4,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Weapons/GirlSaviorWeaponLoadout.h"
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 #endif
 #include "GirlSaviorWeaponProfileSubsystem.generated.h"

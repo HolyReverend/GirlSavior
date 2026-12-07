@@ -1,4 +1,4 @@
 Name,LocationId,DialogueType,FocusId,Presentation,EntryRowName,TriggerDescription,Replay,Status,SourceFile
 E01_S01,LioraAltar,Story,Liora,Gameplay,E01_S01_Liora_D01,Герой осматривает Жертвенник Лиоры до зарядки портала,OncePerAttempt,Draft,Expedition/Expedition_RescueArrival_Liora_RecognizePortal.csv
 E01_S02,LioraAltar,Story,Liora,Gameplay,E01_S02_Hero_D01,В проёме портала при эвакуации Лиоры видно Костёр,OncePerAttempt,Draft,Expedition/Expedition_RescueEvacuation_Liora_SeeCampfire.csv
-C01_M01,Campfire,Meet,Liora,VisualNovel,C01_M01_Liora_D01,Герой начинает первый разговор у Костра после закреплённого спасения Лиоры,OncePerCampaign,Fragment,Camp/Camp_PostRescue_Liora_Introduction.csv
+C01_M01,Campfire,Meet,Liora,VisualNovel,C01_M01_Liora_D01,Герой начинает первый разговор у Костра после закреплённого спасения Лиоры,OncePerCampaign,Draft,Camp/Camp_PostRescue_Liora_Introduction.csv

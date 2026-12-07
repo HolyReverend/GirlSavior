@@ -71,6 +71,22 @@ CSV сохраняем в UTF-8 с запятыми. Поля с запятым�
 
 У короткой сцены из одной реплики ставим `Line` и `Complete`. Если игрок выбирает ответ, каждая строка `Choice` ссылается через `FromRowName` на одну и ту же реплику и через `NextRowName` — на свою реакцию, либо задаёт `Exit`. Пустые ссылки и необязательные ID оставляем пустыми ячейками. Для `Exit` всегда указываем значение enum.
 
+### Пример ветвления
+
+Для [знакомства Лиоры](Camp/Camp_PostRescue_Liora_Introduction.csv) можно взять каркас ниже. Первая строка сохраняет существующую реплику. Текст в квадратных скобках нужно заменить при написании сцены. Оба ответа ведут к своей реакции Лиоры, затем к общей последней реплике.
+
+```csv
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+C01_M01_Liora_D01,C01_M01,Campfire,Meet,Liora,1,Костёр я увидела сразу. А тебя пришлось подождать.,,Line,,C01_M01_Hero_D02,None,,,Лиора вспоминает переход через портал.
+C01_M01_Hero_D02,C01_M01,Campfire,Meet,Hero,2,[Реплика героя],,Line,,C01_M01_Liora_D03,None,,,
+C01_M01_Liora_D03,C01_M01,Campfire,Meet,Liora,3,[Реплика перед выбором],,Line,,,None,,,
+C01_M01_Hero_D04,C01_M01,Campfire,Meet,Hero,4,[Вопрос о переходе],,Choice,C01_M01_Liora_D03,C01_M01_Liora_D06,None,,,
+C01_M01_Hero_D05,C01_M01,Campfire,Meet,Hero,5,[Вопрос о грозе],,Choice,C01_M01_Liora_D03,C01_M01_Liora_D07,None,,,
+C01_M01_Liora_D06,C01_M01,Campfire,Meet,Liora,6,[Ответ о переходе],,Line,,C01_M01_Liora_D08,None,,,
+C01_M01_Liora_D07,C01_M01,Campfire,Meet,Liora,7,[Ответ о грозе],,Line,,C01_M01_Liora_D08,None,,,
+C01_M01_Liora_D08,C01_M01,Campfire,Meet,Liora,8,[Последняя реплика],,Line,,,Complete,,,
+```
+
 ### Поля реестров
 
 - `Scenes.csv` хранит `LocationId`, `FocusId`, `Presentation`, `EntryRowName`, `Replay` и `Status` в полях `FName`, а `DialogueType` — в enum. Для `Presentation` используем `VisualNovel` или `Gameplay`. Для `Replay` используем `OncePerAttempt`, `OncePerCampaign` или `Repeatable`. Для `Status` используем `Fragment`, `Draft` или `Approved`. `FocusId` — центральный персонаж или `Ensemble`, `EntryRowName` — ключ входной реплики. Поля `TriggerDescription` и `SourceFile` имеют тип `FString` и помогают найти момент запуска и исходный CSV относительно папки `Dialogues/`. При переименовании файла меняем `SourceFile` и ссылки на файл.

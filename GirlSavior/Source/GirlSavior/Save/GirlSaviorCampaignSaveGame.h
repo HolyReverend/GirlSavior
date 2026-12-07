@@ -7,6 +7,7 @@
 #include "GameFramework/SaveGame.h"
 #include "Hash/Blake3.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
+#include "Story/GirlSaviorStorySave.h"
 #include "Weapons/GirlSaviorWeaponLoadout.h"
 #include "GirlSaviorCampaignSaveGame.generated.h"
 
@@ -177,6 +178,9 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
     UPROPERTY()
     TArray<FName> UnlockedRegionIds;
 
+    UPROPERTY()
+    FGirlSaviorCampaignStoryState Story;
+
     const FGirlSaviorExpeditionCheckpoint* GetActiveExpeditionCheckpoint() const
     {
         return bHasActiveExpeditionCheckpoint ? &ActiveExpeditionCheckpoint : nullptr;
@@ -189,7 +193,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 13;
+    static constexpr int32 CurrentSchemaVersion = 14;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

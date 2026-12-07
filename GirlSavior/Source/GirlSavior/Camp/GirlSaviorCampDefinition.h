@@ -9,6 +9,7 @@ class UGirlSaviorHeroineDefinition;
 class UGirlSaviorProgressionRules;
 class UGirlSaviorCampUpgradeWidget;
 class UGirlSaviorSupportAbilityDefinition;
+class UGirlSaviorVisualNovelCatalog;
 class UDataTable;
 class UWorld;
 struct FGirlSaviorExpeditionSpec;
@@ -73,6 +74,10 @@ public:
     // Карта лагеря, куда герой возвращается после исхода вылазки.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mission")
     TSoftObjectPtr<UWorld> CampMap;
+
+    // Сцены визуальной новеллы и связанные с ними таблицы для встреч в Лагере.
+    UPROPERTY(EditAnywhere, Category="Story")
+    TObjectPtr<UGirlSaviorVisualNovelCatalog> VisualNovelCatalog;
 
     // The existing table can open before checking a selected map or reward.
     bool ValidateTablePrerequisites(FText& OutError) const;

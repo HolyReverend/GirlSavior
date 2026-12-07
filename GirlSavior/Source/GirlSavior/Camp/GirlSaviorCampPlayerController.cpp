@@ -29,6 +29,7 @@
 #include "SceneView.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
+#include "Story/GirlSaviorVisualNovelView.h"
 #include "TimerManager.h"
 #include "Camp/GirlSaviorWeaponLoadoutWidget.h"
 #include "Save/GirlSaviorWeaponProfileSubsystem.h"
@@ -1516,11 +1517,15 @@ bool AGirlSaviorCampPlayerController::IsLaunchInProgress() const
 // Back from preparation preserves the draft. Back from a top-level panel ends the visit.
 void AGirlSaviorCampPlayerController::RequestBack()
 {
-    if (IsLaunchInProgress())
+    if (IsLaunchInProgress() || (Page == EGirlSaviorCampPage::Progression && PendingStoryAction.IsSet()))
     {
         return;
     }
-    if (Page == EGirlSaviorCampPage::ResultsPause)
+    if (Page == EGirlSaviorCampPage::VisualNovel)
+    {
+        HandleStoryAction(EGirlSaviorVisualNovelAction::Back, NAME_None);
+    }
+    else if (Page == EGirlSaviorCampPage::ResultsPause)
     {
         CloseResultsPause();
     }
@@ -1593,6 +1598,7 @@ void AGirlSaviorCampPlayerController::ResumeCampWalking()
 // Dismiss the modal and discard visit state without touching the input mode.
 void AGirlSaviorCampPlayerController::ResetPanel()
 {
+    ResetStoryVisit();
     ResetResultModals();
     if (TableWidget && TableWidget.Get() != ModalWidget.Get())
     {

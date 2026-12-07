@@ -1,11 +1,11 @@
 # Technical development roadmap
 
-Updated 2026-12-07. The playable baseline covers steps 1–20. The next gameplay step is [step 21, Visual novel mode](Roadmap/FirstSession.md), starting with Liora's first conversation by the Campfire. The [asset production pilots](Roadmap/AssetProduction.md) can start from the current baseline. [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-07. The playable baseline covers steps 1–21, including Liora's first visual novel conversation by the Campfire. The next gameplay step is Step 22, Relationships and scene availability. The asset production pilots can start from the current baseline. [Step 21 acceptance](VisualNovel/Acceptance.md#player-verdict) · [First-session roadmap](Roadmap/FirstSession.md) · [Asset production pilots](Roadmap/AssetProduction.md) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–20, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
-| Steps 21–27, Liora’s story, menus and environments | [Heroine stories and an integrated first session](Roadmap/FirstSession.md) |
+| Steps 1–21, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
+| Steps 22–27, Liora’s story, menus and environments | [Heroine stories and an integrated first session](Roadmap/FirstSession.md) |
 | Steps 28–31, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
 | Steps 32–33, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |
 | Steps 34–37, one playable asset per pipeline pilot | [Asset production pilots](Roadmap/AssetProduction.md) |

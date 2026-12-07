@@ -1,5 +1,6 @@
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 
+#include "Algo/Unique.h"
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Containers/StaticArray.h"
 #include "Engine/Engine.h"
@@ -8,10 +9,29 @@
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
+#include "Story/GirlSaviorDialogueRunner.h"
+#include "Story/GirlSaviorVisualNovelCatalog.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCampaignSave"
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorCampaignSave, Log, All);
+
+struct FGirlSaviorStoryWriteIntent
+{
+    enum class EAction : uint8
+    {
+        SaveCheckpoint,
+        DiscardCheckpoint,
+        CompleteScene
+    };
+
+    EAction Action;
+    FGirlSaviorStoryCheckpoint Position;
+    FGirlSaviorStoryCheckpoint ExpectedCheckpoint;
+    TArray<FName> ReadLineIds;
+
+    bool operator==(const FGirlSaviorStoryWriteIntent&) const = default;
+};
 
 namespace
 {
@@ -46,7 +66,8 @@ enum class ECampaignWriteKind : uint8
     RescueObjective,
     ProgressionPurchase,
     CampConstructionPurchase,
-    ExpeditionCheckpoint
+    ExpeditionCheckpoint,
+    Story
 };
 
 #if UE_BUILD_DEVELOPMENT
@@ -71,6 +92,7 @@ struct FPendingCampaignWrite
     FGuid AcknowledgedRunId;
     bool bWriteAttempted = false;
     bool bOutcomeUncertain = false;
+    TOptional<FGirlSaviorStoryWriteIntent> StoryIntent;
 };
 
 bool EqualExpeditionSettlements(const FGirlSaviorExpeditionReceipt& Left, const FGirlSaviorExpeditionReceipt& Right)
@@ -754,7 +776,8 @@ struct FGirlSaviorCampaignStorageState
         return Result;
     }
 
-    FCommitResult BeginCommit(FBank Candidate, ECampaignWriteKind Kind, FText& OutError, FGuid AcknowledgedRunId = {})
+    FCommitResult BeginCommit(FBank Candidate, ECampaignWriteKind Kind, FText& OutError,
+        FGuid AcknowledgedRunId = {}, const FGirlSaviorStoryWriteIntent* StoryIntent = nullptr)
     {
         const int32 TargetIndex = ActiveSlotIndex == 0 ? 1 : 0;
         const FGirlSaviorSlotRead Base = Storage->Read(GetSlotName(false, 1 - TargetIndex));
@@ -813,6 +836,10 @@ struct FGirlSaviorCampaignStorageState
         }
 #endif
         Pending.Emplace(FPendingCampaignWrite{MoveTemp(Candidate), MoveTemp(Target), TargetIndex, Kind, AcknowledgedRunId});
+        if (StoryIntent)
+        {
+            Pending->StoryIntent = *StoryIntent;
+        }
         return WritePendingCandidate(nullptr, OutError);
     }
 
@@ -1123,6 +1150,169 @@ bool UGirlSaviorCampaignSaveSubsystem::HasExpeditionTableLevelTwo(FGuid Expected
 {
     const auto* State = GetCommittedCampaignState();
     return State && ExpectedCampaignId == GetCampaignId() && State->CampBuildings.ExpeditionTableLevel == 2;
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TrySaveStoryCheckpoint(const UGirlSaviorCampDefinition& Camp,
+    const FGuid CampaignId, const FGirlSaviorStoryCheckpoint& Checkpoint,
+    const FGirlSaviorStoryCheckpoint& ExpectedCheckpoint, TConstArrayView<FName> ReadLineIds, FText& OutError)
+{
+    return CommitStoryWrite(Camp.WeaponTable, Camp.VisualNovelCatalog, CampaignId,
+        {FGirlSaviorStoryWriteIntent::EAction::SaveCheckpoint, Checkpoint, ExpectedCheckpoint, TArray<FName>(ReadLineIds)},
+        OutError);
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryDiscardStoryCheckpoint(const UDataTable& WeaponTable,
+    const FGuid CampaignId, const FGirlSaviorStoryCheckpoint& ExpectedCheckpoint, FText& OutError)
+{
+    return CommitStoryWrite(&WeaponTable, nullptr, CampaignId,
+        {FGirlSaviorStoryWriteIntent::EAction::DiscardCheckpoint, {}, ExpectedCheckpoint, {}}, OutError);
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCompleteStoryScene(const UGirlSaviorCampDefinition& Camp,
+    const FGuid CampaignId, const FGirlSaviorStoryCheckpoint& TerminalPosition,
+    TConstArrayView<FName> ReadLineIds, FText& OutError)
+{
+    return CommitStoryWrite(Camp.WeaponTable, Camp.VisualNovelCatalog, CampaignId,
+        {FGirlSaviorStoryWriteIntent::EAction::CompleteScene, TerminalPosition, {}, TArray<FName>(ReadLineIds)}, OutError);
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTable* WeaponTable,
+    const UGirlSaviorVisualNovelCatalog* Catalog, const FGuid CampaignId, FGirlSaviorStoryWriteIntent Intent,
+    FText& OutError)
+{
+    check(IsInGameThread());
+    using EAction = FGirlSaviorStoryWriteIntent::EAction;
+    OutError = FText::GetEmpty();
+    const auto* Committed = GetCommittedCampaignState();
+    if (!Committed || CampaignId != GetCampaignId())
+    {
+        OutError = LOCTEXT("StoryCampaignChanged", "Кампания не загружена или успела измениться.");
+        return FCommitResult::Rejected;
+    }
+
+    const bool bDiscard = Intent.Action == EAction::DiscardCheckpoint;
+    const bool bComplete = Intent.Action == EAction::CompleteScene;
+    const FName SceneId = bDiscard ? Intent.ExpectedCheckpoint.SceneId : Intent.Position.SceneId;
+    if (SceneId.IsNone() || !Intent.Position.IsStructurallyValid() || !Intent.ExpectedCheckpoint.IsStructurallyValid()
+        || Intent.ReadLineIds.Contains(NAME_None))
+    {
+        OutError = LOCTEXT("StoryInvalidPosition", "Не удалось определить сохранённое место разговора.");
+        return FCommitResult::Rejected;
+    }
+    Intent.ReadLineIds.Sort(FNameLexicalLess());
+    Intent.ReadLineIds.SetNum(Algo::Unique(Intent.ReadLineIds), EAllowShrinking::No);
+
+    if (!IsValid(WeaponTable))
+    {
+        if (HasUncertainWrite())
+        {
+            OutError = DescribeCommitFailure(FCommitResult::Uncertain);
+            return FCommitResult::Uncertain;
+        }
+        OutError = LOCTEXT("StoryCampCatalogUnavailable", "Данные лагеря недоступны.");
+        return FCommitResult::Rejected;
+    }
+    if (const auto& Pending = StorageState->Pending; Pending.IsSet())
+    {
+        const bool bExactRetry = Pending->StoryIntent.IsSet() && *Pending->StoryIntent == Intent;
+        if (auto Result = StorageState->ResolvePendingForCommand(*WeaponTable, bExactRetry, OutError); Result.IsSet())
+        {
+            return *Result;
+        }
+    }
+    const auto& Story = Committed->Story;
+    if (const auto* Completion = bDiscard ? nullptr : Story.FindCompletion(SceneId))
+    {
+        if (bComplete && Completion->TerminalPosition == Intent.Position && Completion->ReadLineIds == Intent.ReadLineIds)
+        {
+            return FCommitResult::AlreadyApplied;
+        }
+        OutError = LOCTEXT("StoryAlreadyCompleted", "Этот разговор уже завершён.");
+        return FCommitResult::Rejected;
+    }
+    if (Committed->ResumeDestination != EGirlSaviorResumeDestination::Camp || Committed->GetActiveExpeditionCheckpoint()
+        || Committed->PendingExpeditionResultRunId.IsValid())
+    {
+        OutError = LOCTEXT("StoryCampRequired", "Разговор доступен в Лагере после закрытия итогов вылазки.");
+        return FCommitResult::Rejected;
+    }
+
+    if (bDiscard)
+    {
+        if (Story.Checkpoint.SceneId != SceneId)
+        {
+            return FCommitResult::NoChange;
+        }
+        if (Story.Checkpoint != Intent.ExpectedCheckpoint)
+        {
+            OutError = LOCTEXT("StoryCheckpointChanged", "Сохранённое место разговора изменилось.");
+            return FCommitResult::Rejected;
+        }
+    }
+    else
+    {
+        if (SceneId == TEXT("C01_M01") && !Committed->RescuedHeroineIds.Contains(TEXT("Liora")))
+        {
+            OutError = LOCTEXT("StoryLioraRescueRequired", "Сначала спасите Лиору и вернитесь в Лагерь.");
+            return FCommitResult::Rejected;
+        }
+
+        const UDataTable* Lines = nullptr;
+        const auto* Scene = IsValid(Catalog) ? Catalog->FindBoundVisualNovelScene(SceneId, Lines) : nullptr;
+        FGirlSaviorDialogueRunner Runner;
+        FString PositionError;
+        if (!Scene || Runner.RestoreScene(SceneId, *Scene, *Lines, {Intent.Position.bLioraRescued},
+            Intent.Position.CurrentLineId, Intent.Position.SelectedChoiceIds, PositionError)
+                != EGirlSaviorDialogueRestoreResult::Restored
+            || (bComplete && (!Runner.RequestCompletion() || Scene->Replay != TEXT("OncePerCampaign"))))
+        {
+            OutError = LOCTEXT("StoryPositionUnavailable", "Это место разговора недоступно. Проверьте сохранённую сцену.");
+            return FCommitResult::Rejected;
+        }
+        bool bAllLinesAlreadyRead = true;
+        for (const FName LineId : Intent.ReadLineIds)
+        {
+            if (!Runner.HasEnteredLine(LineId))
+            {
+                OutError = LOCTEXT("StoryInvalidReadLine", "Не удалось записать прочитанные реплики этой сцены.");
+                return FCommitResult::Rejected;
+            }
+            bAllLinesAlreadyRead &= Story.HasReadLine(SceneId, LineId);
+        }
+        if (!bComplete)
+        {
+            if (Story.Checkpoint == Intent.Position && bAllLinesAlreadyRead)
+            {
+                return FCommitResult::NoChange;
+            }
+            if (Story.Checkpoint != Intent.ExpectedCheckpoint)
+            {
+                OutError = LOCTEXT("StoryCheckpointChanged", "Сохранённое место разговора изменилось.");
+                return FCommitResult::Rejected;
+            }
+        }
+    }
+
+    FBank Candidate;
+    Candidate.CampaignId = CampaignId;
+    Candidate.State = StorageState->GetCommitBase();
+    auto& CandidateStory = Candidate.State.Story;
+    if (Intent.Action == EAction::SaveCheckpoint)
+    {
+        CandidateStory.Checkpoint = Intent.Position;
+    }
+    else if (CandidateStory.Checkpoint.SceneId == SceneId)
+    {
+        CandidateStory.Checkpoint = {};
+    }
+    CandidateStory.MergeReadLines(SceneId, Intent.ReadLineIds);
+    if (bComplete)
+    {
+        CandidateStory.Completions.Add({Intent.Position, Intent.ReadLineIds});
+    }
+    return ValidateCampaignContent(*WeaponTable, Candidate.State, OutError)
+        ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::Story, OutError, {}, &Intent)
+        : FCommitResult::Rejected;
 }
 
 FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitCampConstructionPurchase(
