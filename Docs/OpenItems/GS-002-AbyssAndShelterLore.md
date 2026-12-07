@@ -12,9 +12,9 @@
 
 ## Что решено
 
-3 декабря 2026 года приняты [правила портала спасения](../GameDesign/Mechanics/Expeditions/RescuePortalLore.md). Вопросы о происхождении обрядов и выходе за пределы Бездны остаются открытыми.
+3 декабря 2026 года приняты [правила портала спасения](../Narrative/World/RescuePortal.md). Вопросы о происхождении обрядов и выходе за пределы Бездны остаются открытыми.
 
-Связанные решения закреплены в [истории героя](../GameDesign/Hero.md#кома-и-раскрытие-в-финале), [свойствах Бездны](../GameDesign/ConceptDesign.md#мир), [описании Факела](../GameDesign/Mechanics/Expeditions/Torch.md) и [правилах Костра](../GameDesign/Mechanics/Camp/CampHub.md#костёр).
+Связанные решения закреплены в [истории героя](../Narrative/Characters/Hero.md#кома-и-раскрытие-в-финале), [свойствах Бездны](../GameDesign/ConceptDesign.md#мир), [описании Факела](../GameDesign/Mechanics/Expeditions/Torch.md) и [правилах Костра](../GameDesign/Mechanics/Camp/CampHub.md#костёр).
 
 ## Условие закрытия
 

@@ -1,0 +1,2 @@
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+C01_M01_Liora_D01,C01_M01,Campfire,Meet,Liora,1,Костёр я увидела сразу. А тебя пришлось подождать.,,Line,,,None,,,Лиора вспоминает переход через портал.

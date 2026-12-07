@@ -30,7 +30,7 @@ namespace
     constexpr int32 RifleSeed = 912;
     constexpr int32 DpsCycles = 10;
     constexpr int32 ClearShotLimit = 100;
-    constexpr double TargetDistanceCm = 240.0;
+    constexpr double PowerProbeTargetDistanceCm = 240.0;
     constexpr double GroupPitchCm = 25.25;
     constexpr float ClearTargetHealth = 30.f;
     constexpr float DpsTargetHealth = 10000.f;
@@ -48,7 +48,7 @@ namespace
     constexpr double WalkCeiling = 1.10;
     constexpr double IndexCeiling = 2.0;
     constexpr double CeilingTolerance = 1.e-6;
-    const FVector Origin(0, 0, 100);
+    const FVector PowerProbeShooterOrigin(0, 0, 100);
     const FName WeaponIds[] = {TEXT("Pistol"), TEXT("Shotgun"), TEXT("AssaultRifle")};
 
     struct FPowerTarget
@@ -181,7 +181,7 @@ bool FGirlSaviorPermanentPowerTest::RunTest(const FString& Parameters)
         GEngine->DestroyWorldContext(World);
     };
     auto* Encounter = World->SpawnActor<AGirlSaviorCombatEncounter>();
-    auto* Shooter = World->SpawnActor<AGirlSaviorCharacter>(Origin, FRotator::ZeroRotator);
+    auto* Shooter = World->SpawnActor<AGirlSaviorCharacter>(PowerProbeShooterOrigin, FRotator::ZeroRotator);
     if (!TestNotNull(TEXT("Power witness encounter"), Encounter) || !TestNotNull(TEXT("Power witness shooter"), Shooter))
     {
         return false;
@@ -193,7 +193,7 @@ bool FGirlSaviorPermanentPowerTest::RunTest(const FString& Parameters)
     Evidence->SetStringField(TEXT("clock"), TEXT("Production shared schedule at exact deadlines; native projectile sweep substeps; impacts timed from swept distance/speed."));
     Evidence->SetStringField(TEXT("aim"), TEXT("Aim at living target nearest center, stable left-to-right tie break; one broad target for single-target all-hit control."));
     Evidence->SetNumberField(TEXT("rifle_seed"), RifleSeed);
-    Evidence->SetNumberField(TEXT("target_center_x_cm"), TargetDistanceCm);
+    Evidence->SetNumberField(TEXT("target_center_x_cm"), PowerProbeTargetDistanceCm);
     Evidence->SetNumberField(TEXT("group_pitch_cm"), GroupPitchCm);
     Evidence->SetNumberField(TEXT("clear_target_hp"), ClearTargetHealth);
     Evidence->SetNumberField(TEXT("dps_target_hp"), DpsTargetHealth);
@@ -236,7 +236,8 @@ bool FGirlSaviorPermanentPowerTest::RunTest(const FString& Parameters)
             Box->SetCollisionResponseToChannel(GirlSaviorCombatChannels::HeroProjectile, ECR_Block);
             Actor->SetRootComponent(Box);
             Box->RegisterComponent();
-            Actor->SetActorLocation(Origin + FVector(TargetDistanceCm, (Index - (TargetCount - 1) / 2) * GroupPitchCm, 0));
+            Actor->SetActorLocation(PowerProbeShooterOrigin
+                + FVector(PowerProbeTargetDistanceCm, (Index - (TargetCount - 1) / 2) * GroupPitchCm, 0));
             auto* Vitals = NewObject<UGirlSaviorDamageReceiverComponent>(Actor);
             Actor->AddInstanceComponent(Vitals);
             Vitals->RegisterComponent();
@@ -314,11 +315,12 @@ bool FGirlSaviorPermanentPowerTest::RunTest(const FString& Parameters)
             }
 
             const auto& Row = Weapon->GetDefinition();
-            const FVector Aim = AimTarget->Actor->GetActorLocation() - Origin;
+            const FVector Aim = AimTarget->Actor->GetActorLocation() - PowerProbeShooterOrigin;
             FGirlSaviorWeaponShotCue Cue;
             const int32 PreviousProjectileCount = Projectiles.Num();
             if (!TestTrue(TEXT("Every scheduled discharge creates its native projectiles"),
-                Schedule.ConsumeDue(ShotTimeSeconds) && Weapon->TryFire({Shooter, Encounter, Origin, Aim, ShotTimeSeconds}, Cue)))
+                Schedule.ConsumeDue(ShotTimeSeconds)
+                    && Weapon->TryFire({Shooter, Encounter, PowerProbeShooterOrigin, Aim, ShotTimeSeconds}, Cue)))
             {
                 return false;
             }

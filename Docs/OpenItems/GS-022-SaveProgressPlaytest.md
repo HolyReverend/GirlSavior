@@ -102,6 +102,6 @@
 
 Игрок принял обычный проход разведки. Отдельно воспроизвели блокировку «Продолжить» после чита на оружие. Исправленная Win64 Development продолжила ту же разведку при `1/2` с пистолетом как после возврата в лагерь, так и с парой файлов, записанных проблемной сборкой. Чтение старой пары сохранило оба файла побайтно. [Проверка чита и старых чекпоинтов](../Technical/RegionsAndReconnaissance/Acceptance.md#development-cheat-and-continue)
 
-Для оставшейся проверки отчёта v12 с оружием сохранены [исходные читатели](../../GirlSavior/Saved/RegionsAndReconnaissance/20A/Baseline/Readers) и [соответствующая сборка Win64](../../GirlSavior/Saved/RegionsAndReconnaissance/20A/Baseline/Package01). Удалить их после записи и проверки подлинного эталона v12 с оружием в непросмотренном отчёте.
+Для оставшейся проверки отчёта v12 с оружием нужно заново собрать исходный читатель. Его бинарные файлы и пакет Win64 удалены по просьбе пользователя. Эталоны и отпечатки сборок сохранены. [Исходная ревизия и отпечатки](../../GirlSavior/Saved/RegionsAndReconnaissance/20A/Baseline/README.md)
 
 Смежные сценарии. [Спасение](GS-014-RescueTrialPlaytest.md) · [Возвращение](GS-015-ExpeditionReturnPlaytest.md) · [Режим ВН](GS-021-VisualNovelPlaytest.md) · [Главное меню и пауза](GS-023-GameMenusPlaytest.md)

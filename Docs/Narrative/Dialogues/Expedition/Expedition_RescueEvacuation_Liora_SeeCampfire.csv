@@ -1,0 +1,2 @@
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+E01_S02_Hero_D01,E01_S02,LioraAltar,Story,Hero,1,Видишь огонь? Это мой лагерь.,,Line,,,Complete,,,В проёме портала на миг видно пламя Костра.

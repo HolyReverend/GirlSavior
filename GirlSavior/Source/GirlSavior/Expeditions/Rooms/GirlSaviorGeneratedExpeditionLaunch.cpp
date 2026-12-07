@@ -536,7 +536,7 @@ bool TryReadRecordedAuthoredFallback(const UGirlSaviorExpeditionAssemblyCatalog&
 }
 
 template<typename T>
-bool ContainsExactRecords(const TArray<T>& Actual, const TArray<T>& Expected)
+bool HaveMatchingReplayRecords(const TArray<T>& Actual, const TArray<T>& Expected)
 {
     return Actual.Num() == Expected.Num()
         && !Expected.ContainsByPredicate([&Actual](const T& Row) { return !Actual.Contains(Row); })
@@ -549,13 +549,15 @@ bool MatchesAuthoredFallback(const FGirlSaviorExpeditionLayoutRecord& Actual, co
     const auto& Expected = Recorded.Layout;
     if (Actual.Destination != Recorded.Destination || Actual.EntryRoomId != Recorded.EntryRoomId
         || Actual.EntryOpening != Recorded.EntryOpening || Actual.EntryMarkerId != Recorded.EntryMarkerId
-        || Actual.EntryConnectionId != Recorded.EntryConnectionId || !ContainsExactRecords(Actual.Sources, Recorded.Sources)
+        || Actual.EntryConnectionId != Recorded.EntryConnectionId
+        || !HaveMatchingReplayRecords(Actual.Sources, Recorded.Sources)
         || Layout.CatalogRevision != Expected.CatalogRevision || Layout.AlgorithmRevision != Expected.AlgorithmRevision
         || Layout.ShapeId != Expected.ShapeId || Layout.GridStepCm != Expected.GridStepCm
         || Layout.PathLength != Expected.PathLength || Layout.SecondBranchRoomCount != Expected.SecondBranchRoomCount
         || Layout.bPocketRequested != Expected.bPocketRequested || Layout.bHasPocket != Expected.bHasPocket
-        || !ContainsExactRecords(Layout.Rooms, Expected.Rooms) || !ContainsExactRecords(Layout.Connections, Expected.Connections)
-        || !ContainsExactRecords(Layout.WallCaps, Expected.WallCaps) || Layout.Puzzle.IsSet() != Expected.Puzzle.IsSet())
+        || !HaveMatchingReplayRecords(Layout.Rooms, Expected.Rooms)
+        || !HaveMatchingReplayRecords(Layout.Connections, Expected.Connections)
+        || !HaveMatchingReplayRecords(Layout.WallCaps, Expected.WallCaps) || Layout.Puzzle.IsSet() != Expected.Puzzle.IsSet())
     {
         return false;
     }
@@ -564,7 +566,7 @@ bool MatchesAuthoredFallback(const FGirlSaviorExpeditionLayoutRecord& Actual, co
         return true;
     }
     auto Puzzle = Layout.Puzzle.GetValue();
-    if (!ContainsExactRecords(Puzzle.Awards, Expected.Puzzle->Awards))
+    if (!HaveMatchingReplayRecords(Puzzle.Awards, Expected.Puzzle->Awards))
     {
         return false;
     }
@@ -1028,7 +1030,7 @@ bool TryCaptureGeneratedLayoutSources(const AGirlSaviorExpeditionRoute& Route, c
         }
         Sources.Add({ Puzzle.RoomId, TEXT("Puzzle"), Puzzle.PuzzleId });
     }
-    if (!Record.Sources.IsEmpty() && !ContainsExactRecords(Sources, Record.Sources))
+    if (!Record.Sources.IsEmpty() && !HaveMatchingReplayRecords(Sources, Record.Sources))
     {
         OutReason = TEXT("The replayed source identities no longer match the assembled route.");
         return false;

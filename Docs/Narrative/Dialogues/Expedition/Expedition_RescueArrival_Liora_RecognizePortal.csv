@@ -1,0 +1,2 @@
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+E01_S01_Liora_D01,E01_S01,LioraAltar,Story,Liora,1,Я очнулась у этой арки. Тогда она ещё светилась.,,Line,,,Complete,,,Лиора узнаёт арку.

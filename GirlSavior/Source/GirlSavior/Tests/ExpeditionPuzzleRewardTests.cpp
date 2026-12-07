@@ -18,7 +18,7 @@ const FName SupportSpecialMaterialId(TEXT("ResonancePrism"));
 const FName WeaponSpecialMaterialId(TEXT("HardenedCore"));
 const FName TrainingSpecialMaterialId(TEXT("EmberCrystal"));
 const FName UniqueMaterialId(TEXT("TestUnique"));
-const FName RoomId(TEXT("Test.PuzzleRoom"));
+const FName PuzzleRewardRoomId(TEXT("Test.PuzzleRoom"));
 const FName PuzzleCacheId(TEXT("Test.PuzzleCache"));
 const FName OrdinaryCacheId(TEXT("Test.OrdinaryCache"));
 
@@ -61,7 +61,7 @@ FGirlSaviorRunLootInit MakePuzzleLootRun(int32 OrdinaryCacheAwardCount = 1)
     FGirlSaviorRunLootInit Init;
     Init.RunId = FGuid::NewGuid();
     Init.MissionId = TEXT("Test.Puzzle");
-    Init.RoomIds.Add(RoomId);
+    Init.RoomIds.Add(PuzzleRewardRoomId);
     Init.CombatLootProfile = MakeRewardProfile();
     Init.PuzzleCacheId = PuzzleCacheId;
     Init.PuzzleCacheAwards = {{SupportMaterialId, 3}};
