@@ -36,8 +36,40 @@ FGirlSaviorLioraStoryProgress ResolveLioraStoryProgress(const FGirlSaviorCampaig
         LioraTrustSceneId, bWaitForObjective, true};
 }
 
+bool CanSearchForLioraCopperRing(const FGirlSaviorCampaignState& State)
+{
+    return State.Story.HasCompletedScene(LioraRequestSceneId)
+        && !State.Story.HasCompletedScene(LioraHandoverSceneId)
+        && State.Warehouse.FindRef(LioraCopperRingId) == 0;
+}
+
+bool IsLioraPersonalRequestScene(FName SceneId)
+{
+    return SceneId == LioraRequestSceneId || SceneId == LioraHandoverSceneId || SceneId == LioraConductorSceneId;
+}
+
 bool CanStartLioraStoryScene(const FGirlSaviorCampaignState& State, const FName SceneId)
 {
+    if (IsLioraPersonalRequestScene(SceneId))
+    {
+        const auto& Story = State.Story;
+        if (!State.RescuedHeroineIds.Contains(LioraHeroineId) || !Story.HasCompletedScene(LioraIntroductionSceneId)
+            || Story.HasCompletedScene(SceneId))
+        {
+            return false;
+        }
+        if (SceneId == LioraRequestSceneId)
+        {
+            return true;
+        }
+        if (SceneId == LioraHandoverSceneId)
+        {
+            return Story.HasCompletedScene(LioraRequestSceneId) && State.Warehouse.FindRef(LioraCopperRingId) == 1;
+        }
+        return Story.HasCompletedScene(LioraHandoverSceneId)
+            && Story.LioraRelationship == EGirlSaviorLioraRelationship::Romance
+            && State.Progression.GetPurchasedSupportRankSum() > 0;
+    }
     const auto Progress = ResolveLioraStoryProgress(State);
     return !SceneId.IsNone() && (SceneId == Progress.NextSceneId
         || (SceneId == LioraRouteTalkSceneId && Progress.bCanTalkAboutRoutes));
@@ -57,6 +89,7 @@ FName GetLioraStorySceneLocation(const FName SceneId)
     }
     return SceneId == LioraRouteTalkSceneId || SceneId == LioraTrustSceneId
         || SceneId == LioraClosenessSceneId || SceneId == LioraFriendshipSceneId || SceneId == LioraRomanceSceneId
+        || IsLioraPersonalRequestScene(SceneId)
         ? FName(TEXT("ExpeditionTable")) : NAME_None;
 }
 }

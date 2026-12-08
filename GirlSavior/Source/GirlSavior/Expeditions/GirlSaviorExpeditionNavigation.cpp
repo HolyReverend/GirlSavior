@@ -219,6 +219,10 @@ void AGirlSaviorExpeditionRoute::InitializeNavigationCues(const AGirlSaviorRoomC
     {
         EarlyCacheDestinationCue = MakeDestinationCue(*ResourceGatheringEarlyCache, EarlyRoomId);
         ObjectiveDestinationCue = MakeDestinationCue(*ResourceGatheringSharedCache, FixedResourceGatheringRoute.SharedCacheRoomId);
+        if (IsValid(PersonalRequestPickup) && Modules.Contains(FixedResourceGatheringRoute.MergeRoomId))
+        {
+            PersonalRequestDestinationCue = MakeDestinationCue(*PersonalRequestPickup, FixedResourceGatheringRoute.MergeRoomId);
+        }
     }
     else if (RescuePortal && RescueRoom.IsValid())
     {
@@ -308,6 +312,9 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
         if (bShowDestination) { Slot->SetCue(Kind, bAvailable); }
         else { Slot->ShowBranchOnly(); }
     };
+    const bool bMarkRing = IsValid(PersonalRequestPickup) && Loot.IsValid() && !Loot->HasPersonalRequestItem();
+    const auto RingDirections = ResolveDirections(OpenPassages,
+        bMarkRing ? FixedResourceGatheringRoute.MergeRoomId : NAME_None, NavigationForkRoomId);
     for (FNavigationOpeningCue& Opening : NavigationOpenings)
     {
         const bool bEarly = EarlyDirections.Contains(Opening.Opening);
@@ -329,6 +336,21 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
         ShowCue(Opening.Cue, FirstTransform, bEarly ? EGirlSaviorNavigationCueKind::EarlyExit : ForwardKind,
             Opening.RiskBranch, bEarly || bForward || bLockedFinal || bLockedPuzzle, !bLockedFinal && !bLockedPuzzle);
         ShowCue(Opening.AdditionalCue, SecondTransform, ForwardKind, {}, bEarly && bForward, true);
+
+        const bool bLeadsToRing = RingDirections.Contains(Opening.Opening);
+        if (bLeadsToRing || Opening.PersonalRequestCue.IsValid())
+        {
+            constexpr double RingCueSideOffsetCm = 258.0;
+            FTransform RingCueTransform = Opening.Transform;
+            RingCueTransform.AddToTranslation(Opening.Transform.GetUnitAxis(EAxis::Y) * RingCueSideOffsetCm);
+            ShowCue(Opening.PersonalRequestCue, RingCueTransform, EGirlSaviorNavigationCueKind::PersonalRequest,
+                {}, bLeadsToRing, true);
+        }
+    }
+    if (auto* Cue = PersonalRequestDestinationCue.Get())
+    {
+        if (bMarkRing) { Cue->SetCue(EGirlSaviorNavigationCueKind::PersonalRequest, true, true); }
+        else { Cue->SetActorHiddenInGame(true); }
     }
     if (EarlyDestinationCue.IsValid()) { EarlyDestinationCue->SetCue(EGirlSaviorNavigationCueKind::EarlyExit, true, true); }
     if (EarlyCacheDestinationCue.IsValid())
@@ -370,8 +392,10 @@ void AGirlSaviorExpeditionRoute::ClearNavigationCues()
     {
         DestroyCue(Opening.Cue);
         DestroyCue(Opening.AdditionalCue);
+        DestroyCue(Opening.PersonalRequestCue);
     }
     NavigationOpenings.Reset();
+    DestroyCue(PersonalRequestDestinationCue);
     DestroyCue(EarlyDestinationCue);
     DestroyCue(EarlyCacheDestinationCue);
     DestroyCue(ObjectiveDestinationCue);

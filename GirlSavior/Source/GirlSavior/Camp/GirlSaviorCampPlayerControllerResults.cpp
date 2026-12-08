@@ -11,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Story/GirlSaviorRelationshipProgression.h"
 #include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCampResults"
@@ -136,7 +137,14 @@ bool AGirlSaviorCampPlayerController::PresentExpeditionResult(const FGirlSaviorE
 {
     UUserWidget* Previous = ModalWidget;
     const EGirlSaviorCampPage PreviousPage = Page;
-    const auto View = MakeExpeditionResultView(Receipt, Catalog);
+    auto View = MakeExpeditionResultView(Receipt, Catalog);
+    const auto* Save = GetCampaignSave();
+    const auto* State = Save && Save->GetCampaignId() == CampaignId ? Save->GetCommittedCampaignState() : nullptr;
+    if (View.PersonalRequestResult.IsEmpty() && State && GirlSavior::Story::CanSearchForLioraCopperRing(*State)
+        && Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering)
+    {
+        View.PersonalRequestResult = LOCTEXT("RingStillNeeded", "Кольцо для Лиоры ещё нужно найти. У Стола экспедиций выберите «Сбор ресурсов» и включите поиск кольца при подготовке.");
+    }
     const auto TryPresent = [&](TSubclassOf<UGirlSaviorExpeditionResultsWidget> Class)
     {
         auto* Candidate = CreateWidget<UGirlSaviorExpeditionResultsWidget>(this, Class);

@@ -25,6 +25,9 @@ public:
     bool TryStageResourceGatheringCompletion(FName SharedCacheId, FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const;
     bool TryApplyVerifiedResourceGatheringCompletion(const FGirlSaviorRunLootSnapshot& Snapshot);
     void PublishVerifiedResourceGatheringAwards();
+    bool TryStagePersonalRequestItem(FGirlSaviorRunLootSnapshot& OutSnapshot) const;
+    bool TryApplyVerifiedPersonalRequestItem(const FGirlSaviorRunLootSnapshot& Snapshot);
+    bool HasPersonalRequestItem() const;
     bool TryStageReconnaissanceMap(FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const;
     bool TryApplyVerifiedReconnaissanceMap(const FGirlSaviorRunLootSnapshot& Snapshot);
     void PublishVerifiedReconnaissanceMap();
@@ -87,6 +90,7 @@ private:
     FGirlSaviorRunLootSnapshot State;
     TSet<FName> RoomIds;
     FName WeaponPickupSourceId;
+    FName PersonalRequestId;
     FName RewardWeaponId;
     TSet<FName> WeaponGatedCacheIds;
     TSet<FName> RescueGatedCacheIds;

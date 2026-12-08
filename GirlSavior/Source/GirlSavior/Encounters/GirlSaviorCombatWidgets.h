@@ -195,6 +195,9 @@ private:
     TObjectPtr<UTextBlock> ExpeditionNextStep;
 
     UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> ExpeditionPersonalRequestStatus;
+
+    UPROPERTY(Transient)
     TObjectPtr<USizeBox> RescueChargeTrack;
 
     UPROPERTY(Transient)

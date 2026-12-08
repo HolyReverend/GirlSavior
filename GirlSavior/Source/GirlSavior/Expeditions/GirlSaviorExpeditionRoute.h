@@ -91,6 +91,7 @@ struct FGirlSaviorExpeditionInteractionView
     FText Prompt;
     FText Status;
     FText NextStep;
+    FText PersonalRequestStatus;
     TOptional<FGirlSaviorRescueChargeView> RescueCharge;
     TOptional<int64> CampfireFadeSeconds;
     bool bCampfireSpentNearby = false;
@@ -300,6 +301,7 @@ public:
     void PopulateLootSources(FGirlSaviorRunLootInit& Init) const;
     void BindLoot(UGirlSaviorExpeditionLootComponent& InLoot);
     void RefreshLootPresentation();
+    bool CanCollectPersonalRequestItem(const AGirlSaviorCharacter& Hero) const;
     bool InitializeCheckpointBindings(const FGirlSaviorExpeditionLaunch& Launch, const FTransform& Spawn,
         FText& OutError);
     void TrackCheckpointArrival(const FVector& Location);
@@ -386,6 +388,7 @@ private:
         TWeakObjectPtr<AGirlSaviorCombatRoom> ToRoom;
         TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> Cue;
         TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> AdditionalCue;
+        TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> PersonalRequestCue;
         FTransform Transform;
         TOptional<bool> RiskBranch;
         bool bFromObjectiveToFinal = false;
@@ -399,6 +402,7 @@ private:
     TArray<FNavigationOpeningCue> NavigationOpenings;
     TArray<TWeakObjectPtr<AGirlSaviorCombatDoor>> NavigationDoors;
     TArray<TWeakObjectPtr<AActor>> NavigationRiskCachePreviews;
+    TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> PersonalRequestDestinationCue;
     TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> EarlyDestinationCue;
     TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> EarlyCacheDestinationCue;
     TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> ObjectiveDestinationCue;
@@ -457,6 +461,9 @@ private:
     TMap<TWeakObjectPtr<const AGirlSaviorEnemyCharacter>, int32> GateIndexByRequiredEnemy;
     FName RewardWeaponId;
     FText RewardWeaponName;
+    UPROPERTY(Transient)
+    TObjectPtr<AGirlSaviorExpeditionInteractionPoint> PersonalRequestPickup;
+
     FName WeaponPickupSourceId;
     TOptional<FGirlSaviorRunFind> LegacyPendingWeaponFind;
     TOptional<FExtractionRequest> ExtractionRequest;

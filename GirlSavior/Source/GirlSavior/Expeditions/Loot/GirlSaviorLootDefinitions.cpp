@@ -101,7 +101,7 @@ bool GirlSavior::Loot::TryAccumulateMaterialAward(TArray<FGirlSaviorMaterialAwar
 }
 
 bool UGirlSaviorLootCacheDefinition::TryValidateAwards(const UDataTable& MaterialTable,
-    TArray<FGirlSaviorMaterialAward>& OutFixedAwards, FText& OutError) const
+    TArray<FGirlSaviorMaterialAward>& OutFixedAwards, FText& OutError, bool bIncludeSupplementalAwards) const
 {
     const auto Reject = [this, &OutError](const FText& Reason)
     {
@@ -120,6 +120,17 @@ bool UGirlSaviorLootCacheDefinition::TryValidateAwards(const UDataTable& Materia
             || !GirlSavior::Loot::TryAccumulateMaterialAward(Normalized, Award))
         {
             return Reject(LOCTEXT("InvalidFixedAwards", "проверьте ключи и количество постоянных материалов."));
+        }
+    }
+    if (bIncludeSupplementalAwards)
+    {
+        for (const auto& Award : SupplementalAwards)
+        {
+            if (!MaterialTable.FindRow<FGirlSaviorMaterialRow>(Award.MaterialId, TEXT("LootCache"), false)
+                || !GirlSavior::Loot::TryAccumulateMaterialAward(Normalized, Award))
+            {
+                return Reject(LOCTEXT("InvalidSupplementalAwards", "проверьте ключи и количество дополнительных материалов."));
+            }
         }
     }
 

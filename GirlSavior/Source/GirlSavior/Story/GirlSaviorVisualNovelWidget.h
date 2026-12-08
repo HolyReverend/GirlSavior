@@ -36,6 +36,7 @@ class GIRLSAVIOR_API UGirlSaviorVisualNovelWidget : public UUserWidget
     GENERATED_BODY()
 
 public:
+    void ShowRingHandoverContext() { bShowRingHandover = true; }
     void SetPortraitAssets(UTexture2D* Background, UTexture2D* HeroPortrait, UTexture2D* LioraPortrait);
     void Refresh(const FGirlSaviorVisualNovelView& View);
     void FocusPrimary();
@@ -50,6 +51,7 @@ protected:
     virtual FReply NativeOnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
 private:
+    bool bShowRingHandover = false;
     void UpdateArtwork();
     void BuildActions();
     UGirlSaviorVisualNovelButton* AddAction(UPanelWidget& Parent, FName Name, const FText& Label,

@@ -26,6 +26,7 @@
 #include "Sound/SoundWave.h"
 #include "Story/GirlSaviorRelationshipProgression.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
+#include "Support/GirlSaviorSupportTypes.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Weapons/GirlSaviorPistol.h"
 #include "Save/GirlSaviorWeaponSaveGame.h"
@@ -709,6 +710,112 @@ FGirlSaviorExpeditionSettlementRequest MakeGatheringResult(const FGirlSaviorExpe
     }
     return Terminal;
 }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorRequestSettlementTest,
+    "GirlSavior.Save.Campaign.PersonalRequests.Settlement",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorRequestSettlementTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    using EEnding = EGirlSaviorExpeditionEnding;
+    using ETrigger = EGirlSaviorExpeditionCheckpointTrigger;
+    using namespace GirlSavior::CampaignStorage;
+    using namespace GirlSavior::Story;
+    FCampaignSaveFixture Fixture;
+    const TSet<FName> Materials{TEXT("Supply"), TEXT("Core")};
+    FBank Seed;
+    Seed.CampaignId = FGuid::NewGuid();
+    Seed.Generation = 1;
+    Seed.State.RescuedHeroineIds.Add(LioraHeroineId);
+    for (const FName SceneId : {LioraIntroductionSceneId, LioraRequestSceneId})
+    {
+        FGirlSaviorStoryCheckpoint Point;
+        Point.SceneId = SceneId;
+        Point.CurrentLineId = TEXT("Complete");
+        Point.bLioraRescued = true;
+        Seed.State.Story.Completions.Add({Point, {}});
+    }
+    if (!TestTrue(TEXT("Encode accepted request fixture"), EncodeCampaignBank(Seed)))
+    {
+        return false;
+    }
+    Fixture.Banks->BytesBySlot.Add(Fixture.SlotName(false, 'A'), Seed.Bytes);
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Open accepted request"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+
+    for (const EEnding Ending : {EEnding::Defeated, EEnding::EarlyExit})
+    {
+        auto Launch = MakeGatheringLaunchCheckpoint();
+        Launch.Launch.PersonalRequestId = LioraCopperRingId;
+        if (!TestEqual(TEXT("Start fresh selected Gathering"),
+            Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, Seed.CampaignId, Campaign->GetGeneration(), Launch, Error),
+            ECommit::Applied))
+        {
+            return false;
+        }
+        auto Carried = Launch;
+        Carried.OperationId = FGuid::NewGuid();
+        Carried.Trigger = ETrigger::PersonalRequestItemCollected;
+        Carried.Marker.MarkerId = GirlSavior::ExpeditionRequests::LioraCopperRingSourceId;
+        const auto RingFind = GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Launch.RunId);
+        Carried.Loot.Bag.IndividualFinds.Add(RingFind);
+        auto UnpurchasedRank = Carried;
+        UnpurchasedRank.SupportSlots.SetNum(FGirlSaviorSupportLoadout::SlotCount);
+        UnpurchasedRank.SupportSlots[0].HeroineId = LioraHeroineId;
+        UnpurchasedRank.SupportSlots[0].ActiveAbilityId = TEXT("Liora.ChainLightning");
+        UnpurchasedRank.SupportSlots[0].PassiveAbilityId = TEXT("Liora.StaticTrace");
+        UnpurchasedRank.SupportSlots[0].ActiveRank = 3;
+        TestTrue(TEXT("Support rank III is structurally representable"), UnpurchasedRank.IsStructurallyValid());
+        TestEqual(TEXT("An unpurchased support rank cannot enter the verified checkpoint"),
+            Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, Seed.CampaignId, Campaign->GetGeneration(),
+                UnpurchasedRank, Error), ECommit::Rejected);
+        auto Terminal = MakeGatheringResult(Carried, Ending);
+        auto& Row = Terminal.BagRows.AddDefaulted_GetRef();
+        Row.Find = RingFind;
+        Row.DisplayName = FText::AsCultureInvariant(TEXT("Copper ring"));
+        TestEqual(TEXT("Reject a ring without a committed pickup"),
+            Campaign->TryCommitExpeditionResult(*Fixture.Table, Seed.CampaignId, Terminal, Materials, Error), ECommit::Rejected);
+        if (!TestEqual(TEXT("Commit one ring before the main objective"),
+            Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, Seed.CampaignId, Campaign->GetGeneration(), Carried, Error),
+            ECommit::Applied))
+        {
+            return false;
+        }
+        Campaign = Fixture.NewCampaign();
+        if (!TestEqual(TEXT("Cold open the pickup"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+        {
+            return false;
+        }
+        const auto* Active = Campaign->GetCommittedCampaignState()->GetActiveExpeditionCheckpoint();
+        TestTrue(TEXT("The exact carried ring survives restart"), Active && Active->Loot.Bag.IndividualFinds.Contains(RingFind));
+        TestEqual(TEXT("Terminal result keeps the verified find in the original bag"),
+            Campaign->TryCommitExpeditionResult(*Fixture.Table, Seed.CampaignId, MakeGatheringResult(Carried, Ending),
+                Materials, Error), ECommit::Rejected);
+        TestEqual(TEXT("Settle the request run"),
+            Campaign->TryCommitExpeditionResult(*Fixture.Table, Seed.CampaignId, Terminal, Materials, Error), ECommit::Applied);
+        TestEqual(TEXT("Exact settlement retry does not credit a second ring"),
+            Campaign->TryCommitExpeditionResult(*Fixture.Table, Seed.CampaignId, Terminal, Materials, Error), ECommit::AlreadyApplied);
+        TestEqual(TEXT("Ring credit follows extraction, independently of main objective"),
+            Campaign->GetCommittedCampaignState()->Warehouse.FindRef(LioraCopperRingId), Ending == EEnding::EarlyExit ? 1 : 0);
+        TestEqual(TEXT("Acknowledge terminal result"),
+            Campaign->TryAcknowledgeExpeditionResult(*Fixture.Table, Seed.CampaignId, Launch.RunId, Error), ECommit::Applied);
+    }
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Cold open delivered ring"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Delivered ring enables handover"), CanStartLioraStoryScene(*Campaign->GetCommittedCampaignState(),
+        LioraHandoverSceneId));
+    TestFalse(TEXT("Delivered ring prevents another search"), CanSearchForLioraCopperRing(*Campaign->GetCommittedCampaignState()));
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGatheringCampaignTransactionTest,

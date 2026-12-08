@@ -20,7 +20,8 @@ enum class EGirlSaviorExpeditionInteractionKind : uint8
     RescuePortal,
     Campfire,
     PuzzleAction,
-    ReconnaissanceLandmark
+    ReconnaissanceLandmark,
+    PersonalRequestPickup
 };
 
 UCLASS(Blueprintable)
@@ -57,6 +58,7 @@ public:
         meta = (EditCondition = "InteractionKind == EGirlSaviorExpeditionInteractionKind::ReconnaissanceLandmark"))
     TObjectPtr<USoundBase> LandmarkActivationSound;
 
+    bool ConfigureCopperRingPickup();
     void SetPickupMesh(UStaticMesh* Mesh);
     void HideCollectedPickup();
     void SetPickupCollected(bool bCollected);

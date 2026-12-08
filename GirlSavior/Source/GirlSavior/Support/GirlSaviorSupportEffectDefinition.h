@@ -18,13 +18,13 @@ public:
     // Report the first invalid field. A valid definition leaves OutError untouched.
     virtual bool Validate(FText& OutError) const PURE_VIRTUAL(UGirlSaviorSupportEffectDefinition::Validate, return false;);
     virtual FName GetEffectKey() const PURE_VIRTUAL(UGirlSaviorSupportEffectDefinition::GetEffectKey, return NAME_None;);
-    virtual FText BuildDetailsText() const PURE_VIRTUAL(UGirlSaviorSupportEffectDefinition::BuildDetailsText, return FText::GetEmpty(););
+    virtual FText BuildDetailsText(int32 Rank = 0) const PURE_VIRTUAL(UGirlSaviorSupportEffectDefinition::BuildDetailsText, return FText::GetEmpty(););
 
     // Snapshot validated tuning and keep the new runtime alive through the run.
-    UGirlSaviorSupportEffectRuntime* CreateRuntime(UGirlSaviorSupportRun& Run, FText& OutError) const;
+    UGirlSaviorSupportEffectRuntime* CreateRuntime(UGirlSaviorSupportRun& Run, FText& OutError, int32 Rank = 0) const;
 
 protected:
-    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run) const
+    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run, int32 Rank) const
         PURE_VIRTUAL(UGirlSaviorSupportEffectDefinition::CreateValidatedRuntime, return nullptr;);
 };
 
@@ -42,12 +42,14 @@ public:
     UPROPERTY(EditAnywhere, Category="Support", meta=(UIMin="0", Units="s"))
     float DurationSeconds = 0.f;
 
+    float ResolveSlowFraction(int32 Rank) const;
+
     virtual bool Validate(FText& OutError) const override;
     virtual FName GetEffectKey() const override;
-    virtual FText BuildDetailsText() const override;
+    virtual FText BuildDetailsText(int32 Rank = 0) const override;
 
 protected:
-    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run) const override;
+    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run, int32 Rank) const override;
 };
 
 UCLASS(meta=(DisplayName="Weapon Rate"))
@@ -62,10 +64,10 @@ public:
 
     virtual bool Validate(FText& OutError) const override;
     virtual FName GetEffectKey() const override;
-    virtual FText BuildDetailsText() const override;
+    virtual FText BuildDetailsText(int32 Rank = 0) const override;
 
 protected:
-    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run) const override;
+    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run, int32 Rank) const override;
 };
 
 UCLASS(meta=(DisplayName="Recharge Barrier"))
@@ -84,8 +86,8 @@ public:
 
     virtual bool Validate(FText& OutError) const override;
     virtual FName GetEffectKey() const override;
-    virtual FText BuildDetailsText() const override;
+    virtual FText BuildDetailsText(int32 Rank = 0) const override;
 
 protected:
-    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run) const override;
+    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run, int32 Rank) const override;
 };

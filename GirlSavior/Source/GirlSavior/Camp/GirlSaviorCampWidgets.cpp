@@ -1,4 +1,5 @@
 #include "Camp/GirlSaviorCampWidgets.h"
+#include "Story/GirlSaviorRelationshipProgression.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "Algo/Count.h"
 
@@ -531,6 +532,9 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     UVerticalBox* PreparationColumn = nullptr;
     PageSwitcher->AddChild(MakePage(Tree, 810.f, PreparationColumn));
     PreparationColumn->AddChildToVerticalBox(Text(Tree, LOCTEXT("PreparationTitle", "Подготовка вылазки"), 29, Ink, true));
+    RingSearchButton = ActionButton(Tree, TEXT("CampRingSearch"), {}, false, &RingSearchLabel);
+    RingSearchButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleRingSearch);
+    PreparationColumn->AddChildToVerticalBox(RingSearchButton);
     PreparationMissionName = Text(Tree, FText::GetEmpty(), 17, Accent, true);
     PreparationColumn->AddChildToVerticalBox(PreparationMissionName)->SetPadding(FMargin(0.f, 4.f, 0.f, 0.f));
     PreparationRescueSummary = Tree.ConstructWidget<UVerticalBox>();
@@ -628,6 +632,9 @@ FText GirlSavior::CampUI::GetCheckpointLabel(const FGirlSaviorExpeditionCheckpoi
     case EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted:
         Name = LOCTEXT("CheckpointGoal", "Основная цель выполнена");
         break;
+    case EGirlSaviorExpeditionCheckpointTrigger::PersonalRequestItemCollected:
+        Name = LOCTEXT("CheckpointRing", "Медное кольцо в сумке");
+        break;
     case EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry:
         const int32 RoomIndex = Checkpoint.Route.Rooms.IndexOfByPredicate([&](const auto& Room)
         { return Room.RoomId == Checkpoint.Marker.RoomId; });
@@ -648,6 +655,11 @@ void UGirlSaviorCampPreparationWidget::ShowCheckpoint(const FText& Marker, const
     if (bCanResume) ResumeButton->SetUserFocus(GetOwningPlayer());
 }
 
+void UGirlSaviorCampPreparationWidget::ToggleRingSearch()
+{
+    if (auto* Camp = GetOwningPlayer<AGirlSaviorCampPlayerController>()) Camp->ToggleRingSearch();
+}
+
 void UGirlSaviorCampPreparationWidget::RequestResume()
 {
     if (auto* Camp = Cast<AGirlSaviorCampPlayerController>(GetOwningPlayer())) Camp->RequestResume();
@@ -657,7 +669,8 @@ void UGirlSaviorCampPreparationWidget::RequestResume()
 void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& Catalog,
     const FText& SelectedMissionName, const FText& SelectedMissionDescription, const FGirlSaviorRescueCardView& Rescue,
     TConstArrayView<FName> SelectedIds, bool bShowPreparation, bool bValidSelection, const FText& Status,
-    TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare)
+    TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare,
+    bool bCanSearch, bool bSearchSelected, int32 LioraActiveRank, int32 LioraPassiveRank)
 {
     using namespace GirlSavior::CampUI;
     CurrentMissionName = SelectedMissionName;
@@ -677,11 +690,14 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
         {
             const auto& Active = *Offer.Heroine->ActiveAbility;
             const auto& Passive = *Offer.Heroine->PassiveAbility;
-            const FText ActiveTitle = FText::Format(LOCTEXT("ActiveSupportName", "Активная · {0} · 0"), Active.DisplayName);
-            const FText PassiveTitle = FText::Format(LOCTEXT("PassiveSupportName", "Пассивная · {0} · 0"), Passive.DisplayName);
+            const bool bLiora = Offer.Heroine->HeroineId == GirlSavior::Story::LioraHeroineId;
+            const int32 ActiveRank = bLiora ? LioraActiveRank : 0;
+            const int32 PassiveRank = bLiora ? LioraPassiveRank : 0;
+            const FText ActiveTitle = FText::Format(LOCTEXT("ActiveSupportName", "Активная · {0} · {1}"), Active.DisplayName, ActiveRank);
+            const FText PassiveTitle = FText::Format(LOCTEXT("PassiveSupportName", "Пассивная · {0} · {1}"), Passive.DisplayName, PassiveRank);
             const FText Title = FText::Format(LOCTEXT("SupportAbilities", "{0}\n{1}"), ActiveTitle, PassiveTitle);
             const FText Details = FText::Format(LOCTEXT("SupportParameters", "{0}\n{1}"),
-                Active.BuildDetailsText(), Passive.BuildDetailsText());
+                Active.BuildRankedDetailsText(ActiveRank), Passive.BuildRankedDetailsText(PassiveRank));
             const FText Description = FText::Format(LOCTEXT("SupportDescriptions", "Автоматически · {0}\n{1}"),
                 Active.Description, Passive.Description);
             CurrentOffers.Add({AbilityId, Offer.Heroine->DisplayName, Title, Details,
@@ -703,6 +719,10 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     PageSwitcher->SetActiveWidgetIndex(bShowPreparation ? 1 : 0);
     MissionName->SetText(CurrentMissionName);
     MissionDescription->SetText(CurrentMissionDescription);
+    RingSearchButton->SetVisibility(bCanSearch ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    RingSearchLabel->SetText(bSearchSelected ? LOCTEXT("RingSelected", "Поиск медного кольца включён · отменить поиск")
+        : LOCTEXT("RingAvailable", "Поиск медного кольца выключен · добавить к вылазке"));
+    StyleButton(*RingSearchButton, bSearchSelected ? Selected : Field);
     PreparationMissionName->SetText(CurrentMissionName);
     RenderRescueSummary(*WidgetTree, *PreparationRescueSummary, Rescue, 810.f);
     LegacyMissionPlate->SetVisibility(!Catalog.ExpeditionCatalog && !CurrentMissionName.IsEmpty()
@@ -1104,6 +1124,8 @@ TSharedRef<SWidget> UGirlSaviorCampHeroineInfoWidget::RebuildWidget()
     StoryStatus = Text(Tree, {}, 15, Accent, true, 430.f);
     Column->AddChildToVerticalBox(StoryStatus);
     PersonalButton = ActionButton(Tree, TEXT("LioraPersonal"), {}, true, &PersonalLabel);
+    AdditionalButton = ActionButton(Tree, TEXT("LioraAdditionalTopic"), {}, false, &AdditionalLabel);
+    AdditionalButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectAdditional);
     OrdinaryButton = ActionButton(Tree, TEXT("LioraOrdinary"), {}, false, &OrdinaryLabel);
     RestartButton = ActionButton(Tree, TEXT("LioraRestart"), {}, false, &RestartLabel);
     DiscardButton = ActionButton(Tree, TEXT("LioraDiscard"), {}, false, &DiscardLabel);
@@ -1111,7 +1133,7 @@ TSharedRef<SWidget> UGirlSaviorCampHeroineInfoWidget::RebuildWidget()
     OrdinaryButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectOrdinary);
     RestartButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RestartPoint);
     DiscardButton->OnClicked.AddUniqueDynamic(this, &ThisClass::DiscardPoint);
-    for (UButton* Button : {PersonalButton.Get(), OrdinaryButton.Get(), RestartButton.Get(), DiscardButton.Get()})
+    for (UButton* Button : {PersonalButton.Get(), AdditionalButton.Get(), OrdinaryButton.Get(), RestartButton.Get(), DiscardButton.Get()})
     {
         Column->AddChildToVerticalBox(Button);
         Button->SetPressMethod(EButtonPressMethod::DownAndUp);
@@ -1124,7 +1146,7 @@ TSharedRef<SWidget> UGirlSaviorCampHeroineInfoWidget::RebuildWidget()
 }
 
 void UGirlSaviorCampHeroineInfoWidget::SetStoryTopics(const FText& Personal, const FText& Ordinary,
-    const FText& Restart, const FText& Discard, const FText& Status, bool bCanBack)
+    const FText& Restart, const FText& Discard, const FText& Status, bool bCanBack, const FText& Additional)
 {
     if (!BackButton)
     {
@@ -1141,6 +1163,7 @@ void UGirlSaviorCampHeroineInfoWidget::SetStoryTopics(const FText& Personal, con
         }
     };
     Show(PersonalButton, PersonalLabel, Personal);
+    Show(AdditionalButton, AdditionalLabel, Additional);
     Show(OrdinaryButton, OrdinaryLabel, Ordinary);
     Show(RestartButton, RestartLabel, Restart);
     Show(DiscardButton, DiscardLabel, Discard);
@@ -1161,6 +1184,12 @@ void UGirlSaviorCampHeroineInfoWidget::SelectPersonal()
     {
         Controller->RequestLioraTopic(false);
     }
+}
+
+void UGirlSaviorCampHeroineInfoWidget::SelectAdditional()
+{
+    LastTopicButton = AdditionalButton.Get();
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>()) Controller->RequestLioraAdditionalTopic();
 }
 
 void UGirlSaviorCampHeroineInfoWidget::SelectOrdinary()
@@ -1192,7 +1221,7 @@ void UGirlSaviorCampHeroineInfoWidget::DiscardPoint()
 
 // Show the authored portrait when provided and use the active skill icon for placeholder profiles.
 void UGirlSaviorCampHeroineInfoWidget::SetHeroine(const UGirlSaviorHeroineDefinition& Heroine,
-    const UGirlSaviorSupportAbilityDefinition* Ability)
+    const UGirlSaviorSupportAbilityDefinition* Ability, int32 ActiveRank, int32 PassiveRank)
 {
     if (!Name)
     {
@@ -1208,8 +1237,8 @@ void UGirlSaviorCampHeroineInfoWidget::SetHeroine(const UGirlSaviorHeroineDefini
     if (Heroine.ActiveAbility && Heroine.PassiveAbility)
     {
         Skill->SetText(FText::Format(LOCTEXT("HeroineProfileSkills", "Активная · {0}\n{1}\nПассивная · {2}\n{3}"),
-            Heroine.ActiveAbility->DisplayName, Heroine.ActiveAbility->BuildDetailsText(),
-            Heroine.PassiveAbility->DisplayName, Heroine.PassiveAbility->BuildDetailsText()));
+            Heroine.ActiveAbility->DisplayName, Heroine.ActiveAbility->BuildRankedDetailsText(ActiveRank),
+            Heroine.PassiveAbility->DisplayName, Heroine.PassiveAbility->BuildRankedDetailsText(PassiveRank)));
         OnHeroineShown(&Heroine, Ability);
         return;
     }

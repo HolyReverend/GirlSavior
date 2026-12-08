@@ -36,6 +36,12 @@ bool GirlSavior::Progression::IsPilotPurchase(EGirlSaviorProgressionUpgrade Upgr
         || (Upgrade == EGirlSaviorProgressionUpgrade::WeaponDamage && WeaponId == GirlSavior::Weapons::GetStarterWeaponId());
 }
 
+bool GirlSavior::Progression::IsSupportPurchase(EGirlSaviorProgressionUpgrade Upgrade)
+{
+    return Upgrade == EGirlSaviorProgressionUpgrade::LioraChainLightning
+        || Upgrade == EGirlSaviorProgressionUpgrade::LioraStaticTrace;
+}
+
 bool GirlSavior::Progression::ArePurchaseCostsEqual(
     TConstArrayView<FGirlSaviorMaterialAward> Left, TConstArrayView<FGirlSaviorMaterialAward> Right)
 {
@@ -55,8 +61,11 @@ bool GirlSavior::Progression::ArePurchaseCostsEqual(
 
 bool FGirlSaviorProgressionPurchaseRequest::IsValid() const
 {
-    return CampaignId.IsValid() && OperationId.IsValid() && ExpectedPriorRank == 0
-        && GirlSavior::Progression::IsPilotPurchase(Upgrade, WeaponId) && HasValidPurchaseCost(ShownCost);
+    using namespace GirlSavior::Progression;
+    const bool bPilot = ExpectedPriorRank == 0 && IsPilotPurchase(Upgrade, WeaponId);
+    const bool bSupport = IsSupportPurchase(Upgrade) && WeaponId.IsNone()
+        && ExpectedPriorRank >= 0 && ExpectedPriorRank < MaximumSupportRank;
+    return CampaignId.IsValid() && OperationId.IsValid() && (bPilot || bSupport) && HasValidPurchaseCost(ShownCost);
 }
 
 bool FGirlSaviorProgressionPurchaseRequest::HasSameIntent(const FGirlSaviorProgressionPurchaseRequest& Other) const
@@ -67,35 +76,69 @@ bool FGirlSaviorProgressionPurchaseRequest::HasSameIntent(const FGirlSaviorProgr
 }
 
 const FGirlSaviorProgressionOffer* UGirlSaviorProgressionRules::FindPurchaseOffer(
-    EGirlSaviorProgressionUpgrade Upgrade, FName WeaponId) const
+    EGirlSaviorProgressionUpgrade Upgrade, FName WeaponId, int32 PriorRank) const
 {
-    return PurchaseOffers.FindByPredicate([Upgrade, WeaponId](const FGirlSaviorProgressionOffer& Offer)
+    return PurchaseOffers.FindByPredicate([Upgrade, WeaponId, PriorRank](const FGirlSaviorProgressionOffer& Offer)
     {
-        return Offer.Upgrade == Upgrade && Offer.WeaponId == WeaponId;
+        return Offer.Upgrade == Upgrade && Offer.WeaponId == WeaponId && Offer.PriorRank == PriorRank;
     });
 }
 
 bool UGirlSaviorProgressionRules::ValidatePurchaseCatalog(FText& OutError) const
 {
+    using namespace GirlSavior::Progression;
+    const bool bHasSupportOffers = PurchaseOffers.Num() == MaximumPurchaseReceipts;
     if (!ExperienceRules.IsValid() || !IsValid(PurchaseMaterialTable)
         || PurchaseMaterialTable->GetRowStruct() != FGirlSaviorMaterialRow::StaticStruct()
-        || PurchaseOffers.Num() != GirlSavior::Progression::MaximumPilotPurchaseReceipts
+        || (!bHasSupportOffers && PurchaseOffers.Num() != MaximumPilotPurchaseReceipts)
         || !FindPurchaseOffer(EGirlSaviorProgressionUpgrade::MaximumHealth, NAME_None)
         || !FindPurchaseOffer(EGirlSaviorProgressionUpgrade::WeaponDamage, GirlSavior::Weapons::GetStarterWeaponId()))
     {
         OutError = LOCTEXT("MissingOffers", "Для покупок нужны правила опыта, таблица материалов и два предложения первого ранга.");
         return false;
     }
+    if (bHasSupportOffers)
+    {
+        for (const auto Track : {EGirlSaviorProgressionUpgrade::LioraChainLightning, EGirlSaviorProgressionUpgrade::LioraStaticTrace})
+        {
+            for (int32 PriorRank = 0; PriorRank < MaximumSupportRank; ++PriorRank)
+            {
+                if (!FindPurchaseOffer(Track, NAME_None, PriorRank))
+                {
+                    OutError = LOCTEXT("MissingSupportOffer", "Для каждой способности Лиоры нужны предложения всех трёх рангов.");
+                    return false;
+                }
+            }
+        }
+    }
     for (const auto& Offer : PurchaseOffers)
     {
-        if (Offer.RequiredHeroLevel != ExperienceRules.RankUnlockLevels[0] || !FMath::IsFinite(Offer.EffectMultiplier)
-            || Offer.EffectMultiplier <= 1.f || !HasValidPurchaseCost(Offer.Cost))
+        const bool bSupport = IsSupportPurchase(Offer.Upgrade);
+        if (!ExperienceRules.RankUnlockLevels.IsValidIndex(Offer.PriorRank)
+            || Offer.RequiredHeroLevel != ExperienceRules.RankUnlockLevels[Offer.PriorRank]
+            || !FMath::IsFinite(Offer.EffectMultiplier)
+            || (!bSupport && Offer.EffectMultiplier <= 1.f) || !HasValidPurchaseCost(Offer.Cost))
         {
             OutError = LOCTEXT("InvalidOffer", "Проверьте уровень открытия, прибавку и цену улучшения.");
             return false;
         }
         const auto ExpectedGroup = Offer.Upgrade == EGirlSaviorProgressionUpgrade::MaximumHealth
-            ? EGirlSaviorMaterialGroup::Training : EGirlSaviorMaterialGroup::Weapon;
+            ? EGirlSaviorMaterialGroup::Training
+            : bSupport ? EGirlSaviorMaterialGroup::Support : EGirlSaviorMaterialGroup::Weapon;
+        if (bSupport)
+        {
+            const FName UniqueMaterial = Offer.Upgrade == EGirlSaviorProgressionUpgrade::LioraChainLightning
+                ? FName(TEXT("StormVein")) : FName(TEXT("SparkAmber"));
+            const int32 PrismCount = Offer.PriorRank * 2;
+            if (!Offer.Cost.Contains(FGirlSaviorMaterialAward{TEXT("EchoThread"), 8 + PrismCount})
+                || !Offer.Cost.Contains(FGirlSaviorMaterialAward{UniqueMaterial, 1})
+                || (PrismCount == 0 ? Offer.Cost.Num() != 2
+                    : !Offer.Cost.Contains(FGirlSaviorMaterialAward{TEXT("ResonancePrism"), PrismCount})))
+            {
+                OutError = LOCTEXT("InvalidSupportCost", "Проверьте нити, призмы и уникальный ресурс способности.");
+                return false;
+            }
+        }
         for (const auto& Item : Offer.Cost)
         {
             const auto* Material = PurchaseMaterialTable->FindRow<FGirlSaviorMaterialRow>(Item.MaterialId, TEXT("ProgressionPurchase"), false);

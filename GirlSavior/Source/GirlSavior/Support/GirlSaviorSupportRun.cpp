@@ -64,9 +64,10 @@ bool UGirlSaviorSupportRun::ConfigureSlots(TConstArrayView<FGirlSaviorResolvedSu
         for (const UGirlSaviorSupportAbilityDefinition* Ability : {Slot.PassiveAbility.Get(), Slot.ActiveAbility.Get()})
         {
             AbilityDefinitions.Add(Ability);
+            const int32 AbilityRank = Ability == Slot.ActiveAbility.Get() ? Slot.ActiveRank : Slot.PassiveRank;
             for (const UGirlSaviorSupportEffectDefinition* Definition : Ability->Effects)
             {
-                auto* Runtime = Definition ? Definition->CreateRuntime(*this, OutError) : nullptr;
+                auto* Runtime = Definition ? Definition->CreateRuntime(*this, OutError, AbilityRank) : nullptr;
                 if (!Runtime)
                 {
                     Effects.Reset();

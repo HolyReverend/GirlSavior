@@ -2,7 +2,7 @@
 
 Steps 32–33. [Roadmap](../DevelopmentRoadmap.md)
 
-Use the approved [interface visual system](../../GameDesign/Mechanics/Interface/InterfaceVisualSystem.md) for both steps. Asset production can start once the visual system is approved. Final integration follows the reusable UI kit and uses the playable flows and representative environments from [steps 19–20](PlayableBaseline.md#c-progress-between-expeditions) and [steps 21–24 and 27](FirstSession.md).
+Use the approved [interface visual system](../../GameDesign/Mechanics/Interface/InterfaceVisualSystem.md) for both steps. Asset production can start once the visual system is approved. Final integration follows the reusable UI kit and uses the playable flows and representative environments from [steps 19–23](PlayableBaseline.md#c-progress-between-expeditions) and [steps 24 and 27](FirstSession.md).
 
 | Step | System and increment | Playable check |
 | --- | --- | --- |

@@ -42,6 +42,8 @@ public:
     UFUNCTION(BlueprintPure, Category="Support")
     FText BuildDetailsText() const;
 
+    FText BuildRankedDetailsText(int32 Rank) const;
+
 #if WITH_EDITOR
     virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif

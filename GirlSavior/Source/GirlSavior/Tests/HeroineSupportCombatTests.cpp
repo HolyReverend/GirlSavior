@@ -17,6 +17,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Math/ScaleMatrix.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -579,21 +580,6 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
         return false;
     }
 
-    auto* RankedAbility = DuplicateObject(Lightning.ActiveAbility.Get(), Encounter);
-    if (!TestNotNull(TEXT("Rank-resolved definition"), RankedAbility))
-    {
-        return false;
-    }
-    const auto* RankedEffectEntry = RankedAbility->Effects.FindByPredicate([](const auto& Effect)
-    {
-        return Cast<UGirlSaviorChainLightningEffectDefinition>(Effect.Get()) != nullptr;
-    });
-    auto* RankedEffect = RankedEffectEntry ? Cast<UGirlSaviorChainLightningEffectDefinition>(RankedEffectEntry->Get()) : nullptr;
-    if (!TestNotNull(TEXT("Rank-resolved definition has a Chain Lightning effect"), RankedEffect))
-    {
-        return false;
-    }
-    RankedEffect->Damage = 13.2f;
     struct FDischargeCase
     {
         const TCHAR* Label;
@@ -614,10 +600,8 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     {
         FGirlSaviorResolvedSupportSlot Slot = Lightning;
         Slot.HeroineId = Case.HeroineId;
-        if (Case.bRanked)
-        {
-            Slot.ActiveAbility = RankedAbility;
-        }
+        Slot.ActiveRank = Case.bRanked ? 1 : 0;
+        Slot.PassiveRank = Case.bRanked ? 1 : 0;
         Run = BeginSupport(Slot);
         auto* Opening = SpawnEnemy(FVector(200, 0, 90), Case.OpeningHealth);
         const float FirstJumpResistance = Case.bRanked ? 0.25f : 0.f;
@@ -630,6 +614,8 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
             AddError(FString::Printf(TEXT("Could not set up Strong Discharge case %s"), Case.Label));
             return false;
         }
+        const float OpeningWalkSpeed = Opening->GetCharacterMovement()->MaxWalkSpeed;
+        const float JumpWalkSpeed = FirstJump->GetCharacterMovement()->MaxWalkSpeed;
         Run->Advance(*Encounter, 0.0);
         const FString Label(Case.Label);
         TestEqual(Label + TEXT(" applies the opening damage"), Health(*Opening), Case.OpeningHealth - Case.ExpectedOpeningDamage, 1.e-5);
@@ -641,6 +627,29 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
         TestEqual(Label + TEXT(" preserves the original cooldown"), Run->GetAbilities()[0].CooldownEndsAt, 8.0);
         TestTrue(Label + TEXT(" emits all three segments"),
             CueIndices(EGirlSaviorSupportCue::LightningSegment) == TArray<int32>({0, 1, 2}));
+        TestEqual(Label + TEXT(" Lightning alone leaves jump target speed unchanged"),
+            FirstJump->GetCharacterMovement()->MaxWalkSpeed, JumpWalkSpeed);
+        if (Case.bRanked)
+        {
+            TestEqual(TEXT("Lightning alone leaves its opening target at full speed"),
+                Opening->GetCharacterMovement()->MaxWalkSpeed, OpeningWalkSpeed);
+            FGirlSaviorDamageResult DirectHit;
+            DirectHit.Spec.SourceFaction = EGirlSaviorFaction::Hero;
+            DirectHit.Spec.WeaponId = TEXT("Pistol");
+            DirectHit.Spec.ShotGroupId = 1;
+            DirectHit.Spec.Delivery = EGirlSaviorDamageDelivery::DirectProjectile;
+            DirectHit.Outcome = EGirlSaviorDamageOutcome::Applied;
+            DirectHit.HealthLost = 1.0;
+            Encounter->NotifyHeroWeaponDamage(Opening, DirectHit);
+            TestEqual(TEXT("A surviving direct weapon hit applies rank I Static Trace"),
+                Opening->GetCharacterMovement()->MaxWalkSpeed, OpeningWalkSpeed * 0.87f, 1.e-4f);
+            TestEqual(TEXT("The other Lightning target remains at full speed"),
+                FirstJump->GetCharacterMovement()->MaxWalkSpeed, JumpWalkSpeed);
+            TestTrue(TEXT("Rank I keeps the 1.5-second slow duration"), Cues.ContainsByPredicate([Opening](const auto& Cue)
+            {
+                return Cue.Kind == EGirlSaviorSupportCue::SlowStarted && Cue.Target.Get() == Opening && Cue.Value == 1.5f;
+            }));
+        }
         for (auto* Target : {Opening, FirstJump, SecondJump})
         {
             Encounter->UnregisterEnemy(Target);

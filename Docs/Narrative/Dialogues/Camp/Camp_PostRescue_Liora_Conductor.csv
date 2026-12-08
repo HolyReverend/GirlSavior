@@ -1,0 +1,8 @@
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+C02_S05_Liora_D01,C02_S05,ExpeditionTable,Story,Liora,1,Подержишь проводник? Хочу проверить крепление.,,Line,,C02_S05_Hero_D02,None,,,
+C02_S05_Hero_D02,C02_S05,ExpeditionTable,Story,Hero,2,Вот так?,,Line,,C02_S05_Liora_D03,None,,,
+C02_S05_Liora_D03,C02_S05,ExpeditionTable,Story,Liora,3,Да. Теперь не шатается.,,Line,,C02_S05_Hero_D04,None,,,Проверяет кольцо и убирает инструменты.
+C02_S05_Hero_D04,C02_S05,ExpeditionTable,Story,Hero,4,Можно отпускать?,,Line,,C02_S05_Liora_D05,None,,,
+C02_S05_Liora_D05,C02_S05,ExpeditionTable,Story,Liora,5,Проводник — да. А мою руку пока не отпускай.,,Line,,C02_S05_Hero_D06,None,,,
+C02_S05_Hero_D06,C02_S05,ExpeditionTable,Story,Hero,6,Не отпущу.,,Line,,C02_S05_Liora_D07,None,,,
+C02_S05_Liora_D07,C02_S05,ExpeditionTable,Story,Liora,7,"Хорошо. Мне нравится работать, когда ты рядом.",,Line,,,Complete,,,

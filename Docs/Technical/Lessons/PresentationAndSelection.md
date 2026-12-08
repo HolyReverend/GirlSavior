@@ -15,6 +15,10 @@
 
 When a modal handles Tab itself, return a Slate focus reply with `EFocusCause::Navigation`. The project's default focus rule draws an outline for navigation. A direct `UWidget::SetUserFocus` call moved focus in Step 22 while leaving the inactive tab visually unchanged. Verify the outline on both tabs before pressing Enter, then check Escape returns to the same meeting. [Focus evidence](../Relationships/Acceptance.md#win64-package-and-save-checks)
 
+## Optional objective feedback
+
+Test an accepted request alongside the same expedition without its search selected and alongside an unrelated story milestone. A successful main objective can unlock a relationship scene while a request still needs its item. Expose whether the search is selected before launch, switch its dedicated HUD status after verified pickup, and give the terminal report and handover the corresponding next action. Log the frozen request ID with the managed launch so a later report with an empty bag can be diagnosed. Check the finding in the open bag and confirm a deferred handover leaves the original banks byte-identical. [Step 23 player report](../PersonalRequests/Verification.md#request-feedback-follow-up)
+
 ## Discrete thresholds and room eligibility
 
 The Step 14A review found that two sets of purchases with the same mathematical progression produced different wave group limits. Rounding during the weighted sum and the budget calculation put their scores on opposite sides of the half-difficulty threshold. The same issue changed a rounded target at quarter difficulty. Use bounded integer units when the inputs and weights are rational, and divide only when producing each value. Verify discrete outcomes from several actual integer input combinations that land on the same boundary.

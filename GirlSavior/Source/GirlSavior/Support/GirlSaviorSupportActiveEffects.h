@@ -60,6 +60,8 @@ public:
     UPROPERTY(EditAnywhere, Category="Support")
     float Damage = 12.f;
 
+    float ResolveOpeningDamage(int32 Rank) const;
+
     // Максимум дополнительных целей.
     UPROPERTY(EditAnywhere, Category="Support")
     int32 ExtraJumps = 2;
@@ -70,9 +72,9 @@ public:
 
     virtual bool Validate(FText& OutError) const override;
     virtual FName GetEffectKey() const override;
-    virtual FText BuildDetailsText() const override;
+    virtual FText BuildDetailsText(int32 Rank = 0) const override;
 protected:
-    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run) const override;
+    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run, int32 Rank) const override;
 };
 
 UCLASS(meta=(DisplayName="RuneTurret"))
@@ -104,9 +106,9 @@ public:
 
     virtual bool Validate(FText& OutError) const override;
     virtual FName GetEffectKey() const override;
-    virtual FText BuildDetailsText() const override;
+    virtual FText BuildDetailsText(int32 Rank = 0) const override;
 protected:
-    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run) const override;
+    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run, int32 Rank) const override;
 };
 
 UCLASS(meta=(DisplayName="GuardianSeal"))
@@ -134,7 +136,7 @@ public:
 
     virtual bool Validate(FText& OutError) const override;
     virtual FName GetEffectKey() const override;
-    virtual FText BuildDetailsText() const override;
+    virtual FText BuildDetailsText(int32 Rank = 0) const override;
 protected:
-    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run) const override;
+    virtual UGirlSaviorSupportEffectRuntime* CreateValidatedRuntime(UGirlSaviorSupportRun& Run, int32 Rank) const override;
 };

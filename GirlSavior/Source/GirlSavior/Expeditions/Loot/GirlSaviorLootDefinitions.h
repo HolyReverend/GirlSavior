@@ -118,12 +118,16 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot Cache", meta = (TitleProperty = "MaterialId"))
     TArray<FGirlSaviorMaterialAward> FixedAwards;
 
+    // Дополнительные материалы для новых вылазок. При возобновлении сохраняется прежний состав сундука.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot Cache", meta = (TitleProperty = "MaterialId"))
+    TArray<FGirlSaviorMaterialAward> SupplementalAwards;
+
     // Равновероятные ключи уникальных материалов. При непустом списке добавляется одна единица выбранного материала.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot Cache")
     TArray<FName> RandomMaterialPool;
 
     bool TryValidateAwards(const UDataTable& MaterialTable, TArray<FGirlSaviorMaterialAward>& OutFixedAwards,
-        FText& OutError) const;
+        FText& OutError, bool bIncludeSupplementalAwards = true) const;
 };
 
 namespace GirlSavior::Loot

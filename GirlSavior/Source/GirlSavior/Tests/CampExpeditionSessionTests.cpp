@@ -769,6 +769,10 @@ bool FGirlSaviorPermanentBuildLaunchTest::RunTest(const FString& Parameters)
     TSet<FName> MaterialIds;
     for (const auto& Offer : Rules.PurchaseOffers)
     {
+        if (!GirlSavior::Progression::IsPilotPurchase(Offer.Upgrade, Offer.WeaponId))
+        {
+            continue;
+        }
         for (const auto& Material : Offer.Cost)
         {
             MaterialIds.Add(Material.MaterialId);
@@ -826,6 +830,10 @@ bool FGirlSaviorPermanentBuildLaunchTest::RunTest(const FString& Parameters)
     }
     for (const auto& Offer : Rules.PurchaseOffers)
     {
+        if (!GirlSavior::Progression::IsPilotPurchase(Offer.Upgrade, Offer.WeaponId))
+        {
+            continue;
+        }
         const FGirlSaviorProgressionPurchaseRequest Purchase{
             CampaignId, FGuid::NewGuid(), Offer.Upgrade, Offer.WeaponId, 0, Offer.Cost
         };

@@ -401,13 +401,16 @@ void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)
     Column->AddChildToVerticalBox(RescueChargeTime.Get())->SetPadding(FMargin(0, 2));
 
     ExpeditionNextStep = MakeText(*WidgetTree, FText::GetEmpty(), 14, TextColor);
+    ExpeditionPersonalRequestStatus = MakeText(*WidgetTree, FText::GetEmpty(), 14, WarmColor, true,
+        TEXT("ExpeditionPersonalRequestStatus"));
     ExpeditionPrompt = MakeText(*WidgetTree, FText::GetEmpty(), 14, TextColor);
     ExpeditionStatus = MakeText(*WidgetTree, FText::GetEmpty(), 13, WarmColor);
     CampfireReadout = MakeText(*WidgetTree, FText::GetEmpty(), 13, WarmColor, false, TEXT("CampfireReadout"));
     CampfireReadout->SetVisibility(ESlateVisibility::Collapsed);
     DisplayedCampfireFadeSeconds.Reset();
     bDisplayedCampfireSpent = false;
-    for (UTextBlock* Line : {ExpeditionNextStep.Get(), ExpeditionPrompt.Get(), ExpeditionStatus.Get(), CampfireReadout.Get()})
+    for (UTextBlock* Line : {ExpeditionNextStep.Get(), ExpeditionPersonalRequestStatus.Get(), ExpeditionPrompt.Get(),
+        ExpeditionStatus.Get(), CampfireReadout.Get()})
     {
         Line->SetAutoWrapText(true);
         Column->AddChildToVerticalBox(Line)->SetPadding(FMargin(0, 2));
@@ -441,6 +444,7 @@ void UGirlSaviorCombatVitalsWidget::SetExpeditionReadout(const FGirlSaviorExpedi
     }
     ShowTextWhenPresent(*ExpeditionObjective, View.Objective);
     ShowTextWhenPresent(*ExpeditionNextStep, View.NextStep);
+    ShowTextWhenPresent(*ExpeditionPersonalRequestStatus, View.PersonalRequestStatus);
     ShowTextWhenPresent(*ExpeditionPrompt, View.Prompt);
     ShowTextWhenPresent(*ExpeditionStatus, View.Status);
 
@@ -490,7 +494,7 @@ void UGirlSaviorCombatVitalsWidget::SetExpeditionReadout(const FGirlSaviorExpedi
         ShowTextWhenPresent(*RescueChargeTime, FText::GetEmpty());
     }
 
-    const bool bHasReadout = !View.Objective.IsEmpty() || !View.NextStep.IsEmpty()
+    const bool bHasReadout = !View.Objective.IsEmpty() || !View.NextStep.IsEmpty() || !View.PersonalRequestStatus.IsEmpty()
         || !View.Prompt.IsEmpty() || !View.Status.IsEmpty() || bHasCharge
         || View.CampfireFadeSeconds.IsSet() || View.bCampfireSpentNearby;
     const auto PanelVisibility = bHasReadout ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;

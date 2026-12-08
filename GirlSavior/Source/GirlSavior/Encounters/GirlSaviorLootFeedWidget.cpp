@@ -157,6 +157,10 @@ void UGirlSaviorLootFeedWidget::AddCommit(const FGirlSaviorLootCommit& Commit,
         {
             InsertEntry(NSLOCTEXT("GirlSaviorExpeditionBag", "RegionMap", "Карта региона"), nullptr, 1);
         }
+        else if (Find.FindKind == EGirlSaviorRunFindKind::RequestItem && Find.DefinitionId == GirlSavior::ExpeditionRequests::LioraCopperRingId)
+        {
+            InsertEntry(NSLOCTEXT("GirlSaviorExpeditionBag", "LioraCopperRing", "Медное кольцо Лиоры"), nullptr, 1);
+        }
         else if (Find.FindKind == EGirlSaviorRunFindKind::Weapon && !Find.DefinitionId.IsNone())
         {
             const auto* Weapon = bHasWeaponTable

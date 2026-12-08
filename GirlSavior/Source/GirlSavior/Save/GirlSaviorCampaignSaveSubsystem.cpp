@@ -386,7 +386,8 @@ bool ValidateExpeditionRewards(const UDataTable& WeaponTable, const FGirlSaviorE
     }
     for (const auto& Credit : Settlement.ResourceCredits)
     {
-        if (Credit.Key.IsNone() || !KnownResourceIds.Contains(Credit.Key) || Credit.Value <= 0)
+        if (Credit.Key.IsNone() || Credit.Key == GirlSavior::Story::LioraCopperRingId
+            || !KnownResourceIds.Contains(Credit.Key) || Credit.Value <= 0)
         {
             OutError = LOCTEXT("InvalidExpeditionCredit", "В итогах вылазки указан неизвестный ресурс или неверное количество.");
             return false;
@@ -1290,7 +1291,8 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTabl
             Intent.Position.CurrentLineId, Intent.Position.SelectedChoiceIds, PositionError)
                 != EGirlSaviorDialogueRestoreResult::Restored
             || (bComplete && !Runner.RequestCompletion())
-            || (bDefer && (SceneId != LioraClosenessSceneId || Runner.GetCurrentExit() != EGirlSaviorDialogueExit::Defer))
+            || (bDefer && ((SceneId != LioraClosenessSceneId && SceneId != LioraRequestSceneId && SceneId != LioraHandoverSceneId)
+                || Runner.GetCurrentExit() != EGirlSaviorDialogueExit::Defer))
             || (bSaveCheckpoint && Runner.GetCurrentExit() == EGirlSaviorDialogueExit::Defer))
         {
             OutError = LOCTEXT("StoryPositionUnavailable", "Это место разговора недоступно. Проверьте сохранённую сцену.");
@@ -1360,6 +1362,10 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTabl
         if (SceneId == LioraClosenessSceneId)
         {
             CandidateStory.LioraRelationship = DraftRelationship;
+        }
+        if (SceneId == LioraHandoverSceneId)
+        {
+            Candidate.State.Warehouse.Remove(LioraCopperRingId);
         }
     }
     return ValidateCampaignContent(*WeaponTable, Candidate.State, OutError)
@@ -1522,14 +1528,20 @@ FText UGirlSaviorCampaignSaveSubsystem::GetProgressionPurchaseBlockReason(const 
     {
         return LOCTEXT("PurchaseWeaponLocked", "Сначала вынесите это оружие из вылазки.");
     }
-    const auto* Offer = Rules.FindPurchaseOffer(Upgrade, WeaponId);
+    const bool bSupport = GirlSavior::Progression::IsSupportPurchase(Upgrade);
+    if (bSupport && !State->Story.HasCompletedScene(GirlSavior::Story::LioraHandoverSceneId))
+    {
+        return LOCTEXT("PurchaseLioraRequestIncomplete", "Сначала передайте Лиоре медное кольцо.");
+    }
+    const int32 PriorRank = State->Progression.GetUpgradeRank(Upgrade, WeaponId);
+    if (PriorRank >= (bSupport ? GirlSavior::Progression::MaximumSupportRank : 1))
+    {
+        return LOCTEXT("PurchaseRankCapped", "Куплен максимальный доступный ранг.");
+    }
+    const auto* Offer = Rules.FindPurchaseOffer(Upgrade, WeaponId, PriorRank);
     if (!Offer)
     {
         return LOCTEXT("PurchaseOfferUnavailable", "Это улучшение пока недоступно.");
-    }
-    if (State->Progression.GetUpgradeRank(Upgrade, WeaponId) > 0)
-    {
-        return LOCTEXT("PurchaseRankCapped", "Куплен максимальный доступный ранг.");
     }
     if (Rules.ExperienceRules.ProjectHeroLevel(State->Progression.BankedExperience).Level < Offer->RequiredHeroLevel)
     {
@@ -1592,7 +1604,12 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitProgressionPurchase(con
     {
         return FCommitResult::Rejected;
     }
-    const auto& Offer = *Rules.FindPurchaseOffer(Request.Upgrade, Request.WeaponId);
+    if (State->Progression.GetUpgradeRank(Request.Upgrade, Request.WeaponId) != Request.ExpectedPriorRank)
+    {
+        OutError = LOCTEXT("PurchaseRankChanged", "Текущий ранг изменился. Проверьте предложение и повторите покупку.");
+        return FCommitResult::Rejected;
+    }
+    const auto& Offer = *Rules.FindPurchaseOffer(Request.Upgrade, Request.WeaponId, Request.ExpectedPriorRank);
     if (!GirlSavior::Progression::ArePurchaseCostsEqual(Offer.Cost, Request.ShownCost))
     {
         OutError = LOCTEXT("PurchasePriceChanged", "Цена изменилась. Проверьте стоимость и повторите покупку.");
@@ -1611,13 +1628,21 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitProgressionPurchase(con
             Candidate.State.Warehouse.Remove(Item.MaterialId);
         }
     }
-    if (Request.Upgrade == EGirlSaviorProgressionUpgrade::MaximumHealth)
+    const int32 PurchasedRank = Request.ExpectedPriorRank + 1;
+    switch (Request.Upgrade)
     {
-        Candidate.State.Progression.PassiveRanks.Add(EGirlSaviorHeroPassiveProgressionLine::MaximumHealth, Request.ExpectedPriorRank + 1);
-    }
-    else
-    {
-        Candidate.State.Progression.WeaponRanks.FindOrAdd(Request.WeaponId).DamageRank = Request.ExpectedPriorRank + 1;
+    case EGirlSaviorProgressionUpgrade::MaximumHealth:
+        Candidate.State.Progression.PassiveRanks.Add(EGirlSaviorHeroPassiveProgressionLine::MaximumHealth, PurchasedRank);
+        break;
+    case EGirlSaviorProgressionUpgrade::WeaponDamage:
+        Candidate.State.Progression.WeaponRanks.FindOrAdd(Request.WeaponId).DamageRank = PurchasedRank;
+        break;
+    case EGirlSaviorProgressionUpgrade::LioraChainLightning:
+        Candidate.State.Progression.LioraChainLightningRank = PurchasedRank;
+        break;
+    case EGirlSaviorProgressionUpgrade::LioraStaticTrace:
+        Candidate.State.Progression.LioraStaticTraceRank = PurchasedRank;
+        break;
     }
     Candidate.State.ProgressionPurchaseReceipts.Add(Request);
     return ValidateCampaignContent(WeaponTable, Candidate.State, OutError)
@@ -1745,10 +1770,15 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
         return FCommitResult::Rejected;
     }
     const bool bStarting = Checkpoint.Trigger == FTrigger::InitialLaunch;
+    const bool bSearchingForRing = Checkpoint.Launch.PersonalRequestId == GirlSavior::Story::LioraCopperRingId;
+    const auto RingFind = bSearchingForRing ? GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Checkpoint.RunId)
+        : FGirlSaviorRunFind{};
+    const bool bHasRing = bSearchingForRing && Checkpoint.Loot.Bag.IndividualFinds.Contains(RingFind);
     const bool bCanStart = !Current && Committed->ResumeDestination == EGirlSaviorResumeDestination::Camp
         && !Committed->PendingExpeditionResultRunId.IsValid() && !FindExpeditionReceipt(*Committed, Checkpoint.RunId)
         && !StorageState->FindArchivedIntent(Checkpoint.RunId).IsSet() && !FindRescueObjective(*Committed, Checkpoint.RunId)
         && (!bRescue || !Committed->RescuedHeroineIds.Contains(Checkpoint.Objective.ObjectiveId))
+        && (!bSearchingForRing || (!bHasRing && GirlSavior::Story::CanSearchForLioraCopperRing(*Committed)))
         && (!bReconnaissance || (Committed->CampBuildings.ExpeditionTableLevel == 2
             && !Committed->UnlockedRegionIds.Contains(Checkpoint.Reconnaissance.TargetRegionId)));
     FGirlSaviorExpeditionCheckpointLaunch CurrentLaunch = Current ? Current->Launch : FGirlSaviorExpeditionCheckpointLaunch{};
@@ -1767,6 +1797,8 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
             Checkpoint.Objective, Checkpoint.Experience)
         && (!bResourceGathering || PreservesResourceGatheringProgress(*Current, Checkpoint))
         && (!bReconnaissance || PreservesReconnaissanceProgress(*Current, Checkpoint))
+        && ((Checkpoint.Trigger == FTrigger::PersonalRequestItemCollected)
+            == (bHasRing && !Current->Loot.Bag.IndividualFinds.Contains(RingFind)))
         && PreservesCheckpointLoot(Current->Loot, Checkpoint.Loot, RescueReceipt,
             bResourceGathering && !Current->Objective.bCompleted
                 ? TConstArrayView<FGirlSaviorMaterialAward>(Checkpoint.ResourceGatheringObjectiveAwards)
@@ -2237,7 +2269,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
         const auto& Result = Receipt.Report.RowResults.Add_GetRef(CalculateExpeditionSettlementRow(Row, Request.Ending));
         if (!Row.MaterialId.IsNone())
         {
-            if (!KnownResourceIds.Contains(Row.MaterialId))
+            if (Row.MaterialId == GirlSavior::Story::LioraCopperRingId || !KnownResourceIds.Contains(Row.MaterialId))
             {
                 OutError = LOCTEXT("InvalidExpeditionCredit", "В итогах вылазки указан неизвестный ресурс или неверное количество.");
                 return FCommitResult::Rejected;
@@ -2268,6 +2300,24 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
                 Candidate.State.UnlockedRegionIds.Add(Row.Find.DefinitionId);
                 Candidate.State.UnlockedRegionIds.Sort(FNameLexicalLess());
                 Receipt.Report.NewlyUnlockedRegionId = Row.Find.DefinitionId;
+            }
+            continue;
+        }
+
+        if (Row.Find.FindKind == EGirlSaviorRunFindKind::RequestItem)
+        {
+            using namespace GirlSavior::Story;
+            if (!Checkpoint || Checkpoint->Launch.PersonalRequestId != LioraCopperRingId
+                || Row.Find != GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Request.RunId)
+                || !Checkpoint->Loot.Bag.IndividualFinds.Contains(Row.Find)
+                || !CanSearchForLioraCopperRing(*CommittedState))
+            {
+                OutError = LOCTEXT("InvalidRequestItem", "Находка для личной просьбы не совпадает с сохранённой вылазкой.");
+                return FCommitResult::Rejected;
+            }
+            if (Result.bFindDelivered)
+            {
+                Candidate.State.Warehouse.Add(LioraCopperRingId, 1);
             }
             continue;
         }

@@ -51,6 +51,8 @@ const FName Shard(TEXT("TwilightAlloyShard"));
 const FName Building(TEXT("BuildingMaterials"));
 const FName Core(TEXT("HardenedCore"));
 const FName Assembly(TEXT("MountingAssembly"));
+const FName SupportThread(TEXT("EchoThread"));
+const FName SupportPrism(TEXT("ResonancePrism"));
 const TCHAR* CampMap = TEXT("/Game/Maps/TestMaps/CampPrototype");
 const TCHAR* GatheringMap = TEXT("/Game/Maps/TestMaps/ResourceGathering");
 
@@ -71,6 +73,8 @@ FMaterials FullMaterials(FName Unique)
     FMaterials Materials = CompleteMaterials();
     Materials[Shard] += 4;
     ++Materials[Core];
+    Materials.Add(SupportThread, 4);
+    Materials.Add(SupportPrism, 1);
     Materials.Add(Unique, 1);
     return Materials;
 }
@@ -87,12 +91,13 @@ FMaterials CreditWarehouse(FMaterials Warehouse, const FMaterials& Credits)
 FName SavedDraw(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
 {
     const auto* Cache = Checkpoint.Loot.Caches.Find(FinalCache);
-    if (!Cache || Cache->bOpened || Cache->ResolvedAwards.Num() != 3)
+    if (!Cache || Cache->bOpened || Cache->ResolvedAwards.Num() != 5)
     {
         return NAME_None;
     }
     const auto* Unique = Cache->ResolvedAwards.FindByPredicate([](const auto& Award)
-        { return Award.MaterialId != Shard && Award.MaterialId != Core && Award.Count == 1; });
+        { return Award.MaterialId != Shard && Award.MaterialId != Core
+            && Award.MaterialId != SupportThread && Award.MaterialId != SupportPrism && Award.Count == 1; });
     return Unique ? Unique->MaterialId : NAME_None;
 }
 

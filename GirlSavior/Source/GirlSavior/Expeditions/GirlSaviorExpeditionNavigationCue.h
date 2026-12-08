@@ -13,7 +13,8 @@ enum class EGirlSaviorNavigationCueKind : uint8
     Rescue,
     FinalExit,
     MergeLandmark,
-    MarkedCache
+    MarkedCache,
+    PersonalRequest
 };
 
 // The floor anchor is the actor origin. Local +X faces through the opening.

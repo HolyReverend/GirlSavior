@@ -89,7 +89,7 @@ bool AGirlSaviorCombatEncounter::QueueCheckpointRescueActivation(AGirlSaviorChar
 
 bool AGirlSaviorCombatEncounter::QueueCheckpointResourceGatheringClaim(AGirlSaviorCharacter& Pawn, AGirlSaviorLootCache& Cache)
 {
-    if (!bLiveCheckpoints || PendingCheckpointTrigger || QueuedResourceGatheringClaim || bCheckpointObjectiveCommitted
+    if (!bLiveCheckpoints || PendingCheckpointTrigger || QueuedResourceGatheringClaim || QueuedPersonalRequestPickup.IsValid() || bCheckpointObjectiveCommitted
         || ResultRunType != EGirlSaviorExpeditionResultRunType::ResourceGathering || !CampRunId.IsValid()
         || RunState != EGirlSaviorRunState::Active || Hero.Get() != &Pawn || GetWorld()->IsPaused())
     {
@@ -97,6 +97,20 @@ bool AGirlSaviorCombatEncounter::QueueCheckpointResourceGatheringClaim(AGirlSavi
     }
 
     QueuedResourceGatheringClaim = FQueuedResourceGatheringClaim{&Pawn, &Cache, CampRunId};
+    return true;
+}
+
+bool AGirlSaviorCombatEncounter::QueueCheckpointPersonalRequestItem(AGirlSaviorCharacter& Pawn)
+{
+    const auto* Route = GetBoundExpeditionRoute();
+    if (!bLiveCheckpoints || PendingCheckpointTrigger || QueuedPersonalRequestPickup.IsValid()
+        || QueuedResourceGatheringClaim || ResultRunType != EGirlSaviorExpeditionResultRunType::ResourceGathering
+        || Hero.Get() != &Pawn || RunState != EGirlSaviorRunState::Active || GetWorld()->IsPaused()
+        || !Route || !Route->CanCollectPersonalRequestItem(Pawn))
+    {
+        return false;
+    }
+    QueuedPersonalRequestPickup = &Pawn;
     return true;
 }
 
@@ -128,6 +142,7 @@ void AGirlSaviorCombatEncounter::AtCheckpointUpdateEnd(UWorld* World, ELevelTick
         QueuedCheckpointPortalPawn.Reset();
         QueuedResourceGatheringClaim.Reset();
         QueuedReconnaissanceLandmark.Reset();
+        QueuedPersonalRequestPickup.Reset();
         return;
     }
     FGirlSaviorRunLootSnapshot StagedObjectiveLoot;
@@ -161,6 +176,21 @@ void AGirlSaviorCombatEncounter::AtCheckpointUpdateEnd(UWorld* World, ELevelTick
             && Route->TryStageResourceGatheringCompletion(*Pawn, *Cache, Claim->RunId, StagedObjectiveLoot, ClaimError);
     }
     QueuedResourceGatheringClaim.Reset();
+    const bool bPersonalRequestReady = QueuedPersonalRequestPickup.Get() == Pawn
+        && Route->CanCollectPersonalRequestItem(*Pawn);
+    QueuedPersonalRequestPickup.Reset();
+    if (bPersonalRequestReady)
+    {
+        if (!ExpeditionLoot->TryStagePersonalRequestItem(StagedObjectiveLoot))
+        {
+            EnterCampRecovery(Pawn->GetController(), LOCTEXT("RequestPickupUnavailable", "Не удалось получить медное кольцо."));
+            return;
+        }
+        FText Error;
+        PendingCheckpointTrigger = ETrigger::PersonalRequestItemCollected;
+        if (!TryPublishCheckpoint(Error, &StagedObjectiveLoot)) { PresentCheckpointWriteFailure(Error); }
+        return;
+    }
     const auto RescuePhase = Route->GetRescuePhase();
     const bool bCharging = RescuePhase == EGirlSaviorRescuePhase::Charging || RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit;
     const bool bObjectiveReady = !bCheckpointObjectiveCommitted
@@ -192,6 +222,7 @@ bool AGirlSaviorCombatEncounter::ShouldDeferUpgradeForCheckpoint() const
             || QueuedCheckpointPortalPawn.IsValid()
             || QueuedResourceGatheringClaim.IsSet()
             || QueuedReconnaissanceLandmark.IsSet()
+            || QueuedPersonalRequestPickup.IsValid()
             || (Route->GetRescuePhase() != EGirlSaviorRescuePhase::Charging
                 && Route->GetRescuePhase() != EGirlSaviorRescuePhase::AwaitingCommit
                 && Route->GetPendingCheckpointEntry(Arrival))));
@@ -312,6 +343,16 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGi
             TryAwardCompletedObjectiveExperience();
             ExpeditionLoot->PublishVerifiedReconnaissanceMap();
         }
+    }
+    if (Trigger == ETrigger::PersonalRequestItemCollected)
+    {
+        if (!ExpeditionLoot->TryApplyVerifiedPersonalRequestItem(Published->Loot))
+        {
+            OutError = LOCTEXT("RequestPickupProjectionUnavailable", "Не удалось восстановить медное кольцо из контрольной точки.");
+            EnterCampRecovery(Hero->GetController(), OutError);
+            return false;
+        }
+        Route->RefreshLootPresentation();
     }
     if (Trigger == ETrigger::BeforeRescueActivation && !Route->BeginVerifiedRescueActivation(*Hero.Get()))
     {
@@ -522,6 +563,7 @@ void AGirlSaviorCombatEncounter::ClearCheckpointRuntime()
     QueuedCheckpointPortalPawn.Reset();
     QueuedResourceGatheringClaim.Reset();
     QueuedReconnaissanceLandmark.Reset();
+    QueuedPersonalRequestPickup.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE

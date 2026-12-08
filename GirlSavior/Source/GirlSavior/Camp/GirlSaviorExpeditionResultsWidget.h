@@ -72,6 +72,7 @@ struct FGirlSaviorExpeditionResultView
     FText WarehouseStatus;
     TOptional<FGirlSaviorExpeditionResultExperienceView> Experience;
     FText AdditionalObjectiveResult;
+    FText PersonalRequestResult;
     TArray<FGirlSaviorExpeditionResultLootView> Unlocks;
 };
 

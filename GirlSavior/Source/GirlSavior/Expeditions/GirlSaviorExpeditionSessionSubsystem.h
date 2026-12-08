@@ -46,6 +46,7 @@ struct FGirlSaviorExpeditionSelection
     const UGirlSaviorProgressionRules* ProgressionRules = nullptr;
     const UGirlSaviorHeroineDefinition* SupportHeroines[2] = {};
     FSoftObjectPath MissionDefinition;
+    FName PersonalRequestId;
 };
 
 // Owns the local session handoff and remembers only the most recently committed pair.

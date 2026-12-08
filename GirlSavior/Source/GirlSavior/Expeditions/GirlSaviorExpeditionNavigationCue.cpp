@@ -171,6 +171,15 @@ void AGirlSaviorExpeditionNavigationCue::UpdateCuePresentation_Implementation(EG
             AddStroke(DestinationCenter, RingCorners[Index], RingCorners[(Index + 1) % UE_ARRAY_COUNT(RingCorners)]);
         }
     }
+    else if (bShowDestinationCue && Kind == EGirlSaviorNavigationCueKind::PersonalRequest)
+    {
+        const FVector2D RingCorners[] = {{31, 0}, {16, 29}, {-16, 29}, {-31, 0}, {-16, -29}, {16, -29}};
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(RingCorners); ++Index)
+        {
+            AddStroke(DestinationCenter, RingCorners[Index], RingCorners[(Index + 1) % UE_ARRAY_COUNT(RingCorners)]);
+        }
+        AddStroke(DestinationCenter, {31, -8}, {42, 0}, 12.0);
+    }
     else if (bShowDestinationCue && Kind == EGirlSaviorNavigationCueKind::MarkedCache)
     {
         AddStroke(DestinationCenter, {-25, -32}, {-25, 32});

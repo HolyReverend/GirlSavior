@@ -58,6 +58,18 @@ TSharedRef<SWidget> UGirlSaviorCampUpgradeWidget::RebuildWidget()
     UpgradePage = Tree.ConstructWidget<UVerticalBox>();
     Page->AddChildToVerticalBox(UpgradePage);
     Page = UpgradePage;
+    TrackButtons = Tree.ConstructWidget<UHorizontalBox>();
+    Page->AddChildToVerticalBox(TrackButtons)->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
+    HealthButton = ActionButton(Tree, TEXT("CampfireHealth"), LOCTEXT("HealthTrack", "Здоровье"));
+    LightningButton = ActionButton(Tree, TEXT("CampfireLightning"), LOCTEXT("LightningTrack", "Цепная молния"));
+    TraceButton = ActionButton(Tree, TEXT("CampfireTrace"), LOCTEXT("TraceTrack", "Статический след"));
+    HealthButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectHealth);
+    LightningButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectLightning);
+    TraceButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectTrace);
+    for (UButton* Button : {HealthButton.Get(), LightningButton.Get(), TraceButton.Get()})
+    {
+        TrackButtons->AddChildToHorizontalBox(Button)->SetPadding(FMargin(0.f, 0.f, 4.f, 0.f));
+    }
     AttributeLabel = Text(Tree, {}, 27, Ink, true, 530.f, TEXT("UpgradeAttribute"));
     Page->AddChildToVerticalBox(AttributeLabel);
     ExperienceLabel = Text(Tree, {}, 16, Ink, false, 530.f, TEXT("UpgradeExperience"));
@@ -104,6 +116,11 @@ void UGirlSaviorCampUpgradeWidget::Refresh(const FGirlSaviorCampUpgradeView& Vie
     {
         return;
     }
+    TrackButtons->SetVisibility(View.bShowSupportTracks ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    TrackButtons->SetIsEnabled(View.bCanSwitchTrack);
+    StyleButton(*HealthButton, !View.bLightningSelected && !View.bTraceSelected ? Selected : Field);
+    StyleButton(*LightningButton, View.bLightningSelected ? Selected : Field);
+    StyleButton(*TraceButton, View.bTraceSelected ? Selected : Field);
     Tabs->SetVisibility(View.bShowJournal ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
     Tabs->SetIsEnabled(View.bCanBack);
     JournalStage->SetText(View.JournalStage);
@@ -182,6 +199,10 @@ FReply UGirlSaviorCampUpgradeWidget::NativeOnPreviewKeyDown(const FGeometry& Geo
     }
     else
     {
+        if (TrackButtons->IsVisible() && TrackButtons->GetIsEnabled())
+        {
+            Buttons.Append({HealthButton.Get(), LightningButton.Get(), TraceButton.Get()});
+        }
         Buttons.Append({StoryButton.Get(), StoryRestartButton.Get(), StoryDiscardButton.Get(),
             BackButton.Get(), PurchaseButton.Get()});
     }
@@ -257,6 +278,21 @@ void UGirlSaviorCampUpgradeWidget::RefreshJournalTab()
     UpgradePage->SetVisibility(bJournalOpen ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     HistoryButtonLabel->SetText(bHistoryOpen ? LOCTEXT("HideHistory", "Свернуть историю") : LOCTEXT("ShowHistory", "Завершённые эпизоды"));
     JournalHistory->SetVisibility(bHistoryOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+}
+
+void UGirlSaviorCampUpgradeWidget::SelectHealth()
+{
+    if (auto* Camp = GetOwningPlayer<AGirlSaviorCampPlayerController>()) Camp->SelectCampfireUpgrade(EGirlSaviorProgressionUpgrade::MaximumHealth);
+}
+
+void UGirlSaviorCampUpgradeWidget::SelectLightning()
+{
+    if (auto* Camp = GetOwningPlayer<AGirlSaviorCampPlayerController>()) Camp->SelectCampfireUpgrade(EGirlSaviorProgressionUpgrade::LioraChainLightning);
+}
+
+void UGirlSaviorCampUpgradeWidget::SelectTrace()
+{
+    if (auto* Camp = GetOwningPlayer<AGirlSaviorCampPlayerController>()) Camp->SelectCampfireUpgrade(EGirlSaviorProgressionUpgrade::LioraStaticTrace);
 }
 
 void UGirlSaviorCampUpgradeWidget::RequestPurchase()

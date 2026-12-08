@@ -27,6 +27,7 @@ Before implementing, auditing, or refactoring, read the lessons that apply to th
 - C++ ownership and reflected identities. [C++ and saved assets](Lessons/CodeAndSavedAssets.md#moving-c-ownership-while-preserving-saved-assets)
 - Test data and verification. [Fixtures and test results](Lessons/FixturesAndEvidence.md#choosing-fixtures-and-reading-test-results)
 - Progression formulas and room variants. [Discrete thresholds and room eligibility](Lessons/PresentationAndSelection.md#discrete-thresholds-and-room-eligibility)
+- Optional request presentation. [Visible state across preparation, pickup, settlement and handover](Lessons/PresentationAndSelection.md#optional-objective-feedback)
 
 ## Comments
 

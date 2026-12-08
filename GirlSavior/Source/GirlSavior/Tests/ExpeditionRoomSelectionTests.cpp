@@ -119,7 +119,7 @@ bool FGirlSaviorExpeditionBudgetTest::RunTest(const FString& Parameters)
     }
     const auto WithBoth = ResolveExpeditionLaunchBudget(EProfile::Rescue, Progress);
     TestEqual(TEXT("Health rank contributes"), Progress.PassiveRankSum, 1);
-    TestEqual(TEXT("Support ranks have no committed source"), Progress.SupportRankSum, 0);
+    TestEqual(TEXT("No purchases have contributed support ranks yet"), Progress.SupportRankSum, 0);
     TestTrue(TEXT("Health I adds three progress units"),
         FMath::IsNearlyEqual(WithBoth.ProgressFraction - WithPistol.ProgressFraction, 3.0 / 360.0, 1.e-12));
     TestTrue(TEXT("Health I increases the Rescue budget"),
@@ -137,6 +137,19 @@ bool FGirlSaviorExpeditionBudgetTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Heroines outside the balance catalog do not add to the rescue count"), Progress.RescuedHeroineCount, 2);
     TestEqual(TEXT("Every purchased line on owned reference weapons contributes"), Progress.WeaponRankSum, 3);
     TestEqual(TEXT("Every purchased passive line contributes"), Progress.PassiveRankSum, 3);
+
+    Campaign.RescuedHeroineIds.Add(TEXT("Liora"));
+    TestTrue(TEXT("Capture Liora before support purchases"), TryCaptureExpeditionProgress(Campaign, Rules, Progress));
+    const auto BeforeSupportPurchases = ResolveExpeditionLaunchBudget(EProfile::Rescue, Progress);
+    Campaign.Progression.LioraChainLightningRank = 2;
+    Campaign.Progression.LioraStaticTraceRank = 1;
+    TestTrue(TEXT("Capture both Liora purchases"), TryCaptureExpeditionProgress(Campaign, Rules, Progress));
+    TestEqual(TEXT("Both purchased support lines contribute without a selected support slot"), Progress.SupportRankSum, 3);
+    const auto AfterSupportPurchases = ResolveExpeditionLaunchBudget(EProfile::Rescue, Progress);
+    TestTrue(TEXT("Three purchased support ranks add nine progress units"),
+        FMath::IsNearlyEqual(AfterSupportPurchases.ProgressFraction - BeforeSupportPurchases.ProgressFraction, 9.0 / 360.0, 1.e-12));
+    TestTrue(TEXT("Purchased support ranks increase the Rescue budget"),
+        FMath::IsNearlyEqual(AfterSupportPurchases.DifficultyBudget - BeforeSupportPurchases.DifficultyBudget, 0.7 * 9.0 / 360.0, 1.e-12));
     return true;
 }
 

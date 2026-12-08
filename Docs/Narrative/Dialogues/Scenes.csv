@@ -7,3 +7,6 @@ C02_S01,ExpeditionTable,Story,Liora,VisualNovel,C02_S01_Liora_D01,Личный �
 C02_S02,ExpeditionTable,Story,Liora,VisualNovel,C02_S02_Liora_D01,Разговор о сближении после доверия,OncePerCampaign,Draft,Camp/Camp_PostRescue_Liora_Closeness.csv
 C02_S03,ExpeditionTable,Story,Liora,VisualNovel,C02_S03_Liora_D01,Встреча после выбора дружбы,OncePerCampaign,Draft,Camp/Camp_PostRescue_Liora_Friendship.csv
 C02_S04,ExpeditionTable,Story,Liora,VisualNovel,C02_S04_Liora_D01,Встреча после выбора романтических отношений,OncePerCampaign,Draft,Camp/Camp_PostRescue_Liora_Romance.csv
+C02_R01,ExpeditionTable,Request,Liora,VisualNovel,C02_R01_Liora_D01,Личная просьба после знакомства,OncePerCampaign,Draft,Camp/Camp_RequestAccept_Liora_CopperRing.csv
+C02_R02,ExpeditionTable,Request,Liora,VisualNovel,C02_R02_Hero_D01,Передача вынесенного медного кольца,OncePerCampaign,Draft,Camp/Camp_RequestTurnIn_Liora_CopperRing.csv
+C02_S05,ExpeditionTable,Story,Liora,VisualNovel,C02_S05_Liora_D01,"Личная встреча после передачи кольца, первой покупки ранга и выбора взаимной романтики",OncePerCampaign,Draft,Camp/Camp_PostRescue_Liora_Conductor.csv

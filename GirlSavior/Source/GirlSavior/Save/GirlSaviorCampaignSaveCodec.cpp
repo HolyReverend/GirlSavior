@@ -8,6 +8,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Save/GirlSaviorWeaponSaveGame.h"
+#include "Story/GirlSaviorRelationshipProgression.h"
 
 namespace GirlSavior::CampaignStorage
 {
@@ -27,7 +28,8 @@ constexpr uint32 CampConstructionSchemaVersion = 12;
 constexpr uint32 ReconnaissanceSchemaVersion = 13;
 constexpr uint32 StoryCheckpointSchemaVersion = 14;
 constexpr uint32 RelationshipsSchemaVersion = 15;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == RelationshipsSchemaVersion,
+constexpr uint32 PersonalRequestsSchemaVersion = 16;
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == PersonalRequestsSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -196,7 +198,7 @@ bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<
             {
                 DeliveredRegionId = Row.Find.DefinitionId;
             }
-            else
+            else if (Row.Find.FindKind == EGirlSaviorRunFindKind::Weapon)
             {
                 DeliveredWeaponId = Row.Find.DefinitionId;
             }
@@ -214,7 +216,10 @@ bool HasValidCampaignProgression(const FGirlSaviorCampaignProgression& Progressi
     uint32 SchemaVersion)
 {
     constexpr int32 MaximumRank = 3;
-    if (Progression.BankedExperience < 0 || (SchemaVersion < ProgressionSchemaVersion
+    if (Progression.LioraChainLightningRank < 0 || Progression.LioraChainLightningRank > MaximumRank
+        || Progression.LioraStaticTraceRank < 0 || Progression.LioraStaticTraceRank > MaximumRank
+        || (SchemaVersion < PersonalRequestsSchemaVersion && Progression.GetPurchasedSupportRankSum() != 0)
+        || Progression.BankedExperience < 0 || (SchemaVersion < ProgressionSchemaVersion
         && (Progression.BankedExperience != 0 || !Progression.PassiveRanks.IsEmpty() || !Progression.WeaponRanks.IsEmpty())))
     {
         return false;
@@ -243,19 +248,22 @@ bool HasValidCampaignProgression(const FGirlSaviorCampaignProgression& Progressi
 
 bool HasValidProgressionPurchaseReceipts(const FGirlSaviorCampaignState& State, FGuid CampaignId, uint32 SchemaVersion)
 {
+    using namespace GirlSavior::Progression;
     const auto& Receipts = State.ProgressionPurchaseReceipts;
-    if (Receipts.Num() > GirlSavior::Progression::MaximumPilotPurchaseReceipts
+    if (Receipts.Num() > (SchemaVersion < PersonalRequestsSchemaVersion ? MaximumPilotPurchaseReceipts : MaximumPurchaseReceipts)
         || (SchemaVersion < ProgressionPurchaseSchemaVersion && !Receipts.IsEmpty()))
     {
         return false;
     }
 
     TSet<FGuid> OperationIds;
-    TSet<EGirlSaviorProgressionUpgrade> PurchasedLines;
+    TMap<EGirlSaviorProgressionUpgrade, int32> ReceiptRanks;
     for (const auto& Receipt : Receipts)
     {
+        int32& ValidatedRank = ReceiptRanks.FindOrAdd(Receipt.Upgrade);
         if (!Receipt.IsValid() || Receipt.CampaignId != CampaignId || OperationIds.Contains(Receipt.OperationId)
-            || PurchasedLines.Contains(Receipt.Upgrade))
+            || ValidatedRank != Receipt.ExpectedPriorRank
+            || (SchemaVersion < PersonalRequestsSchemaVersion && IsSupportPurchase(Receipt.Upgrade)))
         {
             return false;
         }
@@ -265,9 +273,10 @@ bool HasValidProgressionPurchaseReceipts(const FGirlSaviorCampaignState& State, 
             return false;
         }
         OperationIds.Add(Receipt.OperationId);
-        PurchasedLines.Add(Receipt.Upgrade);
+        ++ValidatedRank;
     }
-    return true;
+    return ReceiptRanks.FindRef(EGirlSaviorProgressionUpgrade::LioraChainLightning) == State.Progression.LioraChainLightningRank
+        && ReceiptRanks.FindRef(EGirlSaviorProgressionUpgrade::LioraStaticTrace) == State.Progression.LioraStaticTraceRank;
 }
 
 bool HasValidCampConstruction(const FGirlSaviorCampaignState& State, FGuid CampaignId, uint32 SchemaVersion)
@@ -308,7 +317,7 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
 {
     const FGirlSaviorExpeditionCheckpoint* Checkpoint = State.GetActiveExpeditionCheckpoint();
     FGirlSaviorExpeditionCheckpoint EmptyCheckpoint;
-    if (SchemaVersion < ReconnaissanceSchemaVersion)
+    if (SchemaVersion < PersonalRequestsSchemaVersion)
     {
         // An older Camp bank can contain its own version of the empty record.
         EmptyCheckpoint.RecordVersion = State.ActiveExpeditionCheckpoint.RecordVersion;
@@ -318,6 +327,8 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
         || (SchemaVersion < StoryCheckpointSchemaVersion ? !State.Story.IsEmpty() : !State.Story.IsStructurallyValid())
         || (SchemaVersion < RelationshipsSchemaVersion && State.Story.HasRelationshipProgress())
         || (Checkpoint && (SchemaVersion < ExpeditionCheckpointSchemaVersion
+            || (SchemaVersion < PersonalRequestsSchemaVersion
+                && Checkpoint->RecordVersion >= FGirlSaviorExpeditionCheckpoint::PersonalRequestRecordVersion)
             || (SchemaVersion < ReconnaissanceSchemaVersion
                 && Checkpoint->RecordVersion >= FGirlSaviorExpeditionCheckpoint::ReconnaissanceRecordVersion)
             || (Checkpoint->RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance
@@ -329,6 +340,30 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
             || Checkpoint->Experience.StartingExperience != State.Progression.BankedExperience))
         || (!Checkpoint && (State.ResumeDestination != EGirlSaviorResumeDestination::Camp
             || !State.ActiveExpeditionCheckpoint.MatchesIntent(EmptyCheckpoint))))
+    {
+        return false;
+    }
+    using namespace GirlSavior::Story;
+    const int32 CopperRingCount = State.Warehouse.FindRef(LioraCopperRingId);
+    const bool bAcceptedRequest = State.Story.HasCompletedScene(LioraRequestSceneId);
+    const bool bCompletedHandover = State.Story.HasCompletedScene(LioraHandoverSceneId);
+    const bool bHasSupportRanks = State.Progression.LioraChainLightningRank != 0 || State.Progression.LioraStaticTraceRank != 0;
+    const bool bCompletedConductorScene = State.Story.HasCompletedScene(LioraConductorSceneId);
+    if (CopperRingCount > 1 || (CopperRingCount == 1 && (!bAcceptedRequest || bCompletedHandover))
+        || (bHasSupportRanks && !bCompletedHandover) || (bCompletedConductorScene && !bHasSupportRanks)
+        || (Checkpoint && !Checkpoint->Launch.PersonalRequestId.IsNone() && !CanSearchForLioraCopperRing(State))
+        || (Checkpoint && Checkpoint->SupportSlots.ContainsByPredicate([&State](const auto& Slot)
+        {
+            return Slot.HeroineId == LioraHeroineId
+                && (Slot.ActiveRank != State.Progression.LioraChainLightningRank
+                    || Slot.PassiveRank != State.Progression.LioraStaticTraceRank);
+        }))
+        || (SchemaVersion < PersonalRequestsSchemaVersion
+            && (bAcceptedRequest || CopperRingCount != 0 || bHasSupportRanks
+                || IsLioraPersonalRequestScene(State.Story.Checkpoint.SceneId)
+                || State.Story.ReadMarksBySceneId.Contains(LioraRequestSceneId)
+                || State.Story.ReadMarksBySceneId.Contains(LioraHandoverSceneId)
+                || State.Story.ReadMarksBySceneId.Contains(LioraConductorSceneId))))
     {
         return false;
     }
@@ -443,7 +478,7 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
             || (Receipt.Outcome != EGirlSaviorExpeditionOutcome::Extracted && Receipt.Outcome != EGirlSaviorExpeditionOutcome::Defeated)
             || (!Receipt.ExtractedWeaponId.IsNone()
                 && (Receipt.Outcome != EGirlSaviorExpeditionOutcome::Extracted || !Owned.Contains(Receipt.ExtractedWeaponId)))
-            || !HasPositiveCounts(Receipt.ResourceCredits))
+            || !HasPositiveCounts(Receipt.ResourceCredits) || Receipt.ResourceCredits.Contains(LioraCopperRingId))
         {
             return false;
         }
@@ -465,6 +500,9 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
                 || (SchemaVersion < ReconnaissanceSchemaVersion
                     && Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance)
                 || (SchemaVersion < ProgressionSchemaVersion && Receipt.Report.Request.Experience.bHasExperience)
+                || (SchemaVersion < PersonalRequestsSchemaVersion
+                    && Receipt.Report.Request.BagRows.ContainsByPredicate([](const auto& Row)
+                        { return Row.Find.FindKind == EGirlSaviorRunFindKind::RequestItem; }))
                 || !HasValidFullReport(Receipt, Owned, State.UnlockedRegionIds, State.Progression.BankedExperience)
                 || (!Receipt.Report.NewlyUnlockedWeaponId.IsNone()
                     && PreviouslyDeliveredWeapons.Contains(Receipt.Report.NewlyUnlockedWeaponId))
@@ -755,8 +793,11 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
             && Row.Find.FindKind == EGirlSaviorRunFindKind::RegionMap
             && GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Row.Find.DefinitionId)
             && Row.Find.DefinitionId != UGirlSaviorExpeditionCatalog::GetStartingRegionId();
+        const bool bRequestFind = Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering
+            && Request.MissionId == TEXT("ResourceGathering.Weapon")
+            && Row.Find == GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Request.RunId);
         if (bHasFind || Row.OriginalCount != 0 || !Row.Find.FindInstanceId.IsValid()
-            || Row.Find.DefinitionId.IsNone() || Row.Find.SourceId.IsNone() || (!bWeaponFind && !bMapFind))
+            || Row.Find.DefinitionId.IsNone() || Row.Find.SourceId.IsNone() || (!bWeaponFind && !bMapFind && !bRequestFind))
         {
             return false;
         }
@@ -905,6 +946,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case ReconnaissanceSchemaVersion:
     case StoryCheckpointSchemaVersion:
     case RelationshipsSchemaVersion:
+    case PersonalRequestsSchemaVersion:
         break;
     default:
         return Bank;

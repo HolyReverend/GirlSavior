@@ -853,6 +853,11 @@ bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
     case EGirlSaviorExpeditionCheckpointTrigger::ReconnaissanceLandmarkActivated:
         return Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance
             && Checkpoint.Objective.CurrentCount == 1;
+    case EGirlSaviorExpeditionCheckpointTrigger::PersonalRequestItemCollected:
+        return Checkpoint.Launch.PersonalRequestId == GirlSavior::ExpeditionRequests::LioraCopperRingId
+            && Marker.MarkerId == GirlSavior::ExpeditionRequests::LioraCopperRingSourceId
+            && Checkpoint.Loot.Bag.IndividualFinds.Contains(
+                GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Checkpoint.RunId));
     default:
         return false;
     }
@@ -961,7 +966,11 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
 
     if (Loot.RunId != Checkpoint.RunId || Loot.MissionId != Checkpoint.MissionId
         || Bag.MaterialCounts.Num() > MaxMaterials
-        || Bag.IndividualFinds.Num() != int32(bCompletedWeaponPickup || bCompletedReconnaissance)
+        || (Checkpoint.Launch.PersonalRequestId.IsNone()
+            ? Bag.IndividualFinds.Num() != int32(bCompletedWeaponPickup || bCompletedReconnaissance)
+            : Bag.IndividualFinds.Num() > 1
+                || (Checkpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
+                    && !Bag.IndividualFinds.IsEmpty()))
         || Loot.CombatByRoom.Num() > RoomIds.Num() || Loot.Caches.Num() > MaxSources
         || Loot.AppliedRescueObjectiveId != (bCompletedRescue ? Checkpoint.Objective.ObjectiveId : NAME_None)
         || Loot.AppliedHuntEliteId != (bCompletedHunt ? Checkpoint.Objective.ObjectiveId : NAME_None)
@@ -981,7 +990,14 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
     }
     for (const auto& Find : Bag.IndividualFinds)
     {
-        if (bCompletedReconnaissance)
+        if (!Checkpoint.Launch.PersonalRequestId.IsNone())
+        {
+            if (Find != GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Checkpoint.RunId))
+            {
+                return false;
+            }
+        }
+        else if (bCompletedReconnaissance)
         {
             if (Find != Checkpoint.Reconnaissance.MakeRegionMapFind(Checkpoint.RunId))
             {
@@ -1476,7 +1492,9 @@ bool HasValidSupport(TConstArrayView<FGirlSaviorExpeditionCheckpointSupportSlot>
             }
             continue;
         }
-        if (HeroineIds.Contains(Slot.HeroineId) || Slot.ActiveRank < 0 || Slot.PassiveRank < 0
+        if (HeroineIds.Contains(Slot.HeroineId) || Slot.ActiveRank < 0 || Slot.ActiveRank > 3
+            || Slot.PassiveRank < 0 || Slot.PassiveRank > 3
+            || (Slot.HeroineId != TEXT("Liora") && (Slot.ActiveRank > 0 || Slot.PassiveRank > 0))
             || (Slot.ActiveRank > 0 && Slot.ActiveAbilityId.IsNone()) || (Slot.PassiveRank > 0 && Slot.PassiveAbilityId.IsNone())
             || Slot.Charges < 0 || Slot.Stacks < 0 || !IsNonnegative(Slot.CooldownSeconds) || !IsUnitFraction(Slot.SealReduction)
             || !IsNonnegative(Slot.SealRemainingSeconds) || !IsNonnegative(Slot.BarrierCapacity)
@@ -1574,6 +1592,11 @@ bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
     const bool bWeaponMission = RunType == EGirlSaviorExpeditionResultRunType::Weapon
         || RunType == EGirlSaviorExpeditionResultRunType::ResourceReplay;
     if (RecordVersion < 1 || RecordVersion > CurrentRecordVersion
+        || (!Launch.PersonalRequestId.IsNone()
+            && (RecordVersion < PersonalRequestRecordVersion
+                || Launch.PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
+                || MissionId != GirlSavior::ExpeditionRequests::GatheringMissionId
+                || RunType != EGirlSaviorExpeditionResultRunType::ResourceGathering))
         || (RecordVersion == 1 && (!Route.Assembly.FallbackReason.IsEmpty() || Route.Puzzle.bHintRevealed))
         || (!Route.Assembly.bAuthoredFallback && !Route.Assembly.FallbackReason.IsEmpty())
         || !RunId.IsValid() || !OperationId.IsValid() || RunId == OperationId
@@ -1760,6 +1783,14 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
         {
             Ar.SetError();
         }
+    }
+    if (RecordVersion >= PersonalRequestRecordVersion)
+    {
+        Transfer(Ar, Launch.PersonalRequestId);
+    }
+    else if (Ar.IsLoading())
+    {
+        Launch.PersonalRequestId = NAME_None;
     }
     return true;
 }

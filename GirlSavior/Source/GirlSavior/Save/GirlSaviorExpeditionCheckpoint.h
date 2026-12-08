@@ -21,7 +21,8 @@ enum class EGirlSaviorExpeditionCheckpointTrigger : uint8
     FirstRoomEntry,
     BeforeRescueActivation,
     ObjectiveCompleted,
-    ReconnaissanceLandmarkActivated
+    ReconnaissanceLandmarkActivated,
+    PersonalRequestItemCollected
 };
 
 // Charging and awaiting commit occur between durable capture boundaries.
@@ -337,6 +338,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointLaunch
     double MaximumHealthMultiplier = 1.0;
     UPROPERTY()
     FName RewardWeaponId;
+
+    UPROPERTY()
+    FName PersonalRequestId;
 };
 
 USTRUCT()
@@ -741,7 +745,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
 
     static constexpr int32 ResourceGatheringRecordVersion = 5;
     static constexpr int32 ReconnaissanceRecordVersion = 6;
-    static constexpr int32 CurrentRecordVersion = ReconnaissanceRecordVersion;
+    static constexpr int32 PersonalRequestRecordVersion = 7;
+    static constexpr int32 CurrentRecordVersion = PersonalRequestRecordVersion;
     UPROPERTY()
     int32 RecordVersion = CurrentRecordVersion;
     UPROPERTY()

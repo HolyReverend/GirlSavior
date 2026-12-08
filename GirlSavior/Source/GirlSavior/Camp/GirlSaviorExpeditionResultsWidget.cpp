@@ -23,6 +23,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
+#include "Progression/GirlSaviorProgressionItems.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Input/Events.h"
@@ -375,6 +376,16 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
                     ? LOCTEXT("RegionMapLost", "Карта потеряна. Регион закрыт.")
                     : LOCTEXT("RegionMapDelivered", "Карта доставлена в лагерь.");
             }
+            else if (Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering
+                && Request.RunId.IsValid() && Receipt.RunId == Request.RunId
+                && Original.Find == GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Request.RunId)
+                && Result.bFindLost != Result.bFindDelivered)
+            {
+                Row.Name = LOCTEXT("RingFind", "Медное кольцо Лиоры");
+                View.PersonalRequestResult = Result.bFindDelivered
+                    ? LOCTEXT("RingDelivered", "Медное кольцо Лиоры доставлено на склад. Передайте его Лиоре у Стола экспедиций.")
+                    : LOCTEXT("RingLost", "Медное кольцо Лиоры потеряно. При подготовке к следующему сбору ресурсов снова включите поиск кольца.");
+            }
             View.Finds.Add(MoveTemp(Row));
         }
     }
@@ -719,6 +730,14 @@ void UGirlSaviorExpeditionResultsWidget::RenderResultView()
     if (!View.AdditionalObjectiveResult.IsEmpty())
     {
         ObjectivePanel->AddChildToVerticalBox(ResultUI::MakeText(Tree, View.AdditionalObjectiveResult));
+    }
+    if (!View.PersonalRequestResult.IsEmpty())
+    {
+        ObjectivePanel->AddChildToVerticalBox(ResultUI::MakeText(Tree,
+            LOCTEXT("RequestHeading", "Личная просьба Лиоры"), 25, ResultUI::Amber))->SetPadding(FMargin(0.f, 12.f, 0.f, 2.f));
+        auto* RequestStatus = ResultUI::MakeText(Tree, View.PersonalRequestResult);
+        RequestStatus->SetAutoWrapText(true);
+        ObjectivePanel->AddChildToVerticalBox(RequestStatus);
     }
 
     if (ExperiencePanel)

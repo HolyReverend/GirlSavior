@@ -28,6 +28,8 @@
 #include "Misc/Parse.h"
 #include "SceneView.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
+#include "Story/GirlSaviorRelationshipProgression.h"
+#include "Progression/GirlSaviorProgressionItems.h"
 #include "Camp/GirlSaviorCampHeroine.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "Story/GirlSaviorVisualNovelView.h"
@@ -289,7 +291,7 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
             TArray<FText> ConstructionAwards;
             BuildObjectiveAwardLabels(Materials, Spec.ResourceGathering.ObjectiveAwards, UpgradeAwards, ConstructionAwards);
             const FText Separator = LOCTEXT("GatheringAwardSeparator", ", ");
-            View.RewardName = FText::Format(LOCTEXT("GatheringCardReward", "за оба тайника: {0}\nСтройматериалы за цель: {1}\nФинальный сундук по желанию: 1 уникальный материал."),
+            View.RewardName = FText::Format(LOCTEXT("GatheringCardReward", "за оба тайника: {0}\nСтройматериалы за цель: {1}\nФинальный сундук по желанию: нити, призма и 1 уникальный материал."),
                 FText::Join(Separator, UpgradeAwards), FText::Join(Separator, ConstructionAwards));
             if (LoadedProfile && bTablePrerequisitesMet)
             {
@@ -585,6 +587,22 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
             PresentedCheckpointGeneration = Save->GetGeneration();
             PresentedCheckpointRunId = Checkpoint.RunId;
             PresentedCheckpointLabel = GirlSavior::CampUI::GetCheckpointLabel(Checkpoint);
+            if (Checkpoint.Launch.PersonalRequestId == GirlSavior::ExpeditionRequests::LioraCopperRingId)
+            {
+                const bool bCarryingRing = Checkpoint.Loot.Bag.IndividualFinds.Contains(
+                    GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Checkpoint.RunId));
+                PresentedCheckpointLabel = FText::Format(bCarryingRing
+                    ? LOCTEXT("SavedRingCarried", "{0}\nПросьба Лиоры · кольцо в сумке")
+                    : LOCTEXT("SavedRingSearch", "{0}\nПросьба Лиоры · поиск медного кольца"), PresentedCheckpointLabel);
+            }
+            for (const auto& Slot : Checkpoint.SupportSlots)
+            {
+                if (Slot.HeroineId == GirlSavior::Story::LioraHeroineId)
+                {
+                    PresentedCheckpointLabel = FText::Format(LOCTEXT("SavedLioraRanks", "{0}\nЛиора · Цепная молния {1} · Статический след {2}"),
+                        PresentedCheckpointLabel, Slot.ActiveRank, Slot.PassiveRank);
+                }
+            }
             Widget->ShowCheckpoint(PresentedCheckpointLabel, FText::GetEmpty(), true);
             return;
         }
@@ -821,7 +839,11 @@ void AGirlSaviorCampPlayerController::OpenHeroineInfo(const UGirlSaviorHeroineDe
     if (PresentModal(Widget, EGirlSaviorCampPage::Heroine))
     {
         ProfileHeroineId = Heroine.HeroineId;
-        Widget->SetHeroine(Heroine, OfferedAbility);
+        const auto* Save = GetCampaignSave();
+        const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
+        const bool bLiora = State && Heroine.HeroineId == GirlSavior::Story::LioraHeroineId;
+        Widget->SetHeroine(Heroine, OfferedAbility, bLiora ? State->Progression.LioraChainLightningRank : 0,
+            bLiora ? State->Progression.LioraStaticTraceRank : 0);
         RefreshLioraTopics();
     }
 }
@@ -1451,10 +1473,20 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     {
         WeaponActionLabel = LOCTEXT("RetryCampaignLoad", "Повторить загрузку");
     }
+    const auto* PreparationState = FindTableCampaignState(bProfileAvailable ? Profile : nullptr, TableVisitCampaignId);
+    const bool bRingRequested = PreparationState && GirlSavior::Story::CanSearchForLioraCopperRing(*PreparationState);
+    const bool bCanSearch = bRingRequested && bOnPreparation && bCanPrepare
+        && Draft.GetMissionId() == GirlSavior::ExpeditionRequests::GatheringMissionId;
+    if (bRingRequested && !bOnPreparation && VisibleStatus.IsEmpty())
+    {
+        VisibleStatus = LOCTEXT("BoardRingSearch", "Просьба Лиоры: выберите «Сбор ресурсов», нажмите «Настроить вылазку» и включите поиск медного кольца.");
+    }
     Widget->Refresh(*Catalog, SelectedExpedition.DisplayName, SelectedExpedition.Description,
         BuildRescueCardView(*Catalog, SelectedExpedition), Draft.GetAbilityIds(),
         bOnPreparation, bCanLaunch, VisibleStatus, Labels, WeaponActionLabel,
-        Catalog->WeaponTable && Profile && !bLaunchInProgress && (!PendingConstruction || !bProfileAvailable), bCanPrepare && bProfileAvailable && !bLaunchInProgress);
+        Catalog->WeaponTable && Profile && !bLaunchInProgress && (!PendingConstruction || !bProfileAvailable), bCanPrepare && bProfileAvailable && !bLaunchInProgress,
+        bCanSearch, Draft.bSearchForLioraRing, PreparationState ? PreparationState->Progression.LioraChainLightningRank : 0,
+        PreparationState ? PreparationState->Progression.LioraStaticTraceRank : 0);
 }
 
 // The session validates and snapshots the draft before scheduling absolute map travel.
@@ -1470,6 +1502,18 @@ void AGirlSaviorCampPlayerController::RequestResume()
         return;
     }
     TableWidget->ShowCheckpoint(PresentedCheckpointLabel, LOCTEXT("ResumeTravel", "Загрузка контрольной точки…"), false);
+}
+
+void AGirlSaviorCampPlayerController::ToggleRingSearch()
+{
+    const auto* State = FindTableCampaignState(GetWeaponProfile(), TableVisitCampaignId);
+    if (Page == EGirlSaviorCampPage::Preparation && !IsLaunchInProgress() && State
+        && Draft.GetMissionId() == GirlSavior::ExpeditionRequests::GatheringMissionId
+        && GirlSavior::Story::CanSearchForLioraCopperRing(*State))
+    {
+        Draft.bSearchForLioraRing = !Draft.bSearchForLioraRing;
+        RefreshPreparation();
+    }
 }
 
 void AGirlSaviorCampPlayerController::RequestLaunch()

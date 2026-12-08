@@ -117,7 +117,8 @@ FGirlSaviorUpgradeBuildSnapshot AGirlSaviorCombatEncounter::CaptureExpeditionUpg
                 if (const auto* Lightning = Cast<UGirlSaviorChainLightningEffectDefinition>(Effect.Get()))
                 {
                     Slot.ActiveAbilityEffectKey = Lightning->GetEffectKey();
-                    Slot.ResolvedDamage = ResolveExpeditionChainLightningDamage(Slot.HeroineId, Lightning->Damage);
+                    Slot.ResolvedDamage = ResolveExpeditionChainLightningDamage(Slot.HeroineId,
+                        Lightning->ResolveOpeningDamage(Ability.ActiveRank));
                     break;
                 }
             }

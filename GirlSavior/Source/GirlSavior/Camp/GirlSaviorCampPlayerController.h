@@ -70,6 +70,7 @@ public:
     TSet<FName> GetRescuedHeroineIds() const;
     void RequestBack();
     void RequestLaunch();
+    void ToggleRingSearch();
     void RequestResume();
     void OpenWeaponLoadout();
     void SelectWeaponCard(FName WeaponId);
@@ -78,7 +79,9 @@ public:
     void ConfirmWeapons();
     void OpenProgressionStation(EGirlSaviorCampProgressionStation Station);
     void ConfirmProgressionPurchase();
+    void SelectCampfireUpgrade(EGirlSaviorProgressionUpgrade Upgrade);
     void RequestCampfireStory();
+    void RequestLioraAdditionalTopic();
     void RequestLioraTopic(bool bOrdinary);
     void RequestStoryRecovery(bool bRestart);
     void ConfirmCampaignRecovery();
@@ -172,6 +175,7 @@ private:
     void RefreshStoryReader();
     void ResetStoryVisit();
     EGirlSaviorCampProgressionStation CurrentStation = EGirlSaviorCampProgressionStation::Campfire;
+    EGirlSaviorProgressionUpgrade CampfireUpgrade = EGirlSaviorProgressionUpgrade::MaximumHealth;
     TOptional<FGirlSaviorProgressionPurchaseRequest> PresentedPurchase;
     TOptional<FGirlSaviorProgressionPurchaseRequest> PendingPurchase;
     bool bPurchasing = false;

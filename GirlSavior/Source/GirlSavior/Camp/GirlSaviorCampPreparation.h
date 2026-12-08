@@ -33,6 +33,7 @@ struct GIRLSAVIOR_API FGirlSaviorCampPreparation
     bool RequestExpeditionLaunch(UWorld& World, const UGirlSaviorCampDefinition& Catalog,
         UGirlSaviorExpeditionSessionSubsystem& Session, FText& OutError, TOptional<FGuid> ExpectedCampaignId = {}) const;
 
+    bool bSearchForLioraRing = false;
     FName GetMissionId() const { return MissionId; }
     TConstArrayView<FName> GetAbilityIds() const { return AbilityIds; }
 

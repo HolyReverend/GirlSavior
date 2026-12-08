@@ -190,6 +190,7 @@ public:
     bool UsesLiveExpeditionCheckpoints() const { return bLiveCheckpoints; }
     bool QueueCheckpointRescueActivation(AGirlSaviorCharacter& Pawn);
     bool QueueCheckpointResourceGatheringClaim(AGirlSaviorCharacter& Pawn, AGirlSaviorLootCache& Cache);
+    bool QueueCheckpointPersonalRequestItem(AGirlSaviorCharacter& Pawn);
     bool QueueCheckpointReconnaissanceLandmark(AGirlSaviorCharacter& Pawn, AGirlSaviorExpeditionInteractionPoint& Point);
     bool WantsCheckpointPauseInput() const;
     bool TryOpenCheckpointPause();
@@ -499,6 +500,7 @@ private:
         FGuid RunId;
     };
     TOptional<FQueuedReconnaissanceLandmark> QueuedReconnaissanceLandmark;
+    TWeakObjectPtr<AGirlSaviorCharacter> QueuedPersonalRequestPickup;
     TWeakObjectPtr<AGirlSaviorPlayerController> CheckpointPauseController;
     TOptional<EGirlSaviorExpeditionCheckpointTrigger> PendingCheckpointTrigger;
     TSharedPtr<const FGirlSaviorExpeditionCheckpoint> PendingCheckpointCandidate;

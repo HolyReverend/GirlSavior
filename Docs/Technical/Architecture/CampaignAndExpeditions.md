@@ -16,6 +16,8 @@ The saved expedition catalog defines `Abyss.Start` and its neighbor `Abyss.Borde
 
 A Camp-origin route binds all selected abilities before publishing the hero. An extraction save wait preserves support state while presentation is suspended. [Runtime and teardown](../HeroineSupport/Architecture.md) · [Cue reconstruction](../HeroineSupport/VisualEffects.md)
 
+Liora's permanent ranks belong to campaign progression. A new launch freezes the active and passive rank for its selected Liora slot. A checkpoint keeps the admitted slot positions, ability IDs and ranks with the live effect state. Continue rebuilds those values from the verified checkpoint. The campaign budget counts both purchased tracks even when Liora is unselected. [Step 23 rank contract](../PersonalRequests/SupportRanks.md)
+
 ## Route shape and downstream state
 
 - The trusted mission topology defaults to `Linear` for existing saved definitions. `FixedTwoBranchRescue` opts a rescue into unordered room rules. The map manifest supplies reciprocal physical joins, and the route resolves its gate by connection ID. The normal Liora card uses the fixed topology in the canonical `/Game/Maps/TestMaps/RescueLiora` package. [Step 13A binding](../FixedTwoBranchRescue/RouteBinding.md)
@@ -28,7 +30,7 @@ Navigation reflects live gate state and the committed objective. Step 15 covers 
 
 Resource Gathering has its own mission mode and fixed two-branch manifest. `DA_ExpeditionCatalog` lists `ResourceGathering.Weapon`, which points to the nine-room `/Game/Maps/TestMaps/ResourceGathering` map and weapon loot profile. Native admission checks that both branches meet before the shared cache and return to the early hub. The Camp card reads the posted awards from the mission. Navigation uses the bound cache, exit and gate state. The encounter queues the shared claim through end-of-update checkpoint arbitration. The verified checkpoint supplies progress, loot, objective XP and the open gate. The terminal receipt supplies the Camp report. [Resource Gathering route](../ResourceGathering/RouteAndPresentation.md) · [Checkpoint and terminal settlement](../ResourceGathering/Persistence.md)
 
-The checkpoint contract reconstructs layout, entry opening, route and committed run state. Step 17 introduced campaign schema v10. Resource Gathering added schema v11 and checkpoint revision 5. Camp construction used schema v12 with checkpoint revision 5. Reconnaissance adds campaign schema v13 and checkpoint revision 6. The current reader accepts the earlier formats. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md) · [Storage and campaign recovery](../SaveSystem/Storage.md)
+The checkpoint contract reconstructs layout, entry opening, route and committed run state. Reconnaissance introduced checkpoint revision 6. Step 23 adds campaign schema v16 and checkpoint revision 7 for the frozen personal request. Earlier checkpoints load with no personal request. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md) · [Storage and campaign recovery](../SaveSystem/Storage.md)
 
 Reconnaissance queues ordered landmark interactions at the encounter's end-of-update checkpoint boundary. The first verified write commits `1/2` and a retreat marker. The second commits `2/2`, the exact region map find, objective XP and the open final gate together. Restore requires the same landmark, gate and map identities from the admitted route. [Reconnaissance checkpoint and route contract](../RegionsAndReconnaissance/Persistence.md)
 
@@ -39,6 +41,8 @@ Reconnaissance queues ordered landmark interactions at the encounter's end-of-up
 Research the award owner by source. [Enemy awards and room caps](../ExpeditionLoot/Architecture.md) · [Cache and weapon replay](../ExpeditionLoot/RepeatRuns.md#run-and-save-contract) · [Bag projection](../ExpeditionLoot/Stage03-Bag.md) · [Feed commit and replacement behavior](../ExpeditionLoot/Stage04-LootFeed.md)
 
 The gathering loot owner accepts the early target through the ordinary cache path. It prepares the shared target and posted award as one candidate after the early claim. The staging operation leaves the live bag and feedback untouched. The projected final cache remains gated until the shared claim and award are applied together. [Mission and rewards](../ResourceGathering/MissionAndRewards.md)
+
+An opted-in Gathering launch spawns one copper ring at the validated branch convergence. Its pickup writes a verified checkpoint before updating the run bag or emitting loot feedback. Terminal extraction delivers the ring to Camp in the verified report write. Terminal defeat loses it and leaves the request available again. Handover removes the banked ring and completes the request in one scene write. The completion gates both independently paid rank tracks. [Step 23 request contract](../PersonalRequests/ExpeditionAndCampaign.md)
 
 The [rescue state machine](../HeroineRescue/RouteAndState.md) owns charge and threshold arbitration. [Rescue persistence](../HeroineRescue/PersistenceAndLoot.md) owns verified evacuation, the atomic roster and receipt write, and the one-time run-bag credit.
 

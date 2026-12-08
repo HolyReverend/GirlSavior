@@ -89,6 +89,10 @@ bool FGirlSaviorCampaignStoryState::IsStructurallyValid() const
         && (!bHasCloseness || bHasQualifyingRun)
         && (!CompletedSceneIds.Contains(LioraFriendshipSceneId) || LioraRelationship == ERelationship::Friendship)
         && (!CompletedSceneIds.Contains(LioraRomanceSceneId) || LioraRelationship == ERelationship::Romance)
+        && (!CompletedSceneIds.Contains(LioraRequestSceneId) || CompletedSceneIds.Contains(LioraIntroductionSceneId))
+        && (!CompletedSceneIds.Contains(LioraHandoverSceneId) || CompletedSceneIds.Contains(LioraRequestSceneId))
+        && (!CompletedSceneIds.Contains(LioraConductorSceneId)
+            || (CompletedSceneIds.Contains(LioraHandoverSceneId) && LioraRelationship == ERelationship::Romance))
         && !CompletedSceneIds.Contains(LioraRouteTalkSceneId);
 }
 

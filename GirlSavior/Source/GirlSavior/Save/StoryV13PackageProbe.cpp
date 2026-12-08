@@ -145,6 +145,8 @@ bool HasSameNonStoryProgress(const FGirlSaviorCampaignState& Before, const FGirl
         || Before.CampBuildings.LivingShelterLevel != After.CampBuildings.LivingShelterLevel
         || Before.CampConstructionPurchaseReceipts.Num() != After.CampConstructionPurchaseReceipts.Num()
         || Before.Progression.BankedExperience != After.Progression.BankedExperience
+        || Before.Progression.LioraChainLightningRank != After.Progression.LioraChainLightningRank
+        || Before.Progression.LioraStaticTraceRank != After.Progression.LioraStaticTraceRank
         || Before.HistoryPageRoot != After.HistoryPageRoot || Before.ExpeditionReceipts.Num() != After.ExpeditionReceipts.Num())
     {
         return false;
@@ -424,8 +426,8 @@ bool HasSameLegacyStory(const FGirlSaviorCampaignStoryState& Before, const FGirl
     return true;
 }
 
-bool CheckRelationshipsV14Fixture(const FString& FixtureRoot, const FString& ExportRoot, const FStoryV13Fixture& Fixture,
-    FString& OutError)
+bool CheckRelationshipDraftFixture(const FString& FixtureRoot, const FString& ExportRoot, const FStoryV13Fixture& Fixture,
+    int32 SourceSchema, FString& OutError)
 {
     const FString SourceDirectory = FixtureRoot / Fixture.Directory;
     const FString ExportDirectory = ExportRoot / Fixture.Directory;
@@ -443,9 +445,10 @@ bool CheckRelationshipsV14Fixture(const FString& FixtureRoot, const FString& Exp
         }
         Slot.Status = EGirlSaviorSlotReadStatus::Present;
         Banks[Index] = DecodeCampaignBank(MoveTemp(Slot));
-        if (Banks[Index].Status != EBankStatus::Valid || (Banks[Index].SchemaVersion != 13 && Banks[Index].SchemaVersion != 14))
+        if (Banks[Index].Status != EBankStatus::Valid
+            || (Banks[Index].SchemaVersion != SourceSchema - 1 && Banks[Index].SchemaVersion != SourceSchema))
         {
-            OutError = FString::Printf(TEXT("could not open genuine v13/v14 bank %s"), *Path);
+            OutError = FString::Printf(TEXT("could not open genuine v%d/v%d bank %s"), SourceSchema - 1, SourceSchema, *Path);
             return false;
         }
     }
@@ -461,13 +464,14 @@ bool CheckRelationshipsV14Fixture(const FString& FixtureRoot, const FString& Exp
     ExpectedDraft.CurrentLineId = TEXT("C01_M01_Liora_D07");
     ExpectedDraft.SelectedChoiceIds.Add(TEXT("C01_M01_Hero_D05"));
     ExpectedDraft.bLioraRescued = true;
-    if (Current.SchemaVersion != 14 || Current.CampaignId.ToString(EGuidFormats::Digits) != TEXT("BB677E554489DA0E565E239A7C51E255")
-        || Current.CampaignId != Partner.CampaignId || Current.Generation != Fixture.Generation + 1
-        || Partner.Generation != Fixture.Generation || !HasExpectedStoryV13Facts(Fixture, Current.State)
+    const int64 ExpectedGeneration = Fixture.Generation + (SourceSchema - 13);
+    if (Current.SchemaVersion != SourceSchema || Current.CampaignId.ToString(EGuidFormats::Digits) != TEXT("BB677E554489DA0E565E239A7C51E255")
+        || Current.CampaignId != Partner.CampaignId || Current.Generation != ExpectedGeneration
+        || Partner.Generation + 1 != ExpectedGeneration || !HasExpectedStoryV13Facts(Fixture, Current.State)
         || Story.Checkpoint != ExpectedDraft || !Story.HasReadLine(IntroScene, IntroReadLine)
         || !Story.Completions.IsEmpty() || Story.HasRelationshipProgress())
     {
-        OutError = TEXT("v14 campaign identity, generation, gameplay or saved story facts did not match");
+        OutError = TEXT("campaign identity, generation, gameplay or saved story facts did not match");
         return false;
     }
 
@@ -504,18 +508,18 @@ bool CheckRelationshipsV14Fixture(const FString& FixtureRoot, const FString& Exp
         }
     }
 
-    if (Reopened.Status != EBankStatus::Valid || Reopened.SchemaVersion != 15
+    if (Reopened.Status != EBankStatus::Valid || Reopened.SchemaVersion != UGirlSaviorCampaignSaveGame::CurrentSchemaVersion
         || Reopened.CampaignId != Current.CampaignId || Reopened.Generation != Upgrade.Generation
         || !HasSameLegacyStory(Story, Reopened.State.Story) || !HasSameNonStoryProgress(Current.State, Reopened.State)
         || !HasExpectedStoryV13Facts(Fixture, Reopened.State))
     {
-        OutError = TEXT("v15 partner did not preserve the expected campaign and story progress");
+        OutError = TEXT("the current-schema partner did not preserve the expected campaign and story progress");
         return false;
     }
 
     UE_LOG(LogStoryV13PackageProbe, Display,
-        TEXT("22A RELATIONSHIPS V14 CASE PASS case=%s original_generation=%lld upgraded_generation=%lld source_bytes_unchanged=1"),
-        Fixture.Directory, Current.Generation, Reopened.Generation);
+        TEXT("RELATIONSHIP DRAFT CASE PASS case=%s original_schema=%d upgraded_schema=%d original_generation=%lld upgraded_generation=%lld source_bytes_unchanged=1"),
+        Fixture.Directory, SourceSchema, Reopened.SchemaVersion, Current.Generation, Reopened.Generation);
     return true;
 }
 
@@ -529,17 +533,20 @@ void FinishRelationshipsV14Probe(bool bPassed, const FString& Details)
 const FDelegateHandle StartRelationshipsV14Probe = FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([]
 {
     const TCHAR* CommandLine = FCommandLine::Get();
-    if (GIsEditor || IsRunningCommandlet() || !FParse::Param(CommandLine, TEXT("GirlSaviorRelationshipsV14Probe")))
+    const bool bPersonalRequests = FParse::Param(CommandLine, TEXT("GirlSaviorPersonalRequestsV15Probe"));
+    if (GIsEditor || IsRunningCommandlet()
+        || (!bPersonalRequests && !FParse::Param(CommandLine, TEXT("GirlSaviorRelationshipsV14Probe"))))
     {
         return;
     }
 
     FString FixtureRoot;
     FString ExportRoot;
-    if (!FParse::Value(CommandLine, TEXT("GirlSaviorRelationshipsV14Dir="), FixtureRoot)
-        || !FParse::Value(CommandLine, TEXT("GirlSaviorRelationshipsV15Export="), ExportRoot))
+    const TCHAR* FixtureArg = bPersonalRequests ? TEXT("GirlSaviorPersonalRequestsV15Dir=") : TEXT("GirlSaviorRelationshipsV14Dir=");
+    const TCHAR* ExportArg = bPersonalRequests ? TEXT("GirlSaviorPersonalRequestsV16Export=") : TEXT("GirlSaviorRelationshipsV15Export=");
+    if (!FParse::Value(CommandLine, FixtureArg, FixtureRoot) || !FParse::Value(CommandLine, ExportArg, ExportRoot))
     {
-        FinishRelationshipsV14Probe(false, TEXT("supply GirlSaviorRelationshipsV14Dir and GirlSaviorRelationshipsV15Export"));
+        FinishRelationshipsV14Probe(false, FString::Printf(TEXT("supply %s and %s"), FixtureArg, ExportArg));
         return;
     }
 
@@ -554,17 +561,18 @@ const FDelegateHandle StartRelationshipsV14Probe = FCoreDelegates::OnFEngineLoop
         return;
     }
 
+    const int32 SourceSchema = bPersonalRequests ? 15 : 14;
     for (const FStoryV13Fixture& Fixture : StoryV13Fixtures)
     {
         FString Error;
-        if (!CheckRelationshipsV14Fixture(FixtureRoot, ExportRoot, Fixture, Error))
+        if (!CheckRelationshipDraftFixture(FixtureRoot, ExportRoot, Fixture, SourceSchema, Error))
         {
             FinishRelationshipsV14Probe(false, FString::Printf(TEXT("case=%s %s"), Fixture.Directory, *Error));
             return;
         }
     }
-    FinishRelationshipsV14Probe(true, FString::Printf(TEXT("%d Win64 v14 pairs decoded and v15 partners verified"),
-        static_cast<int32>(UE_ARRAY_COUNT(StoryV13Fixtures))));
+    FinishRelationshipsV14Probe(true, FString::Printf(TEXT("%d Win64 v%d pairs decoded and v%d partners verified"),
+        static_cast<int32>(UE_ARRAY_COUNT(StoryV13Fixtures)), SourceSchema, UGirlSaviorCampaignSaveGame::CurrentSchemaVersion));
 });
 }
 

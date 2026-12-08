@@ -59,6 +59,7 @@ FName LandmarkKey(ETrigger Trigger)
     case ETrigger::InitialLaunch: return StartKey;
     case ETrigger::BeforeRescueActivation: return PortalKey;
     case ETrigger::ObjectiveCompleted: return ObjectiveKey;
+    case ETrigger::PersonalRequestItemCollected: return GirlSavior::ExpeditionRequests::LioraCopperRingSourceId;
     default: return NAME_None;
     }
 }
@@ -399,6 +400,37 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         }
     }
 
+    if (!Launch.PersonalRequestId.IsNone())
+    {
+        const FName MergeRoomId = FixedResourceGatheringRoute.MergeRoomId;
+        const auto* MergeRoom = Rooms.FindRef(MergeRoomId);
+        const auto* Pawn = Encounter->GetHero();
+        if (!bGathering || !Pawn || !MergeRoom)
+        {
+            return false;
+        }
+        const FEntryMarkerBinding* Retreat = nullptr;
+        for (const auto& Seam : Binding->Seams)
+        {
+            for (const auto& Entry : Seam.Entries)
+            {
+                if (Entry.Identity.RoomId == MergeRoomId
+                    && (!Retreat || Entry.Identity.MarkerId.LexicalLess(Retreat->Identity.MarkerId))
+                    && MarkerHasLocalRetreat(*GetWorld(), *Pawn, *MergeRoom, Entry.Transform))
+                {
+                    Retreat = &Entry;
+                }
+            }
+        }
+        const FName Key = GirlSavior::ExpeditionRequests::LioraCopperRingSourceId;
+        if (!Retreat || !AddLandmark(Key, MergeRoomId, Retreat->Transform)
+            || !MarkerHasLocalRetreat(*GetWorld(), *Pawn, *MergeRoom, Binding->Landmarks.FindChecked(Key).Transform))
+        {
+            OutError = LOCTEXT("RequestPickupRetreat", "Для медного кольца нужна безопасная точка возврата.");
+            return false;
+        }
+    }
+
     if (Launch.AssemblyRecord)
     {
         FGirlSaviorExpeditionCheckpoint GeneratedCheckpoint;
@@ -523,6 +555,14 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
             WriteTransform(Entry->Transform);
         }
     }
+    if (!Launch.PersonalRequestId.IsNone())
+    {
+        const FName Key = GirlSavior::ExpeditionRequests::LioraCopperRingSourceId;
+        const auto& Entry = Binding->Landmarks.FindChecked(Key);
+        WriteId(Key);
+        WriteId(Entry.Identity.RoomId);
+        WriteTransform(Entry.Transform);
+    }
     if (bReconnaissance)
     {
         for (const FName Landmark : {Reconnaissance.FirstLandmarkId, Reconnaissance.SecondLandmarkId})
@@ -537,6 +577,28 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
     FMemory::Memcpy(&Route.BindingSignature, Signature.GetBytes(), sizeof(Route.BindingSignature));
     auto* StartRoom = Route.Rooms.FindByPredicate([this](const auto& Room) { return Room.RoomId == EntryRoom->RoomId; });
     StartRoom->bVisited = StartRoom->bEntryCheckpointHandled = true;
+    if (!Launch.PersonalRequestId.IsNone())
+    {
+        const FName SourceId = GirlSavior::ExpeditionRequests::LioraCopperRingSourceId;
+        const auto& PickupMarker = Binding->Landmarks.FindChecked(SourceId);
+        FActorSpawnParameters Params;
+        Params.Owner = this;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        PersonalRequestPickup = GetWorld()->SpawnActor<AGirlSaviorExpeditionInteractionPoint>(
+            AGirlSaviorExpeditionInteractionPoint::StaticClass(), PickupMarker.Transform, Params);
+        if (!IsValid(PersonalRequestPickup))
+        {
+            return false;
+        }
+        PersonalRequestPickup->InteractionKind = EGirlSaviorExpeditionInteractionKind::PersonalRequestPickup;
+        PersonalRequestPickup->SourceId = SourceId;
+        if (!PersonalRequestPickup->ConfigureCopperRingPickup())
+        {
+            PersonalRequestPickup->Destroy();
+            PersonalRequestPickup = nullptr;
+            return false;
+        }
+    }
     CheckpointBindings = MoveTemp(Binding);
     ResetCheckpointArrival(Spawn.GetLocation());
     OutError = FText::GetEmpty();
@@ -691,11 +753,13 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     const bool bReconnaissance = !Reconnaissance.ObjectiveId.IsNone();
     const bool bStageFirstLandmark = bReconnaissance && Trigger == ETrigger::ReconnaissanceLandmarkActivated;
     const bool bStageSecondLandmark = bReconnaissance && Trigger == ETrigger::ObjectiveCompleted;
+    const bool bStageRequest = bGathering && Trigger == ETrigger::PersonalRequestItemCollected;
     const bool bStageGathering = bGathering && StagedObjectiveLoot && Trigger == ETrigger::ObjectiveCompleted;
     const bool bStageEvacuation = RescueReceipt && RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit
         && Trigger == ETrigger::ObjectiveCompleted;
     if (!CheckpointBindings || !BoundLoot || !BoundLoot->HasActiveRun() || bOutcomeFinalized
-        || (StagedObjectiveLoot && ((!bStageGathering && !bStageSecondLandmark)
+        || (Trigger == ETrigger::PersonalRequestItemCollected && (!bStageRequest || !StagedObjectiveLoot))
+        || (StagedObjectiveLoot && ((!bStageGathering && !bStageSecondLandmark && !bStageRequest)
             || StagedObjectiveLoot->RunId != CheckpointBindings->RunId || StagedObjectiveLoot->MissionId != MissionId
             || (bStageGathering && StagedObjectiveLoot->AppliedResourceGatheringObjectiveId != ResourceGathering.ObjectiveId)))
         || (Trigger == ETrigger::ReconnaissanceLandmarkActivated && (!bStageFirstLandmark || SurveyedLandmarkCount != 0))
@@ -748,11 +812,11 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     auto& Route = Candidate.Route;
     auto* SavedRoom = Route.Rooms.FindByPredicate([&](const auto& Room) { return Room.RoomId == Candidate.Marker.RoomId; });
     SavedRoom->bVisited = true;
-    if (Trigger == ETrigger::InitialLaunch || Trigger == ETrigger::FirstRoomEntry)
+    if (Trigger == ETrigger::InitialLaunch || Trigger == ETrigger::FirstRoomEntry || bStageRequest)
     {
         SavedRoom->bEntryCheckpointHandled = true;
     }
-    if ((Trigger == ETrigger::ObjectiveCompleted || Trigger == ETrigger::BeforeRescueActivation || bStageFirstLandmark)
+    if ((Trigger == ETrigger::ObjectiveCompleted || Trigger == ETrigger::BeforeRescueActivation || bStageFirstLandmark || bStageRequest)
         && Binding.PendingArrival)
     {
         const FName ArrivalRoom = Binding.PendingArrival->RoomId;

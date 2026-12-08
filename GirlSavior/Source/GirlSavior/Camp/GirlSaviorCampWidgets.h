@@ -295,7 +295,8 @@ public:
     void Refresh(const UGirlSaviorCampDefinition& Catalog, const FText& SelectedMissionName,
         const FText& SelectedMissionDescription, const FGirlSaviorRescueCardView& Rescue, TConstArrayView<FName> SelectedIds,
         bool bShowPreparation, bool bValidSelection, const FText& Status,
-        TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare);
+        TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare,
+        bool bCanSearch = false, bool bSearchSelected = false, int32 LioraActiveRank = 0, int32 LioraPassiveRank = 0);
     void RefreshRegionSelector(const FText& RegionName, FName NextOpenRegionId);
     void RefreshExpeditionCards(TConstArrayView<FGirlSaviorExpeditionCardView> Views, FName SelectedMissionId);
     void ShowCheckpoint(const FText& Marker, const FText& Status, bool bCanResume);
@@ -363,6 +364,11 @@ private:
     FName NextRegionId;
     void AddTableTabs(UWidgetTree& Tree, UVerticalBox& Column, bool bBuildings);
     UFUNCTION() void RequestBuildings();
+    UFUNCTION() void ToggleRingSearch();
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> RingSearchButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> RingSearchLabel;
     UFUNCTION() void RequestMissions();
     UFUNCTION() void SelectTableOffer();
     UFUNCTION() void SelectShelterOffer();
@@ -521,8 +527,9 @@ class GIRLSAVIOR_API UGirlSaviorCampHeroineInfoWidget : public UGirlSaviorCampMo
 
 public:
     void SetStoryTopics(const FText& Personal, const FText& Ordinary, const FText& Restart, const FText& Discard,
-        const FText& Status, bool bCanBack);
-    void SetHeroine(const UGirlSaviorHeroineDefinition& Heroine, const UGirlSaviorSupportAbilityDefinition* Ability);
+        const FText& Status, bool bCanBack, const FText& Additional = FText::GetEmpty());
+    void SetHeroine(const UGirlSaviorHeroineDefinition& Heroine, const UGirlSaviorSupportAbilityDefinition* Ability,
+        int32 ActiveRank = 0, int32 PassiveRank = 0);
 
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -536,6 +543,12 @@ private:
     TWeakObjectPtr<UButton> LastTopicButton;
     UFUNCTION()
     void SelectOrdinary();
+    UFUNCTION()
+    void SelectAdditional();
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> AdditionalButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> AdditionalLabel;
     UFUNCTION()
     void RestartPoint();
     UFUNCTION()

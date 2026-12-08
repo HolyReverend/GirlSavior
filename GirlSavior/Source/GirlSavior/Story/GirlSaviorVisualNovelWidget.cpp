@@ -230,7 +230,8 @@ void UGirlSaviorVisualNovelWidget::BuildActions()
         }
         if (Current.bCanComplete)
         {
-            AddAction(*Controls, TEXT("Complete"), LOCTEXT("Complete", "Завершить"), EAction::Complete);
+            AddAction(*Controls, TEXT("Complete"), bShowRingHandover
+                ? LOCTEXT("CompleteHandover", "Подтвердить передачу кольца") : LOCTEXT("Complete", "Завершить"), EAction::Complete);
         }
         else if (Current.bCanAdvance && Current.Choices.IsEmpty())
         {
@@ -318,8 +319,15 @@ void UGirlSaviorVisualNovelWidget::Refresh(const FGirlSaviorVisualNovelView& Vie
     }
     Speaker->SetText(View.Speaker);
     Dialogue->SetText(View.VisibleText);
-    ReaderStatus->SetText(View.Status);
-    ReaderStatus->SetVisibility(View.Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    FText ReadingStatus = View.Status;
+    if (bShowRingHandover && ReadingStatus.IsEmpty())
+    {
+        ReadingStatus = View.bCanComplete
+            ? LOCTEXT("RingTransferCost", "На складе: Медное кольцо Лиоры ×1. После подтверждения кольцо со склада получит Лиора.")
+            : LOCTEXT("RingInWarehouse", "На складе: Медное кольцо Лиоры ×1");
+    }
+    ReaderStatus->SetText(ReadingStatus);
+    ReaderStatus->SetVisibility(ReadingStatus.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
     ModalStatus->SetText(View.Status);
     SetFocusAmount(*HeroImage, View.HeroFocus);
     SetFocusAmount(*LioraImage, View.LioraFocus);

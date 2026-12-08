@@ -111,11 +111,29 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignProgression
     UPROPERTY()
     TMap<FName, FGirlSaviorWeaponProgressionRanks> WeaponRanks;
 
+    UPROPERTY()
+    int32 LioraChainLightningRank = 0;
+
+    UPROPERTY()
+    int32 LioraStaticTraceRank = 0;
+
+    int32 GetPurchasedSupportRankSum() const { return LioraChainLightningRank + LioraStaticTraceRank; }
+
     int32 GetUpgradeRank(EGirlSaviorProgressionUpgrade Upgrade, FName WeaponId) const
     {
-        return Upgrade == EGirlSaviorProgressionUpgrade::MaximumHealth
-            ? PassiveRanks.FindRef(EGirlSaviorHeroPassiveProgressionLine::MaximumHealth)
-            : WeaponRanks.FindRef(WeaponId).DamageRank;
+        switch (Upgrade)
+        {
+        case EGirlSaviorProgressionUpgrade::MaximumHealth:
+            return PassiveRanks.FindRef(EGirlSaviorHeroPassiveProgressionLine::MaximumHealth);
+        case EGirlSaviorProgressionUpgrade::WeaponDamage:
+            return WeaponRanks.FindRef(WeaponId).DamageRank;
+        case EGirlSaviorProgressionUpgrade::LioraChainLightning:
+            return LioraChainLightningRank;
+        case EGirlSaviorProgressionUpgrade::LioraStaticTrace:
+            return LioraStaticTraceRank;
+        default:
+            return 0;
+        }
     }
 };
 
@@ -193,7 +211,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 15;
+    static constexpr int32 CurrentSchemaVersion = 16;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

@@ -1,5 +1,7 @@
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 
+#include "Story/GirlSaviorRelationshipProgression.h"
+
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Combat/GirlSaviorTestProjectile.h"
 #include "Engine/DataTable.h"
@@ -91,6 +93,7 @@ bool MatchesCheckpointMission(const FGirlSaviorExpeditionLaunch& Launch, const F
         || (!Checkpoint.Launch.MissionDefinition.IsNull() && Checkpoint.Launch.MissionDefinition != Launch.MissionDefinition)
         || (!Checkpoint.Launch.WeaponTable.IsNull() && Checkpoint.Launch.WeaponTable != FSoftObjectPath(Launch.WeaponTable.Get()))
         || (Checkpoint.RecordVersion >= 4 && Checkpoint.Launch.RewardWeaponId != Spec.RewardWeaponId)
+        || Checkpoint.Launch.PersonalRequestId != Launch.PersonalRequestId
         || Checkpoint.Launch.MaximumHealthMultiplier != Launch.PermanentBuild.MaximumHealthMultiplier
         || Checkpoint.Experience.StartingExperience != Launch.PermanentBuild.StartingExperience
         || Checkpoint.Experience.Rules != Launch.PermanentBuild.ExperienceRules)
@@ -129,6 +132,28 @@ bool MatchesCheckpointMission(const FGirlSaviorExpeditionLaunch& Launch, const F
                 { return Find.DefinitionId != Spec.RewardWeaponId; });
     }
     return Checkpoint.Objective.ObjectiveId == FName(TEXT("ClearRequiredEnemies"));
+}
+
+bool MatchesCheckpointSupport(const FGirlSaviorExpeditionLaunch& Launch, const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    int32 MatchingSlots = 0;
+    for (int32 Index = 0; Index < Checkpoint.SupportSlots.Num(); ++Index)
+    {
+        const auto& Saved = Checkpoint.SupportSlots[Index];
+        if (Saved.HeroineId.IsNone())
+        {
+            continue;
+        }
+        const auto* Frozen = Launch.SupportSlots.FindByPredicate([Index](const auto& Slot) { return Slot.SlotIndex == Index; });
+        if (!Frozen || Frozen->HeroineId != Saved.HeroineId || Frozen->ActiveAbilityId != Saved.ActiveAbilityId
+            || Frozen->PassiveAbilityId != Saved.PassiveAbilityId || Frozen->ActiveRank != Saved.ActiveRank
+            || Frozen->PassiveRank != Saved.PassiveRank)
+        {
+            return false;
+        }
+        ++MatchingSlots;
+    }
+    return MatchingSlots == Launch.SupportSlots.Num();
 }
 
 bool TryAddSupportSlot(FGirlSaviorExpeditionLaunch& Launch, const UGirlSaviorHeroineDefinition& Heroine,
@@ -259,7 +284,8 @@ bool FGirlSaviorExpeditionLaunch::ValidateAbilities(FText& OutError) const
             || Slot.ActiveAbility.Get() != Slot.Heroine->ActiveAbility.Get()
             || Slot.PassiveAbility.Get() != Slot.Heroine->PassiveAbility.Get()
             || Slot.ActiveAbilityId != Slot.ActiveAbility->AbilityId || Slot.PassiveAbilityId != Slot.PassiveAbility->AbilityId
-            || Slot.ActiveRank != 0 || Slot.PassiveRank != 0)
+            || Slot.ActiveRank < 0 || Slot.ActiveRank > 3 || Slot.PassiveRank < 0 || Slot.PassiveRank > 3
+            || (HeroineId != GirlSavior::Story::LioraHeroineId && (Slot.ActiveRank != 0 || Slot.PassiveRank != 0)))
         {
             return false;
         }
@@ -333,6 +359,10 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         || ExpeditionMap.IsNull() || ExpeditionMap != MissionSpec.DestinationMap || CampMap.IsNull()
         || CampMap.ToSoftObjectPath().GetLongPackageFName() == ExpeditionMap.ToSoftObjectPath().GetLongPackageFName()
         || !IsValid(WeaponTable)
+        || (!PersonalRequestId.IsNone()
+            && (PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
+                || MissionId != GirlSavior::ExpeditionRequests::GatheringMissionId
+                || MissionSpec.Mode != EGirlSaviorExpeditionMode::ResourceGathering))
         || ((MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue) != !MissionSpec.RescuedHeroineId.IsNone())
         || (bReplayForResources && !MissionSpec.CanReplayForResources())
         || (MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch && MissionSpec.RewardWeaponId.IsNone()))
@@ -569,6 +599,17 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
 #endif
     LaunchCampaignId = CampaignId;
     ExpeditionGeneration = Campaign->GetGeneration();
+    if (!Selection.PersonalRequestId.IsNone()
+        && (Selection.PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
+            || SelectedExpedition.MissionId != GirlSavior::ExpeditionRequests::GatheringMissionId
+            || SelectedExpedition.Mode != EGirlSaviorExpeditionMode::ResourceGathering
+            || !GirlSavior::Story::CanSearchForLioraCopperRing(*VerifiedCampaign)))
+    {
+        OutError = LOCTEXT("PersonalRequestUnavailable", "Выбранная просьба больше недоступна.");
+        Launch = {};
+        return false;
+    }
+    Launch.PersonalRequestId = Selection.PersonalRequestId;
     Launch.MissionId = SelectedExpedition.MissionId;
     Launch.MissionDefinition = MoveTemp(MissionDefinition);
     Launch.PermanentBuild = MoveTemp(PermanentBuild);
@@ -598,6 +639,14 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
         {
             Launch = {};
             return false;
+        }
+    }
+    for (auto& Slot : Launch.SupportSlots)
+    {
+        if (Slot.HeroineId == GirlSavior::Story::LioraHeroineId)
+        {
+            Slot.ActiveRank = VerifiedCampaign->Progression.LioraChainLightningRank;
+            Slot.PassiveRank = VerifiedCampaign->Progression.LioraStaticTraceRank;
         }
     }
     if (!Launch.ValidateAbilities(OutError))
@@ -818,6 +867,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestResume(UWorld& World, const U
     }
     Candidate.RunId = RunId;
     Candidate.MissionId = Checkpoint->MissionId;
+    Candidate.PersonalRequestId = Checkpoint->Launch.PersonalRequestId;
     Candidate.MissionDefinition = FSoftObjectPath(Definition);
     Candidate.CampMap = Camp.CampMap;
     Candidate.ExpeditionMap = Candidate.MissionSpec.DestinationMap;
@@ -889,9 +939,10 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestResume(UWorld& World, const U
         {
             return RejectContent();
         }
-        const auto& Resolved = Candidate.SupportSlots.Last();
-        if (Saved.ActiveAbilityId != Resolved.ActiveAbilityId || Saved.PassiveAbilityId != Resolved.PassiveAbilityId
-            || Saved.ActiveRank != Resolved.ActiveRank || Saved.PassiveRank != Resolved.PassiveRank)
+        auto& Resolved = Candidate.SupportSlots.Last();
+        Resolved.ActiveRank = Saved.ActiveRank;
+        Resolved.PassiveRank = Saved.PassiveRank;
+        if (Saved.ActiveAbilityId != Resolved.ActiveAbilityId || Saved.PassiveAbilityId != Resolved.PassiveAbilityId)
         {
             return RejectContent();
         }
@@ -918,9 +969,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::DispatchLaunch(UWorld& World, FText&
     using namespace GirlSavior::ExpeditionTravel;
     Phase = EPhase::LaunchPending;
     OriginWorld = &World;
-    UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Launch requested RunId=%s MissionId=%s AbilityIds=%s Map=%s"),
+    UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Launch requested RunId=%s MissionId=%s AbilityIds=%s Map=%s PersonalRequest=%s"),
         *Launch.RunId.ToString(), *Launch.MissionId.ToString(), *AbilityList(Launch.AbilityIds),
-        *Launch.ExpeditionMap.ToSoftObjectPath().GetLongPackageName());
+        *Launch.ExpeditionMap.ToSoftObjectPath().GetLongPackageName(), *Launch.PersonalRequestId.ToString());
 
     const FString Options = FString::Printf(TEXT("%s=%s"), RunOption, *Launch.RunId.ToString(EGuidFormats::DigitsWithHyphens));
     if (!Dispatch(World, Launch.ExpeditionMap, Options))
@@ -1109,6 +1160,11 @@ bool UGirlSaviorExpeditionSessionSubsystem::ValidateLaunchCampaignAccess(FText& 
         OutError = LOCTEXT("HuntCampaignUnavailable", "Подтверждённое спасение героини в этой кампании недоступно.");
         return false;
     }
+    if (!Launch.PersonalRequestId.IsNone() && !GirlSavior::Story::CanSearchForLioraCopperRing(*State))
+    {
+        OutError = LOCTEXT("PersonalRequestChanged", "Выбранная просьба больше недоступна.");
+        return false;
+    }
     if (OutVerifiedGeneration)
     {
         *OutVerifiedGeneration = VerifiedGeneration;
@@ -1144,6 +1200,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::ValidateCheckpointForLaunch(const UW
     if (!Admitted || bTerminalWriteBlocksReturn || GetVerifiedExpeditionReceipt(World, Checkpoint.RunId)
         || !IsValid(Admitted->WeaponTable) || !Checkpoint.Combat.bHasRuntimeState
         || !GirlSavior::ExpeditionTravel::MatchesCheckpointMission(*Admitted, Checkpoint)
+        || !GirlSavior::ExpeditionTravel::MatchesCheckpointSupport(*Admitted, Checkpoint)
         || (Checkpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch && Admitted->ResumeCheckpoint)
         || (!IsExpeditionActive(World, Checkpoint.RunId)
             && Checkpoint.Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch))
@@ -1316,11 +1373,15 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
         || (ExpectedRunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
             && Request.Objective.ObjectiveId != Launch.MissionSpec.RescuedHeroineId)
         || Request.RunType != ExpectedRunType || !IsValid(Launch.WeaponTable)
-        || Request.BagRows.ContainsByPredicate([this, bWeaponFind, bReconnaissance](const FGirlSaviorExpeditionSettlementBagRow& Row)
+        || Request.BagRows.ContainsByPredicate([this, bWeaponFind, bReconnaissance, bGathering](const FGirlSaviorExpeditionSettlementBagRow& Row)
         {
             if (!Row.MaterialId.IsNone())
             {
                 return false;
+            }
+            if (bGathering && Launch.PersonalRequestId == GirlSavior::ExpeditionRequests::LioraCopperRingId)
+            {
+                return Row.Find != GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Launch.RunId);
             }
             if (bReconnaissance)
             {

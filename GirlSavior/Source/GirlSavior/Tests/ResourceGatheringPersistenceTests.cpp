@@ -2,6 +2,8 @@
 
 #include "Misc/AutomationTest.h"
 #include "Misc/Crc.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
 
 namespace
@@ -62,6 +64,52 @@ FGirlSaviorExpeditionCheckpoint MakeGatheringPersistenceCheckpoint()
     Gate.GatePurpose = EGirlSaviorExpeditionGatePurpose::Objective;
     return Checkpoint;
 }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorResourceGatheringRequestCheckpointTest,
+    "GirlSavior.Expeditions.ResourceGathering.Persistence.PersonalRequest",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorResourceGatheringRequestCheckpointTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionRequests;
+    auto Checkpoint = MakeGatheringPersistenceCheckpoint();
+    Checkpoint.Launch.PersonalRequestId = LioraCopperRingId;
+    TestTrue(TEXT("A selected request starts with an empty bag"), Checkpoint.IsStructurallyValid());
+
+    Checkpoint.Trigger = EGirlSaviorExpeditionCheckpointTrigger::PersonalRequestItemCollected;
+    Checkpoint.Marker.MarkerId = LioraCopperRingSourceId;
+    TestFalse(TEXT("The pickup marker requires the ring in the bag"), Checkpoint.IsStructurallyValid());
+
+    const auto Ring = MakeLioraCopperRingFind(Checkpoint.RunId);
+    Checkpoint.Loot.Bag.IndividualFinds.Add(Ring);
+    TestTrue(TEXT("The ring checkpoint can precede both cache claims"), Checkpoint.IsStructurallyValid());
+    auto Invalid = Checkpoint;
+    Invalid.Loot.Bag.IndividualFinds[0] = MakeLioraCopperRingFind(FGuid::NewGuid());
+    TestFalse(TEXT("Reject a ring from another run"), Invalid.IsStructurallyValid());
+    Invalid = Checkpoint;
+    Invalid.Loot.Bag.IndividualFinds.Add(Ring);
+    TestFalse(TEXT("Reject a duplicate ring"), Invalid.IsStructurallyValid());
+
+    TArray<uint8> Bytes;
+    FMemoryWriter Writer(Bytes, true);
+    TestTrue(TEXT("Write revision seven"), Checkpoint.Serialize(Writer) && !Writer.IsError());
+    FMemoryReader Reader(Bytes, true);
+    FGirlSaviorExpeditionCheckpoint Decoded;
+    TestTrue(TEXT("Revision seven restores the selected request and exact carried ring"),
+        Decoded.Serialize(Reader) && !Reader.IsError() && Decoded.IsStructurallyValid()
+        && Decoded.MatchesIntent(Checkpoint));
+
+    auto Legacy = MakeGatheringPersistenceCheckpoint();
+    Legacy.RecordVersion = FGirlSaviorExpeditionCheckpoint::ReconnaissanceRecordVersion;
+    TArray<uint8> LegacyBytes;
+    FMemoryWriter LegacyWriter(LegacyBytes, true);
+    TestTrue(TEXT("Write revision six"), Legacy.Serialize(LegacyWriter) && !LegacyWriter.IsError());
+    FMemoryReader LegacyReader(LegacyBytes, true);
+    TestTrue(TEXT("Revision six clears the selected request"),
+        Decoded.Serialize(LegacyReader) && !LegacyReader.IsError() && Decoded.IsStructurallyValid()
+        && Decoded.Launch.PersonalRequestId.IsNone() && Decoded.MatchesIntent(Legacy));
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorResourceGatheringCheckpointCodecTest,

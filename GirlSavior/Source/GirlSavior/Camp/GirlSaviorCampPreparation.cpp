@@ -1,6 +1,7 @@
 #include "Camp/GirlSaviorCampPreparation.h"
 #include "Progression/GirlSaviorProgressionRules.h"
 #include "Engine/DataTable.h"
+#include "Progression/GirlSaviorProgressionItems.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 
 #include "Camp/GirlSaviorCampDefinition.h"
@@ -13,6 +14,7 @@
 // Seed the draft only when the entire remembered pair is still available and valid.
 void FGirlSaviorCampPreparation::Begin(const UGirlSaviorCampDefinition& Catalog, TConstArrayView<FName> ConfirmedIds)
 {
+    bSearchForLioraRing = false;
     MissionId = Catalog.ExpeditionCatalog ? NAME_None : Catalog.MissionId;
     AbilityIds.Reset();
     if (ConfirmedIds.Num() == SlotCount)
@@ -33,6 +35,10 @@ bool FGirlSaviorCampPreparation::SelectMission(FName RequestedMissionId, const U
     if (!Catalog.ResolveExpedition(RequestedMissionId, SelectedExpedition, OutError))
     {
         return false;
+    }
+    if (MissionId != SelectedExpedition.MissionId)
+    {
+        bSearchForLioraRing = false;
     }
     MissionId = SelectedExpedition.MissionId;
     return true;
@@ -155,6 +161,10 @@ bool FGirlSaviorCampPreparation::RequestExpeditionLaunch(UWorld& World, const UG
                 const auto* Definition = Catalog.ExpeditionCatalog->FindUniqueExpedition(Selection.Mission.MissionId, Error);
                 if (!Definition) return false;
                 Selection.MissionDefinition = FSoftObjectPath(Definition);
+            }
+            if (bSearchForLioraRing && Selection.Mission.MissionId == GirlSavior::ExpeditionRequests::GatheringMissionId)
+            {
+                Selection.PersonalRequestId = GirlSavior::ExpeditionRequests::LioraCopperRingId;
             }
             Selection.SupportHeroines[0] = First.Heroine;
             Selection.SupportHeroines[1] = Second.Heroine;

@@ -109,6 +109,12 @@ TArray<FSortableBagRow> BuildOrderedRows(const FGirlSaviorRunBagState& Bag, cons
                 {}, nullptr, 1, true, Find.FindInstanceId}, EBagRowCategory::Find, MAX_int32, &Find, true});
             continue;
         }
+        if (Find.FindKind == EGirlSaviorRunFindKind::RequestItem && Find.DefinitionId == GirlSavior::ExpeditionRequests::LioraCopperRingId)
+        {
+            SortedRows.Add({{Find.DefinitionId, NSLOCTEXT("GirlSaviorExpeditionBag", "LioraCopperRing", "Медное кольцо Лиоры"),
+                {}, nullptr, 1, true, Find.FindInstanceId}, EBagRowCategory::Find, MAX_int32, &Find, true});
+            continue;
+        }
         const bool bWeaponFind = Find.FindKind == EGirlSaviorRunFindKind::Weapon && !Find.DefinitionId.IsNone();
         const auto* Weapon = bWeaponFind && bHasWeaponTable
             ? WeaponTable->FindRow<FGirlSaviorWeaponRow>(Find.DefinitionId, TEXT("ExpeditionBag"), false) : nullptr;

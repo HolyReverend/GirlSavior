@@ -23,7 +23,8 @@ UENUM()
 enum class EGirlSaviorRunFindKind : uint8
 {
     Weapon,
-    RegionMap
+    RegionMap,
+    RequestItem
 };
 
 USTRUCT()
@@ -45,3 +46,18 @@ struct GIRLSAVIOR_API FGirlSaviorRunFind
 
     bool operator==(const FGirlSaviorRunFind&) const = default;
 };
+
+namespace GirlSavior::ExpeditionRequests
+{
+inline const FName LioraCopperRingId(TEXT("LioraCopperRing"));
+inline const FName LioraCopperRingSourceId(TEXT("LioraCopperRing.MergeRoom"));
+inline const FName GatheringMissionId(TEXT("ResourceGathering.Weapon"));
+
+inline FGirlSaviorRunFind MakeLioraCopperRingFind(FGuid RunId)
+{
+    if (!RunId.IsValid()) { return {}; }
+    const FString FindPath = FString::Printf(TEXT("GirlSavior/Requests/LioraCopperRing/%s"), *RunId.ToString());
+    return {FGuid::NewDeterministicGuid(FindPath), EGirlSaviorRunFindKind::RequestItem,
+        LioraCopperRingId, LioraCopperRingSourceId};
+}
+}

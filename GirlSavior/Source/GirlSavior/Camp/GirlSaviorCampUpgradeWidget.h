@@ -24,6 +24,10 @@ struct FGirlSaviorCampUpgradeView
     FText StoryRestartAction;
     FText StoryDiscardAction;
     FText StoryStatus;
+    bool bShowSupportTracks = false;
+    bool bCanSwitchTrack = true;
+    bool bLightningSelected = false;
+    bool bTraceSelected = false;
     bool bShowJournal = false;
     FText JournalStage;
     FText JournalLatest;
@@ -51,6 +55,17 @@ protected:
 private:
     UFUNCTION()
     void RequestPurchase();
+    UFUNCTION() void SelectHealth();
+    UFUNCTION() void SelectLightning();
+    UFUNCTION() void SelectTrace();
+    UPROPERTY(Transient)
+    TObjectPtr<UHorizontalBox> TrackButtons;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> HealthButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> LightningButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> TraceButton;
     UFUNCTION()
     void OpenJournal();
     UFUNCTION()

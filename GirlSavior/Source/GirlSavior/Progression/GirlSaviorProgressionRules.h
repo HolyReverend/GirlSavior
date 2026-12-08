@@ -11,7 +11,9 @@ UENUM(BlueprintType)
 enum class EGirlSaviorProgressionUpgrade : uint8
 {
     MaximumHealth,
-    WeaponDamage
+    WeaponDamage,
+    LioraChainLightning,
+    LioraStaticTrace
 };
 
 USTRUCT(BlueprintType)
@@ -19,7 +21,7 @@ struct GIRLSAVIOR_API FGirlSaviorProgressionOffer
 {
     GENERATED_BODY()
 
-    // Указывает, какую характеристику повышает покупка первого ранга.
+    // Указывает, какую характеристику повышает покупка.
     UPROPERTY(EditAnywhere, Category = "Purchase")
     EGirlSaviorProgressionUpgrade Upgrade = EGirlSaviorProgressionUpgrade::MaximumHealth;
 
@@ -35,9 +37,13 @@ struct GIRLSAVIOR_API FGirlSaviorProgressionOffer
     UPROPERTY(EditAnywhere, Category = "Purchase", meta = (ClampMin = "1.01"))
     float EffectMultiplier = 1.05f;
 
-    // Материалы и количества, которые списываются со склада за первый ранг.
+    // Материалы и количества, которые списываются со склада за следующий ранг.
     UPROPERTY(EditAnywhere, Category = "Purchase")
     TArray<FGirlSaviorMaterialAward> Cost;
+
+    // Уже купленный ранг. Предложение повышает его на одну ступень.
+    UPROPERTY(EditAnywhere, Category = "Purchase", meta = (ClampMin = "0", ClampMax = "2"))
+    int32 PriorRank = 0;
 };
 
 USTRUCT()
@@ -70,7 +76,10 @@ struct GIRLSAVIOR_API FGirlSaviorProgressionPurchaseRequest
 namespace GirlSavior::Progression
 {
     inline constexpr int32 MaximumPilotPurchaseReceipts = 2;
+    inline constexpr int32 MaximumSupportRank = 3;
+    inline constexpr int32 MaximumPurchaseReceipts = MaximumPilotPurchaseReceipts + 2 * MaximumSupportRank;
     bool IsPilotPurchase(EGirlSaviorProgressionUpgrade Upgrade, FName WeaponId);
+    bool IsSupportPurchase(EGirlSaviorProgressionUpgrade Upgrade);
     bool ArePurchaseCostsEqual(TConstArrayView<FGirlSaviorMaterialAward> Left, TConstArrayView<FGirlSaviorMaterialAward> Right);
 }
 
@@ -153,12 +162,13 @@ public:
     UPROPERTY(EditAnywhere, Category = "Progression|Purchases")
     TObjectPtr<UDataTable> PurchaseMaterialTable;
 
-    // Предложения первого ранга у Костра и в Мастерской. Каждое предложение можно купить один раз.
+    // Предложения у Костра и в Мастерской. Каждое предложение можно купить один раз.
     UPROPERTY(EditAnywhere, Category = "Progression|Purchases")
     TArray<FGirlSaviorProgressionOffer> PurchaseOffers;
 
     bool ValidatePurchaseCatalog(FText& OutError) const;
-    const FGirlSaviorProgressionOffer* FindPurchaseOffer(EGirlSaviorProgressionUpgrade Upgrade, FName WeaponId) const;
+    const FGirlSaviorProgressionOffer* FindPurchaseOffer(
+        EGirlSaviorProgressionUpgrade Upgrade, FName WeaponId, int32 PriorRank = 0) const;
 
 #if WITH_EDITOR
     virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

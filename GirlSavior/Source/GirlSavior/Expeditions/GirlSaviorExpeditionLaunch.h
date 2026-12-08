@@ -44,6 +44,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
     FName MissionId;
 
     UPROPERTY(Transient)
+    FName PersonalRequestId;
+
+    UPROPERTY(Transient)
     FSoftObjectPath MissionDefinition;
 
     TSharedPtr<const FGirlSaviorExpeditionCheckpoint> ResumeCheckpoint;

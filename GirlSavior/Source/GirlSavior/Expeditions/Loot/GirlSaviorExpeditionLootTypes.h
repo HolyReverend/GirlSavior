@@ -92,6 +92,7 @@ struct FGirlSaviorRunLootInit
     const UGirlSaviorCombatLootProfile* CombatLootProfile = nullptr;
     TMap<FName, const UGirlSaviorLootCacheDefinition*> CacheDefinitions;
     FName WeaponPickupSourceId;
+    FName PersonalRequestId;
     FName RewardWeaponId;
     TSet<FName> WeaponGatedCacheIds;
     TSet<FName> RescueGatedCacheIds;

@@ -156,6 +156,7 @@ bool TryCaptureExpeditionProgress(const FGirlSaviorCampaignState& VerifiedCampai
         }
     }
     Progress.RescuedHeroineCount = RescuedHeroines.Contains(Liora) + RescuedHeroines.Contains(Ida) + RescuedHeroines.Contains(Saira);
+    Progress.SupportRankSum = SavedProgression.GetPurchasedSupportRankSum();
     for (const auto& Passive : SavedProgression.PassiveRanks)
     {
         Progress.PassiveRankSum += Passive.Value;

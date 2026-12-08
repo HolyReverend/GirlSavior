@@ -34,6 +34,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Table II, Reconnaissance landmarks and region access | [Regions and Reconnaissance](RegionsAndReconnaissance/ImplementationPlan.md) |
 | Liora's Campfire introduction, dialogue and scene resume | [Visual novel mode](VisualNovel/ImplementationPlan.md) |
 | Liora's trust, scene availability, Stories and saved relationship outcomes | [Relationships](Relationships/ImplementationPlan.md) |
+| Liora's copper ring, personal request, and purchased support ranks | [Personal requests and support ranks](PersonalRequests/ImplementationPlan.md) |
 | Interior asset production and proposed runtime integration | [Asset production](ExpeditionInteriors/AssetProduction.md) · [Runtime integration](ExpeditionInteriors/RuntimeIntegration.md) |
 | Lighting options, graphics measurements, and asset intake | [Lighting comparison](LightingRenderingOptions.md) · [Graphics performance acceptance](GraphicsPerformanceAcceptance.md) |
 | Native C++ inventory, refactoring, and verification | [December 6 codebase audit](CodebaseAudit20261206.md) |

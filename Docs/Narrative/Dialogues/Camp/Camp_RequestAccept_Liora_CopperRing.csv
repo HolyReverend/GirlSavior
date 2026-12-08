@@ -1,0 +1,9 @@
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+C02_R01_Liora_D01,C02_R01,ExpeditionTable,Request,Liora,1,Мне нужно медное кольцо. Оно осталось среди припасов в Бездне.,,Line,,C02_R01_Hero_D02,None,,,
+C02_R01_Hero_D02,C02_R01,ExpeditionTable,Request,Hero,2,Как его узнать?,,Line,,C02_R01_Liora_D03,None,,,
+C02_R01_Liora_D03,C02_R01,ExpeditionTable,Request,Liora,3,Оправа у него оплавлена. Само кольцо ещё может послужить проводнику.,,Line,,C02_R01_Liora_D04,None,,,
+C02_R01_Liora_D04,C02_R01,ExpeditionTable,Request,Liora,4,"Если будешь искать припасы, посмотришь и его?",,Line,,,None,,,
+C02_R01_Hero_D05,C02_R01,ExpeditionTable,Request,Hero,5,Возьмусь за просьбу,,Choice,C02_R01_Liora_D04,C02_R01_Liora_D07,None,,,
+C02_R01_Hero_D06,C02_R01,ExpeditionTable,Request,Hero,6,Обсудим позже,,Choice,C02_R01_Liora_D04,C02_R01_Liora_D08,None,,,
+C02_R01_Liora_D07,C02_R01,ExpeditionTable,Request,Liora,7,"Спасибо. Не перепутаешь: медное, с оплавленной оправой.",,Line,,,Complete,,,
+C02_R01_Liora_D08,C02_R01,ExpeditionTable,Request,Liora,8,"Хорошо. Скажи, когда решишься.",,Line,,,Defer,,,

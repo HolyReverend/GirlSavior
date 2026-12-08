@@ -9,14 +9,14 @@ using GirlSavior::SupportValidation::Fail;
 
 // Make a separate snapshot for every run. The source Data Asset stays read-only.
 UGirlSaviorSupportEffectRuntime* UGirlSaviorSupportEffectDefinition::CreateRuntime(
-    UGirlSaviorSupportRun& Run, FText& OutError) const
+    UGirlSaviorSupportRun& Run, FText& OutError, int32 Rank) const
 {
     if (!Validate(OutError))
     {
         return nullptr;
     }
 
-    UGirlSaviorSupportEffectRuntime* Runtime = CreateValidatedRuntime(Run);
+    UGirlSaviorSupportEffectRuntime* Runtime = CreateValidatedRuntime(Run, Rank);
     Run.Effects.Add(Runtime);
     return Runtime;
 }
@@ -41,19 +41,23 @@ FName UGirlSaviorWeaponHitSlowEffectDefinition::GetEffectKey() const
     return TEXT("WeaponHitSlow");
 }
 
-// Convert the authored fraction to a localized percentage for the card.
-FText UGirlSaviorWeaponHitSlowEffectDefinition::BuildDetailsText() const
+float UGirlSaviorWeaponHitSlowEffectDefinition::ResolveSlowFraction(int32 Rank) const
+{
+    return Rank == 0 ? SlowFraction : FMath::Min(SlowFraction + 0.03f * Rank, 1.f - UE_KINDA_SMALL_NUMBER);
+}
+
+FText UGirlSaviorWeaponHitSlowEffectDefinition::BuildDetailsText(int32 Rank) const
 {
     return FText::Format(LOCTEXT("SlowDetails", "Скорость врага −{0} на {1} с"),
-        FText::AsPercent(SlowFraction), FText::AsNumber(DurationSeconds));
+        FText::AsPercent(ResolveSlowFraction(Rank)), FText::AsNumber(DurationSeconds));
 }
 
 // Snapshot the walking speed modifier and its game-time duration.
 UGirlSaviorSupportEffectRuntime* UGirlSaviorWeaponHitSlowEffectDefinition::CreateValidatedRuntime(
-    UGirlSaviorSupportRun& Run) const
+    UGirlSaviorSupportRun& Run, int32 Rank) const
 {
     auto* Runtime = NewObject<UGirlSaviorWeaponHitSlowRuntime>(&Run);
-    Runtime->SlowFraction = SlowFraction;
+    Runtime->SlowFraction = ResolveSlowFraction(Rank);
     Runtime->DurationSeconds = DurationSeconds;
     return Runtime;
 }
@@ -72,7 +76,7 @@ FName UGirlSaviorWeaponRateEffectDefinition::GetEffectKey() const
 }
 
 // Present the change to the base rate rather than the total rate.
-FText UGirlSaviorWeaponRateEffectDefinition::BuildDetailsText() const
+FText UGirlSaviorWeaponRateEffectDefinition::BuildDetailsText(int32) const
 {
     return FText::Format(LOCTEXT("RateDetails", "Темп стрельбы +{0}"),
         FText::AsPercent(RateMultiplier - 1.f));
@@ -80,7 +84,7 @@ FText UGirlSaviorWeaponRateEffectDefinition::BuildDetailsText() const
 
 // Snapshot the cadence multiplier used for this expedition.
 UGirlSaviorSupportEffectRuntime* UGirlSaviorWeaponRateEffectDefinition::CreateValidatedRuntime(
-    UGirlSaviorSupportRun& Run) const
+    UGirlSaviorSupportRun& Run, int32) const
 {
     auto* Runtime = NewObject<UGirlSaviorWeaponRateRuntime>(&Run);
     Runtime->RateMultiplier = RateMultiplier;
@@ -108,7 +112,7 @@ FName UGirlSaviorRechargeBarrierEffectDefinition::GetEffectKey() const
 }
 
 // Show capacity as a share of maximum health and the required rest time.
-FText UGirlSaviorRechargeBarrierEffectDefinition::BuildDetailsText() const
+FText UGirlSaviorRechargeBarrierEffectDefinition::BuildDetailsText(int32) const
 {
     return FText::Format(LOCTEXT("BarrierDetails", "Барьер: {0} от максимального здоровья. Восстановление после {1} с без урона"),
         FText::AsPercent(HealthFraction), FText::AsNumber(RechargeDelaySeconds));
@@ -116,7 +120,7 @@ FText UGirlSaviorRechargeBarrierEffectDefinition::BuildDetailsText() const
 
 // Snapshot capacity and recharge timing together.
 UGirlSaviorSupportEffectRuntime* UGirlSaviorRechargeBarrierEffectDefinition::CreateValidatedRuntime(
-    UGirlSaviorSupportRun& Run) const
+    UGirlSaviorSupportRun& Run, int32) const
 {
     auto* Runtime = NewObject<UGirlSaviorRechargeBarrierRuntime>(&Run);
     Runtime->HealthFraction = HealthFraction;

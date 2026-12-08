@@ -14,6 +14,7 @@ namespace
 struct FValidatedCacheAwards
 {
     TArray<FGirlSaviorMaterialAward> Fixed;
+    TOptional<TArray<FGirlSaviorMaterialAward>> LegacyFixed;
     TArray<FName> Pool;
 };
 
@@ -44,6 +45,14 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
             || !AreMaterialAwardRowsAvailable(Init.CombatLootProfile->MaterialTable, Init.RescueObjectiveAwards))))
     {
         OutError = LOCTEXT("InvalidRescueAwards", "Проверьте цель спасения и состав её награды.");
+        return false;
+    }
+    if (!Init.PersonalRequestId.IsNone()
+        && (Init.PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
+            || Init.MissionId != GirlSavior::ExpeditionRequests::GatheringMissionId
+            || Init.ResourceGathering.ObjectiveId.IsNone()))
+    {
+        OutError = LOCTEXT("InvalidRequestItem", "Данные личной просьбы не совпадают с вылазкой.");
         return false;
     }
     if (Init.WeaponPickupSourceId.IsNone() != Init.RewardWeaponId.IsNone())
@@ -151,6 +160,11 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
         {
             return false;
         }
+        if (!Definition->SupplementalAwards.IsEmpty()
+            && !Definition->TryValidateAwards(*Init.CombatLootProfile->MaterialTable, Cache.LegacyFixed.Emplace(), OutError, false))
+        {
+            return false;
+        }
         Cache.Pool = Definition->RandomMaterialPool;
     }
     return true;
@@ -238,15 +252,16 @@ bool TryCountCombatAwards(const FGirlSaviorRunLootInit& Init, const FGirlSaviorR
     return true;
 }
 
-bool MatchesResolvedAwards(const FValidatedCacheAwards& Definition, const TArray<FGirlSaviorMaterialAward>& Saved)
+bool MatchesResolvedAwards(const TArray<FGirlSaviorMaterialAward>& Fixed, const TArray<FName>& Pool,
+    const TArray<FGirlSaviorMaterialAward>& Saved)
 {
-    if (Definition.Pool.IsEmpty())
+    if (Pool.IsEmpty())
     {
-        return Saved == Definition.Fixed;
+        return Saved == Fixed;
     }
-    return Definition.Pool.ContainsByPredicate([&](FName SelectedId)
+    return Pool.ContainsByPredicate([&](FName SelectedId)
     {
-        auto Expected = Definition.Fixed;
+        auto Expected = Fixed;
         return GirlSavior::Loot::TryAccumulateMaterialAward(Expected, {SelectedId, 1}) && Saved == Expected;
     });
 }
@@ -299,7 +314,9 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
     {
         const auto* Definition = Caches.Find(Entry.Key);
         const auto& Cache = Entry.Value;
-        if (!Definition || !MatchesResolvedAwards(*Definition, Cache.ResolvedAwards)
+        if (!Definition || (!MatchesResolvedAwards(Definition->Fixed, Definition->Pool, Cache.ResolvedAwards)
+                && (!Definition->LegacyFixed.IsSet()
+                    || !MatchesResolvedAwards(*Definition->LegacyFixed, Definition->Pool, Cache.ResolvedAwards)))
             || (Cache.bOpened && Init.WeaponGatedCacheIds.Contains(Entry.Key) && Snapshot.Bag.IndividualFinds.IsEmpty())
             || (Cache.bOpened && Init.RescueGatedCacheIds.Contains(Entry.Key) && Snapshot.AppliedRescueObjectiveId.IsNone())
             || (Cache.bOpened && Init.HuntGatedCacheIds.Contains(Entry.Key) && !bHuntAwardsApplied)
@@ -348,7 +365,9 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
         const bool bValidWeapon = !Init.WeaponPickupSourceId.IsNone() && Find.FindInstanceId.IsValid()
             && Find.FindKind == EGirlSaviorRunFindKind::Weapon
             && Find.DefinitionId == Init.RewardWeaponId && Find.SourceId == Init.WeaponPickupSourceId;
-        if (!bValidMap && !bValidWeapon)
+        const bool bValidRequestItem = !Init.PersonalRequestId.IsNone()
+            && Find == GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Init.RunId);
+        if (!bValidMap && !bValidWeapon && !bValidRequestItem)
         {
             return false;
         }
@@ -431,6 +450,7 @@ void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& 
         Profile.TotalKillsPerAward, Profile.KillsPerAwardByRole};
     RoomIds = Init.RoomIds;
     WeaponPickupSourceId = Init.WeaponPickupSourceId;
+    PersonalRequestId = Init.PersonalRequestId;
     RewardWeaponId = Init.RewardWeaponId;
     WeaponGatedCacheIds = Init.WeaponGatedCacheIds;
     RescueGatedCacheIds = Init.RescueGatedCacheIds;
@@ -594,6 +614,39 @@ void UGirlSaviorExpeditionLootComponent::PublishVerifiedResourceGatheringAwards(
     {
         PublishLoot(MoveTemp(ObjectiveCommit));
     }
+}
+
+bool UGirlSaviorExpeditionLootComponent::HasPersonalRequestItem() const
+{
+    return HasActiveRun() && !PersonalRequestId.IsNone()
+        && State.Bag.IndividualFinds.Contains(GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(State.RunId));
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryStagePersonalRequestItem(FGirlSaviorRunLootSnapshot& OutSnapshot) const
+{
+    if (!HasActiveRun() || PersonalRequestId.IsNone() || !State.Bag.IndividualFinds.IsEmpty())
+    {
+        return false;
+    }
+    OutSnapshot = State;
+    OutSnapshot.Bag.IndividualFinds.Add(GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(State.RunId));
+    return true;
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryApplyVerifiedPersonalRequestItem(const FGirlSaviorRunLootSnapshot& Snapshot)
+{
+    FGirlSaviorRunLootSnapshot Expected;
+    if (!TryStagePersonalRequestItem(Expected)
+        || !FGirlSaviorRunLootSnapshot::StaticStruct()->CompareScriptStruct(&Expected, &Snapshot, 0))
+    {
+        return false;
+    }
+    State = Snapshot;
+    FGirlSaviorLootCommit Commit;
+    Commit.SourceKind = EGirlSaviorLootSourceKind::Pickup;
+    Commit.IndividualFinds = State.Bag.IndividualFinds;
+    PublishLoot(MoveTemp(Commit));
+    return true;
 }
 
 bool UGirlSaviorExpeditionLootComponent::TryStageReconnaissanceMap(FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const
@@ -826,6 +879,7 @@ void UGirlSaviorExpeditionLootComponent::ResetRun()
     RoomIds.Reset();
     Rules = {};
     WeaponPickupSourceId = NAME_None;
+    PersonalRequestId = NAME_None;
     RewardWeaponId = NAME_None;
     WeaponGatedCacheIds.Reset();
     RescueGatedCacheIds.Reset();

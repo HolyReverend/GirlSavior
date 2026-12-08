@@ -33,20 +33,25 @@ bool UGirlSaviorChainLightningEffectDefinition::Validate(FText& OutError) const
 
 FName UGirlSaviorChainLightningEffectDefinition::GetEffectKey() const { return TEXT("ChainLightning"); }
 
-FText UGirlSaviorChainLightningEffectDefinition::BuildDetailsText() const
+float UGirlSaviorChainLightningEffectDefinition::ResolveOpeningDamage(int32 Rank) const
+{
+    return Damage * (1.f + 0.10f * Rank);
+}
+
+FText UGirlSaviorChainLightningEffectDefinition::BuildDetailsText(int32 Rank) const
 {
     return FText::Format(LOCTEXT("LightningDetails", "Ближайшая цель до {0} м получает {1} магического урона. До {2} скачков на {3} м, каждый наносит половину урона. Перезарядка {4} с."),
-        FText::AsNumber(RangeCm / 100.f), FText::AsNumber(Damage), FText::AsNumber(ExtraJumps),
+        FText::AsNumber(RangeCm / 100.f), FText::AsNumber(ResolveOpeningDamage(Rank)), FText::AsNumber(ExtraJumps),
         FText::AsNumber(JumpRangeCm / 100.f), FText::AsNumber(CooldownSeconds));
 }
 
-UGirlSaviorSupportEffectRuntime* UGirlSaviorChainLightningEffectDefinition::CreateValidatedRuntime(UGirlSaviorSupportRun& Run) const
+UGirlSaviorSupportEffectRuntime* UGirlSaviorChainLightningEffectDefinition::CreateValidatedRuntime(UGirlSaviorSupportRun& Run, int32 Rank) const
 {
     auto* Runtime = NewObject<UGirlSaviorActiveSupportRuntime>(&Run);
     Runtime->Kind = EGirlSaviorSupportActive::Lightning;
     Runtime->RangeCm = RangeCm;
     Runtime->SecondaryRangeCm = JumpRangeCm;
-    Runtime->Amount = Damage;
+    Runtime->Amount = ResolveOpeningDamage(Rank);
     Runtime->Count = ExtraJumps;
     Runtime->Cooldown = CooldownSeconds;
     return Runtime;
@@ -60,14 +65,14 @@ bool UGirlSaviorRuneTurretEffectDefinition::Validate(FText& OutError) const
 
 FName UGirlSaviorRuneTurretEffectDefinition::GetEffectKey() const { return TEXT("RuneTurret"); }
 
-FText UGirlSaviorRuneTurretEffectDefinition::BuildDetailsText() const
+FText UGirlSaviorRuneTurretEffectDefinition::BuildDetailsText(int32) const
 {
     return FText::Format(LOCTEXT("TurretDetails", "Видимая цель до {0} м вызывает турель. До {1} выстрелов с интервалом {2} с по {3} физического урона. Перезарядка {4} с."),
         FText::AsNumber(RangeCm / 100.f), FText::AsNumber(ShotCount), FText::AsNumber(ShotIntervalSeconds),
         FText::AsNumber(Damage), FText::AsNumber(CooldownSeconds));
 }
 
-UGirlSaviorSupportEffectRuntime* UGirlSaviorRuneTurretEffectDefinition::CreateValidatedRuntime(UGirlSaviorSupportRun& Run) const
+UGirlSaviorSupportEffectRuntime* UGirlSaviorRuneTurretEffectDefinition::CreateValidatedRuntime(UGirlSaviorSupportRun& Run, int32) const
 {
     auto* Runtime = NewObject<UGirlSaviorActiveSupportRuntime>(&Run);
     Runtime->Kind = EGirlSaviorSupportActive::Turret;
@@ -88,14 +93,14 @@ bool UGirlSaviorGuardianSealEffectDefinition::Validate(FText& OutError) const
 
 FName UGirlSaviorGuardianSealEffectDefinition::GetEffectKey() const { return TEXT("GuardianSeal"); }
 
-FText UGirlSaviorGuardianSealEffectDefinition::BuildDetailsText() const
+FText UGirlSaviorGuardianSealEffectDefinition::BuildDetailsText(int32) const
 {
     return FText::Format(LOCTEXT("SealDetails", "Попадание, оставившее не более {0} здоровья, снижает следующий входящий урон на {1} на {2} с. Перезарядка {3} с."),
         FText::AsPercent(HealthThreshold), FText::AsPercent(1.f - DamageMultiplier),
         FText::AsNumber(DurationSeconds), FText::AsNumber(CooldownSeconds));
 }
 
-UGirlSaviorSupportEffectRuntime* UGirlSaviorGuardianSealEffectDefinition::CreateValidatedRuntime(UGirlSaviorSupportRun& Run) const
+UGirlSaviorSupportEffectRuntime* UGirlSaviorGuardianSealEffectDefinition::CreateValidatedRuntime(UGirlSaviorSupportRun& Run, int32) const
 {
     auto* Runtime = NewObject<UGirlSaviorActiveSupportRuntime>(&Run);
     Runtime->Kind = EGirlSaviorSupportActive::Seal;

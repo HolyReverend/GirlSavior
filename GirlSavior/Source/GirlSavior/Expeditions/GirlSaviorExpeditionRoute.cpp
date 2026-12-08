@@ -1040,6 +1040,10 @@ void AGirlSaviorExpeditionRoute::RefreshLootPresentation()
             FixedSidePuzzle->ApplySolvedState(BoundLoot->IsPuzzleCacheUnlocked(FixedSidePuzzle->RewardCache->CacheId));
             RefreshSidePuzzlePreview();
         }
+        if (IsValid(PersonalRequestPickup))
+        {
+            PersonalRequestPickup->SetPickupCollected(BoundLoot->HasPersonalRequestItem());
+        }
         if (IsValid(WeaponPickup))
         {
             WeaponPickup->SetPickupCollected(bResourceReplay || !GetPendingWeaponId().IsNone());
@@ -1193,6 +1197,11 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
     {
         return true;
     }
+    if (&Point == PersonalRequestPickup)
+    {
+        const auto* BoundLoot = Loot.Get();
+        return BoundLoot && BoundLoot->HasActiveRun() && !BoundLoot->HasPersonalRequestItem();
+    }
     if (&Point == WeaponPickup)
     {
         return !bResourceReplay && GetPendingWeaponId().IsNone() && AreProgressionGatesOpen();
@@ -1260,6 +1269,7 @@ AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAv
     }
     Consider(Campfire.Get());
     Consider(GetNextReconnaissanceLandmark());
+    Consider(PersonalRequestPickup);
     for (AGirlSaviorExpeditionInteractionPoint* Point : GetFixedPuzzleActionPoints())
     {
         Consider(Point);
@@ -1302,6 +1312,12 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
             ? LOCTEXT("GatheringComplete", "Финальный выход открыт. Можно вернуться через любой выход.")
             : GatheringTargetCount == 0 ? LOCTEXT("GatheringEarlyTarget", "Откройте отмеченный сундук у досрочного выхода.")
             : LOCTEXT("GatheringSharedTarget", "Найдите второй отмеченный сундук за развилкой.");
+        if (IsValid(PersonalRequestPickup) && Loot.IsValid())
+        {
+            View.PersonalRequestStatus = Loot->HasPersonalRequestItem()
+                ? LOCTEXT("GatheringRingInBag", "Кольцо Лиоры в сумке. Вынесите его через любой выход.")
+                : LOCTEXT("GatheringFindRing", "Просьба Лиоры · найдите медное кольцо в комнате, где сходятся ветки.");
+        }
     }
     else if (!HuntTargetInstanceId.IsNone())
     {
@@ -1381,6 +1397,10 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         if (Point == GetNextReconnaissanceLandmark())
         {
             View.Prompt = LOCTEXT("ActivateLandmark", "Активировать ориентир");
+        }
+        else if (Point == PersonalRequestPickup)
+        {
+            View.Prompt = LOCTEXT("PickupCopperRing", "Подобрать медное кольцо Лиоры");
         }
         else if (Point == RescuePortal)
         {
@@ -1507,6 +1527,12 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
     return View;
 }
 
+bool AGirlSaviorExpeditionRoute::CanCollectPersonalRequestItem(const AGirlSaviorCharacter& Hero) const
+{
+    return IsValid(PersonalRequestPickup) && CanHeroInteract(Hero) && !ExtractionRequest.IsSet()
+        && IsPointAvailable(*PersonalRequestPickup) && PersonalRequestPickup->IsPawnInReach(Hero);
+}
+
 bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& OutError)
 {
     OutError = FText::GetEmpty();
@@ -1530,6 +1556,10 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         return false;
     }
 
+    if (Point == PersonalRequestPickup)
+    {
+        return Encounter->QueueCheckpointPersonalRequestItem(Hero);
+    }
     if (Point == GetNextReconnaissanceLandmark())
     {
         return Encounter->QueueCheckpointReconnaissanceLandmark(Hero, *Point);
@@ -1755,6 +1785,11 @@ void AGirlSaviorExpeditionRoute::EndPlay(EEndPlayReason::Type EndPlayReason)
     CheckpointRoomsInSpecOrder.Reset();
     ClearNavigationCues();
     StopCampfire();
+    if (IsValid(PersonalRequestPickup) && EndPlayReason != EEndPlayReason::LevelTransition
+        && EndPlayReason != EEndPlayReason::Quit)
+    {
+        PersonalRequestPickup->Destroy();
+    }
     Super::EndPlay(EndPlayReason);
 }
 

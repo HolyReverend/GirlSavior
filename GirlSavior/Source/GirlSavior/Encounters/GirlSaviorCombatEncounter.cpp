@@ -258,6 +258,7 @@ bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSavio
             LootInit.MissionId = Launch.MissionId;
             LootInit.CombatLootProfile = Launch.MissionSpec.CombatLootProfile.Get();
             LootInit.RescueObjectiveId = Launch.MissionSpec.RescuedHeroineId;
+            LootInit.PersonalRequestId = Launch.PersonalRequestId;
             LootInit.RescueObjectiveAwards = Launch.MissionSpec.RescueObjectiveAwards;
             LootInit.HuntTargetInstanceId = Launch.MissionSpec.Hunt.TargetInstanceId;
             LootInit.HuntEliteAwards = Launch.MissionSpec.Hunt.EliteKillAwards;
@@ -866,6 +867,7 @@ bool AGirlSaviorCombatEncounter::StageRouteCheckpoint(EGirlSaviorExpeditionCheck
     Candidate.RunType = ResultRunType;
     Candidate.Launch.MissionDefinition = Launch->MissionDefinition;
     Candidate.Launch.WeaponTable = FSoftObjectPath(Launch->WeaponTable.Get());
+    Candidate.Launch.PersonalRequestId = Launch->PersonalRequestId;
     Candidate.Launch.MaximumHealthMultiplier = RunPermanentMaxHealthMultiplier;
     Candidate.Launch.RewardWeaponId = Launch->MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
         ? Launch->MissionSpec.RewardWeaponId : NAME_None;

@@ -180,6 +180,25 @@ bool FGirlSaviorLootCacheAndFindTest::RunTest(const FString& Parameters)
     CheckRestored(*ClosedSave, false);
     CheckRestored(*OpenedSave, true);
 
+    auto* ExpandedDefinition = DuplicateObject(Cache, GetTransientPackage());
+    ExpandedDefinition->SupplementalAwards = {{OrdinaryMaterialId, 4}};
+    auto ExpandedInit = Init;
+    ExpandedInit.CacheDefinitions[FinalCacheId] = ExpandedDefinition;
+    auto* LegacyLoot = NewObject<UGirlSaviorExpeditionLootComponent>();
+    TestTrue(TEXT("A checkpoint with the earlier chest composition still restores"),
+        LegacyLoot->TryRestoreRunLoot(ExpandedInit, Closed, Error));
+    TestTrue(TEXT("A restored chest keeps its original award when opened"), LegacyLoot->TryOpenCache(FinalCacheId, Error));
+    TestFalse(TEXT("Resume never adds a new bonus to an old draw"),
+        LegacyLoot->GetBagState().MaterialCounts.Contains(OrdinaryMaterialId));
+    auto* ExpandedLoot = NewObject<UGirlSaviorExpeditionLootComponent>();
+    FRandomStream ExpandedRandom(5150);
+    if (TestTrue(TEXT("New runs use the supplemental awards"), ExpandedLoot->TryInitializeRun(ExpandedInit, Error, &ExpandedRandom)))
+    {
+        TestTrue(TEXT("Open the expanded chest"), ExpandedLoot->TryOpenCache(FinalCacheId, Error));
+        TestEqual(TEXT("New chest gives its support material"), ExpandedLoot->GetBagState().MaterialCounts.FindRef(OrdinaryMaterialId), 4);
+        TestEqual(TEXT("New chest still gives the original random draw"), ExpandedLoot->GetBagState().MaterialCounts.FindRef(ChosenId), 1);
+    }
+
     auto* Rejected = NewObject<UGirlSaviorExpeditionLootComponent>();
     auto Invalid = Opened;
     Invalid.Caches.Remove(FinalCacheId);

@@ -300,6 +300,10 @@ bool FGirlSaviorResourceGatheringSavedMapTest::RunTest(const FString& Parameters
     CheckSavedCache(*this, *Resolved.FinalCache, TEXT("ResourceGathering.Cache.Final"), *Resolved.FinalRoom,
         TEXT("DA_LootCache_ResourceGatheringFinal"), true,
         {{TEXT("TwilightAlloyShard"), 4}, {TEXT("HardenedCore"), 1}}, SortedFinalPool);
+    const auto& SupportAwards = Resolved.FinalCache->CacheDefinition->SupplementalAwards;
+    TestTrue(TEXT("The saved repeatable final cache supplies support materials"),
+        SupportAwards.Num() == 2 && SupportAwards.Contains(FGirlSaviorMaterialAward{TEXT("EchoThread"), 4})
+        && SupportAwards.Contains(FGirlSaviorMaterialAward{TEXT("ResonancePrism"), 1}));
 
     if (!Route->BindRoute(*Encounter, Spec, nullptr, false, Error))
     {

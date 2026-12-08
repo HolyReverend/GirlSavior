@@ -8,4 +8,9 @@ C02_R02_Liora_D06,C02_R02,ExpeditionTable,Request,Liora,6,"Да. Возьми в
 C02_R02_Hero_D07,C02_R02,ExpeditionTable,Request,Hero,7,Держу. Можешь смотреть.,,Line,,C02_R02_Liora_D08,None,,,
 C02_R02_Liora_D08,C02_R02,ExpeditionTable,Request,Liora,8,Можешь отпускать. Я сегодня дважды разложила инструменты. И дважды убрала обратно.,,Line,,C02_R02_Hero_D09,None,,,Лиора кладёт кольцо на стол.
 C02_R02_Hero_D09,C02_R02,ExpeditionTable,Request,Hero,9,"Думала, я вернусь без кольца?",,Line,,C02_R02_Liora_D10,None,,,
-C02_R02_Liora_D10,C02_R02,ExpeditionTable,Request,Liora,10,"Думала, что задержишься. Спасибо, что принёс его. Хорошо, что ты вернулся.",,Line,,,Complete,,,
+C02_R02_Liora_D10,C02_R02,ExpeditionTable,Request,Liora,10,"Думала, что задержишься. Спасибо, что принёс его. Хорошо, что ты вернулся.",,Line,,C02_R02_Liora_D11,None,,,
+C02_R02_Liora_D11,C02_R02,ExpeditionTable,Request,Liora,11,Оставишь кольцо мне?,,Line,,,None,,,
+C02_R02_Hero_D12,C02_R02,ExpeditionTable,Request,Hero,12,Передать кольцо,,Choice,C02_R02_Liora_D11,C02_R02_Liora_D14,None,,,
+C02_R02_Hero_D13,C02_R02,ExpeditionTable,Request,Hero,13,Передать позже,,Choice,C02_R02_Liora_D11,C02_R02_Liora_D15,None,,,
+C02_R02_Liora_D14,C02_R02,ExpeditionTable,Request,Liora,14,Спасибо. Теперь смогу заняться проводником.,,Line,,,Complete,,,
+C02_R02_Liora_D15,C02_R02,ExpeditionTable,Request,Liora,15,Хорошо. Вернёмся к нему позже.,,Line,,,Defer,,,

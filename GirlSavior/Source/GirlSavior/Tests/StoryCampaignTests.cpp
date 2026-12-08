@@ -370,7 +370,7 @@ bool FGirlSaviorRelationshipCompatibilityTest::RunTest(const FString& Parameters
     {
         const auto Upgraded = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, *Partner});
         TestEqual(TEXT("New target bank is a valid v15 bank"), Upgraded.Status, EBankStatus::Valid);
-        TestEqual(TEXT("New target bank uses the current schema"), Upgraded.SchemaVersion, 15);
+        TestEqual(TEXT("New target bank uses the current schema"), Upgraded.SchemaVersion, UGirlSaviorCampaignSaveGame::CurrentSchemaVersion);
         TestTrue(TEXT("The upgrade preserves the prior read mark"), Upgraded.State.Story.HasReadLine(
             Position.SceneId, Position.CurrentLineId) == Old.State.Story.HasReadLine(Position.SceneId, Position.CurrentLineId));
     }
@@ -627,6 +627,188 @@ bool FGirlSaviorStoryCompletionTest::RunTest(const FString& Parameters)
         OtherSceneStory.Checkpoint.CurrentLineId, OtherCheckpoint.CurrentLineId);
 
     return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorLioraRequestAvailabilityTest,
+    "GirlSavior.Save.Campaign.PersonalRequests.Availability",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorLioraRequestAvailabilityTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::Story;
+    const FName Request(TEXT("C02_R01"));
+    const FName Handover(TEXT("C02_R02"));
+    const FName Conductor(TEXT("C02_S05"));
+    const FName Ring(TEXT("LioraCopperRing"));
+    FGirlSaviorCampaignState State;
+    State.RescuedHeroineIds.Add(LioraHeroineId);
+    const auto Complete = [&State](FName SceneId)
+    {
+        FGirlSaviorStoryCompletion& Completion = State.Story.Completions.AddDefaulted_GetRef();
+        Completion.TerminalPosition.SceneId = SceneId;
+        Completion.TerminalPosition.CurrentLineId = TEXT("Terminal");
+    };
+
+    TestFalse(TEXT("Rescue alone does not offer a request"), CanStartLioraStoryScene(State, Request));
+    Complete(LioraIntroductionSceneId);
+    TestTrue(TEXT("Introduction offers the request"), CanStartLioraStoryScene(State, Request));
+    TestFalse(TEXT("No handover without an extracted ring"), CanStartLioraStoryScene(State, Handover));
+    Complete(Request);
+    TestFalse(TEXT("A confirmed request is no longer offered"), CanStartLioraStoryScene(State, Request));
+    State.Warehouse.Add(Ring, 1);
+    TestTrue(TEXT("Verified warehouse ring offers handover"), CanStartLioraStoryScene(State, Handover));
+    State.Warehouse.Remove(Ring);
+    Complete(Handover);
+    State.Story.LioraRelationship = EGirlSaviorLioraRelationship::Romance;
+    TestFalse(TEXT("Romance and handover alone do not open the conductor scene"), CanStartLioraStoryScene(State, Conductor));
+    State.Progression.LioraChainLightningRank = 1;
+    TestTrue(TEXT("A first purchase after romance opens the scene"), CanStartLioraStoryScene(State, Conductor));
+    State.Story.LioraRelationship = EGirlSaviorLioraRelationship::Undecided;
+    TestFalse(TEXT("A purchase alone does not open the scene"), CanStartLioraStoryScene(State, Conductor));
+    State.Story.LioraRelationship = EGirlSaviorLioraRelationship::Romance;
+    TestTrue(TEXT("Romance after the first purchase opens the scene"), CanStartLioraStoryScene(State, Conductor));
+    Complete(Conductor);
+    TestFalse(TEXT("The conductor scene completes once"), CanStartLioraStoryScene(State, Conductor));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorLioraHandoverAndRanksTest,
+    "GirlSavior.Save.Campaign.PersonalRequests.HandoverAndRanks",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorLioraHandoverAndRanksTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    using namespace GirlSavior::Story;
+    using EUpgrade = EGirlSaviorProgressionUpgrade;
+    const FName EchoThread(TEXT("EchoThread"));
+    const FName StormVein(TEXT("StormVein"));
+    const FName SparkAmber(TEXT("SparkAmber"));
+    FStoryCampaignFixture Fixture;
+    if (!Fixture.CheckContent(*this) || !TestNotNull(TEXT("Saved progression rules"), Fixture.Camp->ProgressionRules.Get()))
+    {
+        return false;
+    }
+    const auto& Camp = *Fixture.Camp;
+    const auto& Rules = *Camp.ProgressionRules;
+    const auto Position = [](FName SceneId, FName LineId, FName Choice = NAME_None)
+    {
+        FGirlSaviorStoryCheckpoint Point;
+        Point.SceneId = SceneId;
+        Point.CurrentLineId = LineId;
+        Point.bLioraRescued = true;
+        if (!Choice.IsNone())
+        {
+            Point.SelectedChoiceIds.Add(Choice);
+        }
+        return Point;
+    };
+    FBank Seed;
+    Seed.CampaignId = FGuid::NewGuid();
+    Seed.Generation = 1;
+    Seed.State.RescuedHeroineIds.Add(LioraHeroineId);
+    Seed.State.Story.Completions.Add({IntroPosition(TerminalLine, PortalReply), {}});
+    Seed.State.Progression.BankedExperience = 60;
+    Seed.State.Warehouse = {{EchoThread, 16}, {StormVein, 1}, {SparkAmber, 1}};
+    const FString Slot = TEXT("CampaignTest_") + Fixture.Namespace.ToString(EGuidFormats::Digits) + TEXT("_A");
+    const auto InstallSeed = [&]()
+    {
+        const bool bEncoded = EncodeCampaignBank(Seed);
+        if (bEncoded)
+        {
+            Fixture.Banks->BytesBySlot.Reset();
+            Fixture.Banks->BytesBySlot.Add(Slot, Seed.Bytes);
+        }
+        return bEncoded;
+    };
+    FText Error;
+    auto Campaign = Fixture.NewCampaign();
+    if (!TestTrue(TEXT("Encode introduction fixture"), InstallSeed())
+        || !TestEqual(TEXT("Open introduced campaign"), Campaign->EnsureCampaignLoaded(*Camp.WeaponTable, Error), EStoryLoad::Ready))
+    {
+        return false;
+    }
+    const auto Accepted = Position(LioraRequestSceneId, TEXT("C02_R01_Liora_D07"), TEXT("C02_R01_Hero_D05"));
+    const auto DeferredRequest = Position(LioraRequestSceneId, TEXT("C02_R01_Liora_D08"), TEXT("C02_R01_Hero_D06"));
+    TestEqual(TEXT("Postponing the request leaves it available"),
+        Campaign->TryDeferStoryScene(Camp, Seed.CampaignId, DeferredRequest, {}, Error), EStoryCommit::NoChange);
+    TestFalse(TEXT("Postponing does not arm a search"), CanSearchForLioraCopperRing(*Campaign->GetCommittedCampaignState()));
+    if (!TestEqual(TEXT("Confirm the request"),
+        Campaign->TryCompleteStoryScene(Camp, Seed.CampaignId, Accepted, {}, Error), EStoryCommit::Applied))
+    {
+        AddInfo(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("Confirmed request can be selected"), CanSearchForLioraCopperRing(*Campaign->GetCommittedCampaignState()));
+
+    // The request-route transaction is covered separately. Start a new reader from its delivered warehouse state.
+    Seed.State = *Campaign->GetCommittedCampaignState();
+    Seed.State.Warehouse.Add(LioraCopperRingId, 1);
+    Seed.Generation = Campaign->GetGeneration() + 1;
+    if (!TestTrue(TEXT("Encode delivered ring fixture"), InstallSeed()))
+    {
+        return false;
+    }
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Open delivered ring"), Campaign->EnsureCampaignLoaded(*Camp.WeaponTable, Error), EStoryLoad::Ready))
+    {
+        return false;
+    }
+    const auto Draft = Position(LioraHandoverSceneId, TEXT("C02_R02_Liora_D11"));
+    const auto Deferred = Position(LioraHandoverSceneId, TEXT("C02_R02_Liora_D15"), TEXT("C02_R02_Hero_D13"));
+    const auto Terminal = Position(LioraHandoverSceneId, TEXT("C02_R02_Liora_D14"), TEXT("C02_R02_Hero_D12"));
+    TestEqual(TEXT("Save in the middle of handover"), Campaign->TrySaveStoryCheckpoint(Camp, Seed.CampaignId, Draft,
+        {}, {}, Error), EStoryCommit::Applied);
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Cold open interrupted handover"), Campaign->EnsureCampaignLoaded(*Camp.WeaponTable, Error), EStoryLoad::Ready))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Cold draft keeps the ring"), Campaign->GetCommittedCampaignState()->Warehouse.FindRef(LioraCopperRingId), 1);
+    TestFalse(TEXT("Lightning purchase still blocked in draft"),
+        Campaign->GetProgressionPurchaseBlockReason(Rules, EUpgrade::LioraChainLightning, NAME_None).IsEmpty());
+    TestFalse(TEXT("Trace purchase still blocked in draft"),
+        Campaign->GetProgressionPurchaseBlockReason(Rules, EUpgrade::LioraStaticTrace, NAME_None).IsEmpty());
+    TestEqual(TEXT("Defer clears only the conversation draft"), Campaign->TryDeferStoryScene(Camp, Seed.CampaignId,
+        Deferred, Draft, Error), EStoryCommit::Applied);
+    Fixture.Banks->Fault = EStoryWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("Failed terminal write keeps ring and both locks"), Campaign->TryCompleteStoryScene(Camp, Seed.CampaignId,
+        Terminal, {}, Error), EStoryCommit::FailedUnchanged);
+    TestEqual(TEXT("Failed terminal write has no debit"), Campaign->GetCommittedCampaignState()->Warehouse.FindRef(LioraCopperRingId), 1);
+    Fixture.Banks->Fault = EStoryWriteFault::None;
+    TestEqual(TEXT("Verified handover"), Campaign->TryCompleteStoryScene(Camp, Seed.CampaignId, Terminal, {}, Error),
+        EStoryCommit::Applied);
+    TestEqual(TEXT("Exact handover retry"), Campaign->TryCompleteStoryScene(Camp, Seed.CampaignId, Terminal, {}, Error),
+        EStoryCommit::AlreadyApplied);
+    TestFalse(TEXT("Ring consumed exactly once"), Campaign->GetCommittedCampaignState()->Warehouse.Contains(LioraCopperRingId));
+    TestTrue(TEXT("Lightning opens"), Campaign->GetProgressionPurchaseBlockReason(Rules, EUpgrade::LioraChainLightning, NAME_None).IsEmpty());
+    TestTrue(TEXT("Trace opens together"), Campaign->GetProgressionPurchaseBlockReason(Rules, EUpgrade::LioraStaticTrace, NAME_None).IsEmpty());
+
+    const FGirlSaviorProgressionPurchaseRequest Lightning{Seed.CampaignId, FGuid::NewGuid(),
+        EUpgrade::LioraChainLightning, NAME_None, 0, {{EchoThread, 8}, {StormVein, 1}}};
+    const FGirlSaviorProgressionPurchaseRequest Trace{Seed.CampaignId, FGuid::NewGuid(),
+        EUpgrade::LioraStaticTrace, NAME_None, 0, {{EchoThread, 8}, {SparkAmber, 1}}};
+    const auto Buy = [&](const auto& Purchase)
+    {
+        return Campaign->TryCommitProgressionPurchase(*Camp.WeaponTable, Rules, Purchase, Error);
+    };
+    auto WrongMaterial = Lightning;
+    WrongMaterial.ShownCost[1].MaterialId = SparkAmber;
+    TestEqual(TEXT("The other unique material cannot replace the price"), Buy(WrongMaterial), EStoryCommit::Rejected);
+    TestEqual(TEXT("Buy Lightning rank I"), Buy(Lightning), EStoryCommit::Applied);
+    TestEqual(TEXT("Lightning leaves Trace at rank 0"), Campaign->GetCommittedCampaignState()->Progression.LioraStaticTraceRank, 0);
+    TestEqual(TEXT("Retry Lightning without another spend"), Buy(Lightning), EStoryCommit::AlreadyApplied);
+    TestEqual(TEXT("Buy Trace rank I independently"), Buy(Trace), EStoryCommit::Applied);
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Cold open both upgrades"), Campaign->EnsureCampaignLoaded(*Camp.WeaponTable, Error), EStoryLoad::Ready))
+    {
+        return false;
+    }
+    const auto& State = *Campaign->GetCommittedCampaignState();
+    TestEqual(TEXT("Both ranks survive reload"), State.Progression.GetPurchasedSupportRankSum(), 2);
+    TestEqual(TEXT("Exactly two tier-I prices were spent"), State.Warehouse.Num(), 0);
+    TestEqual(TEXT("Both purchase receipts survived"), State.ProgressionPurchaseReceipts.Num(), 2);
+    return true;
 }
 
 #endif

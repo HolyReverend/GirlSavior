@@ -103,12 +103,17 @@ bool UGirlSaviorSupportAbilityDefinition::ValidatePair(const UGirlSaviorSupportA
 // Compose one localized detail line per inline effect. Invalid entries are rejected by Validate.
 FText UGirlSaviorSupportAbilityDefinition::BuildDetailsText() const
 {
+    return BuildRankedDetailsText(0);
+}
+
+FText UGirlSaviorSupportAbilityDefinition::BuildRankedDetailsText(int32 Rank) const
+{
     TArray<FText> Lines;
     for (const UGirlSaviorSupportEffectDefinition* Effect : Effects)
     {
         if (IsValid(Effect))
         {
-            Lines.Add(Effect->BuildDetailsText());
+            Lines.Add(Effect->BuildDetailsText(Rank));
         }
     }
     return FText::Join(FText::FromString(TEXT("\n")), Lines);
