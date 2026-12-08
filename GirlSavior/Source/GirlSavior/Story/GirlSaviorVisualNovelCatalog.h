@@ -35,6 +35,14 @@ public:
     UPROPERTY(EditAnywhere, Category="Presentation")
     TObjectPtr<UTexture2D> CampfireBackground;
 
+    // Фон диалогов у Стола экспедиций. Читатель показывает его за портретами.
+    UPROPERTY(EditAnywhere, Category="Presentation")
+    TObjectPtr<UTexture2D> ExpeditionTableBackground;
+
+    // Названия сцен по ID для журнала, списка тем и подтверждения замены сохранённой точки.
+    UPROPERTY(EditAnywhere, Category="Presentation")
+    TMap<FName, FText> SceneTitles;
+
     // Панель чтения и управления диалогом. Без ссылки используется встроенная панель.
     UPROPERTY(EditAnywhere, Category="Presentation")
     TSubclassOf<UGirlSaviorVisualNovelWidget> ReaderWidgetClass;

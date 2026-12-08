@@ -1,0 +1,10 @@
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+C02_T01_Liora_D01,C02_T01,ExpeditionTable,Talk,Liora,1,Покажи свои заметки. Здесь ты отметил поворот у скалы?,,Line,,C02_T01_Hero_D02,None,,,
+C02_T01_Hero_D02,C02_T01,ExpeditionTable,Talk,Hero,2,Да. Я ориентировался по трещине в камне.,,Line,,C02_T01_Liora_D03,None,,,
+C02_T01_Liora_D03,C02_T01,ExpeditionTable,Talk,Liora,3,Похоже на метку на старом переходе. А обратный путь ты где записал?,,Line,,,None,,,
+C02_T01_Hero_D04,C02_T01,ExpeditionTable,Talk,Hero,4,"Вот здесь, рядом с поворотом.",,Choice,C02_T01_Liora_D03,C02_T01_Liora_D06,None,,,
+C02_T01_Hero_D05,C02_T01,ExpeditionTable,Talk,Hero,5,Пока не записал. Давай отметим.,,Choice,C02_T01_Liora_D03,C02_T01_Liora_D07,None,,,
+C02_T01_Liora_D06,C02_T01,ExpeditionTable,Talk,Liora,6,"Вижу. Так его легче найти, если придётся возвращаться в спешке.",,Line,,C02_T01_Hero_D08,None,,,
+C02_T01_Liora_D07,C02_T01,ExpeditionTable,Talk,Liora,7,"Давай. Я придержу лист, а ты отметь то, что видел.",,Line,,C02_T01_Hero_D08,None,,,
+C02_T01_Hero_D08,C02_T01,ExpeditionTable,Talk,Hero,8,Готово. Теперь заметки понятны нам обоим.,,Line,,C02_T01_Liora_D09,None,,,
+C02_T01_Liora_D09,C02_T01,ExpeditionTable,Talk,Liora,9,Отлично. А то я уже собиралась расспрашивать твою трещину.,,Line,,,Complete,,,

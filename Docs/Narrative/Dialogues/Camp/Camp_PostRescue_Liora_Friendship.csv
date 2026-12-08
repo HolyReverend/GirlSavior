@@ -1,0 +1,8 @@
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+C02_S03_Liora_D01,C02_S03,ExpeditionTable,Story,Liora,1,Я принесла книжку. Автор опять проложил судну путь сквозь гору.,,Line,,C02_S03_Hero_D02,None,,,
+C02_S03_Hero_D02,C02_S03,ExpeditionTable,Story,Hero,2,"Может, на следующей странице он её обогнёт?",,Line,,C02_S03_Liora_D03,None,,,
+C02_S03_Liora_D03,C02_S03,ExpeditionTable,Story,Liora,3,"На следующей корабль уже в гавани. Видимо, гора посторонилась.",,Line,,C02_S03_Hero_D04,None,,,
+C02_S03_Hero_D04,C02_S03,ExpeditionTable,Story,Hero,4,"Читай дальше. Хочу узнать, что ещё посторонится.",,Line,,C02_S03_Liora_D05,None,,,
+C02_S03_Liora_D05,C02_S03,ExpeditionTable,Story,Liora,5,"Садись рядом. Только если я начну спорить с капитаном, не делай вид, что мы незнакомы.",,Line,,C02_S03_Hero_D06,None,,,
+C02_S03_Hero_D06,C02_S03,ExpeditionTable,Story,Hero,6,Не обещаю. Но от чая ради такого зрелища не откажусь.,,Line,,C02_S03_Liora_D07,None,,,
+C02_S03_Liora_D07,C02_S03,ExpeditionTable,Story,Liora,7,Ладно. Тебе кружку побольше — за дружескую поддержку.,,Line,,,Complete,,,

@@ -144,11 +144,11 @@
 
 - [Дальнейшее расширение лагеря](Mechanics/Camp/ShelterDevelopment.md)
 - [Личные просьбы героинь](Mechanics/Heroines/SupportRequests.md)
-- [Отношения с героинями](Mechanics/Heroines/HeroineRelationships.md)
-- [Интерфейс отношений в лагере](Mechanics/Camp/RelationshipInterface.md)
 
 ### Визуальная новелла
 
 - [Режим визуальной новеллы](Mechanics/VisualNovel/VisualNovel.md) — чтение, диалоги с выбором, сюжетные итоги, сохранение сцены и постановка спрайтов.
+
+На шаге 22 игрок подтвердил, что новый разговор Лиоры работает. Доступны её личные сцены и журнал «Истории». [Отношения](Mechanics/Heroines/HeroineRelationships.md) · [Интерфейс](Mechanics/Camp/RelationshipInterface.md) · [Приёмка](../Technical/Relationships/Acceptance.md#player-verdict)
 
 На шаге 21 принят первый разговор с Лиорой у Костра. Игрок прошёл оба варианта ответа, в том числе с новой кампании. [Приёмка](../Technical/VisualNovel/Acceptance.md#player-verdict) · [Дальнейшие проверки ВН](../OpenItems/GS-021-VisualNovelPlaytest.md)

@@ -40,6 +40,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogGatheringPackageProbe, Log, All);
 
 namespace
 {
+namespace ResourceGatheringPackageVerification
+{
 const FName Mission(TEXT("ResourceGathering.Weapon"));
 const FName Objective(TEXT("ResourceGathering.OpenMarkedCaches"));
 const FName EarlyCache(TEXT("ResourceGathering.Cache.Early"));
@@ -897,6 +899,7 @@ const FDelegateHandle StartGatheringPackageProbe = FCoreDelegates::OnFEngineLoop
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float)
         { return Probe->Tick(0.0f); }));
 });
+}
 }
 
 #endif

@@ -1,0 +1,11 @@
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+C02_R02_Hero_D01,C02_R02,ExpeditionTable,Request,Hero,1,Я нашёл кольцо. Оправа оплавилась.,,Line,,C02_R02_Liora_D02,None,,,Герой показывает находку.
+C02_R02_Liora_D02,C02_R02,ExpeditionTable,Request,Liora,2,Дай глянуть. Оправа под замену. Кольцо ещё послужит.,,Line,,C02_R02_Hero_D03,None,,,
+C02_R02_Hero_D03,C02_R02,ExpeditionTable,Request,Hero,3,Для проводника подойдёт?,,Line,,C02_R02_Liora_D04,None,,,
+C02_R02_Liora_D04,C02_R02,ExpeditionTable,Request,Liora,4,"Подойдёт. Поставлю его в новую оправу, и разряд будет легче удерживать.",,Line,,C02_R02_Hero_D05,None,,,
+C02_R02_Hero_D05,C02_R02,ExpeditionTable,Request,Hero,5,"Придержать, пока смотришь?",,Line,,C02_R02_Liora_D06,None,,,
+C02_R02_Liora_D06,C02_R02,ExpeditionTable,Request,Liora,6,"Да. Возьми вот здесь. Скажи, если качнётся.",,Line,,C02_R02_Hero_D07,None,,,Показывает на целый край оправы.
+C02_R02_Hero_D07,C02_R02,ExpeditionTable,Request,Hero,7,Держу. Можешь смотреть.,,Line,,C02_R02_Liora_D08,None,,,
+C02_R02_Liora_D08,C02_R02,ExpeditionTable,Request,Liora,8,Можешь отпускать. Я сегодня дважды разложила инструменты. И дважды убрала обратно.,,Line,,C02_R02_Hero_D09,None,,,Лиора кладёт кольцо на стол.
+C02_R02_Hero_D09,C02_R02,ExpeditionTable,Request,Hero,9,"Думала, я вернусь без кольца?",,Line,,C02_R02_Liora_D10,None,,,
+C02_R02_Liora_D10,C02_R02,ExpeditionTable,Request,Liora,10,"Думала, что задержишься. Спасибо, что принёс его. Хорошо, что ты вернулся.",,Line,,,Complete,,,

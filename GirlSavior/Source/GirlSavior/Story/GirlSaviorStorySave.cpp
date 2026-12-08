@@ -1,6 +1,7 @@
 #include "Story/GirlSaviorStorySave.h"
 
 #include "Story/GirlSaviorDialogueRunner.h"
+#include "Story/GirlSaviorRelationshipProgression.h"
 #include "Story/GirlSaviorVisualNovelCatalog.h"
 
 namespace
@@ -75,7 +76,28 @@ bool FGirlSaviorCampaignStoryState::IsStructurallyValid() const
         }
         CompletedSceneIds.Add(Position.SceneId);
     }
-    return true;
+    using namespace GirlSavior::Story;
+    using ERelationship = EGirlSaviorLioraRelationship;
+    const bool bHasTrust = CompletedSceneIds.Contains(LioraTrustSceneId);
+    const bool bHasCloseness = CompletedSceneIds.Contains(LioraClosenessSceneId);
+    const bool bHasQualifyingRun = LioraClosenessQualifyingRunId.IsValid();
+    return (LioraRelationship == ERelationship::Undecided || LioraRelationship == ERelationship::Friendship
+            || LioraRelationship == ERelationship::Romance)
+        && (!bHasTrust || CompletedSceneIds.Contains(LioraIntroductionSceneId))
+        && (!bHasQualifyingRun || bHasTrust)
+        && (bHasCloseness == (LioraRelationship != ERelationship::Undecided))
+        && (!bHasCloseness || bHasQualifyingRun)
+        && (!CompletedSceneIds.Contains(LioraFriendshipSceneId) || LioraRelationship == ERelationship::Friendship)
+        && (!CompletedSceneIds.Contains(LioraRomanceSceneId) || LioraRelationship == ERelationship::Romance)
+        && !CompletedSceneIds.Contains(LioraRouteTalkSceneId);
+}
+
+bool FGirlSaviorCampaignStoryState::HasRelationshipProgress() const
+{
+    using namespace GirlSavior::Story;
+    return LioraClosenessQualifyingRunId.IsValid() || LioraRelationship != EGirlSaviorLioraRelationship::Undecided
+        || HasCompletedScene(LioraTrustSceneId) || HasCompletedScene(LioraClosenessSceneId)
+        || HasCompletedScene(LioraFriendshipSceneId) || HasCompletedScene(LioraRomanceSceneId);
 }
 
 bool FGirlSaviorCampaignStoryState::HasReadLine(const FName SceneId, const FName LineId) const

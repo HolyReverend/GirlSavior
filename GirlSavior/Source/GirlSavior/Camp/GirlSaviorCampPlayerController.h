@@ -79,6 +79,7 @@ public:
     void OpenProgressionStation(EGirlSaviorCampProgressionStation Station);
     void ConfirmProgressionPurchase();
     void RequestCampfireStory();
+    void RequestLioraTopic(bool bOrdinary);
     void RequestStoryRecovery(bool bRestart);
     void ConfirmCampaignRecovery();
 
@@ -155,7 +156,15 @@ private:
     UGirlSaviorCampaignSaveSubsystem* GetCampaignSave() const;
     void RefreshProgressionStation(const FText& Status = FText::GetEmpty());
     void RefreshCampfireStoryOffer(FGirlSaviorCampUpgradeView& View) const;
-    void OpenCampfireStory(bool bResume, bool bRestartFromRecovery = false);
+    void RefreshMeetingStoryOffer(FGirlSaviorCampUpgradeView& View, FName Meeting) const;
+    void OpenCampStory(FName SceneId, bool bResume, bool bRestartFromRecovery = false);
+    FName CurrentStoryMeeting() const;
+    void RefreshStorySource();
+    void RefreshLioraTopics();
+    FText GetMeetingPrompt(FName Meeting, const FText& DefaultPrompt) const;
+    FName ProfileHeroineId;
+    FGuid PromptCampaignId;
+    int64 PromptCampaignGeneration = INDEX_NONE;
     bool TryClearStoryRecoveryPoint();
     void HandleStoryAction(EGirlSaviorVisualNovelAction Action, FName Argument);
     void CommitStoryAction(EGirlSaviorVisualNovelAction Action);

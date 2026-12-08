@@ -61,6 +61,18 @@ bool StartIntroduction(FAutomationTestBase& Test, FGirlSaviorDialogueRunner& Run
     return Test.TestTrue(*FString::Printf(TEXT("Start introduction: %s"), *Error), bStarted);
 }
 
+bool AdvanceToLine(FGirlSaviorDialogueRunner& Runner, FName TargetLineId)
+{
+    while (Runner.GetCurrentLineId() != TargetLineId)
+    {
+        if (!Runner.AdvanceLine())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 void CheckIntroductionReplies(FAutomationTestBase& Test, const FGirlSaviorDialogueRunner& Runner)
 {
     Test.TestTrue(TEXT("Replies follow dialogue numbers"), Runner.GetAvailableChoiceIds() ==
@@ -96,8 +108,10 @@ bool FGirlSaviorDialogueRunnerBranchingTest::RunTest(const FString& Parameters)
         TestFalse(TEXT("Reply cannot be selected at entry"), Runner.SelectChoice(FirstChoiceId));
         TestTrue(TEXT("Advance to the second line"), Runner.AdvanceLine());
         TestEqual(TEXT("Second line"), Runner.GetCurrentLineId(), SecondLineId);
-        TestTrue(TEXT("Advance to the question"), Runner.AdvanceLine());
-        TestEqual(TEXT("Question line"), Runner.GetCurrentLineId(), QuestionId);
+        if (!TestTrue(TEXT("Advance to the question"), AdvanceToLine(Runner, QuestionId)))
+        {
+            return false;
+        }
         CheckIntroductionReplies(*this, Runner);
         TestFalse(TEXT("Cannot advance past an unanswered question"), Runner.AdvanceLine());
         TestFalse(TEXT("Foreign reply ID is rejected"), Runner.SelectChoice(TEXT("E01_S01_Hero_D04")));
@@ -108,8 +122,10 @@ bool FGirlSaviorDialogueRunnerBranchingTest::RunTest(const FString& Parameters)
             bUseFirstReply ? FirstReactionId : SecondReactionId);
         TestFalse(TEXT("Reaction does not complete"), Runner.RequestCompletion());
         TestTrue(TEXT("Draft retains the selected reply"), Runner.GetSelectedChoiceIds() == TArray<FName>{ChoiceId});
-        TestTrue(TEXT("Advance to the common terminal"), Runner.AdvanceLine());
-        TestEqual(TEXT("Common terminal ID"), Runner.GetCurrentLineId(), TerminalId);
+        if (!TestTrue(TEXT("Advance to the common terminal"), AdvanceToLine(Runner, TerminalId)))
+        {
+            return false;
+        }
         TestFalse(TEXT("Advance does not complete"), Runner.AdvanceLine());
         TestTrue(TEXT("Explicit completion is available"), Runner.RequestCompletion());
     }
@@ -225,7 +241,7 @@ bool FGirlSaviorDialogueRunnerRestoreTest::RunTest(const FString& Parameters)
     }
     EditedLines->EmptyTable();
     TestNotNull(TEXT("Runner owns its copy of the active line"), Runner.GetCurrentLine());
-    TestTrue(TEXT("Runner can advance after the source table is cleared"), Runner.AdvanceLine());
+    TestTrue(TEXT("Runner can reach the terminal after the source table is cleared"), AdvanceToLine(Runner, TerminalId));
     TestTrue(TEXT("Restored branch still reaches completion"), Runner.RequestCompletion());
     return !HasAnyErrors();
 }

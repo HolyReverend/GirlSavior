@@ -95,6 +95,12 @@ public:
     EGirlSaviorCampaignCommitResult TryCompleteStoryScene(const UGirlSaviorCampDefinition& Camp,
         FGuid CampaignId, const FGirlSaviorStoryCheckpoint& TerminalPosition,
         TConstArrayView<FName> ReadLineIds, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryCompleteStoryScene(const UGirlSaviorCampDefinition& Camp,
+        FGuid CampaignId, const FGirlSaviorStoryCheckpoint& TerminalPosition,
+        const FGirlSaviorStoryCheckpoint& ExpectedCheckpoint, TConstArrayView<FName> ReadLineIds, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryDeferStoryScene(const UGirlSaviorCampDefinition& Camp,
+        FGuid CampaignId, const FGirlSaviorStoryCheckpoint& TerminalPosition,
+        const FGirlSaviorStoryCheckpoint& ExpectedCheckpoint, FText& OutError);
     bool TryGetBankedExperience(FGuid ExpectedCampaignId, int64& OutExperience) const;
     bool GetCommittedProgression(FGuid ExpectedCampaignId, FGirlSaviorCampaignProgression& OutProgression) const;
     FText GetProgressionPurchaseBlockReason(const UGirlSaviorProgressionRules& Rules,

@@ -28,6 +28,36 @@ TSharedRef<SWidget> UGirlSaviorCampUpgradeWidget::RebuildWidget()
     MountModal(Tree, MakePage(Tree, 540.f, Page));
     StationLabel = Text(Tree, {}, 16, Accent, true, 530.f, TEXT("UpgradeStation"));
     Page->AddChildToVerticalBox(StationLabel);
+    Tabs = Tree.ConstructWidget<UHorizontalBox>();
+    Page->AddChildToVerticalBox(Tabs)->SetPadding(FMargin(0.f, 4.f, 0.f, 10.f));
+    UpgradesTab = ActionButton(Tree, TEXT("CampfireUpgradesTab"), LOCTEXT("UpgradesTab", "Улучшения"));
+    JournalTab = ActionButton(Tree, TEXT("CampfireStoriesTab"), LOCTEXT("StoriesTab", "Истории"));
+    UpgradesTab->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenUpgrades);
+    JournalTab->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenJournal);
+    Tabs->AddChildToHorizontalBox(UpgradesTab)->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+    Tabs->AddChildToHorizontalBox(JournalTab);
+    JournalPage = Tree.ConstructWidget<UVerticalBox>();
+    Page->AddChildToVerticalBox(JournalPage);
+    auto* Heading = Tree.ConstructWidget<UHorizontalBox>();
+    JournalPage->AddChildToVerticalBox(Heading);
+    JournalPortrait = AddImage(Tree, *Heading, 56.f);
+    JournalStage = Text(Tree, {}, 23, Ink, true, 430.f);
+    Heading->AddChildToHorizontalBox(JournalStage)->SetVerticalAlignment(VAlign_Center);
+    JournalLatest = Text(Tree, {}, 16, Ink, false, 500.f);
+    JournalNext = Text(Tree, {}, 18, Accent, true, 500.f);
+    JournalPage->AddChildToVerticalBox(JournalNext)->SetPadding(FMargin(0.f, 12.f));
+    JournalPage->AddChildToVerticalBox(JournalLatest);
+    HistoryButton = ActionButton(Tree, TEXT("CampfireStoryHistory"), {}, false, &HistoryButtonLabel);
+    HistoryButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleHistory);
+    JournalPage->AddChildToVerticalBox(HistoryButton);
+    JournalHistory = Text(Tree, {}, 16, Ink, false, 500.f);
+    JournalPage->AddChildToVerticalBox(JournalHistory);
+    auto* Leave = ActionButton(Tree, TEXT("JournalBack"), LOCTEXT("Back", "В лагерь"));
+    Leave->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestBack);
+    AddActions(Tree, *JournalPage, Leave, nullptr);
+    UpgradePage = Tree.ConstructWidget<UVerticalBox>();
+    Page->AddChildToVerticalBox(UpgradePage);
+    Page = UpgradePage;
     AttributeLabel = Text(Tree, {}, 27, Ink, true, 530.f, TEXT("UpgradeAttribute"));
     Page->AddChildToVerticalBox(AttributeLabel);
     ExperienceLabel = Text(Tree, {}, 16, Ink, false, 530.f, TEXT("UpgradeExperience"));
@@ -74,6 +104,16 @@ void UGirlSaviorCampUpgradeWidget::Refresh(const FGirlSaviorCampUpgradeView& Vie
     {
         return;
     }
+    Tabs->SetVisibility(View.bShowJournal ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    Tabs->SetIsEnabled(View.bCanBack);
+    JournalStage->SetText(View.JournalStage);
+    JournalLatest->SetText(View.JournalLatest);
+    JournalNext->SetText(View.JournalNext);
+    JournalHistory->SetText(View.JournalHistory);
+    HistoryButton->SetVisibility(View.JournalHistory.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    JournalPortrait->SetBrushFromTexture(View.JournalPortrait);
+    JournalPortrait->SetVisibility(View.JournalPortrait ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    RefreshJournalTab();
     StationLabel->SetText(View.Station);
     AttributeLabel->SetText(View.Attribute);
     ExperienceLabel->SetText(View.Experience);
@@ -126,6 +166,44 @@ void UGirlSaviorCampUpgradeWidget::FocusAvailableAction()
     }
 }
 
+FReply UGirlSaviorCampUpgradeWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent)
+{
+    auto* Player = GetOwningPlayer();
+    if (KeyEvent.GetKey() != EKeys::Tab || !Player || !Tabs || !Tabs->IsVisible() || !Tabs->GetIsEnabled())
+    {
+        return Super::NativeOnPreviewKeyDown(Geometry, KeyEvent);
+    }
+
+    TArray<UButton*, TInlineAllocator<7>> Buttons{UpgradesTab.Get(), JournalTab.Get()};
+    if (bJournalOpen)
+    {
+        Buttons.Add(HistoryButton.Get());
+        Buttons.Add(Cast<UButton>(WidgetTree->FindWidget(TEXT("JournalBack"))));
+    }
+    else
+    {
+        Buttons.Append({StoryButton.Get(), StoryRestartButton.Get(), StoryDiscardButton.Get(),
+            BackButton.Get(), PurchaseButton.Get()});
+    }
+    Buttons.RemoveAll([](const UButton* Button)
+    {
+        return !Button || !Button->IsVisible() || !Button->GetIsEnabled();
+    });
+    if (Buttons.IsEmpty())
+    {
+        return FReply::Handled();
+    }
+
+    const int32 CurrentIndex = Buttons.IndexOfByPredicate([Player](const UButton* Button)
+    {
+        return Button->HasUserFocus(Player);
+    });
+    const bool bBackward = KeyEvent.IsShiftDown();
+    const int32 NextIndex = CurrentIndex == INDEX_NONE ? (bBackward ? Buttons.Num() - 1 : 0)
+        : (CurrentIndex + Buttons.Num() + (bBackward ? -1 : 1)) % Buttons.Num();
+    return FReply::Handled().SetUserFocus(Buttons[NextIndex]->TakeWidget(), EFocusCause::Navigation);
+}
+
 void UGirlSaviorCampUpgradeWidget::RequestStory()
 {
     if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
@@ -148,6 +226,37 @@ void UGirlSaviorCampUpgradeWidget::RequestStoryDiscard()
     {
         Controller->RequestStoryRecovery(false);
     }
+}
+
+void UGirlSaviorCampUpgradeWidget::OpenUpgrades()
+{
+    bJournalOpen = false;
+    RefreshJournalTab();
+    FocusAvailableAction();
+}
+
+void UGirlSaviorCampUpgradeWidget::OpenJournal()
+{
+    bJournalOpen = true;
+    RefreshJournalTab();
+    JournalTab->SetUserFocus(GetOwningPlayer());
+}
+
+void UGirlSaviorCampUpgradeWidget::ToggleHistory()
+{
+    bHistoryOpen = !bHistoryOpen;
+    RefreshJournalTab();
+}
+
+void UGirlSaviorCampUpgradeWidget::RefreshJournalTab()
+{
+    using namespace GirlSavior::CampUI;
+    StyleButton(*UpgradesTab, bJournalOpen ? Field : Selected);
+    StyleButton(*JournalTab, bJournalOpen ? Selected : Field);
+    JournalPage->SetVisibility(bJournalOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    UpgradePage->SetVisibility(bJournalOpen ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    HistoryButtonLabel->SetText(bHistoryOpen ? LOCTEXT("HideHistory", "Свернуть историю") : LOCTEXT("ShowHistory", "Завершённые эпизоды"));
+    JournalHistory->SetVisibility(bHistoryOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 }
 
 void UGirlSaviorCampUpgradeWidget::RequestPurchase()

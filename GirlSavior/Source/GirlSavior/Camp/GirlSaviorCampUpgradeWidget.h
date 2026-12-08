@@ -24,6 +24,12 @@ struct FGirlSaviorCampUpgradeView
     FText StoryRestartAction;
     FText StoryDiscardAction;
     FText StoryStatus;
+    bool bShowJournal = false;
+    FText JournalStage;
+    FText JournalLatest;
+    FText JournalNext;
+    FText JournalHistory;
+    UTexture2D* JournalPortrait = nullptr;
     TArray<FGirlSaviorUpgradeMaterialView> Materials;
     bool bCanPurchase = false;
     bool bCanBack = true;
@@ -40,10 +46,44 @@ public:
 
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) override;
 
 private:
     UFUNCTION()
     void RequestPurchase();
+    UFUNCTION()
+    void OpenJournal();
+    UFUNCTION()
+    void OpenUpgrades();
+    UFUNCTION()
+    void ToggleHistory();
+    void RefreshJournalTab();
+    bool bJournalOpen = false;
+    bool bHistoryOpen = false;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> JournalTab;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> UpgradesTab;
+    UPROPERTY(Transient)
+    TObjectPtr<UHorizontalBox> Tabs;
+    UPROPERTY(Transient)
+    TObjectPtr<UVerticalBox> UpgradePage;
+    UPROPERTY(Transient)
+    TObjectPtr<UVerticalBox> JournalPage;
+    UPROPERTY(Transient)
+    TObjectPtr<UImage> JournalPortrait;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> JournalStage;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> JournalLatest;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> JournalNext;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> HistoryButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> HistoryButtonLabel;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> JournalHistory;
     UFUNCTION()
     void RequestStory();
     UFUNCTION()

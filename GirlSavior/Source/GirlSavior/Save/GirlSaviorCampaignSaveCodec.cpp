@@ -26,7 +26,8 @@ constexpr uint32 ResourceGatheringSchemaVersion = 11;
 constexpr uint32 CampConstructionSchemaVersion = 12;
 constexpr uint32 ReconnaissanceSchemaVersion = 13;
 constexpr uint32 StoryCheckpointSchemaVersion = 14;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == StoryCheckpointSchemaVersion,
+constexpr uint32 RelationshipsSchemaVersion = 15;
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == RelationshipsSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -315,6 +316,7 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
     if (!HasPositiveCounts(State.Warehouse) || !HasValidCampConstruction(State, CampaignId, SchemaVersion)
         || (SchemaVersion < ReconnaissanceSchemaVersion && !State.UnlockedRegionIds.IsEmpty())
         || (SchemaVersion < StoryCheckpointSchemaVersion ? !State.Story.IsEmpty() : !State.Story.IsStructurallyValid())
+        || (SchemaVersion < RelationshipsSchemaVersion && State.Story.HasRelationshipProgress())
         || (Checkpoint && (SchemaVersion < ExpeditionCheckpointSchemaVersion
             || (SchemaVersion < ReconnaissanceSchemaVersion
                 && Checkpoint->RecordVersion >= FGirlSaviorExpeditionCheckpoint::ReconnaissanceRecordVersion)
@@ -902,6 +904,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case CampConstructionSchemaVersion:
     case ReconnaissanceSchemaVersion:
     case StoryCheckpointSchemaVersion:
+    case RelationshipsSchemaVersion:
         break;
     default:
         return Bank;

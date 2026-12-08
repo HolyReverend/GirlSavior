@@ -24,6 +24,7 @@
 #include "Save/GirlSaviorCampaignSlotStorage.h"
 #include "Serialization/MemoryReader.h"
 #include "Sound/SoundWave.h"
+#include "Story/GirlSaviorRelationshipProgression.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Weapons/GirlSaviorPistol.h"
@@ -633,25 +634,12 @@ bool FGirlSaviorCheckpointWriteFaultTest::RunTest(const FString& Parameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGatheringCampaignTransactionTest,
-    "GirlSavior.Expeditions.ResourceGathering.Persistence.CampaignTransaction",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FGirlSaviorGatheringCampaignTransactionTest::RunTest(const FString& Parameters)
+namespace
 {
-    using ELoad = EGirlSaviorCampaignLoadStatus;
-    using ECommit = EGirlSaviorCampaignCommitResult;
-    FCampaignSaveFixture Fixture;
-    FText Error;
-    auto* Campaign = Fixture.NewCampaign();
-    if (!TestEqual(TEXT("Open a new campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
-    {
-        return false;
-    }
-
+FGirlSaviorExpeditionCheckpoint MakeGatheringLaunchCheckpoint()
+{
     const FName Supply(TEXT("Supply"));
     const FName Core(TEXT("Core"));
-    const TSet<FName> Materials{Supply, Core};
     auto Launch = MakeRescueCheckpoint();
     Launch.MissionId = TEXT("ResourceGathering.Weapon");
     Launch.DestinationMap = FSoftObjectPath(TEXT("/Game/Maps/TestMaps/ResourceGathering.ResourceGathering"));
@@ -678,13 +666,13 @@ bool FGirlSaviorGatheringCampaignTransactionTest::RunTest(const FString& Paramet
     Gate.Second = {FinalRoom.RoomId, TEXT("TowardsShared")};
     Gate.InsertKind = EGirlSaviorRoomInsert::Gate;
     Gate.GatePurpose = EGirlSaviorExpeditionGatePurpose::Objective;
-    const FGuid CampaignId = Campaign->GetCampaignId();
-    if (!TestEqual(TEXT("Persist the gathering launch checkpoint"),
-        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Launch, Error), ECommit::Applied))
-    {
-        return false;
-    }
+    return Launch;
+}
 
+FGirlSaviorExpeditionCheckpoint MakeGatheringCompletedCheckpoint(const FGirlSaviorExpeditionCheckpoint& Launch)
+{
+    const FName Supply(TEXT("Supply"));
+    const FName Core(TEXT("Core"));
     auto Completed = Launch;
     Completed.OperationId = FGuid::NewGuid();
     Completed.Trigger = EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted;
@@ -698,22 +686,60 @@ bool FGirlSaviorGatheringCampaignTransactionTest::RunTest(const FString& Paramet
     Completed.Loot.Bag.MaterialCounts.Add(Supply, 2);
     Completed.Loot.Bag.MaterialCounts.Add(Core, 2);
     Completed.Experience.EarnedExperience.ObjectiveExperience = Completed.Experience.Rules.ExperiencePerObjective;
+    return Completed;
+}
 
+FGirlSaviorExpeditionSettlementRequest MakeGatheringResult(const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+    EGirlSaviorExpeditionEnding Ending)
+{
     FGirlSaviorExpeditionSettlementRequest Terminal;
-    Terminal.RunId = Completed.RunId;
-    Terminal.MissionId = Completed.MissionId;
+    Terminal.RunId = Checkpoint.RunId;
+    Terminal.MissionId = Checkpoint.MissionId;
     Terminal.MissionName = FText::AsCultureInvariant(TEXT("Resource gathering"));
-    Terminal.RunType = Completed.RunType;
-    Terminal.Ending = EGirlSaviorExpeditionEnding::FinalExit;
-    Terminal.Objective = Completed.Objective;
-    Terminal.Experience = Completed.Experience;
-    for (const auto& Entry : Completed.Loot.Bag.MaterialCounts)
+    Terminal.RunType = Checkpoint.RunType;
+    Terminal.Ending = Ending;
+    Terminal.Objective = Checkpoint.Objective;
+    Terminal.Experience = Checkpoint.Experience;
+    for (const auto& Entry : Checkpoint.Loot.Bag.MaterialCounts)
     {
         auto& Row = Terminal.BagRows.AddDefaulted_GetRef();
         Row.MaterialId = Entry.Key;
         Row.OriginalCount = Entry.Value;
         Row.DisplayName = FText::AsCultureInvariant(Entry.Key.ToString());
     }
+    return Terminal;
+}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGatheringCampaignTransactionTest,
+    "GirlSavior.Expeditions.ResourceGathering.Persistence.CampaignTransaction",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorGatheringCampaignTransactionTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Open a new campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+
+    const FName Supply(TEXT("Supply"));
+    const FName Core(TEXT("Core"));
+    const TSet<FName> Materials{Supply, Core};
+    const auto Launch = MakeGatheringLaunchCheckpoint();
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    if (!TestEqual(TEXT("Persist the gathering launch checkpoint"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Launch, Error), ECommit::Applied))
+    {
+        return false;
+    }
+
+    const auto Completed = MakeGatheringCompletedCheckpoint(Launch);
+    auto Terminal = MakeGatheringResult(Completed, EGirlSaviorExpeditionEnding::FinalExit);
     TestEqual(TEXT("A terminal result cannot finish the gathering objective"),
         Campaign->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Terminal, Materials, Error), ECommit::Rejected);
     auto RetitledDraw = Completed;
@@ -789,6 +815,226 @@ bool FGirlSaviorGatheringCampaignTransactionTest::RunTest(const FString& Paramet
                     *FPaths::Combine(ExportDirectory, Slot + TEXT(".sav"))));
         }
     }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorQualifyingExpeditionTest,
+    "GirlSavior.Save.Campaign.Relationships.QualifyingExpedition",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorQualifyingExpeditionTest::RunTest(const FString& Parameters)
+{
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    using EEnding = EGirlSaviorExpeditionEnding;
+    using namespace GirlSavior::CampaignStorage;
+    using namespace GirlSavior::Story;
+    FCampaignSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("Open the campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const FName Supply(TEXT("Supply"));
+    const FName Core(TEXT("Core"));
+    const TSet<FName> Materials{Supply, Core};
+    const auto SaveCheckpoint = [&](const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+    {
+        return Campaign->TryCommitExpeditionCheckpoint(
+            *Fixture.Table, CampaignId, Campaign->GetGeneration(), Checkpoint, Error);
+    };
+    const auto StartGathering = [&](FGirlSaviorExpeditionCheckpoint& Launch)
+    {
+        Launch = MakeGatheringLaunchCheckpoint();
+        Launch.SupportSlots.SetNum(2);
+        Launch.Experience.StartingExperience = Campaign->GetCommittedCampaignState()->Progression.BankedExperience;
+        return TestEqual(TEXT("Verify the Gathering launch checkpoint"), SaveCheckpoint(Launch), ECommit::Applied);
+    };
+    const auto Settle = [&](const FGirlSaviorExpeditionSettlementRequest& Request)
+    {
+        return Campaign->TryCommitExpeditionResult(*Fixture.Table, CampaignId, Request, Materials, Error);
+    };
+    const auto Acknowledge = [&](const FGirlSaviorExpeditionSettlementRequest& Request)
+    {
+        return TestEqual(TEXT("Acknowledge the terminal report"),
+            Campaign->TryAcknowledgeExpeditionResult(*Fixture.Table, CampaignId, Request.RunId, Error), ECommit::Applied);
+    };
+    const auto QualifyingRunId = [&] { return Campaign->GetCommittedCampaignState()->Story.LioraClosenessQualifyingRunId; };
+
+    FGirlSaviorExpeditionCheckpoint Launch;
+    if (!StartGathering(Launch))
+    {
+        return false;
+    }
+    const auto EarlierCompletion = MakeGatheringCompletedCheckpoint(Launch);
+    const auto EarlierResult = MakeGatheringResult(EarlierCompletion, EEnding::FinalExit);
+    if (!TestEqual(TEXT("Verify the pre-trust Gathering objective"), SaveCheckpoint(EarlierCompletion), ECommit::Applied)
+        || !TestEqual(TEXT("Settle the completed Gathering before trust"), Settle(EarlierResult), ECommit::Applied))
+    {
+        return false;
+    }
+    TestFalse(TEXT("The completed pre-trust run does not qualify"), QualifyingRunId().IsValid());
+    TestEqual(TEXT("The old result replays while pending"), Settle(EarlierResult), ECommit::AlreadyApplied);
+    if (!Acknowledge(EarlierResult))
+    {
+        return false;
+    }
+
+    // Load valid story completions while retaining the actual pre-trust settlement receipt.
+    FBank TrustedCamp;
+    TrustedCamp.CampaignId = CampaignId;
+    TrustedCamp.Generation = Campaign->GetGeneration() + 1;
+    TrustedCamp.State = *Campaign->GetCommittedCampaignState();
+    TrustedCamp.State.RescuedHeroineIds.Add(LioraHeroineId);
+    for (const FName SceneId : {LioraIntroductionSceneId, LioraTrustSceneId})
+    {
+        auto& Completion = TrustedCamp.State.Story.Completions.AddDefaulted_GetRef();
+        Completion.TerminalPosition.SceneId = SceneId;
+        Completion.TerminalPosition.CurrentLineId = FName(*FString::Printf(TEXT("%s_Liora_D01"), *SceneId.ToString()));
+        Completion.TerminalPosition.bLioraRescued = true;
+        Completion.ReadLineIds.Add(Completion.TerminalPosition.CurrentLineId);
+        TrustedCamp.State.Story.MergeReadLines(SceneId, Completion.ReadLineIds);
+    }
+    if (!TestTrue(TEXT("Encode the Camp bank with completed introduction and trust"), EncodeCampaignBank(TrustedCamp)))
+    {
+        return false;
+    }
+    Fixture.Banks->BytesBySlot.Add(Fixture.SlotName(false, TEXT('A')), MoveTemp(TrustedCamp.Bytes));
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Reopen the campaign after trust"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready)
+        || !TestTrue(TEXT("The reopened campaign has the trust completion"),
+            Campaign->GetCommittedCampaignState()->Story.HasCompletedScene(LioraTrustSceneId)))
+    {
+        return false;
+    }
+    const int64 TrustGeneration = Campaign->GetGeneration();
+    TestEqual(TEXT("The old completed result replays after trust"), Settle(EarlierResult), ECommit::AlreadyApplied);
+    TestFalse(TEXT("The old receipt cannot qualify after trust"), QualifyingRunId().IsValid());
+    TestEqual(TEXT("The replay does not write a bank"), Campaign->GetGeneration(), TrustGeneration);
+
+    const auto UnmanagedResult = MakeHuntResult();
+    if (!TestEqual(TEXT("The legacy-compatible Hunt can settle without an active checkpoint"),
+        Settle(UnmanagedResult), ECommit::Applied))
+    {
+        return false;
+    }
+    TestFalse(TEXT("A completed result without a verified checkpoint cannot qualify"), QualifyingRunId().IsValid());
+    if (!Acknowledge(UnmanagedResult))
+    {
+        return false;
+    }
+
+    for (const EEnding Ending : {EEnding::EarlyExit, EEnding::Defeated})
+    {
+        if (!StartGathering(Launch))
+        {
+            return false;
+        }
+        const auto Incomplete = MakeGatheringResult(Launch, Ending);
+        if (!TestEqual(TEXT("Settle a later Gathering with its objective incomplete"), Settle(Incomplete), ECommit::Applied))
+        {
+            return false;
+        }
+        TestFalse(TEXT("An unfinished main objective does not qualify"), QualifyingRunId().IsValid());
+        if (!Acknowledge(Incomplete))
+        {
+            return false;
+        }
+    }
+
+    if (!StartGathering(Launch))
+    {
+        return false;
+    }
+    const auto Completed = MakeGatheringCompletedCheckpoint(Launch);
+    const auto Defeat = MakeGatheringResult(Completed, EEnding::Defeated);
+    TestEqual(TEXT("A terminal report cannot bypass the saved Gathering objective"), Settle(Defeat), ECommit::Rejected);
+    if (!TestEqual(TEXT("Commit the completed Gathering checkpoint"), SaveCheckpoint(Completed), ECommit::Applied))
+    {
+        return false;
+    }
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Reopen the completed checkpoint"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const auto* SavedCheckpoint = GetCommittedCheckpoint(*Campaign);
+    if (!TestTrue(TEXT("The matching completed checkpoint resumed"), SavedCheckpoint && SavedCheckpoint->MatchesIntent(Completed)))
+    {
+        return false;
+    }
+    TestTrue(TEXT("The completed run has both support slots unassigned"), SavedCheckpoint->SupportSlots.Num() == 2
+        && SavedCheckpoint->SupportSlots[0].HeroineId.IsNone() && SavedCheckpoint->SupportSlots[1].HeroineId.IsNone());
+    auto WrongRun = Defeat;
+    WrongRun.RunId = FGuid::NewGuid();
+    TestEqual(TEXT("A completed report from a different run cannot qualify"), Settle(WrongRun), ECommit::Rejected);
+    const int64 BeforeDefeat = Campaign->GetGeneration();
+    const int32 ReceiptsBeforeDefeat = Campaign->GetCommittedCampaignState()->ExpeditionReceipts.Num();
+    const int32 SupplyBeforeDefeat = Campaign->GetCommittedCampaignState()->Warehouse.FindRef(Supply);
+    const int32 CoreBeforeDefeat = Campaign->GetCommittedCampaignState()->Warehouse.FindRef(Core);
+    const auto CheckUnpublished = [&]
+    {
+        TestEqual(TEXT("Unconfirmed defeat keeps the verified generation"), Campaign->GetGeneration(), BeforeDefeat);
+        TestEqual(TEXT("Unconfirmed defeat adds no receipt"),
+            Campaign->GetCommittedCampaignState()->ExpeditionReceipts.Num(), ReceiptsBeforeDefeat);
+        TestFalse(TEXT("Unconfirmed defeat does not qualify"), QualifyingRunId().IsValid());
+        TestNull(TEXT("Unconfirmed defeat adds no pending report"), Campaign->GetPendingExpeditionResult());
+    };
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("A failed terminal write leaves the campaign unchanged"), Settle(Defeat), ECommit::FailedUnchanged);
+    CheckUnpublished();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("A terminal write without readback is uncertain"), Settle(Defeat), ECommit::Uncertain);
+    CheckUnpublished();
+
+    Fixture.Banks->UnavailableSlots.Reset();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    const int32 WritesAfterFault = Fixture.Banks->WriteAttempts;
+    if (!TestEqual(TEXT("Retry verifies the same completed defeat"), Settle(Defeat), ECommit::Applied))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Verification does not write another bank"), Fixture.Banks->WriteAttempts, WritesAfterFault);
+    TestEqual(TEXT("Completed defeat qualifies in its first verified generation"), QualifyingRunId(), Defeat.RunId);
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Reopen with the terminal report unread"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const auto* Receipt = Campaign->GetPendingExpeditionResult();
+    const auto* State = Campaign->GetCommittedCampaignState();
+    TestTrue(TEXT("One bank contains the qualification and the completed defeat receipt"),
+        Campaign->GetGeneration() == BeforeDefeat + 1 && QualifyingRunId() == Defeat.RunId
+        && Receipt && Receipt->RunId == Defeat.RunId && Receipt->Report.Request.Objective.bCompleted
+        && !State->GetActiveExpeditionCheckpoint() && State->ExpeditionReceipts.Num() == ReceiptsBeforeDefeat + 1);
+    TestTrue(TEXT("Defeat credits the original floor-half materials and objective experience once"),
+        State->Warehouse.FindRef(Supply) == SupplyBeforeDefeat + 1 && State->Warehouse.FindRef(Core) == CoreBeforeDefeat + 1
+        && State->Progression.BankedExperience == Completed.Experience.StartingExperience
+            + Completed.Experience.Rules.ExperiencePerObjective);
+    TestFalse(TEXT("The unread report gates Camp story actions"), IsStoryCampReady(State));
+    TestEqual(TEXT("The exact qualifying result replays after reopening"), Settle(Defeat), ECommit::AlreadyApplied);
+    if (!Acknowledge(Defeat))
+    {
+        return false;
+    }
+    State = Campaign->GetCommittedCampaignState();
+    TestTrue(TEXT("Acknowledgement preserves the qualifying run and enables the closeness scene"),
+        QualifyingRunId() == Defeat.RunId && IsStoryCampReady(State) && CanStartLioraStoryScene(*State, LioraClosenessSceneId));
+    if (!StartGathering(Launch))
+    {
+        return false;
+    }
+    const auto LaterCompletion = MakeGatheringCompletedCheckpoint(Launch);
+    const auto LaterResult = MakeGatheringResult(LaterCompletion, EEnding::FinalExit);
+    if (!TestEqual(TEXT("Verify another later completed objective"), SaveCheckpoint(LaterCompletion), ECommit::Applied)
+        || !TestEqual(TEXT("Settle another later completed objective"), Settle(LaterResult), ECommit::Applied))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Another qualifying result cannot replace the first run"), QualifyingRunId(), Defeat.RunId);
     return true;
 }
 

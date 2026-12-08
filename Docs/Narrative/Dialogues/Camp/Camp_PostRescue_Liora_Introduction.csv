@@ -1,9 +1,25 @@
 Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
-C01_M01_Liora_D01,C01_M01,Campfire,Meet,Liora,1,Костёр я увидела сразу. А тебя пришлось подождать.,,Line,,C01_M01_Hero_D02,None,,,Лиора вспоминает переход через портал.
-C01_M01_Hero_D02,C01_M01,Campfire,Meet,Hero,2,Я тоже увидел огонь в арке. А потом она погасла. Хорошо хоть ты успела пройти.,,Line,,C01_M01_Liora_D03,None,,,
-C01_M01_Liora_D03,C01_M01,Campfire,Meet,Liora,3,"Я Лиора. Дома я водила воздушные суда между островами. Иногда гавань уже рядом, а за грозой не видно даже носа корабля.",,Line,,,None,,,Лиора поворачивается к герою.
-C01_M01_Hero_D04,C01_M01,Campfire,Meet,Hero,4,Расскажи о переходе. Что ты увидела за аркой?,,Choice,C01_M01_Liora_D03,C01_M01_Liora_D06,None,,,
+C01_M01_Liora_D01,C01_M01,Campfire,Meet,Liora,1,Костёр я увидела сразу. А тебя пришлось подождать.,,Line,,C01_M01_Hero_D02,None,,,Лиора смотрит на героя.
+C01_M01_Hero_D02,C01_M01,Campfire,Meet,Hero,2,"Арка погасла сразу после твоего перехода. Я рад, что ты добралась.",,Line,,C01_M01_Liora_D09,None,,,
+C01_M01_Liora_D03,C01_M01,Campfire,Meet,Liora,3,"Я водила воздушные суда между островами. Иногда гавань уже рядом, а за грозой не видно даже носа корабля.",,Line,,,None,,,
+C01_M01_Hero_D04,C01_M01,Campfire,Meet,Hero,4,Что ты увидела за аркой?,,Choice,C01_M01_Liora_D03,C01_M01_Liora_D06,None,,,
 C01_M01_Hero_D05,C01_M01,Campfire,Meet,Hero,5,Как ты находила дорогу в грозу?,,Choice,C01_M01_Liora_D03,C01_M01_Liora_D07,None,,,
-C01_M01_Liora_D06,C01_M01,Campfire,Meet,Liora,6,"Сначала только огонь. Шагнула к нему и услышала, как трещат дрова. Оглянулась поискать тебя, а между деревьями уже было темно.",,Line,,C01_M01_Liora_D08,None,,,Лиора смотрит на огонь.
-C01_M01_Liora_D07,C01_M01,Campfire,Meet,Liora,7,"Слушала кольца. Если они начинали звенеть, уводила судно под скалу и ждала, пока стихнет. Капитан мог ругаться сколько угодно. До гавани мы всё равно доходили.",,Line,,C01_M01_Liora_D08,None,,,Лиора касается колец.
+C01_M01_Liora_D06,C01_M01,Campfire,Meet,Liora,6,"Сначала только огонь. Шагнула к нему и услышала, как трещат дрова.",,Line,,C01_M01_Liora_D11,None,,,
+C01_M01_Liora_D07,C01_M01,Campfire,Meet,Liora,7,"Слушала кольца. Однажды они зазвенели так, что я уговорила капитана укрыться под скалой.",,Line,,C01_M01_Liora_D15,None,,,
 C01_M01_Liora_D08,C01_M01,Campfire,Meet,Liora,8,"Садись ближе. Я подложила дров, пока ждала тебя.",,Line,,,Complete,,,Лиора освобождает место у Костра.
+C01_M01_Liora_D09,C01_M01,Campfire,Meet,Liora,9,А я ждала у огня и прислушивалась. Вдруг ты тоже выйдешь из темноты.,,Line,,C01_M01_Hero_D19,None,,,
+C01_M01_Liora_D10,C01_M01,Campfire,Meet,Liora,10,Лиора. Дома меня обычно встречали криком с причала. Здесь потише.,,Line,,C01_M01_Liora_D03,None,,,
+C01_M01_Liora_D11,C01_M01,Campfire,Meet,Liora,11,"Оглянулась поискать тебя, а между деревьями уже было темно.",,Line,,C01_M01_Hero_D20,None,,,
+C01_M01_Liora_D12,C01_M01,Campfire,Meet,Liora,12,"Было. Я обошла Костёр и проверила, нет ли кого поблизости.",,Line,,C01_M01_Liora_D13,None,,,
+C01_M01_Liora_D13,C01_M01,Campfire,Meet,Liora,13,Дважды шорох приняла за твои шаги. На третий раз даже не встала.,,Line,,C01_M01_Hero_D21,None,,,
+C01_M01_Liora_D14,C01_M01,Campfire,Meet,Liora,14,"Спасибо, что нашёл дорогу обратно. Одной здесь было бы совсем тихо.",,Line,,C01_M01_Hero_D22,None,,,
+C01_M01_Liora_D15,C01_M01,Campfire,Meet,Liora,15,Уже в укрытии рулевая увидела огонь за кормой. Я отмахнулась: по расписанию там никого быть не должно.,,Line,,C01_M01_Liora_D16,None,,,
+C01_M01_Liora_D16,C01_M01,Campfire,Meet,Liora,16,"А это был паром. Он шёл на наш кормовой огонь, прямо на скалу.",,Line,,C01_M01_Hero_D23,None,,,
+C01_M01_Liora_D17,C01_M01,Campfire,Meet,Liora,17,"Попросила рулевую подать судно глубже, а сама с фонарём перебралась на конец причала. Показала парому вход.",,Line,,C01_M01_Liora_D18,None,,,
+C01_M01_Liora_D18,C01_M01,Campfire,Meet,Liora,18,"Утром я попросила капитана записать: рулевая заметила паром первой, а я её не послушала.",,Line,,C01_M01_Hero_D24,None,,,
+C01_M01_Hero_D19,C01_M01,Campfire,Meet,Hero,19,Я не представился. Как тебя зовут?,,Line,,C01_M01_Liora_D10,None,,,
+C01_M01_Hero_D20,C01_M01,Campfire,Meet,Hero,20,Страшно было одной?,,Line,,C01_M01_Liora_D12,None,,,
+C01_M01_Hero_D21,C01_M01,Campfire,Meet,Hero,21,Я по дороге тоже пару раз принял треск за шаги.,,Line,,C01_M01_Liora_D14,None,,,
+C01_M01_Hero_D22,C01_M01,Campfire,Meet,Hero,22,Тогда составлю тебе компанию.,,Line,,C01_M01_Liora_D08,None,,,
+C01_M01_Hero_D23,C01_M01,Campfire,Meet,Hero,23,Что ты сделала?,,Line,,C01_M01_Liora_D17,None,,,
+C01_M01_Hero_D24,C01_M01,Campfire,Meet,Hero,24,"Хорошо, что ты успела показать им путь.",,Line,,C01_M01_Liora_D08,None,,,

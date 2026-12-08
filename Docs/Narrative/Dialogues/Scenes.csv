@@ -2,3 +2,8 @@ Name,LocationId,DialogueType,FocusId,Presentation,EntryRowName,TriggerDescriptio
 E01_S01,LioraAltar,Story,Liora,Gameplay,E01_S01_Liora_D01,Герой осматривает Жертвенник Лиоры до зарядки портала,OncePerAttempt,Draft,Expedition/Expedition_RescueArrival_Liora_RecognizePortal.csv
 E01_S02,LioraAltar,Story,Liora,Gameplay,E01_S02_Hero_D01,В проёме портала при эвакуации Лиоры видно Костёр,OncePerAttempt,Draft,Expedition/Expedition_RescueEvacuation_Liora_SeeCampfire.csv
 C01_M01,Campfire,Meet,Liora,VisualNovel,C01_M01_Liora_D01,Герой начинает первый разговор у Костра после закреплённого спасения Лиоры,OncePerCampaign,Draft,Camp/Camp_PostRescue_Liora_Introduction.csv
+C02_T01,ExpeditionTable,Talk,Liora,VisualNovel,C02_T01_Liora_D01,Обычный разговор о заметках вылазки,Repeatable,Draft,Camp/Camp_PostRescue_Liora_RouteNotes.csv
+C02_S01,ExpeditionTable,Story,Liora,VisualNovel,C02_S01_Liora_D01,Личный разговор о схеме старого перехода,OncePerCampaign,Draft,Camp/Camp_PostRescue_Liora_Trust.csv
+C02_S02,ExpeditionTable,Story,Liora,VisualNovel,C02_S02_Liora_D01,Разговор о сближении после доверия,OncePerCampaign,Draft,Camp/Camp_PostRescue_Liora_Closeness.csv
+C02_S03,ExpeditionTable,Story,Liora,VisualNovel,C02_S03_Liora_D01,Встреча после выбора дружбы,OncePerCampaign,Draft,Camp/Camp_PostRescue_Liora_Friendship.csv
+C02_S04,ExpeditionTable,Story,Liora,VisualNovel,C02_S04_Liora_D01,Встреча после выбора романтических отношений,OncePerCampaign,Draft,Camp/Camp_PostRescue_Liora_Romance.csv

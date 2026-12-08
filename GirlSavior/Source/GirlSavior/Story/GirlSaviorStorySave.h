@@ -7,6 +7,14 @@ class FGirlSaviorDialogueRunner;
 class UGirlSaviorVisualNovelCatalog;
 enum class EGirlSaviorDialogueRestoreResult : uint8;
 
+UENUM()
+enum class EGirlSaviorLioraRelationship : uint8
+{
+    Undecided,
+    Friendship,
+    Romance
+};
+
 USTRUCT()
 struct GIRLSAVIOR_API FGirlSaviorStoryCheckpoint
 {
@@ -68,9 +76,18 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignStoryState
     UPROPERTY()
     TArray<FGirlSaviorStoryCompletion> Completions;
 
+    UPROPERTY()
+    FGuid LioraClosenessQualifyingRunId;
+
+    UPROPERTY()
+    EGirlSaviorLioraRelationship LioraRelationship = EGirlSaviorLioraRelationship::Undecided;
+
+    bool HasRelationshipProgress() const;
+
     bool IsEmpty() const
     {
-        return Checkpoint == FGirlSaviorStoryCheckpoint{} && ReadMarksBySceneId.IsEmpty() && Completions.IsEmpty();
+        return Checkpoint == FGirlSaviorStoryCheckpoint{} && ReadMarksBySceneId.IsEmpty() && Completions.IsEmpty()
+            && !HasRelationshipProgress();
     }
 
     bool IsStructurallyValid() const;

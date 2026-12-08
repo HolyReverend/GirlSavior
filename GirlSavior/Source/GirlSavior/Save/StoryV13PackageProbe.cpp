@@ -35,6 +35,11 @@ const FStoryV13Fixture StoryV13Fixtures[] = {
     {TEXT("UnreadReconnaissance"), 38, false, EGirlSaviorExpeditionResultRunType::Reconnaissance}
 };
 
+const TCHAR* const StoryFixtureBankNames[] = {
+    TEXT("CampaignTest_235E645C58C14144BC983089929C5574_A.sav"),
+    TEXT("CampaignTest_235E645C58C14144BC983089929C5574_B.sav")
+};
+
 bool HasLocalizedLabel(const FString& Label)
 {
     for (const TCHAR Character : Label)
@@ -243,10 +248,7 @@ bool CheckStoryV13Fixture(const FString& FixtureRoot, const FString& ExportRoot,
     FString& OutError)
 {
     const FString SourceDirectory = FPaths::Combine(FixtureRoot, Fixture.Directory);
-    const FString BankNames[] = {
-        TEXT("CampaignTest_235E645C58C14144BC983089929C5574_A.sav"),
-        TEXT("CampaignTest_235E645C58C14144BC983089929C5574_B.sav")
-    };
+    const auto& BankNames = StoryFixtureBankNames;
     auto& Files = IFileManager::Get();
     FBank Banks[2];
     TArray<uint8> OriginalBytes[2];
@@ -263,7 +265,7 @@ bool CheckStoryV13Fixture(const FString& FixtureRoot, const FString& ExportRoot,
         Banks[Index] = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, OriginalBytes[Index]});
         if (Banks[Index].Status != EBankStatus::Valid || Banks[Index].SchemaVersion != 13 || !Banks[Index].State.Story.IsEmpty())
         {
-            OutError = FString::Printf(TEXT("could not open genuine v13 bank with default story state %s"), *BankNames[Index]);
+            OutError = FString::Printf(TEXT("could not open genuine v13 bank with default story state %s"), BankNames[Index]);
             return false;
         }
     }
@@ -400,6 +402,168 @@ const FDelegateHandle StartStoryV13Probe = FCoreDelegates::OnFEngineLoopInitComp
         }
     }
     FinishStoryV13Probe(true, FString::Printf(TEXT("%d Win64 v13 pairs decoded and v14 copies verified"),
+        static_cast<int32>(UE_ARRAY_COUNT(StoryV13Fixtures))));
+});
+
+bool HasSameLegacyStory(const FGirlSaviorCampaignStoryState& Before, const FGirlSaviorCampaignStoryState& After)
+{
+    if (Before.Checkpoint != After.Checkpoint || Before.Completions != After.Completions
+        || Before.ReadMarksBySceneId.Num() != After.ReadMarksBySceneId.Num() || After.HasRelationshipProgress())
+    {
+        return false;
+    }
+
+    for (const auto& Scene : Before.ReadMarksBySceneId)
+    {
+        const auto* Marks = After.ReadMarksBySceneId.Find(Scene.Key);
+        if (!Marks || Marks->LineIds != Scene.Value.LineIds)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool CheckRelationshipsV14Fixture(const FString& FixtureRoot, const FString& ExportRoot, const FStoryV13Fixture& Fixture,
+    FString& OutError)
+{
+    const FString SourceDirectory = FixtureRoot / Fixture.Directory;
+    const FString ExportDirectory = ExportRoot / Fixture.Directory;
+    auto& Files = IFileManager::Get();
+    FBank Banks[UE_ARRAY_COUNT(StoryFixtureBankNames)];
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Banks); ++Index)
+    {
+        const FString Path = SourceDirectory / StoryFixtureBankNames[Index];
+        const int64 Size = Files.FileSize(*Path);
+        FGirlSaviorSlotRead Slot;
+        if (Size < CampaignHeaderBytes || Size > MaxCampaignSlotBytes || !FFileHelper::LoadFileToArray(Slot.Bytes, *Path))
+        {
+            OutError = FString::Printf(TEXT("invalid size or unable to read %s"), *Path);
+            return false;
+        }
+        Slot.Status = EGirlSaviorSlotReadStatus::Present;
+        Banks[Index] = DecodeCampaignBank(MoveTemp(Slot));
+        if (Banks[Index].Status != EBankStatus::Valid || (Banks[Index].SchemaVersion != 13 && Banks[Index].SchemaVersion != 14))
+        {
+            OutError = FString::Printf(TEXT("could not open genuine v13/v14 bank %s"), *Path);
+            return false;
+        }
+    }
+
+    const int32 CurrentIndex = Banks[0].Generation > Banks[1].Generation ? 0 : 1;
+    const auto& Current = Banks[CurrentIndex];
+    const auto& Partner = Banks[1 - CurrentIndex];
+    const auto& Story = Current.State.Story;
+    const FName IntroScene(TEXT("C01_M01"));
+    const FName IntroReadLine(TEXT("C01_M01_Liora_D03"));
+    FGirlSaviorStoryCheckpoint ExpectedDraft;
+    ExpectedDraft.SceneId = IntroScene;
+    ExpectedDraft.CurrentLineId = TEXT("C01_M01_Liora_D07");
+    ExpectedDraft.SelectedChoiceIds.Add(TEXT("C01_M01_Hero_D05"));
+    ExpectedDraft.bLioraRescued = true;
+    if (Current.SchemaVersion != 14 || Current.CampaignId.ToString(EGuidFormats::Digits) != TEXT("BB677E554489DA0E565E239A7C51E255")
+        || Current.CampaignId != Partner.CampaignId || Current.Generation != Fixture.Generation + 1
+        || Partner.Generation != Fixture.Generation || !HasExpectedStoryV13Facts(Fixture, Current.State)
+        || Story.Checkpoint != ExpectedDraft || !Story.HasReadLine(IntroScene, IntroReadLine)
+        || !Story.Completions.IsEmpty() || Story.HasRelationshipProgress())
+    {
+        OutError = TEXT("v14 campaign identity, generation, gameplay or saved story facts did not match");
+        return false;
+    }
+
+    FBank Upgrade = Current;
+    ++Upgrade.Generation;
+    if (!EncodeCampaignBank(Upgrade) || !Files.MakeDirectory(*ExportDirectory, true))
+    {
+        OutError = TEXT("could not encode the upgrade or create its export directory");
+        return false;
+    }
+
+    FBank Reopened;
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Banks); ++Index)
+    {
+        const FString SourcePath = SourceDirectory / StoryFixtureBankNames[Index];
+        const FString ExportPath = ExportDirectory / StoryFixtureBankNames[Index];
+        const auto& ExportBytes = Index == CurrentIndex ? Current.Bytes : Upgrade.Bytes;
+        FGirlSaviorSlotRead Readback;
+        if (Files.FileExists(*ExportPath) || !FFileHelper::SaveArrayToFile(ExportBytes, *ExportPath)
+            || !FFileHelper::LoadFileToArray(Readback.Bytes, *ExportPath) || Readback.Bytes != ExportBytes)
+        {
+            OutError = FString::Printf(TEXT("could not export and verify %s"), *ExportPath);
+            return false;
+        }
+        if (Index != CurrentIndex)
+        {
+            Readback.Status = EGirlSaviorSlotReadStatus::Present;
+            Reopened = DecodeCampaignBank(MoveTemp(Readback));
+        }
+        if (!FFileHelper::LoadFileToArray(Readback.Bytes, *SourcePath) || Readback.Bytes != Banks[Index].Bytes)
+        {
+            OutError = FString::Printf(TEXT("source bank changed during the check: %s"), *SourcePath);
+            return false;
+        }
+    }
+
+    if (Reopened.Status != EBankStatus::Valid || Reopened.SchemaVersion != 15
+        || Reopened.CampaignId != Current.CampaignId || Reopened.Generation != Upgrade.Generation
+        || !HasSameLegacyStory(Story, Reopened.State.Story) || !HasSameNonStoryProgress(Current.State, Reopened.State)
+        || !HasExpectedStoryV13Facts(Fixture, Reopened.State))
+    {
+        OutError = TEXT("v15 partner did not preserve the expected campaign and story progress");
+        return false;
+    }
+
+    UE_LOG(LogStoryV13PackageProbe, Display,
+        TEXT("22A RELATIONSHIPS V14 CASE PASS case=%s original_generation=%lld upgraded_generation=%lld source_bytes_unchanged=1"),
+        Fixture.Directory, Current.Generation, Reopened.Generation);
+    return true;
+}
+
+void FinishRelationshipsV14Probe(bool bPassed, const FString& Details)
+{
+    UE_LOG(LogStoryV13PackageProbe, Display, TEXT("22A RELATIONSHIPS V14 RESULT %s %s"),
+        bPassed ? TEXT("PASS") : TEXT("FAIL"), *Details);
+    FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 1, TEXT("RelationshipsV14PackageProbe"));
+}
+
+const FDelegateHandle StartRelationshipsV14Probe = FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([]
+{
+    const TCHAR* CommandLine = FCommandLine::Get();
+    if (GIsEditor || IsRunningCommandlet() || !FParse::Param(CommandLine, TEXT("GirlSaviorRelationshipsV14Probe")))
+    {
+        return;
+    }
+
+    FString FixtureRoot;
+    FString ExportRoot;
+    if (!FParse::Value(CommandLine, TEXT("GirlSaviorRelationshipsV14Dir="), FixtureRoot)
+        || !FParse::Value(CommandLine, TEXT("GirlSaviorRelationshipsV15Export="), ExportRoot))
+    {
+        FinishRelationshipsV14Probe(false, TEXT("supply GirlSaviorRelationshipsV14Dir and GirlSaviorRelationshipsV15Export"));
+        return;
+    }
+
+    FPaths::NormalizeDirectoryName(FixtureRoot);
+    FPaths::NormalizeDirectoryName(ExportRoot);
+    auto& Files = IFileManager::Get();
+    if (FPaths::IsRelative(FixtureRoot) || !FPaths::CollapseRelativeDirectories(FixtureRoot) || !Files.DirectoryExists(*FixtureRoot)
+        || FPaths::IsRelative(ExportRoot) || !FPaths::CollapseRelativeDirectories(ExportRoot)
+        || FPaths::IsUnderDirectory(ExportRoot, FixtureRoot) || Files.DirectoryExists(*ExportRoot) || Files.FileExists(*ExportRoot))
+    {
+        FinishRelationshipsV14Probe(false, TEXT("supply an absolute fixture root and a new absolute export directory outside it"));
+        return;
+    }
+
+    for (const FStoryV13Fixture& Fixture : StoryV13Fixtures)
+    {
+        FString Error;
+        if (!CheckRelationshipsV14Fixture(FixtureRoot, ExportRoot, Fixture, Error))
+        {
+            FinishRelationshipsV14Probe(false, FString::Printf(TEXT("case=%s %s"), Fixture.Directory, *Error));
+            return;
+        }
+    }
+    FinishRelationshipsV14Probe(true, FString::Printf(TEXT("%d Win64 v14 pairs decoded and v15 partners verified"),
         static_cast<int32>(UE_ARRAY_COUNT(StoryV13Fixtures))));
 });
 }

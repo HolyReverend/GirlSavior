@@ -4,10 +4,17 @@
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Save/GirlSaviorCampaignSlotStorage.h"
+#include "Story/GirlSaviorDialogueTableRows.h"
+#include "Story/GirlSaviorDialogueRunner.h"
+#include "Story/GirlSaviorRelationshipProgression.h"
 #include "Story/GirlSaviorStorySave.h"
+#include "Story/GirlSaviorVisualNovelCatalog.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace
@@ -113,6 +120,266 @@ struct FStoryCampaignFixture
                 Error), EStoryCommit::Applied);
     }
 };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorRelationshipProgressionTest, "GirlSavior.Save.Campaign.Relationships.Progression",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorRelationshipProgressionTest::RunTest(const FString& Parameters)
+{
+    FStoryCampaignFixture Fixture;
+    if (!Fixture.CheckContent(*this))
+    {
+        return false;
+    }
+
+    TStrongObjectPtr<UGirlSaviorCampDefinition> Camp(DuplicateObject(Fixture.Camp.Get(), GetTransientPackage()));
+    Camp->VisualNovelCatalog = DuplicateObject(Fixture.Camp->VisualNovelCatalog.Get(), Camp.Get());
+    auto& Catalog = *Camp->VisualNovelCatalog;
+    Catalog.Scenes = DuplicateObject(Catalog.Scenes.Get(), &Catalog);
+    auto* Lines = NewObject<UDataTable>(&Catalog);
+    Lines->RowStruct = FGirlSaviorDialogueRow::StaticStruct();
+    const FName TrustId(TEXT("C02_S01"));
+    const FName TrustLineId(TEXT("C02_S01_Liora_D01"));
+    FGirlSaviorDialogueSceneRow TrustScene;
+    TrustScene.LocationId = TEXT("ExpeditionTable");
+    TrustScene.DialogueType = EGirlSaviorDialogueType::Story;
+    TrustScene.Presentation = TEXT("VisualNovel");
+    TrustScene.EntryRowName = TrustLineId;
+    TrustScene.Replay = TEXT("OncePerCampaign");
+    TrustScene.Status = TEXT("Draft");
+    Catalog.Scenes->AddRow(TrustId, TrustScene);
+    FGirlSaviorDialogueRow TrustLine;
+    TrustLine.SceneId = TrustId;
+    TrustLine.LocationId = TrustScene.LocationId;
+    TrustLine.DialogueType = TrustScene.DialogueType;
+    TrustLine.SpeakerId = TEXT("Liora");
+    TrustLine.DialogueNumber = 1;
+    TrustLine.Text = FText::FromString(TEXT("A test line about the old crossing."));
+    TrustLine.Exit = EGirlSaviorDialogueExit::Complete;
+    Lines->AddRow(TrustLineId, TrustLine);
+    Catalog.LinesBySceneId.Add(TrustId, Lines);
+
+    FText Error;
+    auto Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Open Camp"), Campaign->EnsureCampaignLoaded(*Camp->WeaponTable, Error), EStoryLoad::Ready)
+        || !Fixture.SaveRescuedLiora(*this, *Campaign, Error))
+    {
+        return false;
+    }
+
+    FGirlSaviorStoryCheckpoint TrustPosition;
+    TrustPosition.SceneId = TrustId;
+    TrustPosition.CurrentLineId = TrustLineId;
+    TrustPosition.bLioraRescued = true;
+    const FName TrustMarks[] = {TrustLineId};
+    const FName IntroMarks[] = {TerminalLine};
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const int64 RescuedGeneration = Campaign->GetGeneration();
+    if (!TestEqual(TEXT("Trust requires the completed introduction"),
+        Campaign->TryCompleteStoryScene(*Camp, CampaignId, TrustPosition, TrustMarks, Error), EStoryCommit::Rejected))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Out-of-order completion cannot publish a bank"), Campaign->GetGeneration(), RescuedGeneration);
+    TestEqual(TEXT("Complete the introduction"), Campaign->TryCompleteStoryScene(*Camp, CampaignId,
+        IntroPosition(TerminalLine, PortalReply), IntroMarks, Error), EStoryCommit::Applied);
+    TestEqual(TEXT("The completed introduction permits trust"),
+        Campaign->TryCompleteStoryScene(*Camp, CampaignId, TrustPosition, TrustMarks, Error), EStoryCommit::Applied);
+    TestTrue(TEXT("Trust is durable"), Campaign->GetCommittedCampaignState()->Story.HasCompletedScene(TrustId));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorRelationshipWritesTest, "GirlSavior.Save.Campaign.Relationships.Writes",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorRelationshipWritesTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    using ERelationship = EGirlSaviorLioraRelationship;
+    const FName ClosenessId(TEXT("C02_S02"));
+    const FName Drafts[] = {TEXT("C02_S02_Hero_D05"), TEXT("C02_S02_Hero_D06")};
+    const ERelationship Outcomes[] = {ERelationship::Friendship, ERelationship::Romance};
+    for (int32 Branch = 0; Branch < UE_ARRAY_COUNT(Drafts); ++Branch)
+    {
+        FStoryCampaignFixture Fixture;
+        if (!Fixture.CheckContent(*this))
+        {
+            return false;
+        }
+        const auto& Camp = *Fixture.Camp;
+        FText Error;
+        auto Campaign = Fixture.NewCampaign();
+        if (!TestEqual(TEXT("Open clean campaign"), Campaign->EnsureCampaignLoaded(*Camp.WeaponTable, Error), EStoryLoad::Ready)
+            || !Fixture.SaveRescuedLiora(*this, *Campaign, Error))
+        {
+            return false;
+        }
+        const FGuid CampaignId = Campaign->GetCampaignId();
+        FBank Eligible;
+        Eligible.CampaignId = CampaignId;
+        Eligible.Generation = Campaign->GetGeneration() + 1;
+        Eligible.State = *Campaign->GetCommittedCampaignState();
+        auto& Story = Eligible.State.Story;
+        Story.Completions.Add({IntroPosition(TerminalLine, PortalReply), {}});
+        FGirlSaviorStoryCheckpoint Trust;
+        Trust.SceneId = TEXT("C02_S01");
+        Trust.CurrentLineId = TEXT("C02_S01_Liora_D13");
+        Trust.bLioraRescued = true;
+        Story.Completions.Add({Trust, {}});
+        Story.LioraClosenessQualifyingRunId = FGuid::NewGuid();
+        if (!TestTrue(TEXT("Encode eligible story fixture"), EncodeCampaignBank(Eligible)))
+        {
+            return false;
+        }
+        const FString Slot = TEXT("CampaignTest_") + Fixture.Namespace.ToString(EGuidFormats::Digits) + TEXT("_B");
+        Fixture.Banks->BytesBySlot.Add(Slot, Eligible.Bytes);
+        Campaign = Fixture.NewCampaign();
+        if (!TestEqual(TEXT("Reopen eligible campaign"),
+            Campaign->EnsureCampaignLoaded(*Camp.WeaponTable, Error), EStoryLoad::Ready))
+        {
+            return false;
+        }
+
+        const UDataTable* Lines = nullptr;
+        const auto* Scene = Camp.VisualNovelCatalog->FindBoundVisualNovelScene(ClosenessId, Lines);
+        FGirlSaviorDialogueRunner AtQuestion;
+        FString GraphError;
+        if (!TestNotNull(TEXT("Saved closeness binding"), Scene)
+            || !TestTrue(TEXT("Start closeness graph"), AtQuestion.StartScene(ClosenessId, *Scene, *Lines, {true}, GraphError)))
+        {
+            return false;
+        }
+        while (AtQuestion.AdvanceLine())
+        {
+        }
+        const auto Position = [&ClosenessId](const FGirlSaviorDialogueRunner& Runner)
+        {
+            FGirlSaviorStoryCheckpoint Point;
+            Point.SceneId = ClosenessId;
+            Point.CurrentLineId = Runner.GetCurrentLineId();
+            Point.SelectedChoiceIds = Runner.GetSelectedChoiceIds();
+            Point.bLioraRescued = true;
+            return Point;
+        };
+        const auto Question = Position(AtQuestion);
+        const FName QuestionMarks[] = {Question.CurrentLineId};
+        if (!TestEqual(TEXT("Save at the question"),
+            Campaign->TrySaveStoryCheckpoint(Camp, CampaignId, Question, {}, QuestionMarks, Error), EStoryCommit::Applied))
+        {
+            return false;
+        }
+        auto Deferred = AtQuestion;
+        if (!TestTrue(TEXT("Choose postpone"), Deferred.SelectChoice(TEXT("C02_S02_Hero_D07")))
+            || !TestEqual(TEXT("Verified defer clears just the matching saved point"),
+                Campaign->TryDeferStoryScene(Camp, CampaignId, Position(Deferred), Question, Error), EStoryCommit::Applied))
+        {
+            return false;
+        }
+        const auto& AfterDefer = *Campaign->GetCommittedCampaignState();
+        TestFalse(TEXT("Defer clears the saved draft"), AfterDefer.Story.Checkpoint.IsSet());
+        TestFalse(TEXT("Defer does not complete closeness"), AfterDefer.Story.HasCompletedScene(ClosenessId));
+        TestTrue(TEXT("The postponed conversation can start again"),
+            GirlSavior::Story::CanStartLioraStoryScene(AfterDefer, ClosenessId));
+        TestEqual(TEXT("Relationship remains undecided"), AfterDefer.Story.LioraRelationship, ERelationship::Undecided);
+        TestTrue(TEXT("Prior read marks survive defer"), AfterDefer.Story.HasReadLine(ClosenessId, Question.CurrentLineId));
+
+        auto Chosen = AtQuestion;
+        if (!TestTrue(TEXT("Select relationship reply"), Chosen.SelectChoice(Drafts[Branch])))
+        {
+            return false;
+        }
+        auto DraftPosition = Position(Chosen);
+        TestEqual(TEXT("Save after selecting a reply"), Campaign->TrySaveStoryCheckpoint(Camp, CampaignId, DraftPosition,
+            {}, {}, Error), EStoryCommit::Applied);
+        TestEqual(TEXT("A saved reply is not a committed branch"), Campaign->GetCommittedCampaignState()->Story.LioraRelationship,
+            ERelationship::Undecided);
+        while (Chosen.AdvanceLine())
+        {
+        }
+        const auto Terminal = Position(Chosen);
+        if (!TestEqual(TEXT("Confirm the branch"), Campaign->TryCompleteStoryScene(Camp, CampaignId, Terminal,
+            DraftPosition, {}, Error), EStoryCommit::Applied))
+        {
+            return false;
+        }
+        auto Reopened = Fixture.NewCampaign();
+        if (!TestEqual(TEXT("Reopen completed branch"),
+            Reopened->EnsureCampaignLoaded(*Camp.WeaponTable, Error), EStoryLoad::Ready))
+        {
+            return false;
+        }
+        const auto& Committed = Reopened->GetCommittedCampaignState()->Story;
+        TestEqual(TEXT("Committed branch survives cold open"), Committed.LioraRelationship, Outcomes[Branch]);
+        TestFalse(TEXT("Committed branch clears checkpoint"), Committed.Checkpoint.IsSet());
+        TestEqual(TEXT("Exact branch replay is already applied"), Reopened->TryCompleteStoryScene(Camp, CampaignId,
+            Terminal, DraftPosition, {}, Error), EStoryCommit::AlreadyApplied);
+    }
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorRelationshipCompatibilityTest, "GirlSavior.Save.Campaign.Relationships.Compatibility",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorRelationshipCompatibilityTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    FString Path;
+    if (!FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorV14StoryBank="), Path))
+    {
+        AddInfo(TEXT("Use -GirlSaviorV14StoryBank=<genuine v14 checkpoint bank> to run the compatibility fixture."));
+        return true;
+    }
+    TArray<uint8> Bytes;
+    if (!TestTrue(TEXT("Load genuine compatibility fixture"), FFileHelper::LoadFileToArray(Bytes, *Path)))
+    {
+        return false;
+    }
+    const FBank Old = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Bytes});
+    if (!TestEqual(TEXT("Fixture is a valid v14 bank"), Old.Status, EBankStatus::Valid)
+        || !TestEqual(TEXT("Fixture schema version"), Old.SchemaVersion, 14)
+        || !TestTrue(TEXT("Fixture contains a genuine introduction checkpoint"), Old.State.Story.Checkpoint.SceneId == IntroScene))
+    {
+        return false;
+    }
+    TestFalse(TEXT("Old record supplies default relationship milestones"), Old.State.Story.HasRelationshipProgress());
+    FStoryCampaignFixture Fixture;
+    if (!Fixture.CheckContent(*this))
+    {
+        return false;
+    }
+    const FString Slot = TEXT("CampaignTest_") + Fixture.Namespace.ToString(EGuidFormats::Digits) + TEXT("_A");
+    Fixture.Banks->BytesBySlot.Add(Slot, Bytes);
+    auto Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("Open the old campaign"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Camp->WeaponTable, Error), EStoryLoad::Ready))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Read does not rewrite either bank"), Fixture.Banks->WriteAttempts, 0);
+    TestTrue(TEXT("Read preserves all original bytes"), Fixture.Banks->BytesBySlot.FindChecked(Slot) == Bytes);
+    const auto& Position = Old.State.Story.Checkpoint;
+    TestTrue(TEXT("Old draft remains intact"), Campaign->GetCommittedCampaignState()->Story.Checkpoint == Position);
+    TestEqual(TEXT("First explicit write clears the old checkpoint"),
+        Campaign->TryDiscardStoryCheckpoint(*Fixture.Camp->WeaponTable, Old.CampaignId, Position, Error), EStoryCommit::Applied);
+    TestTrue(TEXT("First new write preserves the original partner bank"), Fixture.Banks->BytesBySlot.FindChecked(Slot) == Bytes);
+    TestEqual(TEXT("First new write creates one generation"), Campaign->GetGeneration(), Old.Generation + 1);
+    const FString PartnerSlot = Slot.LeftChop(1) + TEXT("B");
+    if (const auto* Partner = Fixture.Banks->BytesBySlot.Find(PartnerSlot))
+    {
+        const auto Upgraded = DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, *Partner});
+        TestEqual(TEXT("New target bank is a valid v15 bank"), Upgraded.Status, EBankStatus::Valid);
+        TestEqual(TEXT("New target bank uses the current schema"), Upgraded.SchemaVersion, 15);
+        TestTrue(TEXT("The upgrade preserves the prior read mark"), Upgraded.State.Story.HasReadLine(
+            Position.SceneId, Position.CurrentLineId) == Old.State.Story.HasReadLine(Position.SceneId, Position.CurrentLineId));
+    }
+    else
+    {
+        AddError(TEXT("The verified write did not create its partner bank."));
+    }
+
+    return !HasAnyErrors();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorStoryCheckpointTest, "GirlSavior.Save.Campaign.StoryCheckpoint",

@@ -28,6 +28,7 @@
 #include "Misc/Parse.h"
 #include "SceneView.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
+#include "Camp/GirlSaviorCampHeroine.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
 #include "Story/GirlSaviorVisualNovelView.h"
 #include "TimerManager.h"
@@ -519,15 +520,30 @@ void AGirlSaviorCampPlayerController::PollInteraction()
 // Reuse the same widget and clear the weak target when it becomes unavailable.
 void AGirlSaviorCampPlayerController::SetDisplayedTarget(AGirlSaviorCampInteractable* Target)
 {
-    if (Target ? DisplayedTarget.Get() == Target : DisplayedTarget.IsExplicitlyNull())
+    const auto* Save = Target ? GetCampaignSave() : nullptr;
+    const FGuid CampaignId = Save ? Save->GetCampaignId() : FGuid{};
+    const int64 Generation = Save ? Save->GetGeneration() : INDEX_NONE;
+    if ((Target ? DisplayedTarget.Get() == Target : DisplayedTarget.IsExplicitlyNull())
+        && CampaignId == PromptCampaignId && Generation == PromptCampaignGeneration)
     {
         return;
     }
-
+    FText Prompt = Target ? Target->GetPrompt() : FText::GetEmpty();
+    if (const auto* Heroine = Cast<AGirlSaviorCampHeroine>(Target); Heroine && Heroine->GetHeroineId() == TEXT("Liora"))
+    {
+        Prompt = GetMeetingPrompt(TEXT("ExpeditionTable"), Prompt);
+    }
+    else if (const auto* Station = Cast<AGirlSaviorCampUpgradeStation>(Target);
+        Station && Station->GetStation() == EGirlSaviorCampProgressionStation::Campfire)
+    {
+        Prompt = GetMeetingPrompt(TEXT("Campfire"), Prompt);
+    }
     DisplayedTarget = Target;
+    PromptCampaignId = CampaignId;
+    PromptCampaignGeneration = Generation;
     if (PromptWidget)
     {
-        PromptWidget->SetPrompt(Target ? Target->GetPrompt() : FText::GetEmpty());
+        PromptWidget->SetPrompt(Prompt);
     }
 }
 
@@ -804,7 +820,9 @@ void AGirlSaviorCampPlayerController::OpenHeroineInfo(const UGirlSaviorHeroineDe
     auto* Widget = CreateWidget<UGirlSaviorCampHeroineInfoWidget>(this, HeroineInfoWidgetClass);
     if (PresentModal(Widget, EGirlSaviorCampPage::Heroine))
     {
+        ProfileHeroineId = Heroine.HeroineId;
         Widget->SetHeroine(Heroine, OfferedAbility);
+        RefreshLioraTopics();
     }
 }
 
@@ -1517,7 +1535,8 @@ bool AGirlSaviorCampPlayerController::IsLaunchInProgress() const
 // Back from preparation preserves the draft. Back from a top-level panel ends the visit.
 void AGirlSaviorCampPlayerController::RequestBack()
 {
-    if (IsLaunchInProgress() || (Page == EGirlSaviorCampPage::Progression && PendingStoryAction.IsSet()))
+    if (IsLaunchInProgress() || (PendingStoryAction.IsSet()
+        && (Page == EGirlSaviorCampPage::Progression || Page == EGirlSaviorCampPage::Heroine)))
     {
         return;
     }

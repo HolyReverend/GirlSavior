@@ -16,6 +16,7 @@ class GIRLSAVIOR_API AGirlSaviorCampUpgradeStation : public AGirlSaviorCampInter
     GENERATED_BODY()
 
 public:
+    EGirlSaviorCampProgressionStation GetStation() const { return Station; }
     virtual void Interact(AGirlSaviorCampPlayerController& Controller) const override;
 
 protected:

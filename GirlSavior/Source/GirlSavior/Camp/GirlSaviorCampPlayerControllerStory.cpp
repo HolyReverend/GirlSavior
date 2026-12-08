@@ -7,6 +7,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Story/GirlSaviorDialogueRunner.h"
+#include "Story/GirlSaviorRelationshipProgression.h"
+#include "Support/GirlSaviorHeroineDefinition.h"
 #include "Story/GirlSaviorVisualNovelCatalog.h"
 #include "Story/GirlSaviorVisualNovelSession.h"
 #include "Story/GirlSaviorVisualNovelWidget.h"
@@ -17,31 +19,92 @@
 
 namespace
 {
-const FName CampfireIntroductionId(TEXT("C01_M01"));
+using namespace GirlSavior::Story;
 using EStoryAction = EGirlSaviorVisualNovelAction;
 using EStoryOverlay = EGirlSaviorVisualNovelOverlay;
 using EStoryCommit = EGirlSaviorCampaignCommitResult;
+const FName CampfireMeeting(TEXT("Campfire"));
+const FName LioraMeeting(TEXT("ExpeditionTable"));
 
-bool IsStoryCampReady(const FGirlSaviorCampaignState* State)
+FText SceneTitle(const UGirlSaviorVisualNovelCatalog* Catalog, FName Id)
 {
-    return State && State->ResumeDestination == EGirlSaviorResumeDestination::Camp
-        && !State->GetActiveExpeditionCheckpoint() && !State->PendingExpeditionResultRunId.IsValid();
-}
-
-bool CanStartCampfireIntroduction(const FGirlSaviorCampaignState& State, const UGirlSaviorVisualNovelCatalog* Catalog)
-{
-    if (!Catalog || !State.RescuedHeroineIds.Contains(TEXT("Liora")) || State.Story.HasCompletedScene(CampfireIntroductionId))
+    if (const FText* Title = Catalog ? Catalog->SceneTitles.Find(Id) : nullptr; Title && !Title->IsEmpty())
     {
-        return false;
+        return *Title;
     }
-    const UDataTable* Lines = nullptr;
-    const auto* Scene = Catalog->FindBoundVisualNovelScene(CampfireIntroductionId, Lines);
-    FGirlSaviorDialogueRunner Runner;
-    FString Error;
-    return Scene && Runner.StartScene(CampfireIntroductionId, *Scene, *Lines, {true}, Error);
+    if (Id == LioraIntroductionSceneId) return LOCTEXT("Introduction", "Знакомство с Лиорой");
+    if (Id == LioraRouteTalkSceneId) return LOCTEXT("RouteTalk", "Заметки о маршрутах");
+    if (Id == LioraTrustSceneId) return LOCTEXT("Trust", "Старая схема");
+    if (Id == LioraClosenessSceneId) return LOCTEXT("Closeness", "Разговор о сближении");
+    if (Id == LioraFriendshipSceneId) return LOCTEXT("Friendship", "Место для друга");
+    if (Id == LioraRomanceSceneId) return LOCTEXT("Romance", "Время для двоих");
+    return FText::FromName(Id);
 }
 
-UTexture2D* LoadCampfirePortrait(const UGirlSaviorVisualNovelCatalog& Catalog, const FName RowId)
+FText StageLabel(EGirlSaviorLioraStoryStage Stage)
+{
+    switch (Stage)
+    {
+    case EGirlSaviorLioraStoryStage::Rescued: return LOCTEXT("Rescued", "Лиора · Спасена");
+    case EGirlSaviorLioraStoryStage::Acquainted: return LOCTEXT("Acquainted", "Лиора · Знакомство");
+    case EGirlSaviorLioraStoryStage::Trusted: return LOCTEXT("Trusted", "Лиора · Доверие");
+    case EGirlSaviorLioraStoryStage::Friendship: return LOCTEXT("Friends", "Лиора · Дружба");
+    case EGirlSaviorLioraStoryStage::Romance: return LOCTEXT("Partners", "Лиора · Роман");
+    default: return LOCTEXT("EmptyJournal", "В журнале пока нет историй");
+    }
+}
+
+bool IsSceneBound(const UGirlSaviorVisualNovelCatalog* Catalog, FName SceneId)
+{
+    const UDataTable* Lines = nullptr;
+    return Catalog && Catalog->FindBoundVisualNovelScene(SceneId, Lines);
+}
+
+UTexture2D* LoadStoryPortrait(const UGirlSaviorVisualNovelCatalog& Catalog, FName RowId);
+
+UTexture2D* GetMeetingBackground(const UGirlSaviorVisualNovelCatalog& Catalog, FName Meeting)
+{
+    return Meeting == CampfireMeeting ? Catalog.CampfireBackground.Get() : Catalog.ExpeditionTableBackground.Get();
+}
+
+bool HasScenePresentation(const UGirlSaviorVisualNovelCatalog* Catalog, FName SceneId)
+{
+    return Catalog && GetMeetingBackground(*Catalog, GetLioraStorySceneLocation(SceneId))
+        && LoadStoryPortrait(*Catalog, TEXT("Hero_Default")) && LoadStoryPortrait(*Catalog, TEXT("Liora_Default"));
+}
+
+FText NextMeetingText(const FGirlSaviorCampaignState& State, const UGirlSaviorVisualNovelCatalog* Catalog)
+{
+    const auto Progress = ResolveLioraStoryProgress(State);
+    const auto& Point = State.Story.Checkpoint;
+    const bool bPreferSavedPoint = Point.IsSet()
+        && (Point.SceneId != LioraRouteTalkSceneId || (Progress.NextSceneId.IsNone() && !Progress.bWaitingForExpeditionObjective));
+    const FName Id = bPreferSavedPoint ? Point.SceneId : Progress.NextSceneId;
+    if (!Id.IsNone())
+    {
+        const FText Place = GetLioraStorySceneLocation(Id) == CampfireMeeting
+            ? LOCTEXT("AtFire", "у костра") : LOCTEXT("AtTable", "у Лиоры возле Стола экспедиций");
+        if (bPreferSavedPoint)
+        {
+            FGirlSaviorDialogueRunner Runner;
+            FString Error;
+            if (!HasScenePresentation(Catalog, Id)
+                || Point.RestoreDialogue(*Catalog, Runner, Error) != EGirlSaviorDialogueRestoreResult::Restored)
+            {
+                return FText::Format(LOCTEXT("JournalRecovery", "Сохранённая точка недоступна. Откройте разговор {0} для восстановления."), Place);
+            }
+            return FText::Format(LOCTEXT("JournalContinue", "Продолжить сцену «{0}» {1}."), SceneTitle(Catalog, Id), Place);
+        }
+        return FText::Format(IsSceneBound(Catalog, Id)
+            ? LOCTEXT("JournalMeet", "Личное событие «{0}» · встреча {1}.")
+            : LOCTEXT("JournalMissing", "Сцена «{0}» {1} пока недоступна."), SceneTitle(Catalog, Id), Place);
+    }
+    return Progress.bWaitingForExpeditionObjective
+        ? LOCTEXT("NeedsOuting", "Вернитесь в лагерь после вылазки с выполненной основной целью.")
+        : FText::GetEmpty();
+}
+
+UTexture2D* LoadStoryPortrait(const UGirlSaviorVisualNovelCatalog& Catalog, const FName RowId)
 {
     if (!Catalog.Emotions || Catalog.Emotions->GetRowStruct() != FGirlSaviorDialogueEmotionRow::StaticStruct())
     {
@@ -62,12 +125,48 @@ void AGirlSaviorCampPlayerController::RefreshCampfireStoryOffer(FGirlSaviorCampU
     const auto* Save = GetCampaignSave();
     const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
     const auto* Camp = ResolveAuthoredCampCatalog();
-    if (!Camp || !IsStoryCampReady(State))
+    if (!Camp || !State)
+    {
+        return;
+    }
+    const auto Progress = ResolveLioraStoryProgress(*State);
+    const auto* Catalog = Camp->VisualNovelCatalog.Get();
+    View.bShowJournal = true;
+    View.JournalStage = StageLabel(Progress.Stage);
+    if (Progress.Stage != EGirlSaviorLioraStoryStage::Unrescued)
+    {
+        const auto* Liora = Camp->FindUniqueRosterHeroine(LioraHeroineId);
+        View.JournalPortrait = Liora ? Liora->Portrait.Get() : nullptr;
+        View.JournalNext = NextMeetingText(*State, Catalog);
+        if (!Progress.LastCompletedSceneId.IsNone())
+        {
+            View.JournalLatest = FText::Format(LOCTEXT("Latest", "Последний эпизод · {0}"), SceneTitle(Catalog, Progress.LastCompletedSceneId));
+        }
+        TArray<FText> Titles;
+        for (const auto& Completion : State->Story.Completions)
+        {
+            const FName Id = Completion.TerminalPosition.SceneId;
+            if (Id != LioraRouteTalkSceneId && !GetLioraStorySceneLocation(Id).IsNone())
+            {
+                Titles.Add(SceneTitle(Catalog, Id));
+            }
+        }
+        View.JournalHistory = FText::Join(FText::FromString(TEXT("\n")), Titles);
+    }
+    RefreshMeetingStoryOffer(View, CampfireMeeting);
+}
+
+void AGirlSaviorCampPlayerController::RefreshMeetingStoryOffer(FGirlSaviorCampUpgradeView& View, FName Meeting) const
+{
+    const auto* Save = GetCampaignSave();
+    const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
+    const auto* Camp = ResolveAuthoredCampCatalog();
+    if (!IsStoryCampReady(State) || !Camp || Meeting.IsNone())
     {
         return;
     }
     View.StoryStatus = StoryOfferStatus;
-    if (StoryRecoveryPoint && Save->GetCampaignId() == StoryCampaignId
+    if (StoryRecoveryPoint && GetLioraStorySceneLocation(StoryRecoveryPoint->SceneId) == Meeting && Save->GetCampaignId() == StoryCampaignId
         && (PendingStoryAction.IsSet() || *StoryRecoveryPoint == State->Story.Checkpoint))
     {
         View.bCanBack = !PendingStoryAction.IsSet();
@@ -79,7 +178,9 @@ void AGirlSaviorCampPlayerController::RefreshCampfireStoryOffer(FGirlSaviorCampU
         }
         if (!StoryRecoveryRestart.IsSet() || StoryRecoveryRestart.GetValue())
         {
-            if (CanStartCampfireIntroduction(*State, Camp->VisualNovelCatalog))
+            if (CanStartLioraStoryScene(*State, StoryRecoveryPoint->SceneId)
+                && IsSceneBound(Camp->VisualNovelCatalog, StoryRecoveryPoint->SceneId)
+                && HasScenePresentation(Camp->VisualNovelCatalog, StoryRecoveryPoint->SceneId))
             {
                 View.StoryRestartAction = StoryRecoveryRestart.IsSet()
                     ? LOCTEXT("ConfirmRestart", "Подтвердить перезапуск") : LOCTEXT("Restart", "Начать сцену заново");
@@ -92,39 +193,125 @@ void AGirlSaviorCampPlayerController::RefreshCampfireStoryOffer(FGirlSaviorCampU
         }
         return;
     }
-    if (State->Story.Checkpoint.SceneId == CampfireIntroductionId)
+    const auto Progress = ResolveLioraStoryProgress(*State);
+    const auto& Point = State->Story.Checkpoint;
+    if (GetLioraStorySceneLocation(Point.SceneId) == Meeting)
     {
         View.StoryAction = LOCTEXT("Resume", "Продолжить сцену");
     }
-    else if (CanStartCampfireIntroduction(*State, Camp->VisualNovelCatalog))
+    else if (GetLioraStorySceneLocation(Progress.NextSceneId) == Meeting)
     {
-        View.StoryAction = LOCTEXT("Introduction", "Знакомство с Лиорой");
+        if (IsSceneBound(Camp->VisualNovelCatalog, Progress.NextSceneId))
+        {
+            View.StoryAction = SceneTitle(Camp->VisualNovelCatalog, Progress.NextSceneId);
+        }
+        else
+        {
+            View.StoryStatus = NextMeetingText(*State, Camp->VisualNovelCatalog);
+        }
     }
+}
+
+FName AGirlSaviorCampPlayerController::CurrentStoryMeeting() const
+{
+    if (Page == EGirlSaviorCampPage::Progression && CurrentStation == EGirlSaviorCampProgressionStation::Campfire)
+        return CampfireMeeting;
+    if (Page == EGirlSaviorCampPage::Heroine && ProfileHeroineId == LioraHeroineId)
+        return LioraMeeting;
+    return NAME_None;
+}
+
+void AGirlSaviorCampPlayerController::RefreshStorySource()
+{
+    if (auto* Widget = Cast<UGirlSaviorCampUpgradeWidget>(ModalWidget))
+    {
+        RefreshProgressionStation();
+        Widget->FocusAvailableAction();
+    }
+    else
+    {
+        RefreshLioraTopics();
+    }
+}
+
+FText AGirlSaviorCampPlayerController::GetMeetingPrompt(FName Meeting, const FText& DefaultPrompt) const
+{
+    const auto* Save = GetCampaignSave();
+    const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
+    const auto* Camp = ResolveAuthoredCampCatalog();
+    if (!IsStoryCampReady(State) || !Camp) return DefaultPrompt;
+    if (GetLioraStorySceneLocation(State->Story.Checkpoint.SceneId) == Meeting)
+        return LOCTEXT("PromptResume", "E — Продолжить сцену");
+    const auto Progress = ResolveLioraStoryProgress(*State);
+    if (GetLioraStorySceneLocation(Progress.NextSceneId) == Meeting && IsSceneBound(Camp->VisualNovelCatalog, Progress.NextSceneId))
+        return LOCTEXT("PromptPersonal", "E — Личное событие");
+    if (Meeting == LioraMeeting && Progress.bCanTalkAboutRoutes && IsSceneBound(Camp->VisualNovelCatalog, LioraRouteTalkSceneId))
+        return LOCTEXT("PromptTalk", "E — Поговорить");
+    return DefaultPrompt;
+}
+
+void AGirlSaviorCampPlayerController::RefreshLioraTopics()
+{
+    auto* Widget = Cast<UGirlSaviorCampHeroineInfoWidget>(ModalWidget);
+    if (!Widget || CurrentStoryMeeting() != LioraMeeting) return;
+    FGirlSaviorCampUpgradeView View;
+    RefreshMeetingStoryOffer(View, LioraMeeting);
+    const auto* Save = GetCampaignSave();
+    const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
+    const auto* Camp = ResolveAuthoredCampCatalog();
+    FText Talk;
+    if (Camp && IsStoryCampReady(State) && !StoryRecoveryPoint)
+    {
+        const auto Progress = ResolveLioraStoryProgress(*State);
+        const FName SecondTopicId = State->Story.Checkpoint.SceneId == LioraRouteTalkSceneId
+            ? Progress.NextSceneId : LioraRouteTalkSceneId;
+        if (CanStartLioraStoryScene(*State, SecondTopicId) && GetLioraStorySceneLocation(SecondTopicId) == LioraMeeting
+            && IsSceneBound(Camp->VisualNovelCatalog, SecondTopicId))
+        {
+            Talk = SceneTitle(Camp->VisualNovelCatalog, SecondTopicId);
+        }
+        if (View.StoryStatus.IsEmpty() && Progress.bWaitingForExpeditionObjective)
+            View.StoryStatus = NextMeetingText(*State, Camp->VisualNovelCatalog);
+    }
+    Widget->SetStoryTopics(View.StoryAction, Talk, View.StoryRestartAction, View.StoryDiscardAction, View.StoryStatus, View.bCanBack);
 }
 
 void AGirlSaviorCampPlayerController::RequestCampfireStory()
 {
-    auto* Save = GetCampaignSave();
+    if (CurrentStoryMeeting() != CampfireMeeting) return;
+    const auto* Save = GetCampaignSave();
     const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
-    if (Page == EGirlSaviorCampPage::Progression && CurrentStation == EGirlSaviorCampProgressionStation::Campfire
-        && IsStoryCampReady(State))
-    {
-        OpenCampfireStory(State->Story.Checkpoint.SceneId == CampfireIntroductionId);
-    }
+    if (IsStoryCampReady(State)) OpenCampStory(LioraIntroductionSceneId, State->Story.Checkpoint.SceneId == LioraIntroductionSceneId);
 }
 
-void AGirlSaviorCampPlayerController::OpenCampfireStory(const bool bResume, const bool bRestartFromRecovery)
+void AGirlSaviorCampPlayerController::RequestLioraTopic(bool bSecondTopic)
 {
-    auto* Source = Cast<UGirlSaviorCampUpgradeWidget>(ModalWidget);
+    if (CurrentStoryMeeting() != LioraMeeting || StoryRecoveryPoint) return;
+    const auto* Save = GetCampaignSave();
+    const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
+    if (!IsStoryCampReady(State)) return;
+    const auto& Point = State->Story.Checkpoint;
+    const bool bResume = !bSecondTopic && GetLioraStorySceneLocation(Point.SceneId) == LioraMeeting;
+    const auto Progress = ResolveLioraStoryProgress(*State);
+    const FName SceneId = bResume ? Point.SceneId
+        : bSecondTopic && Point.SceneId != LioraRouteTalkSceneId ? LioraRouteTalkSceneId : Progress.NextSceneId;
+    OpenCampStory(SceneId, bResume);
+}
+
+void AGirlSaviorCampPlayerController::OpenCampStory(FName SceneId, bool bResume, bool bRestartFromRecovery)
+{
+    auto* Source = ModalWidget.Get();
+    const auto SourcePage = Page;
+    const FName Meeting = CurrentStoryMeeting();
     auto* Save = GetCampaignSave();
     const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
     const auto* Camp = ResolveAuthoredCampCatalog();
-    if (!Source || !Camp || !IsStoryCampReady(State))
+    if (!Source || Meeting.IsNone() || GetLioraStorySceneLocation(SceneId) != Meeting || !Camp || !IsStoryCampReady(State))
     {
         return;
     }
     const auto* Catalog = Camp->VisualNovelCatalog.Get();
-    if (!bResume && !CanStartCampfireIntroduction(*State, Catalog))
+    if (bResume ? State->Story.Checkpoint.SceneId != SceneId : !CanStartLioraStoryScene(*State, SceneId))
     {
         return;
     }
@@ -132,7 +319,7 @@ void AGirlSaviorCampPlayerController::OpenCampfireStory(const bool bResume, cons
     TStrongObjectPtr<UGirlSaviorVisualNovelSession> Visit(NewObject<UGirlSaviorVisualNovelSession>(this));
     const auto* Settings = Cast<UGirlSaviorGameUserSettings>(UGameUserSettings::GetGameUserSettings());
     FString RestoreError;
-    if (!Catalog || !Visit->Initialize(*Catalog, CampfireIntroductionId, State->Story,
+    if (!Catalog || !Visit->Initialize(*Catalog, SceneId, State->Story,
         bResume ? &Checkpoint : nullptr, Settings ? Settings->GetReadingOptions() : FGirlSaviorVisualNovelReadingOptions{},
         RestoreError))
     {
@@ -146,22 +333,25 @@ void AGirlSaviorCampPlayerController::OpenCampfireStory(const bool bResume, cons
         {
             StoryOfferStatus = LOCTEXT("MissingScene", "Не удалось открыть разговор.");
         }
-        RefreshProgressionStation();
-        Source->FocusAvailableAction();
+        RefreshStorySource();
         return;
     }
 
-    auto* Background = Catalog->CampfireBackground.Get();
-    auto* Hero = LoadCampfirePortrait(*Catalog, TEXT("Hero_Default"));
-    auto* Liora = LoadCampfirePortrait(*Catalog, TEXT("Liora_Default"));
+    auto* Background = GetMeetingBackground(*Catalog, Meeting);
+    auto* Hero = LoadStoryPortrait(*Catalog, TEXT("Hero_Default"));
+    auto* Liora = LoadStoryPortrait(*Catalog, TEXT("Liora_Default"));
     const TSubclassOf<UGirlSaviorVisualNovelWidget> WidgetClass = Catalog->ReaderWidgetClass
         ? Catalog->ReaderWidgetClass.Get() : UGirlSaviorVisualNovelWidget::StaticClass();
     auto* Reader = CreateWidget<UGirlSaviorVisualNovelWidget>(this, WidgetClass);
     if (!Reader || !Background || !Hero || !Liora)
     {
+        if (bResume)
+        {
+            StoryRecoveryPoint = Checkpoint;
+            StoryCampaignId = Save->GetCampaignId();
+        }
         StoryOfferStatus = LOCTEXT("SceneAssetsUnavailable", "Не удалось подготовить экран разговора.");
-        RefreshProgressionStation();
-        Source->FocusAvailableAction();
+        RefreshStorySource();
         return;
     }
 
@@ -170,8 +360,7 @@ void AGirlSaviorCampPlayerController::OpenCampfireStory(const bool bResume, cons
     if (!Reader->HasReaderLayout() || !PresentModal(Reader, EGirlSaviorCampPage::VisualNovel, 20))
     {
         StoryOfferStatus = LOCTEXT("SceneViewUnavailable", "Не удалось показать экран разговора.");
-        RefreshProgressionStation();
-        Source->FocusAvailableAction();
+        RefreshStorySource();
         return;
     }
     // Keep the old panel attached until the replacement reader and its write are ready.
@@ -179,13 +368,12 @@ void AGirlSaviorCampPlayerController::OpenCampfireStory(const bool bResume, cons
     {
         Reader->RemoveFromParent();
         ModalWidget = Source;
-        Page = EGirlSaviorCampPage::Progression;
+        Page = SourcePage;
         FInputModeUIOnly InputMode;
         InputMode.SetWidgetToFocus(Source->TakeWidget());
         InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
         SetInputMode(InputMode);
-        RefreshProgressionStation();
-        Source->FocusAvailableAction();
+        RefreshStorySource();
         return;
     }
     StoryVisit = Visit.Get();
@@ -201,35 +389,31 @@ void AGirlSaviorCampPlayerController::OpenCampfireStory(const bool bResume, cons
 
 void AGirlSaviorCampPlayerController::RequestStoryRecovery(const bool bRestart)
 {
-    auto* Widget = Cast<UGirlSaviorCampUpgradeWidget>(ModalWidget);
     auto* Save = GetCampaignSave();
     const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
     const auto* Camp = ResolveAuthoredCampCatalog();
-    if (Page != EGirlSaviorCampPage::Progression || CurrentStation != EGirlSaviorCampProgressionStation::Campfire
-        || !Widget || !Camp || !Camp->WeaponTable || !IsStoryCampReady(State) || !StoryRecoveryPoint
-        || Save->GetCampaignId() != StoryCampaignId || StoryRecoveryPoint->SceneId != CampfireIntroductionId
+    if (CurrentStoryMeeting().IsNone() || !ModalWidget || !Camp || !Camp->WeaponTable || !IsStoryCampReady(State) || !StoryRecoveryPoint
+        || Save->GetCampaignId() != StoryCampaignId || GetLioraStorySceneLocation(StoryRecoveryPoint->SceneId) != CurrentStoryMeeting()
         || (PendingStoryAction.IsSet() ? StoryRecoveryRestart.Get(false) != bRestart
             : *StoryRecoveryPoint != State->Story.Checkpoint)
-        || (bRestart && !CanStartCampfireIntroduction(*State, Camp->VisualNovelCatalog)))
+        || (bRestart && !CanStartLioraStoryScene(*State, StoryRecoveryPoint->SceneId)))
     {
         return;
     }
     if (!StoryRecoveryRestart.IsSet() || StoryRecoveryRestart.GetValue() != bRestart)
     {
         StoryRecoveryRestart = bRestart;
-        StoryOfferStatus = LOCTEXT("ReviewReset", "Сохранённое место знакомства будет удалено. Подтвердите действие.");
-        RefreshProgressionStation();
-        Widget->FocusAvailableAction();
+        StoryOfferStatus = LOCTEXT("ReviewReset", "Сохранённое место разговора будет удалено. Подтвердите действие.");
+        RefreshStorySource();
         return;
     }
     if (bRestart)
     {
-        OpenCampfireStory(false, true);
+        OpenCampStory(StoryRecoveryPoint->SceneId, false, true);
         return;
     }
     TryClearStoryRecoveryPoint();
-    RefreshProgressionStation();
-    Widget->FocusAvailableAction();
+    RefreshStorySource();
 }
 
 bool AGirlSaviorCampPlayerController::TryClearStoryRecoveryPoint()
@@ -286,10 +470,12 @@ void AGirlSaviorCampPlayerController::HandleStoryAction(const EStoryAction Actio
     }
     if (View.Overlay == EStoryOverlay::Menu && Action == EStoryAction::SaveAndReturn)
     {
-        if (StoryExpectedCheckpoint.IsSet() && StoryExpectedCheckpoint.SceneId != CampfireIntroductionId)
+        if (StoryExpectedCheckpoint.IsSet() && StoryExpectedCheckpoint.SceneId != StoryVisit->GetCheckpoint().SceneId)
         {
+            const auto* Camp = ResolveAuthoredCampCatalog();
             StoryVisit->SetOverlay(EStoryOverlay::ConfirmReplace, FText::Format(
-                LOCTEXT("Replace", "Заменить сохранённую точку сцены «{0}»?"), FText::FromName(StoryExpectedCheckpoint.SceneId)));
+                LOCTEXT("Replace", "Заменить сохранённую точку сцены «{0}»?"),
+                SceneTitle(Camp ? Camp->VisualNovelCatalog.Get() : nullptr, StoryExpectedCheckpoint.SceneId)));
         }
         else
         {
@@ -300,7 +486,7 @@ void AGirlSaviorCampPlayerController::HandleStoryAction(const EStoryAction Actio
     else if (View.Overlay == EStoryOverlay::Menu && Action == EStoryAction::RequestDiscard)
     {
         StoryVisit->SetOverlay(EStoryOverlay::ConfirmDiscard,
-            LOCTEXT("Discard", "Выйти из разговора и сбросить черновик знакомства?"));
+            LOCTEXT("Discard", "Выйти из разговора и сбросить черновик сцены?"));
     }
     else if (View.Overlay == EStoryOverlay::Settings)
     {
@@ -328,7 +514,12 @@ void AGirlSaviorCampPlayerController::HandleStoryAction(const EStoryAction Actio
     }
     else
     {
-        StoryVisit->HandleReaderAction(Action, Argument);
+        if (StoryVisit->HandleReaderAction(Action, Argument) && Action == EStoryAction::SelectChoice
+            && StoryVisit->GetCurrentExit() == EGirlSaviorDialogueExit::Defer)
+        {
+            CommitStoryAction(Action);
+            return;
+        }
     }
     RefreshStoryReader();
 }
@@ -352,13 +543,16 @@ void AGirlSaviorCampPlayerController::CommitStoryAction(const EStoryAction Actio
                 StoryExpectedCheckpoint, StoryVisit->GetReadLineIds(), Error);
             break;
         case EStoryAction::ConfirmDiscard:
-            Result = StoryExpectedCheckpoint.SceneId == CampfireIntroductionId
+            Result = StoryExpectedCheckpoint.SceneId == StoryVisit->GetCheckpoint().SceneId
                 ? Save->TryDiscardStoryCheckpoint(*Camp->WeaponTable, StoryCampaignId, StoryExpectedCheckpoint, Error)
                 : EStoryCommit::NoChange;
             break;
         case EStoryAction::Complete:
             Result = Save->TryCompleteStoryScene(*Camp, StoryCampaignId, StoryVisit->GetCheckpoint(),
-                StoryVisit->GetReadLineIds(), Error);
+                StoryExpectedCheckpoint, StoryVisit->GetReadLineIds(), Error);
+            break;
+        case EStoryAction::SelectChoice:
+            Result = Save->TryDeferStoryScene(*Camp, StoryCampaignId, StoryVisit->GetCheckpoint(), StoryExpectedCheckpoint, Error);
             break;
         default: break;
         }
@@ -368,7 +562,7 @@ void AGirlSaviorCampPlayerController::CommitStoryAction(const EStoryAction Actio
         bStoryExitQueued = true;
         return;
     }
-    StoryVisit->SetOverlay(EStoryOverlay::SaveError, Error, Result != EStoryCommit::Uncertain);
+    StoryVisit->SetOverlay(EStoryOverlay::SaveError, Error, Result != EStoryCommit::Uncertain && Action != EStoryAction::SelectChoice);
     RefreshStoryReader();
 }
 

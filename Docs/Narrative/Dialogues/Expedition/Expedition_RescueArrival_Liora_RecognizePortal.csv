@@ -1,2 +1,4 @@
 Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
-E01_S01_Liora_D01,E01_S01,LioraAltar,Story,Liora,1,Я очнулась у этой арки. Тогда она ещё светилась.,,Line,,,Complete,,,Лиора узнаёт арку.
+E01_S01_Liora_D01,E01_S01,LioraAltar,Story,Liora,1,Я очнулась у этой арки. Тогда она ещё светилась.,,Line,,E01_S01_Hero_D02,None,,,Лиора узнаёт арку.
+E01_S01_Hero_D02,E01_S01,LioraAltar,Story,Hero,2,"Ты знаешь, что по ту сторону?",,Line,,E01_S01_Liora_D03,None,,,
+E01_S01_Liora_D03,E01_S01,LioraAltar,Story,Liora,3,Дома она стояла на причале. Куда ведёт отсюда — не знаю.,,Line,,,Complete,,,

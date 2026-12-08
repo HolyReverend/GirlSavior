@@ -520,7 +520,8 @@ class GIRLSAVIOR_API UGirlSaviorCampHeroineInfoWidget : public UGirlSaviorCampMo
     GENERATED_BODY()
 
 public:
-    // A heroine profile is read-only. Selection belongs to expedition preparation.
+    void SetStoryTopics(const FText& Personal, const FText& Ordinary, const FText& Restart, const FText& Discard,
+        const FText& Status, bool bCanBack);
     void SetHeroine(const UGirlSaviorHeroineDefinition& Heroine, const UGirlSaviorSupportAbilityDefinition* Ability);
 
 protected:
@@ -530,6 +531,36 @@ protected:
     void OnHeroineShown(const UGirlSaviorHeroineDefinition* Heroine, const UGirlSaviorSupportAbilityDefinition* Ability);
 
 private:
+    UFUNCTION()
+    void SelectPersonal();
+    TWeakObjectPtr<UButton> LastTopicButton;
+    UFUNCTION()
+    void SelectOrdinary();
+    UFUNCTION()
+    void RestartPoint();
+    UFUNCTION()
+    void DiscardPoint();
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> PersonalButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> OrdinaryButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> RestartButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> DiscardButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> BackButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> PersonalLabel;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> OrdinaryLabel;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> RestartLabel;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> DiscardLabel;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> StoryStatus;
+
     UPROPERTY(Transient)
     TObjectPtr<UTextBlock> Name;
 

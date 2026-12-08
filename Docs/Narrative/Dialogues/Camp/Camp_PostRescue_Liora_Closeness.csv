@@ -1,0 +1,13 @@
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+C02_S02_Liora_D01,C02_S02,ExpeditionTable,Story,Liora,1,"Я ждала тебя после вылазки. И не только потому, что хотела посмотреть заметки.",,Line,,C02_S02_Hero_D02,None,,,
+C02_S02_Hero_D02,C02_S02,ExpeditionTable,Story,Hero,2,А почему ещё?,,Line,,C02_S02_Liora_D03,None,,,
+C02_S02_Liora_D03,C02_S02,ExpeditionTable,Story,Liora,3,Мне хорошо с тобой. Я думаю о нас не только как о друзьях и хотела бы попробовать быть ближе.,,Line,,C02_S02_Liora_D04,None,,,
+C02_S02_Liora_D04,C02_S02,ExpeditionTable,Story,Liora,4,"Но мне важно знать, чего хочешь ты. Мы можем остаться близкими друзьями. Или поговорить об этом позже.",,Line,,,None,,,
+C02_S02_Hero_D05,C02_S02,ExpeditionTable,Story,Hero,5,Я хочу близкой дружбы с тобой.,,Choice,C02_S02_Liora_D04,C02_S02_Liora_D08,None,,LioraFriendship,
+C02_S02_Hero_D06,C02_S02,ExpeditionTable,Story,Hero,6,Я тоже хочу романтических отношений с тобой.,,Choice,C02_S02_Liora_D04,C02_S02_Liora_D10,None,,LioraRomance,
+C02_S02_Hero_D07,C02_S02,ExpeditionTable,Story,Hero,7,Давай вернёмся к этому позже.,,Choice,C02_S02_Liora_D04,,Defer,,,
+C02_S02_Liora_D08,C02_S02,ExpeditionTable,Story,Liora,8,"Друзья. Хорошо. Я рада, что мы можем сказать друг другу прямо.",,Line,,C02_S02_Liora_D09,None,,,
+C02_S02_Liora_D09,C02_S02,ExpeditionTable,Story,Liora,9,Тогда составишь мне компанию? Я как раз собиралась сделать чай.,,Line,,,Complete,,,
+C02_S02_Liora_D10,C02_S02,ExpeditionTable,Story,Liora,10,Да. Я тоже этого хочу. Давай попробуем вместе.,,Line,,C02_S02_Hero_D11,None,,,
+C02_S02_Hero_D11,C02_S02,ExpeditionTable,Story,Hero,11,Давай. Мне хорошо рядом с тобой.,,Line,,C02_S02_Liora_D12,None,,,
+C02_S02_Liora_D12,C02_S02,ExpeditionTable,Story,Liora,12,"Тогда останься ещё немного. Чай подождёт, а я не хочу сейчас уходить.",,Line,,,Complete,,,

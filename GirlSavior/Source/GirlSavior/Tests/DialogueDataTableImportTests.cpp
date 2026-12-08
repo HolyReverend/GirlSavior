@@ -9,6 +9,8 @@
 #include "Serialization/Csv/CsvParser.h"
 #include "Story/GirlSaviorDialogueTableRows.h"
 #include "Story/GirlSaviorDialogueRunner.h"
+#include "Story/GirlSaviorRelationshipProgression.h"
+#include "Story/GirlSaviorStorySave.h"
 #include "Story/GirlSaviorVisualNovelCatalog.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorSavedDialogueContentTest, "GirlSavior.Story.SavedDialogueContent",
@@ -74,6 +76,65 @@ bool FGirlSaviorSavedDialogueContentTest::RunTest(const FString& Parameters)
     CompareToSource(Catalog->Emotions, FGirlSaviorDialogueEmotionRow::StaticStruct(), TEXT("Emotions.csv"));
     CompareToSource(Lines, FGirlSaviorDialogueRow::StaticStruct(), Scene->SourceFile);
     TestNotNull(TEXT("Saved Campfire background"), Catalog->CampfireBackground.Get());
+    TestNotNull(TEXT("Saved Expedition Table background"), Catalog->ExpeditionTableBackground.Get());
+    using namespace GirlSavior::Story;
+    for (const FName PersonalSceneId : {LioraRouteTalkSceneId, LioraTrustSceneId, LioraClosenessSceneId,
+        LioraFriendshipSceneId, LioraRomanceSceneId})
+    {
+        const UDataTable* PersonalLines = nullptr;
+        const auto* PersonalScene = Catalog->FindBoundVisualNovelScene(PersonalSceneId, PersonalLines);
+        const FString Name = PersonalSceneId.ToString();
+        if (!TestNotNull(Name + TEXT(" has a saved Camp binding"), PersonalScene))
+        {
+            continue;
+        }
+        CompareToSource(PersonalLines, FGirlSaviorDialogueRow::StaticStruct(), PersonalScene->SourceFile);
+        TestEqual(Name + TEXT(" uses the Table location"), PersonalScene->LocationId, FName(TEXT("ExpeditionTable")));
+        const FText* Title = Catalog->SceneTitles.Find(PersonalSceneId);
+        TestTrue(Name + TEXT(" has a journal and topic title"), Title && !Title->IsEmpty());
+        FGirlSaviorDialogueRunner Runner;
+        FString Error;
+        if (!TestTrue(Name + TEXT(" starts with rescue visit facts"),
+            Runner.StartScene(PersonalSceneId, *PersonalScene, *PersonalLines, {true}, Error)))
+        {
+            AddError(Error);
+            continue;
+        }
+        if (PersonalSceneId != LioraClosenessSceneId)
+        {
+            continue;
+        }
+        const FName ChoiceIds[] = {TEXT("C02_S02_Hero_D05"), TEXT("C02_S02_Hero_D06"), TEXT("C02_S02_Hero_D07")};
+        const EGirlSaviorLioraRelationship ExpectedDrafts[] = {
+            EGirlSaviorLioraRelationship::Friendship, EGirlSaviorLioraRelationship::Romance,
+            EGirlSaviorLioraRelationship::Undecided};
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(ChoiceIds); ++Index)
+        {
+            FGirlSaviorDialogueRunner Branch = Runner;
+            while (Branch.AdvanceLine())
+            {
+            }
+            if (!TestTrue(TEXT("Imported reply is selectable"), Branch.SelectChoice(ChoiceIds[Index])))
+            {
+                continue;
+            }
+            while (Branch.AdvanceLine())
+            {
+            }
+            const auto ExpectedExit = Index == 2 ? EGirlSaviorDialogueExit::Defer : EGirlSaviorDialogueExit::Complete;
+            TestEqual(TEXT("Authored route reaches the expected exit"), Branch.GetCurrentExit(), ExpectedExit);
+            TestEqual(TEXT("Authored route carries the expected draft"), Branch.GetLioraRelationshipDraft(),
+                ExpectedDrafts[Index]);
+            FGirlSaviorDialogueRunner Restored;
+            if (TestEqual(TEXT("Saved row and choice history restore the route"),
+                Restored.RestoreScene(PersonalSceneId, *PersonalScene, *PersonalLines, {true},
+                    Branch.GetCurrentLineId(), Branch.GetSelectedChoiceIds(), Error), EGirlSaviorDialogueRestoreResult::Restored))
+            {
+                TestEqual(TEXT("Restored route preserves its terminal kind"), Restored.GetCurrentExit(), ExpectedExit);
+                TestEqual(TEXT("Restored route preserves its draft"), Restored.GetLioraRelationshipDraft(), ExpectedDrafts[Index]);
+            }
+        }
+    }
     if (Catalog->Emotions && Catalog->Emotions->GetRowStruct() == FGirlSaviorDialogueEmotionRow::StaticStruct())
     {
         for (const FName Key : {FName(TEXT("Hero_Default")), FName(TEXT("Liora_Default"))})
@@ -94,6 +155,8 @@ bool FGirlSaviorSavedDialogueContentTest::RunTest(const FString& Parameters)
 
     const FName Replies[] = {TEXT("C01_M01_Hero_D04"), TEXT("C01_M01_Hero_D05")};
     const FName Reactions[] = {TEXT("C01_M01_Liora_D06"), TEXT("C01_M01_Liora_D07")};
+    const FName Question(TEXT("C01_M01_Liora_D03"));
+    const FName Terminal(TEXT("C01_M01_Liora_D08"));
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(Replies); ++Index)
     {
         FGirlSaviorDialogueRunner Runner;
@@ -104,12 +167,19 @@ bool FGirlSaviorSavedDialogueContentTest::RunTest(const FString& Parameters)
             AddError(Error);
             return false;
         }
-        TestTrue(TEXT("Advance from the imported entry to the choice"), Runner.AdvanceLine() && Runner.AdvanceLine());
-        TestTrue(TEXT("Select the imported reply"), Runner.SelectChoice(Replies[Index]));
-        TestEqual(TEXT("Imported branch shows its own reaction"), Runner.GetCurrentLineId(), Reactions[Index]);
-        TestTrue(TEXT("Advance to the imported terminal"), Runner.AdvanceLine());
-        TestEqual(TEXT("Imported branches share the terminal"),
-            Runner.GetCurrentLineId(), FName(TEXT("C01_M01_Liora_D08")));
+        while (Runner.AdvanceLine())
+        {
+        }
+        if (!TestEqual(TEXT("Imported opening stops at the choice"), Runner.GetCurrentLineId(), Question)
+            || !TestTrue(TEXT("Select the imported reply"), Runner.SelectChoice(Replies[Index]))
+            || !TestEqual(TEXT("Imported branch shows its own reaction"), Runner.GetCurrentLineId(), Reactions[Index]))
+        {
+            return false;
+        }
+        while (Runner.AdvanceLine())
+        {
+        }
+        TestEqual(TEXT("Imported branches share the terminal"), Runner.GetCurrentLineId(), Terminal);
         TestTrue(TEXT("Confirm completion on the imported terminal"), Runner.RequestCompletion());
     }
     return !HasAnyErrors();

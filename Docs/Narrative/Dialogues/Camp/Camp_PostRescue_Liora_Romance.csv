@@ -1,0 +1,9 @@
+Name,SceneId,LocationId,DialogueType,SpeakerId,DialogueNumber,Text,EmotionId,RowType,FromRowName,NextRowName,Exit,ConditionId,DraftOutcomeId,Direction
+C02_S04_Liora_D01,C02_S04,ExpeditionTable,Story,Liora,1,"Я оставила тебе место рядом. Надеялась, что ты придёшь.",,Line,,C02_S04_Hero_D02,None,,,
+C02_S04_Hero_D02,C02_S04,ExpeditionTable,Story,Hero,2,Я тоже хотел тебя увидеть.,,Line,,C02_S04_Liora_D03,None,,,
+C02_S04_Liora_D03,C02_S04,ExpeditionTable,Story,Liora,3,Тогда посиди со мной. Сегодня мне некуда спешить.,,Line,,C02_S04_Hero_D04,None,,,
+C02_S04_Hero_D04,C02_S04,ExpeditionTable,Story,Hero,4,С удовольствием. Можно взять тебя за руку?,,Line,,C02_S04_Liora_D05,None,,,
+C02_S04_Liora_D05,C02_S04,ExpeditionTable,Story,Liora,5,Можно. Только дай сначала убрать карандаш — опять испачкаю нас обоих.,,Line,,C02_S04_Hero_D06,None,,,
+C02_S04_Hero_D06,C02_S04,ExpeditionTable,Story,Hero,6,Так лучше?,,Line,,C02_S04_Liora_D07,None,,,
+C02_S04_Liora_D07,C02_S04,ExpeditionTable,Story,Liora,7,Гораздо. Побудем так ещё немного?,,Line,,C02_S04_Hero_D08,None,,,
+C02_S04_Hero_D08,C02_S04,ExpeditionTable,Story,Hero,8,Конечно.,,Line,,,Complete,,,

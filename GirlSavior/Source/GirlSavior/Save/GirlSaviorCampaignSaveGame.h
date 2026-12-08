@@ -193,7 +193,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 14;
+    static constexpr int32 CurrentSchemaVersion = 15;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

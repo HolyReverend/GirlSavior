@@ -1,7 +1,23 @@
 #include "Story/GirlSaviorDialogueRunner.h"
 
+#include "Story/GirlSaviorRelationshipProgression.h"
+#include "Story/GirlSaviorStorySave.h"
+
 namespace
 {
+using ERelationship = EGirlSaviorLioraRelationship;
+
+ERelationship ResolveLioraDraftOutcome(const FName OutcomeId)
+{
+    static const FName FriendshipId(TEXT("LioraFriendship"));
+    static const FName RomanceId(TEXT("LioraRomance"));
+    if (OutcomeId == FriendshipId)
+    {
+        return ERelationship::Friendship;
+    }
+    return OutcomeId == RomanceId ? ERelationship::Romance : ERelationship::Undecided;
+}
+
 bool RejectRow(FString& OutError, const FName RowId, const TCHAR* Reason)
 {
     OutError = FString::Printf(TEXT("Dialogue row '%s': %s"), *RowId.ToString(), Reason);
@@ -10,8 +26,7 @@ bool RejectRow(FString& OutError, const FName RowId, const TCHAR* Reason)
 
 bool MeetsVisitPrerequisites(const FName SceneId, const FGirlSaviorDialogueVisitFacts VisitFacts, FString& OutError)
 {
-    static const FName LioraIntroductionId(TEXT("C01_M01"));
-    if (SceneId == LioraIntroductionId && !VisitFacts.bLioraRescued)
+    if (!GirlSavior::Story::GetLioraStorySceneLocation(SceneId).IsNone() && !VisitFacts.bLioraRescued)
     {
         OutError = TEXT("Liora's introduction requires her committed rescue.");
         return false;
@@ -45,6 +60,8 @@ bool FGirlSaviorDialogueRunner::LoadScene(const FName SceneId, const FGirlSavior
         return false;
     }
 
+    ActiveSceneId = SceneId;
+    const bool bCloseness = SceneId == GirlSavior::Story::LioraClosenessSceneId;
     TSet<int32> DialogueNumbers;
     for (const FName RowId : Lines.GetRowNames())
     {
@@ -59,7 +76,9 @@ bool FGirlSaviorDialogueRunner::LoadScene(const FName SceneId, const FGirlSavior
         {
             return RejectRow(OutError, RowId, TEXT("expected a speaker, text and a unique positive dialogue number."));
         }
-        if (!Row->ConditionId.IsNone() || !Row->DraftOutcomeId.IsNone())
+        if (!Row->ConditionId.IsNone()
+            || (!Row->DraftOutcomeId.IsNone() && (!bCloseness || Row->RowType != EGirlSaviorDialogueRowType::Choice
+                || ResolveLioraDraftOutcome(Row->DraftOutcomeId) == ERelationship::Undecided)))
         {
             return RejectRow(OutError, RowId, TEXT("conditions and draft outcomes require registered native handlers."));
         }
@@ -126,7 +145,6 @@ bool FGirlSaviorDialogueRunner::LoadScene(const FName SceneId, const FGirlSavior
         });
     }
 
-    ActiveSceneId = SceneId;
     CurrentLineId = Scene.EntryRowName;
     EnteredLineIds.Add(CurrentLineId);
     return true;
@@ -215,6 +233,49 @@ bool FGirlSaviorDialogueRunner::ValidateRoutes(const FName EntryId, FString& Out
         if (!RowsWithExit.Contains(Pair.Key))
         {
             return RejectRow(OutError, Pair.Key, TEXT("row has no path to an explicit exit."));
+        }
+    }
+    if (ActiveSceneId == GirlSavior::Story::LioraClosenessSceneId)
+    {
+        struct FDraftPath
+        {
+            FName RowId;
+            bool bHasDraft;
+        };
+        TSet<FName> VisitedWithDraft;
+        TSet<FName> VisitedWithoutDraft;
+        TArray<FDraftPath> DraftPaths{{EntryId, false}};
+        while (!DraftPaths.IsEmpty())
+        {
+            const FDraftPath Path = DraftPaths.Pop();
+            auto& Visited = Path.bHasDraft ? VisitedWithDraft : VisitedWithoutDraft;
+            if (Visited.Contains(Path.RowId))
+            {
+                continue;
+            }
+            Visited.Add(Path.RowId);
+            const auto& Row = Rows.FindChecked(Path.RowId);
+            if (Path.bHasDraft && !Row.DraftOutcomeId.IsNone())
+            {
+                return RejectRow(OutError, Path.RowId, TEXT("multiple relationship choices on one path."));
+            }
+            const bool bHasDraft = Path.bHasDraft || !Row.DraftOutcomeId.IsNone();
+            if ((Row.Exit == EGirlSaviorDialogueExit::Complete && !bHasDraft)
+                || (Row.Exit == EGirlSaviorDialogueExit::Defer && bHasDraft))
+            {
+                return RejectRow(OutError, Path.RowId, TEXT("complete requires one relationship draft; defer requires none."));
+            }
+            if (!Row.NextRowName.IsNone())
+            {
+                DraftPaths.Add({Row.NextRowName, bHasDraft});
+            }
+            if (const auto* Choices = ChoicesByLineId.Find(Path.RowId))
+            {
+                for (const FName ChoiceId : *Choices)
+                {
+                    DraftPaths.Add({ChoiceId, bHasDraft});
+                }
+            }
         }
     }
     return true;
@@ -327,4 +388,17 @@ EGirlSaviorDialogueExit FGirlSaviorDialogueRunner::GetCurrentExit() const
 bool FGirlSaviorDialogueRunner::RequestCompletion() const
 {
     return GetCurrentExit() == EGirlSaviorDialogueExit::Complete;
+}
+
+ERelationship FGirlSaviorDialogueRunner::GetLioraRelationshipDraft() const
+{
+    for (const FName ChoiceId : SelectedChoiceIds)
+    {
+        const auto Draft = ResolveLioraDraftOutcome(Rows.FindChecked(ChoiceId).DraftOutcomeId);
+        if (Draft != ERelationship::Undecided)
+        {
+            return Draft;
+        }
+    }
+    return ERelationship::Undecided;
 }

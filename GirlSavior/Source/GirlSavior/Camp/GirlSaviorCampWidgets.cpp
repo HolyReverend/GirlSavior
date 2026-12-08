@@ -1101,10 +1101,93 @@ TSharedRef<SWidget> UGirlSaviorCampHeroineInfoWidget::RebuildWidget()
     Skill = Text(Tree, FText::GetEmpty(), 14, Accent, true, 420.f);
     SkillPlate->SetContent(Skill);
     Column->AddChildToVerticalBox(SkillPlate)->SetPadding(FMargin(0.f, 13.f, 0.f, 0.f));
-    auto* Back = ActionButton(Tree, TEXT("HeroineBackButton"), LOCTEXT("Back", "Назад"));
-    Back->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestBack);
-    AddActions(Tree, *Column, Back, nullptr);
+    StoryStatus = Text(Tree, {}, 15, Accent, true, 430.f);
+    Column->AddChildToVerticalBox(StoryStatus);
+    PersonalButton = ActionButton(Tree, TEXT("LioraPersonal"), {}, true, &PersonalLabel);
+    OrdinaryButton = ActionButton(Tree, TEXT("LioraOrdinary"), {}, false, &OrdinaryLabel);
+    RestartButton = ActionButton(Tree, TEXT("LioraRestart"), {}, false, &RestartLabel);
+    DiscardButton = ActionButton(Tree, TEXT("LioraDiscard"), {}, false, &DiscardLabel);
+    PersonalButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectPersonal);
+    OrdinaryButton->OnClicked.AddUniqueDynamic(this, &ThisClass::SelectOrdinary);
+    RestartButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RestartPoint);
+    DiscardButton->OnClicked.AddUniqueDynamic(this, &ThisClass::DiscardPoint);
+    for (UButton* Button : {PersonalButton.Get(), OrdinaryButton.Get(), RestartButton.Get(), DiscardButton.Get()})
+    {
+        Column->AddChildToVerticalBox(Button);
+        Button->SetPressMethod(EButtonPressMethod::DownAndUp);
+        Button->SetVisibility(ESlateVisibility::Collapsed);
+    }
+    BackButton = ActionButton(Tree, TEXT("HeroineBackButton"), LOCTEXT("Back", "Назад"));
+    BackButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestBack);
+    AddActions(Tree, *Column, BackButton, nullptr);
     return Super::RebuildWidget();
+}
+
+void UGirlSaviorCampHeroineInfoWidget::SetStoryTopics(const FText& Personal, const FText& Ordinary,
+    const FText& Restart, const FText& Discard, const FText& Status, bool bCanBack)
+{
+    if (!BackButton)
+    {
+        return;
+    }
+    UButton* Focus = nullptr;
+    auto Show = [&Focus](UButton* Button, UTextBlock* Label, const FText& Value)
+    {
+        Label->SetText(Value);
+        Button->SetVisibility(Value.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+        if (!Focus && !Value.IsEmpty())
+        {
+            Focus = Button;
+        }
+    };
+    Show(PersonalButton, PersonalLabel, Personal);
+    Show(OrdinaryButton, OrdinaryLabel, Ordinary);
+    Show(RestartButton, RestartLabel, Restart);
+    Show(DiscardButton, DiscardLabel, Discard);
+    StoryStatus->SetText(Status);
+    StoryStatus->SetVisibility(Status.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    BackButton->SetIsEnabled(bCanBack);
+    if (LastTopicButton.IsValid() && LastTopicButton->GetVisibility() == ESlateVisibility::Visible)
+    {
+        Focus = LastTopicButton.Get();
+    }
+    (Focus ? Focus : BackButton.Get())->SetUserFocus(GetOwningPlayer());
+}
+
+void UGirlSaviorCampHeroineInfoWidget::SelectPersonal()
+{
+    LastTopicButton = PersonalButton.Get();
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+    {
+        Controller->RequestLioraTopic(false);
+    }
+}
+
+void UGirlSaviorCampHeroineInfoWidget::SelectOrdinary()
+{
+    LastTopicButton = OrdinaryButton.Get();
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+    {
+        Controller->RequestLioraTopic(true);
+    }
+}
+
+void UGirlSaviorCampHeroineInfoWidget::RestartPoint()
+{
+    LastTopicButton = RestartButton.Get();
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+    {
+        Controller->RequestStoryRecovery(true);
+    }
+}
+
+void UGirlSaviorCampHeroineInfoWidget::DiscardPoint()
+{
+    LastTopicButton = DiscardButton.Get();
+    if (auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>())
+    {
+        Controller->RequestStoryRecovery(false);
+    }
 }
 
 // Show the authored portrait when provided and use the active skill icon for placeholder profiles.

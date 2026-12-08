@@ -11,6 +11,10 @@
 - Apply the same anchor-footprint rule during optional content fitting and live binding. Otherwise an overlapping plate pair can win the draw and fail after travel, when the planner can no longer choose an ordinary room. Test the bad pair against a pinned seed with an ordinary pocket available. [15D selection](../ExpeditionPuzzles/SelectionAndAuthoring.md#15d-execution-record)
 - When replay uses a trusted fallback, derive the required content policy from the stored request and compare the admitted shape as a separate step. In 15D a canonical fallback comparison could reproduce an altered requested length because it carried that value forward. Edit a known short record into a long request and verify refusal before travel, then replay an unchanged authored fallback whose requested and actual lengths legitimately differ. [15D replay](../ExpeditionPuzzles/SelectionAndAuthoring.md#15d-execution-record)
 
+## Keyboard focus in Camp
+
+When a modal handles Tab itself, return a Slate focus reply with `EFocusCause::Navigation`. The project's default focus rule draws an outline for navigation. A direct `UWidget::SetUserFocus` call moved focus in Step 22 while leaving the inactive tab visually unchanged. Verify the outline on both tabs before pressing Enter, then check Escape returns to the same meeting. [Focus evidence](../Relationships/Acceptance.md#win64-package-and-save-checks)
+
 ## Discrete thresholds and room eligibility
 
 The Step 14A review found that two sets of purchases with the same mathematical progression produced different wave group limits. Rounding during the weighted sum and the budget calculation put their scores on opposite sides of the half-difficulty threshold. The same issue changed a rounded target at quarter difficulty. Use bounded integer units when the inputs and weights are rational, and divide only when producing each value. Verify discrete outcomes from several actual integer input combinations that land on the same boundary.

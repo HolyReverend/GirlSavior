@@ -21,6 +21,7 @@ public:
     void SetOverlay(EGirlSaviorVisualNovelOverlay Overlay, const FText& Status = FText::GetEmpty(),
         bool bCanBackFromError = false);
     FGirlSaviorStoryCheckpoint GetCheckpoint() const;
+    EGirlSaviorDialogueExit GetCurrentExit() const { return Runner.GetCurrentExit(); }
     const TArray<FName>& GetReadLineIds() const { return VisitReadLineIds; }
 
 private:

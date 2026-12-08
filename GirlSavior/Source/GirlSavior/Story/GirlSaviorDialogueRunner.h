@@ -2,6 +2,8 @@
 
 #include "Story/GirlSaviorDialogueTableRows.h"
 
+enum class EGirlSaviorLioraRelationship : uint8;
+
 enum class EGirlSaviorDialogueRestoreResult : uint8
 {
     Restored,
@@ -36,6 +38,7 @@ public:
     const TArray<FName>& GetSelectedChoiceIds() const { return SelectedChoiceIds; }
     bool HasEnteredLine(FName LineId) const { return EnteredLineIds.Contains(LineId); }
     EGirlSaviorDialogueExit GetCurrentExit() const;
+    EGirlSaviorLioraRelationship GetLioraRelationshipDraft() const;
 
 private:
     bool LoadScene(FName SceneId, const FGirlSaviorDialogueSceneRow& Scene, const UDataTable& Lines,

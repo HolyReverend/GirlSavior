@@ -10,6 +10,7 @@
 #include "Misc/Parse.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
 #include "Story/GirlSaviorDialogueRunner.h"
+#include "Story/GirlSaviorRelationshipProgression.h"
 #include "Story/GirlSaviorVisualNovelCatalog.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 
@@ -22,7 +23,8 @@ struct FGirlSaviorStoryWriteIntent
     {
         SaveCheckpoint,
         DiscardCheckpoint,
-        CompleteScene
+        CompleteScene,
+        DeferScene
     };
 
     EAction Action;
@@ -1172,8 +1174,24 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCompleteStoryScene(const UGir
     const FGuid CampaignId, const FGirlSaviorStoryCheckpoint& TerminalPosition,
     TConstArrayView<FName> ReadLineIds, FText& OutError)
 {
+    return TryCompleteStoryScene(Camp, CampaignId, TerminalPosition, {}, ReadLineIds, OutError);
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCompleteStoryScene(const UGirlSaviorCampDefinition& Camp,
+    const FGuid CampaignId, const FGirlSaviorStoryCheckpoint& TerminalPosition,
+    const FGirlSaviorStoryCheckpoint& ExpectedCheckpoint, TConstArrayView<FName> ReadLineIds, FText& OutError)
+{
     return CommitStoryWrite(Camp.WeaponTable, Camp.VisualNovelCatalog, CampaignId,
-        {FGirlSaviorStoryWriteIntent::EAction::CompleteScene, TerminalPosition, {}, TArray<FName>(ReadLineIds)}, OutError);
+        {FGirlSaviorStoryWriteIntent::EAction::CompleteScene, TerminalPosition, ExpectedCheckpoint,
+            TArray<FName>(ReadLineIds)}, OutError);
+}
+
+FCommitResult UGirlSaviorCampaignSaveSubsystem::TryDeferStoryScene(const UGirlSaviorCampDefinition& Camp,
+    const FGuid CampaignId, const FGirlSaviorStoryCheckpoint& TerminalPosition,
+    const FGirlSaviorStoryCheckpoint& ExpectedCheckpoint, FText& OutError)
+{
+    return CommitStoryWrite(Camp.WeaponTable, Camp.VisualNovelCatalog, CampaignId,
+        {FGirlSaviorStoryWriteIntent::EAction::DeferScene, TerminalPosition, ExpectedCheckpoint, {}}, OutError);
 }
 
 FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTable* WeaponTable,
@@ -1182,6 +1200,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTabl
 {
     check(IsInGameThread());
     using EAction = FGirlSaviorStoryWriteIntent::EAction;
+    using namespace GirlSavior::Story;
     OutError = FText::GetEmpty();
     const auto* Committed = GetCommittedCampaignState();
     if (!Committed || CampaignId != GetCampaignId())
@@ -1192,6 +1211,8 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTabl
 
     const bool bDiscard = Intent.Action == EAction::DiscardCheckpoint;
     const bool bComplete = Intent.Action == EAction::CompleteScene;
+    const bool bDefer = Intent.Action == EAction::DeferScene;
+    const bool bSaveCheckpoint = Intent.Action == EAction::SaveCheckpoint;
     const FName SceneId = bDiscard ? Intent.ExpectedCheckpoint.SceneId : Intent.Position.SceneId;
     if (SceneId.IsNone() || !Intent.Position.IsStructurallyValid() || !Intent.ExpectedCheckpoint.IsStructurallyValid()
         || Intent.ReadLineIds.Contains(NAME_None))
@@ -1230,13 +1251,15 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTabl
         OutError = LOCTEXT("StoryAlreadyCompleted", "Этот разговор уже завершён.");
         return FCommitResult::Rejected;
     }
-    if (Committed->ResumeDestination != EGirlSaviorResumeDestination::Camp || Committed->GetActiveExpeditionCheckpoint()
-        || Committed->PendingExpeditionResultRunId.IsValid())
+    if (!IsStoryCampReady(Committed))
     {
         OutError = LOCTEXT("StoryCampRequired", "Разговор доступен в Лагере после закрытия итогов вылазки.");
         return FCommitResult::Rejected;
     }
 
+    const bool bMatchesCheckpointScene = Story.Checkpoint.SceneId == SceneId;
+    const bool bRepeatable = SceneId == LioraRouteTalkSceneId;
+    EGirlSaviorLioraRelationship DraftRelationship = EGirlSaviorLioraRelationship::Undecided;
     if (bDiscard)
     {
         if (Story.Checkpoint.SceneId != SceneId)
@@ -1251,9 +1274,9 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTabl
     }
     else
     {
-        if (SceneId == TEXT("C01_M01") && !Committed->RescuedHeroineIds.Contains(TEXT("Liora")))
+        if (!CanStartLioraStoryScene(*Committed, SceneId))
         {
-            OutError = LOCTEXT("StoryLioraRescueRequired", "Сначала спасите Лиору и вернитесь в Лагерь.");
+            OutError = LOCTEXT("StoryPrerequisiteMissing", "Условия для этого разговора ещё не выполнены.");
             return FCommitResult::Rejected;
         }
 
@@ -1261,10 +1284,14 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTabl
         const auto* Scene = IsValid(Catalog) ? Catalog->FindBoundVisualNovelScene(SceneId, Lines) : nullptr;
         FGirlSaviorDialogueRunner Runner;
         FString PositionError;
-        if (!Scene || Runner.RestoreScene(SceneId, *Scene, *Lines, {Intent.Position.bLioraRescued},
+        if (!Scene || Scene->LocationId != GetLioraStorySceneLocation(SceneId)
+            || Scene->Replay != (bRepeatable ? TEXT("Repeatable") : TEXT("OncePerCampaign"))
+            || Runner.RestoreScene(SceneId, *Scene, *Lines, {Intent.Position.bLioraRescued},
             Intent.Position.CurrentLineId, Intent.Position.SelectedChoiceIds, PositionError)
                 != EGirlSaviorDialogueRestoreResult::Restored
-            || (bComplete && (!Runner.RequestCompletion() || Scene->Replay != TEXT("OncePerCampaign"))))
+            || (bComplete && !Runner.RequestCompletion())
+            || (bDefer && (SceneId != LioraClosenessSceneId || Runner.GetCurrentExit() != EGirlSaviorDialogueExit::Defer))
+            || (bSaveCheckpoint && Runner.GetCurrentExit() == EGirlSaviorDialogueExit::Defer))
         {
             OutError = LOCTEXT("StoryPositionUnavailable", "Это место разговора недоступно. Проверьте сохранённую сцену.");
             return FCommitResult::Rejected;
@@ -1279,7 +1306,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTabl
             }
             bAllLinesAlreadyRead &= Story.HasReadLine(SceneId, LineId);
         }
-        if (!bComplete)
+        if (bSaveCheckpoint)
         {
             if (Story.Checkpoint == Intent.Position && bAllLinesAlreadyRead)
             {
@@ -1291,13 +1318,34 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTabl
                 return FCommitResult::Rejected;
             }
         }
+        else if (bDefer || bRepeatable)
+        {
+            if (bMatchesCheckpointScene && Story.Checkpoint != Intent.ExpectedCheckpoint)
+            {
+                OutError = LOCTEXT("StoryCheckpointChanged", "Сохранённое место разговора изменилось.");
+                return FCommitResult::Rejected;
+            }
+            if (!bMatchesCheckpointScene && bAllLinesAlreadyRead)
+            {
+                return FCommitResult::NoChange;
+            }
+        }
+        if (bComplete && SceneId == LioraClosenessSceneId)
+        {
+            DraftRelationship = Runner.GetLioraRelationshipDraft();
+            if (DraftRelationship == EGirlSaviorLioraRelationship::Undecided)
+            {
+                OutError = LOCTEXT("StoryRelationshipChoiceMissing", "Не удалось записать выбор отношений.");
+                return FCommitResult::Rejected;
+            }
+        }
     }
 
     FBank Candidate;
     Candidate.CampaignId = CampaignId;
     Candidate.State = StorageState->GetCommitBase();
     auto& CandidateStory = Candidate.State.Story;
-    if (Intent.Action == EAction::SaveCheckpoint)
+    if (bSaveCheckpoint)
     {
         CandidateStory.Checkpoint = Intent.Position;
     }
@@ -1306,9 +1354,13 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitStoryWrite(const UDataTabl
         CandidateStory.Checkpoint = {};
     }
     CandidateStory.MergeReadLines(SceneId, Intent.ReadLineIds);
-    if (bComplete)
+    if (bComplete && !bRepeatable)
     {
         CandidateStory.Completions.Add({Intent.Position, Intent.ReadLineIds});
+        if (SceneId == LioraClosenessSceneId)
+        {
+            CandidateStory.LioraRelationship = DraftRelationship;
+        }
     }
     return ValidateCampaignContent(*WeaponTable, Candidate.State, OutError)
         ? StorageState->BeginCommit(MoveTemp(Candidate), ECampaignWriteKind::Story, OutError, {}, &Intent)
@@ -2160,6 +2212,12 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
     Candidate.CampaignId = ExpectedCampaignId;
     Candidate.State = StorageState->GetCommitBase();
     Candidate.State.Progression.BankedExperience = FinalExperience;
+    auto& Story = Candidate.State.Story;
+    if (Checkpoint && CanonicalRequest.Objective.bCompleted && !Story.LioraClosenessQualifyingRunId.IsValid()
+        && Story.HasCompletedScene(GirlSavior::Story::LioraTrustSceneId))
+    {
+        Story.LioraClosenessQualifyingRunId = CanonicalRequest.RunId;
+    }
     auto& Receipt = Candidate.State.ExpeditionReceipts.AddDefaulted_GetRef();
     Receipt.RunId = Request.RunId;
     Receipt.MissionId = Request.MissionId;
