@@ -5,7 +5,10 @@ Choose the subject needed for the current art or documentation task. Current ref
 | Folder | Content |
 | --- | --- |
 | [Camp/](Camp/) | Starting and inhabited camp environment concepts. |
+| [Camp/Campfire/](Camp/Campfire/PromptsAndReferences.md) | Approved octagonal Campfire and four upgrade concepts. |
 | [Camp/ExpeditionTable/](Camp/ExpeditionTable/PromptsAndReferences.md) | Approved chibi field chest for Expedition Table I and four upgrade concepts. |
+| [Camp/LivingShelter/](Camp/LivingShelter/PromptsAndReferences.md) | Approved asymmetrical sail canopy and four Living Shelter upgrade concepts. |
+| [Camp/Workshop/](Camp/Workshop/PromptsAndReferences.md) | Approved salvaged machine-frame workbench and four Workshop upgrade concepts. |
 | [Abyss/FirstEncounter/](Abyss/FirstEncounter/) | First encounter, character proportions, and starting torch lighting variants. |
 | [Abyss/Rooms/](Abyss/Rooms/) | Room concepts inspired by Liora, Ida, and Saira. |
 | [Abyss/Props/](Abyss/Props/) | Draft closed and open supply chest for the expedition loot pilot. |
