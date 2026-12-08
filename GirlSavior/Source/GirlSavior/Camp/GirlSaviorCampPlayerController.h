@@ -14,6 +14,7 @@ class AGirlSaviorCampInteractable;
 class AGirlSaviorExpeditionTable;
 class UGirlSaviorCampHeroineInfoWidget;
 class UGirlSaviorCampPauseMenuWidget;
+class UGirlSaviorUserSettingsWidget;
 class UGirlSaviorExpeditionResultsWidget;
 class UGirlSaviorCampPreparationWidget;
 class UGirlSaviorCampPromptWidget;
@@ -91,6 +92,7 @@ public:
     const AGirlSaviorCampInteractable* GetDisplayedTarget() const { return DisplayedTarget.Get(); }
     const UUserWidget* GetModalWidget() const { return ModalWidget; }
     const FGirlSaviorWeaponLoadout& GetWeaponDraft() const { return WeaponDraft; }
+    virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
 protected:
     virtual void SetupInputComponent() override;
@@ -144,6 +146,12 @@ private:
     void CloseModal();
     void ResumeCampWalking();
     void ResolveCampArrival();
+    bool TryResumeStoryOnCampArrival();
+    bool PresentSharedStorySettings();
+    void CloseSharedStorySettings();
+    void LeavePausedCamp(bool bQuitGame);
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorUserSettingsWidget> StorySettingsWidget;
     void PresentCampEntryStatus(const FText& Status);
     bool PresentExpeditionResult(const FGirlSaviorExpeditionReceipt& Receipt, const UGirlSaviorCampDefinition& Catalog,
         FGuid CampaignId);

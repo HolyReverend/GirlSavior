@@ -29,7 +29,8 @@ constexpr uint32 ReconnaissanceSchemaVersion = 13;
 constexpr uint32 StoryCheckpointSchemaVersion = 14;
 constexpr uint32 RelationshipsSchemaVersion = 15;
 constexpr uint32 PersonalRequestsSchemaVersion = 16;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == PersonalRequestsSchemaVersion,
+constexpr uint32 GameMenusSchemaVersion = 17;
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == GameMenusSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -338,7 +339,9 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
             || State.ResumeDestination != EGirlSaviorResumeDestination::Expedition
             || State.PendingExpeditionResultRunId.IsValid() || !Checkpoint->IsStructurallyValid()
             || Checkpoint->Experience.StartingExperience != State.Progression.BankedExperience))
-        || (!Checkpoint && (State.ResumeDestination != EGirlSaviorResumeDestination::Camp
+        || (!Checkpoint && ((State.ResumeDestination != EGirlSaviorResumeDestination::Camp
+                && !(SchemaVersion >= GameMenusSchemaVersion && State.ResumeDestination == EGirlSaviorResumeDestination::Story
+                    && State.Story.Checkpoint.IsSet() && !State.PendingExpeditionResultRunId.IsValid()))
             || !State.ActiveExpeditionCheckpoint.MatchesIntent(EmptyCheckpoint))))
     {
         return false;
@@ -817,6 +820,7 @@ bool EncodeCampaignBank(FBank& Bank)
     }
     auto* Save = NewObject<UGirlSaviorCampaignSaveGame>();
     Save->Campaign = Bank.State;
+    Save->ReplacedCampaignId = Bank.ReplacedCampaignId;
     TArray<uint8> Payload;
     if (!UGameplayStatics::SaveGameToMemory(Save, Payload) || Save->HasArchiveError()
         || Payload.IsEmpty() || Payload.Num() > MaxCampaignPayloadBytes)
@@ -884,7 +888,10 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
 #endif
     const TArray<uint8> Payload(Field, static_cast<int32>(PayloadBytes));
     auto* Save = Cast<UGirlSaviorCampaignSaveGame>(UGameplayStatics::LoadGameFromMemory(Payload));
-    if (!Save || Save->HasArchiveError())
+    if (!Save || Save->HasArchiveError()
+        || (Save->ReplacedCampaignId.IsValid() && (SchemaVersion < GameMenusSchemaVersion
+            || Save->ReplacedCampaignId == CampaignId || Bank.Generation <= 1
+            || Save->Campaign.ResumeDestination != EGirlSaviorResumeDestination::Camp)))
     {
         return Bank;
     }
@@ -947,12 +954,14 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case StoryCheckpointSchemaVersion:
     case RelationshipsSchemaVersion:
     case PersonalRequestsSchemaVersion:
+    case GameMenusSchemaVersion:
         break;
     default:
         return Bank;
     }
     if (HasValidCampaignValues(Save->Campaign, CampaignId, SchemaVersion))
     {
+        Bank.ReplacedCampaignId = Save->ReplacedCampaignId;
         if (!Save->Campaign.GetActiveExpeditionCheckpoint())
         {
             Save->Campaign.ActiveExpeditionCheckpoint = {};

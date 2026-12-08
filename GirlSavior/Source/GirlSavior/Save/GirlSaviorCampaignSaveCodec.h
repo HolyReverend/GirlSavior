@@ -43,6 +43,7 @@ using FPreparedPages = TArray<TSharedRef<const FHistoryPage>>;
 struct FBank : FBankRecord
 {
     int32 SchemaVersion = 0;
+    FGuid ReplacedCampaignId;
     FGirlSaviorCampaignState State;
     TMap<FGuid, FHistoryValue> HistoryIndex;
     FPreparedPages NewPages;

@@ -1,6 +1,7 @@
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Core/UI/GirlSaviorUserSettingsWidget.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Camp/GirlSaviorCampDefinition.h"
@@ -967,7 +968,8 @@ TSharedRef<SWidget> UGirlSaviorCampPauseMenuWidget::RebuildWidget()
         auto* Panel = ResultUI::MakeBorder(Tree, ResultUI::Surface, FMargin(24.f));
         Frame->SetContent(Panel);
         auto* Size = Tree.ConstructWidget<USizeBox>();
-        Size->SetWidthOverride(440.f);
+        Size->SetMaxDesiredWidth(560.f);
+        Size->SetMinDesiredWidth(360.f);
         Panel->SetContent(Size);
         auto* Content = Tree.ConstructWidget<UVerticalBox>();
         Size->SetContent(Content);
@@ -977,7 +979,12 @@ TSharedRef<SWidget> UGirlSaviorCampPauseMenuWidget::RebuildWidget()
         MenuStatus = ResultUI::MakeText(Tree, FText::GetEmpty(), 20, ResultUI::Ink, TEXT("MenuStatus"));
         MenuStatus->SetAutoWrapText(true);
         Content->AddChildToVerticalBox(MenuTitle);
-        Content->AddChildToVerticalBox(MenuStatus)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+        auto* StatusSize = Tree.ConstructWidget<USizeBox>();
+        StatusSize->SetMaxDesiredHeight(130.f);
+        auto* StatusScroll = Tree.ConstructWidget<UScrollBox>();
+        StatusScroll->AddChild(MenuStatus);
+        StatusSize->SetContent(StatusScroll);
+        Content->AddChildToVerticalBox(StatusSize)->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
         ResultUI::AddSeparator(Tree, *Content);
         PrimaryLabel = ResultUI::MakeText(Tree, FText::GetEmpty(), 22, ResultUI::Ink, TEXT("PrimaryLabel"));
         PrimaryButton = ResultUI::MakeAction(Tree, *PrimaryLabel, TEXT("PrimaryButton"), true);
@@ -1023,6 +1030,14 @@ void UGirlSaviorCampPauseMenuWidget::NativeDestruct()
 
 void UGirlSaviorCampPauseMenuWidget::UnbindActions()
 {
+    if (SettingsPanel)
+    {
+        SettingsPanel->OnBack.Unbind();
+        SettingsPanel->RemoveFromParent();
+        SettingsPanel = nullptr;
+    }
+    OnMainMenu.Unbind();
+    OnQuitExpedition.Unbind();
     OnPrimary.Unbind();
     OnQuit.Unbind();
     OnBack.Unbind();
@@ -1047,6 +1062,74 @@ void UGirlSaviorCampPauseMenuWidget::FocusPrimaryAction()
         PrimaryButton->SetUserFocus(GetOwningPlayer());
     }
 }
+
+void UGirlSaviorCampPauseMenuWidget::ShowSessionActions(bool bExpedition, bool bVisible)
+{
+    if (!SettingsButton && bVisible)
+    {
+        auto* Content = PrimaryButton ? Cast<UVerticalBox>(PrimaryButton->GetParent()) : nullptr;
+        if (!Content || !WidgetTree) return;
+        auto AddButton = [&](FName Name, const FText& Text) {
+            auto* Label = ResultUI::MakeText(*WidgetTree, Text, 20, ResultUI::Ink);
+            auto* Button = ResultUI::MakeAction(*WidgetTree, *Label, Name, false);
+            Content->AddChildToVerticalBox(Button)->SetPadding(FMargin(0,4,0,0));
+            return Button;
+        };
+        SettingsButton = AddButton(TEXT("SettingsButton"), LOCTEXT("Settings", "Настройки"));
+        MainMenuButton = AddButton(TEXT("MainMenuButton"), LOCTEXT("ToMenu", "В главное меню"));
+        QuitExpeditionButton = AddButton(TEXT("QuitExpeditionButton"), LOCTEXT("QuitGame", "Выйти из игры"));
+        SettingsButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenSettings);
+        MainMenuButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestMainMenu);
+        QuitExpeditionButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestQuitExpedition);
+        // Keep authored two-button navigation for recovery. Session menus navigate all visible actions.
+        for (auto Direction : {EUINavigation::Next, EUINavigation::Previous})
+        {
+            PrimaryButton->SetNavigationRuleBase(Direction, EUINavigationRule::Escape);
+            QuitButton->SetNavigationRuleBase(Direction, EUINavigationRule::Escape);
+        }
+    }
+    if (SettingsButton)
+    {
+        SettingsButton->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+        MainMenuButton->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+        QuitExpeditionButton->SetVisibility(bExpedition && bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    }
+}
+
+void UGirlSaviorCampPauseMenuWidget::SetConfirmationLayout(bool bConfirmation)
+{
+    ShowSessionActions(true, !bConfirmation);
+}
+
+void UGirlSaviorCampPauseMenuWidget::FocusExitAction(bool bQuit, bool bCamp)
+{
+    UButton* Button = bCamp ? QuitButton.Get() : bQuit ? QuitExpeditionButton.Get() : MainMenuButton.Get();
+    if (Button) Button->SetUserFocus(GetOwningPlayer());
+}
+
+void UGirlSaviorCampPauseMenuWidget::OpenSettings()
+{
+    if (SettingsPanel) return;
+    auto* Panel = CreateWidget<UGirlSaviorUserSettingsWidget>(GetOwningPlayer());
+    if (!Panel || !Panel->AddToPlayerScreen(100)) return;
+    SettingsPanel = Panel;
+    SetIsEnabled(false);
+    Panel->OnBack.BindUObject(this, &ThisClass::CloseSettings);
+    Panel->FocusPrimary();
+}
+
+void UGirlSaviorCampPauseMenuWidget::CloseSettings()
+{
+    if (!SettingsPanel) return;
+    SettingsPanel->OnBack.Unbind();
+    SettingsPanel->RemoveFromParent();
+    SettingsPanel = nullptr;
+    SetIsEnabled(true);
+    SettingsButton->SetUserFocus(GetOwningPlayer());
+}
+
+void UGirlSaviorCampPauseMenuWidget::RequestMainMenu() { OnMainMenu.ExecuteIfBound(); }
+void UGirlSaviorCampPauseMenuWidget::RequestQuitExpedition() { OnQuitExpedition.ExecuteIfBound(); }
 
 void UGirlSaviorCampPauseMenuWidget::RequestPrimary()
 {

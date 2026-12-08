@@ -268,6 +268,8 @@ void UGirlSaviorVisualNovelWidget::BuildActions()
         AddAction(*ModalActions, TEXT("Resume"), LOCTEXT("Resume", "Продолжить чтение"), EAction::Back);
         AddAction(*ModalActions, TEXT("Settings"), LOCTEXT("Reading", "Настройки чтения"), EAction::OpenSettings);
         AddAction(*ModalActions, TEXT("SaveAndReturn"), LOCTEXT("Save", "Сохранить и вернуться в лагерь"), EAction::SaveAndReturn);
+        AddAction(*ModalActions, TEXT("SaveAndOpenMainMenu"), LOCTEXT("SaveAndMenu", "Сохранить и выйти в главное меню"), EAction::SaveAndOpenMainMenu);
+        AddAction(*ModalActions, TEXT("SaveAndQuit"), LOCTEXT("SaveAndQuit", "Сохранить и выйти из игры"), EAction::SaveAndQuit);
         AddAction(*ModalActions, TEXT("RequestDiscard"), LOCTEXT("Discard", "Выйти без сохранения…"), EAction::RequestDiscard);
         break;
     case ESurface::Settings:
@@ -286,7 +288,7 @@ void UGirlSaviorVisualNovelWidget::BuildActions()
     case ESurface::ConfirmReplace:
         ModalTitle->SetText(LOCTEXT("ConfirmSaveTitle", "Заменить сохранённую точку чтения?"));
         Back();
-        AddAction(*ModalActions, TEXT("ConfirmSave"), LOCTEXT("SaveConfirm", "Заменить и вернуться в лагерь"), EAction::ConfirmSave);
+        AddAction(*ModalActions, TEXT("ConfirmSave"), LOCTEXT("SaveConfirm", "Заменить и выйти"), EAction::ConfirmSave);
         break;
     case ESurface::SaveError:
         ModalTitle->SetText(LOCTEXT("ErrorTitle", "Не удалось сохранить"));
@@ -358,6 +360,14 @@ void UGirlSaviorVisualNovelWidget::FocusPrimary()
     if (GetOwningPlayer())
     {
         (Primary.IsValid() ? Primary.Get() : static_cast<UWidget*>(this))->SetUserFocus(GetOwningPlayer());
+    }
+}
+
+void UGirlSaviorVisualNovelWidget::FocusMenuSettings()
+{
+    if (const auto* Button = Buttons.Find(TEXT("Settings")); Button && *Button && GetOwningPlayer())
+    {
+        (*Button)->SetUserFocus(GetOwningPlayer());
     }
 }
 

@@ -7,6 +7,7 @@
 class AGirlSaviorExpeditionRoute;
 class FViewport;
 class UEnhancedInputLocalPlayerSubsystem;
+class UGirlSaviorGameUserSettings;
 class UInputAction;
 class UInputMappingContext;
 
@@ -58,6 +59,7 @@ public:
 #endif
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
@@ -104,6 +106,8 @@ private:
 	void RefreshExpeditionInteractionKeys();
 	void RegisterGameplayInput();
 	void RemoveGameplayInput();
+	void RefreshUserBindings();
+	UInputMappingContext* CreateEffectiveMappingContext(UInputMappingContext* Source);
 	FViewport* GetGameplayViewport() const;
 	bool CanAcceptFirePress(const FInputKeyEventArgs& Params) const;
 	void ClearMovementAndAim();
@@ -132,6 +136,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> RegisteredWeaponMappingContext;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UInputMappingContext> RegisteredExpeditionInteractionMappingContext;
+
+	TWeakObjectPtr<UGirlSaviorGameUserSettings> PlayerSettings;
 	TWeakObjectPtr<AGirlSaviorExpeditionRoute> InteractionRoute;
 	TOptional<uint32> ExpeditionInteractionBindingHandle;
 	TOptional<uint32> ExpeditionUpgradesBindingHandle;

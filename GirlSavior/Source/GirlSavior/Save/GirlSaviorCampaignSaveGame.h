@@ -211,10 +211,13 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 16;
+    static constexpr int32 CurrentSchemaVersion = 17;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;
+
+    UPROPERTY()
+    FGuid ReplacedCampaignId;
 
     bool HasArchiveError() const { return bArchiveError; }
     virtual void Serialize(FArchive& Ar) override;

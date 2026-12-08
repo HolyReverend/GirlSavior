@@ -215,6 +215,11 @@ public:
     void FocusPrimaryAction();
     void SetActions(const FText& Title, const FText& Status, const FText& PrimaryLabel);
     void SetSecondaryActionLabel(const FText& Label);
+    void ShowSessionActions(bool bExpedition, bool bVisible = true);
+    void FocusExitAction(bool bQuit, bool bCamp = false);
+    void SetConfirmationLayout(bool bConfirmation);
+    FSimpleDelegate OnMainMenu;
+    FSimpleDelegate OnQuitExpedition;
     bool HasRequiredControls() const;
 
     FSimpleDelegate OnPrimary;
@@ -251,4 +256,19 @@ private:
 
     UFUNCTION()
     void RequestQuit();
+    UFUNCTION()
+    void OpenSettings();
+    UFUNCTION()
+    void RequestMainMenu();
+    UFUNCTION()
+    void RequestQuitExpedition();
+    void CloseSettings();
+    UPROPERTY(Transient)
+    TObjectPtr<class UGirlSaviorUserSettingsWidget> SettingsPanel;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> SettingsButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> MainMenuButton;
+    UPROPERTY(Transient)
+    TObjectPtr<UButton> QuitExpeditionButton;
 };

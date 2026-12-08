@@ -1,4 +1,5 @@
 #include "Core/GirlSaviorPlayerController.h"
+#include "Core/GirlSaviorGameUserSettings.h"
 #include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
@@ -31,6 +32,48 @@ namespace
 AGirlSaviorPlayerController::AGirlSaviorPlayerController()
 {
 	PlayerCameraManagerClass = AGirlSaviorPlayerCameraManager::StaticClass();
+}
+
+void AGirlSaviorPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+	if (IsLocalController())
+	{
+		PlayerSettings = Cast<UGirlSaviorGameUserSettings>(UGameUserSettings::GetGameUserSettings());
+		if (auto* Settings = PlayerSettings.Get())
+		{
+			Settings->OnBindingsChanged.AddUObject(this, &ThisClass::RefreshUserBindings);
+			Settings->ApplyAudioSettings(GetWorld());
+		}
+	}
+}
+
+UInputMappingContext* AGirlSaviorPlayerController::CreateEffectiveMappingContext(UInputMappingContext* Source)
+{
+	auto* Settings = Cast<UGirlSaviorGameUserSettings>(UGameUserSettings::GetGameUserSettings());
+	return Source && Settings ? Settings->CreateEffectiveMappingContext(*Source, *this) : Source;
+}
+
+void AGirlSaviorPlayerController::RefreshUserBindings()
+{
+	if (auto* Subsystem = RegisteredInputSubsystem.Get())
+	{
+		FlushPressedKeys();
+		FModifyContextOptions Options;
+		Options.bIgnoreAllPressedKeysUntilRelease = true;
+		if (RegisteredMappingContext)
+		{
+			Subsystem->RemoveMappingContext(RegisteredMappingContext, Options);
+			RegisteredMappingContext = CreateEffectiveMappingContext(GameplayMappingContext);
+			Subsystem->AddMappingContext(RegisteredMappingContext, 0, Options);
+		}
+		if (RegisteredExpeditionInteractionMappingContext)
+		{
+			Subsystem->RemoveMappingContext(RegisteredExpeditionInteractionMappingContext, Options);
+			RegisteredExpeditionInteractionMappingContext = CreateEffectiveMappingContext(ExpeditionInteractionMappingContext);
+			Subsystem->AddMappingContext(RegisteredExpeditionInteractionMappingContext, 1, Options);
+		}
+	}
 }
 
 void AGirlSaviorPlayerController::SetupInputComponent()
@@ -136,7 +179,8 @@ bool AGirlSaviorPlayerController::RegisterExpeditionInteractionInput(AGirlSavior
 	Subsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::RefreshExpeditionInteractionKeys);
 	FModifyContextOptions Options;
 	Options.bIgnoreAllPressedKeysUntilRelease = true;
-	Subsystem->AddMappingContext(ExpeditionInteractionMappingContext, 1, Options);
+	RegisteredExpeditionInteractionMappingContext = CreateEffectiveMappingContext(ExpeditionInteractionMappingContext);
+	Subsystem->AddMappingContext(RegisteredExpeditionInteractionMappingContext, 1, Options);
 	RefreshExpeditionInteractionKeys();
 	return true;
 }
@@ -160,11 +204,12 @@ void AGirlSaviorPlayerController::RemoveExpeditionInteractionInput()
 		if (auto* Subsystem = RegisteredInputSubsystem.Get())
 		{
 			Subsystem->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &ThisClass::RefreshExpeditionInteractionKeys);
-			Subsystem->RemoveMappingContext(ExpeditionInteractionMappingContext);
+			Subsystem->RemoveMappingContext(RegisteredExpeditionInteractionMappingContext);
 		}
 		ExpeditionInteractionBindingHandle.Reset();
 	}
 	InteractionRoute.Reset();
+	RegisteredExpeditionInteractionMappingContext = nullptr;
 	ExpeditionUpgradesBindingHandle.Reset();
 	ExpeditionBagBindingHandles.Reset();
 	CancelExpeditionBagInput();
@@ -318,8 +363,8 @@ void AGirlSaviorPlayerController::RegisterGameplayInput()
 		UE_LOG(LogGirlSaviorInput, Error, TEXT("%s: PlayerInput must use EnhancedPlayerInput."), *GetName());
 		return;
 	}
-	Subsystem->AddMappingContext(GameplayMappingContext, 0);
-	RegisteredMappingContext = GameplayMappingContext;
+	RegisteredMappingContext = CreateEffectiveMappingContext(GameplayMappingContext);
+	Subsystem->AddMappingContext(RegisteredMappingContext, 0);
 	RegisteredInputSubsystem = Subsystem;
 }
 
@@ -415,6 +460,10 @@ void AGirlSaviorPlayerController::OnUnPossess()
 
 void AGirlSaviorPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (auto* Settings = PlayerSettings.Get())
+	{
+		Settings->OnBindingsChanged.RemoveAll(this);
+	}
 	bProtectCheckpointDash = false;
 	CancelCombatInput();
 	ClearMovementAndAim();
@@ -518,7 +567,10 @@ bool AGirlSaviorPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		}
 	}
 	// Read readiness on the physical press. Repeats or presses during cooldown never queue.
-	if (Params.Key == EKeys::LeftShift && Params.Event == IE_Pressed
+	const auto* Settings = PlayerSettings.Get();
+	const FKey DashKey = Settings ? Settings->GetDashKey() : EKeys::LeftShift;
+	const FKey FireKey = Settings ? Settings->GetFireKey(FireButton) : FireButton;
+	if (Params.Key == DashKey && Params.Event == IE_Pressed
 		&& IsDashAllowed() && CanUseGameplayInput() && !IsMoveInputIgnored() && !IsInSafeArea())
 	{
 		if (const auto* Hero = Cast<AGirlSaviorCharacter>(GetPawn()))
@@ -527,7 +579,7 @@ bool AGirlSaviorPlayerController::InputKey(const FInputKeyEventArgs& Params)
 			bDashRequested = !Movement->IsDashing() && Movement->GetDashCooldownRemaining() <= 0.0;
 		}
 	}
-	if (Params.Key == FireButton && FireButton.IsMouseButton())
+	if (Params.Key == FireKey)
 	{
 		if (auto* Hero = Cast<AGirlSaviorCharacter>(GetPawn()))
 		{

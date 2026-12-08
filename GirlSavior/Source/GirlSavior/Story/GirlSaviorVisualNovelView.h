@@ -5,7 +5,7 @@
 enum class EGirlSaviorVisualNovelAction : uint8
 {
     Advance, SelectChoice, Complete, OpenMenu, OpenHistory, OpenSettings, HidePanel, Back,
-    ToggleAuto, ToggleSkip, SaveAndReturn, RequestDiscard, ConfirmDiscard, ConfirmSave, Retry,
+    ToggleAuto, ToggleSkip, SaveAndReturn, SaveAndOpenMainMenu, SaveAndQuit, RequestDiscard, ConfirmDiscard, ConfirmSave, Retry,
     ToggleInstantText, ToggleReducedMotion, CycleTextSpeed, CycleAutoDelay
 };
 

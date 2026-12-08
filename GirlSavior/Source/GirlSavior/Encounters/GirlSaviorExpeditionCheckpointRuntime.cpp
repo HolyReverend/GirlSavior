@@ -5,6 +5,9 @@
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Core/GirlSaviorPlayerController.h"
+#include "Core/GirlSaviorMainMenu.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Engine/GameInstance.h"
 #include "Encounters/GirlSaviorCombatHUD.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionCheckpointScheduling.h"
@@ -531,6 +534,35 @@ void AGirlSaviorCombatEncounter::ExitCheckpointToCamp()
         return;
     }
     bCheckpointLeaving = true;
+}
+
+void AGirlSaviorCombatEncounter::LeaveCheckpointSession(bool bQuitGame)
+{
+    if (!bOwnsCheckpointPause || bCheckpointLeaving) return;
+    const auto* Session = GetExpeditionSession();
+    auto* Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>() : nullptr;
+    FText Error;
+    if (PendingCheckpointTrigger || !Session || !Save || (Save->HasUncertainWrite() && !Save->VerifyPendingWrite(Error))
+        || !Session->GetVerifiedCheckpoint(*GetWorld()))
+    {
+        RefreshCheckpointPause(Error.IsEmpty() ? LOCTEXT("FinishWriteFirst","Перед выходом завершите запись контрольной точки.") : Error);
+        return;
+    }
+    if (bQuitGame)
+    {
+        UKismetSystemLibrary::QuitGame(this, CheckpointPauseController.Get(), EQuitPreference::Quit, false);
+        return;
+    }
+    const FText TravelError = LOCTEXT("MainUnavailable", "Не удалось открыть главное меню.");
+    if (GirlSavior::MainMenu::Open(*GetWorld(), FSimpleDelegate::CreateWeakLambda(this, [this, TravelError]
+        { HandleCheckpointTravelFailure(*GetWorld(), TravelError); })))
+    {
+        bCheckpointLeaving = true;
+    }
+    else
+    {
+        RefreshCheckpointPause(TravelError);
+    }
 }
 
 void AGirlSaviorCombatEncounter::HandleCheckpointTravelFailure(UWorld& World, const FText& Error)

@@ -80,6 +80,8 @@ public:
     bool ConfirmCampaignRecovery(const UDataTable& WeaponTable, const FGirlSaviorCampaignRecoveryOffer& Offer,
         FText& OutError);
     const FGirlSaviorCampaignRecoveryOffer* GetRecoveryOffer() const;
+    EGirlSaviorCampaignCommitResult TryStartNewCampaign(const UDataTable& WeaponTable,
+        FGuid ExpectedCampaignId, int64 ExpectedGeneration, FText& OutError);
 
     // The view remains valid until the next successful commit or deinitialization.
     const FGirlSaviorCampaignState* GetCommittedCampaignState() const;
@@ -88,6 +90,9 @@ public:
     EGirlSaviorCampaignCommitResult TryCommitCampConstructionPurchase(const UGirlSaviorCampDefinition& Camp,
         const FGirlSaviorCampConstructionPurchaseRequest& Request, FText& OutError);
     EGirlSaviorCampaignCommitResult TrySaveStoryCheckpoint(const UGirlSaviorCampDefinition& Camp,
+        FGuid CampaignId, const FGirlSaviorStoryCheckpoint& Checkpoint,
+        const FGirlSaviorStoryCheckpoint& ExpectedCheckpoint, TConstArrayView<FName> ReadLineIds, FText& OutError);
+    EGirlSaviorCampaignCommitResult TrySaveStoryCheckpointForDirectResume(const UGirlSaviorCampDefinition& Camp,
         FGuid CampaignId, const FGirlSaviorStoryCheckpoint& Checkpoint,
         const FGirlSaviorStoryCheckpoint& ExpectedCheckpoint, TConstArrayView<FName> ReadLineIds, FText& OutError);
     EGirlSaviorCampaignCommitResult TryDiscardStoryCheckpoint(const UDataTable& WeaponTable,

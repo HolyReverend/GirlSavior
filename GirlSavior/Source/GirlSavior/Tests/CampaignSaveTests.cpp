@@ -55,6 +55,7 @@ struct FCampaignTestBanks
     int32 WriteAttempts = 0;
     int32 PageReads = 0;
     int32 HeadWrites = 0;
+    FString RefuseWriteSlot;
     FString RefuseDeleteSlot;
 };
 
@@ -81,6 +82,7 @@ public:
     {
         ++Banks->WriteAttempts;
         if (!SlotName.Contains(TEXT("_H_"))) { ++Banks->HeadWrites; }
+        if (SlotName == Banks->RefuseWriteSlot) { return false; }
         switch (SlotName.Contains(TEXT("_H_")) ? Banks->HistoryWriteFault : Banks->WriteFault)
         {
         case ECampaignTestWriteFault::KeepPriorBytes:
@@ -225,6 +227,69 @@ FGirlSaviorExpeditionSettlementRequest MakeHuntResult()
     Request.Objective.bCompleted = true;
     return Request;
 }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorNewCampaignTest, "GirlSavior.Save.Campaign.NewGame",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorNewCampaignTest::RunTest(const FString& Parameters)
+{
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    FCampaignSaveFixture Fixture;
+    auto* Save = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("Missing banks are readable"), Save->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Opening a fresh menu does not write progress"), Fixture.Banks->HeadWrites, 0);
+    TestEqual(TEXT("A fresh menu has no saved generation"), Save->GetGeneration(), int64{0});
+    const FGuid EmptyId = Save->GetCampaignId();
+    const FString BankA = Fixture.SlotName(false, TEXT('A'));
+    const FString BankB = Fixture.SlotName(false, TEXT('B'));
+    Fixture.Banks->RefuseWriteSlot = BankA;
+    TestEqual(TEXT("A failed first write keeps the starting screen"), Save->TryStartNewCampaign(*Fixture.Table, EmptyId, 0, Error),
+        ECommit::FailedUnchanged);
+    Fixture.Banks->RefuseWriteSlot.Reset();
+    if (!TestEqual(TEXT("Retry creates the initial verified save"), Save->TryStartNewCampaign(*Fixture.Table, EmptyId, 0, Error),
+        ECommit::Applied))
+    {
+        return false;
+    }
+    const FGuid PreviousCampaign = Save->GetCampaignId();
+    TestTrue(TEXT("New Game assigns a new identity"), PreviousCampaign != EmptyId);
+    if (!TestEqual(TEXT("Previous campaign accumulates progress"),
+        Fixture.CommitLoadout(*Save, PistolInLaterSlot(true), Error), ECommit::Applied))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Stale confirmation cannot overwrite a newer generation"),
+        Save->TryStartNewCampaign(*Fixture.Table, PreviousCampaign, 1, Error), ECommit::Rejected);
+    Fixture.Banks->RefuseWriteSlot = BankB;
+    TestEqual(TEXT("Failure to mirror is not acknowledged"),
+        Save->TryStartNewCampaign(*Fixture.Table, PreviousCampaign, 2, Error), ECommit::Uncertain);
+    TestEqual(TEXT("Competing writes are blocked during the mirror"),
+        Fixture.CommitLoadout(*Save, PistolInLaterSlot(false), Error), ECommit::Uncertain);
+    const FGuid Replacement = Save->GetCampaignId();
+    TestTrue(TEXT("The verified replacement has a new identity"), Replacement != PreviousCampaign);
+    Fixture.Banks->RefuseWriteSlot.Reset();
+    auto* Reopened = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Reopening completes the interrupted mirror"), Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Cold load keeps the replacement identity"), Reopened->GetCampaignId(), Replacement);
+    TestEqual(TEXT("Mirroring does not advance generation"), Reopened->GetGeneration(), int64{3});
+    TestTrue(TEXT("Reset restores Pistol to the default slot"),
+        Reopened->GetCommittedCampaignState()->ConfirmedLoadout == FGirlSaviorCampaignState{}.ConfirmedLoadout);
+    TestTrue(TEXT("Both banks hold the same replacement"), Fixture.Banks->BytesBySlot.FindRef(BankA) == Fixture.Banks->BytesBySlot.FindRef(BankB));
+    Fixture.Banks->BytesBySlot.Add(BankA, TArray<uint8>{0});
+    auto* Recovery = Fixture.NewCampaign();
+    TestEqual(TEXT("Damage to one copy offers the replacement"), Recovery->EnsureCampaignLoaded(*Fixture.Table, Error),
+        ELoad::RecoveryRequired);
+    const auto* Offer = Recovery->GetRecoveryOffer();
+    return TestTrue(TEXT("Recovery can't return to the previous campaign"), Offer && Offer->CampaignId == Replacement);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointSchemaTest, "GirlSavior.Save.Campaign.Checkpoints.Schema",

@@ -40,6 +40,7 @@ public:
     void SetPortraitAssets(UTexture2D* Background, UTexture2D* HeroPortrait, UTexture2D* LioraPortrait);
     void Refresh(const FGirlSaviorVisualNovelView& View);
     void FocusPrimary();
+    void FocusMenuSettings();
     bool HasReaderLayout() const { return Dialogue != nullptr && Controls != nullptr && ModalActions != nullptr; }
     FGirlSaviorVisualNovelWidgetAction OnAction;
 

@@ -3,6 +3,7 @@
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorCampHeroine.h"
 #include "EngineUtils.h"
+#include "Core/GirlSaviorMainMenu.h"
 #include "Camp/GirlSaviorCampWidgets.h"
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
@@ -95,6 +96,7 @@ void AGirlSaviorCampPlayerController::ResolveCampArrival()
         }
         return;
     }
+    if (TryResumeStoryOnCampArrival()) return;
     if (!Catalog->ValidateTablePrerequisites(Error))
     {
         PresentCampEntryStatus(Error);
@@ -231,11 +233,9 @@ void AGirlSaviorCampPlayerController::AcknowledgeExpeditionResult()
 
 void AGirlSaviorCampPlayerController::OpenResultsPause()
 {
-    if (Page != EGirlSaviorCampPage::Results || !ResultsWidget)
-    {
-        return;
-    }
-    ResultsWidget->RememberFocusForPause();
+    const bool bFromResults = Page == EGirlSaviorCampPage::Results && ResultsWidget;
+    if (!bFromResults && Page != EGirlSaviorCampPage::Walking) return;
+    if (bFromResults) ResultsWidget->RememberFocusForPause();
     const auto NativeClass = UGirlSaviorCampPauseMenuWidget::StaticClass();
     auto* Widget = CreateWidget<UGirlSaviorCampPauseMenuWidget>(this,
         CampPauseMenuWidgetClass ? CampPauseMenuWidgetClass.Get() : NativeClass);
@@ -248,19 +248,22 @@ void AGirlSaviorCampPlayerController::OpenResultsPause()
             Widget->RemoveFromParent();
         }
         ModalWidget = ResultsWidget;
-        Page = EGirlSaviorCampPage::Results;
+        Page = bFromResults ? EGirlSaviorCampPage::Results : EGirlSaviorCampPage::Walking;
         Widget = CreateWidget<UGirlSaviorCampPauseMenuWidget>(this, NativeClass);
         if (!PresentModal(Widget, EGirlSaviorCampPage::ResultsPause, 20))
         {
-            ResultsWidget->FocusPrimaryAction();
+            if (ResultsWidget) ResultsWidget->FocusPrimaryAction();
+            else ResumeCampWalking();
             return;
         }
     }
     SecondaryModal = Widget;
-    ResultsWidget->SetIsEnabled(false);
+    if (ResultsWidget) ResultsWidget->SetIsEnabled(false);
     Widget->SetActions(LOCTEXT("PauseTitle", "Пауза"), FText::GetEmpty(), LOCTEXT("Continue", "Продолжить"));
     Widget->OnPrimary.BindUObject(this, &ThisClass::CloseResultsPause);
-    Widget->OnQuit.BindUObject(this, &ThisClass::QuitFromCampModal);
+    Widget->OnQuit.BindUObject(this, &ThisClass::LeavePausedCamp, true);
+    Widget->OnMainMenu.BindUObject(this, &ThisClass::LeavePausedCamp, false);
+    Widget->ShowSessionActions(false);
     Widget->OnBack.BindUObject(this, &ThisClass::RequestBack);
     Widget->FocusPrimaryAction();
     bOwnsResultsPause = !UGameplayStatics::IsGamePaused(this) && SetPause(true);
@@ -268,7 +271,7 @@ void AGirlSaviorCampPlayerController::OpenResultsPause()
 
 void AGirlSaviorCampPlayerController::CloseResultsPause()
 {
-    if (Page != EGirlSaviorCampPage::ResultsPause || !ResultsWidget || !SecondaryModal)
+    if (Page != EGirlSaviorCampPage::ResultsPause || !SecondaryModal)
     {
         return;
     }
@@ -277,6 +280,11 @@ void AGirlSaviorCampPlayerController::CloseResultsPause()
     SecondaryModal->RemoveFromParent();
     SecondaryModal = nullptr;
 
+    if (!ResultsWidget)
+    {
+        ResumeCampWalking();
+        return;
+    }
     ModalWidget = ResultsWidget;
     Page = EGirlSaviorCampPage::Results;
     FlushPressedKeys();
@@ -287,6 +295,36 @@ void AGirlSaviorCampPlayerController::CloseResultsPause()
     SetInputMode(InputMode);
     ResultsWidget->RestoreFocusAfterPause();
     DeferModalFocus();
+}
+
+void AGirlSaviorCampPlayerController::LeavePausedCamp(bool bQuitGame)
+{
+    if (Page != EGirlSaviorCampPage::ResultsPause || !SecondaryModal) return;
+    auto* Save = GetCampaignSave();
+    FText Error;
+    if (!Save || !Save->GetCommittedCampaignState() || (Save->HasUncertainWrite() && !Save->VerifyPendingWrite(Error)))
+    {
+        SecondaryModal->SetActions(LOCTEXT("PauseTitle", "Пауза"), Error.IsEmpty() ?
+            LOCTEXT("LeaveSaveError","Не удалось подтвердить сохранение лагеря.") : Error, LOCTEXT("Continue","Продолжить"));
+        return;
+    }
+    if (bQuitGame)
+    {
+        UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+        return;
+    }
+    const auto OnFailure = FSimpleDelegate::CreateWeakLambda(this, [this]
+    {
+        if (Page == EGirlSaviorCampPage::ResultsPause && SecondaryModal)
+        {
+            SecondaryModal->SetActions(LOCTEXT("PauseTitle", "Пауза"), LOCTEXT("MenuUnavailable", "Не удалось открыть главное меню."),
+                LOCTEXT("Continue", "Продолжить"));
+        }
+    });
+    if (!GirlSavior::MainMenu::Open(*GetWorld(), OnFailure))
+    {
+        OnFailure.ExecuteIfBound();
+    }
 }
 
 void AGirlSaviorCampPlayerController::QuitFromCampModal()

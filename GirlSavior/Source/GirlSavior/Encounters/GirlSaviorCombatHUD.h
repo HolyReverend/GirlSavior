@@ -72,6 +72,8 @@ private:
     void HandleCheckpointPrimary();
     void HandleCheckpointExit();
     void HandleCheckpointBack();
+    enum class ECheckpointExit { Camp, MainMenu, QuitGame };
+    void ConfirmCheckpointExit(ECheckpointExit Destination);
 
     UPROPERTY(Transient)
     TObjectPtr<UGirlSaviorCampPauseMenuWidget> CheckpointPauseWidget;
@@ -82,7 +84,7 @@ private:
     FText CheckpointMarkerText;
     FText CheckpointError;
     bool bCheckpointRetry = false;
-    bool bConfirmCheckpointExit = false;
+    TOptional<ECheckpointExit> PendingCheckpointExit;
 
     void RebuildPresentation();
     bool IsPresentationAttached() const;

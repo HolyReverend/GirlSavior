@@ -1,6 +1,6 @@
 # Current project architecture
 
-GirlSavior targets Unreal Engine 5.9 Preview (Epic Games Launcher, verified build 5.9.0 CL 60738873). The single Runtime module is `GirlSavior`. `Config/DefaultEngine.ini` opens `/Game/Maps/Demo` for editor and game.
+GirlSavior targets Unreal Engine 5.9 Preview (Epic Games Launcher, verified build 5.9.0 CL 60738873). The single Runtime module is `GirlSavior`. `Config/DefaultEngine.ini` opens `/Game/Maps/MainMenu` for play and `/Game/Maps/Demo` for editor startup.
 
 | Need | Read |
 | --- | --- |

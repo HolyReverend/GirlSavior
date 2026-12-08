@@ -3,6 +3,7 @@
 #include "Story/GirlSaviorRelationshipProgression.h"
 
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Core/GirlSaviorMainMenu.h"
 #include "Combat/GirlSaviorTestProjectile.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
@@ -829,7 +830,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestResume(UWorld& World, const U
 {
     using namespace GirlSavior::ExpeditionTravel;
     if (Phase != EPhase::Idle || !OwnsWorld(World) || World.bIsTearingDown || GetGameInstance()->GetWorld() != &World
-        || !MatchesMap(World, Camp.CampMap) || !IsValid(Camp.WeaponTable))
+        || (!MatchesMap(World, Camp.CampMap) && !GirlSavior::MainMenu::IsMenuWorld(World)) || !IsValid(Camp.WeaponTable))
     {
         OutError = LOCTEXT("ResumeUnavailable", "Сейчас нельзя продолжить вылазку.");
         return false;
@@ -1594,8 +1595,35 @@ void UGirlSaviorExpeditionSessionSubsystem::RestorePhaseAfterFailedReturn()
 }
 
 // Let the engine settle on either the original world or a fallback before touching its UI.
+bool UGirlSaviorExpeditionSessionSubsystem::TrackMainMenuTravel(UWorld& Origin, FSimpleDelegate OnFailure)
+{
+    if (!OwnsWorld(Origin) || MenuTravelOrigin.IsValid())
+    {
+        return false;
+    }
+    MenuTravelOrigin = &Origin;
+    MenuTravelFailed = MoveTemp(OnFailure);
+    return true;
+}
+
 void UGirlSaviorExpeditionSessionSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type Failure, const FString& Error)
 {
+    if (World && MenuTravelOrigin.Get() == World)
+    {
+        const auto FailedOrigin = MenuTravelOrigin;
+        MenuTravelOrigin.Reset();
+        auto OnFailure = MoveTemp(MenuTravelFailed);
+        FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
+            [this, FailedOrigin, OnFailure = MoveTemp(OnFailure)](float) mutable
+            {
+                if (const auto* Origin = FailedOrigin.Get(); Origin && GetGameInstance()->GetWorld() == Origin && !Origin->bIsTearingDown)
+                {
+                    OnFailure.ExecuteIfBound();
+                }
+                return false;
+            }));
+        return;
+    }
     if (!World || !OwnsWorld(*World) || OriginWorld.Get() != World || bTravelFailed
         || (Phase != EPhase::LaunchPending && Phase != EPhase::ReturnPending))
     {
@@ -1725,6 +1753,11 @@ void UGirlSaviorExpeditionSessionSubsystem::HandlePostLoadMap(UWorld* World)
 {
     using namespace GirlSavior::ExpeditionTravel;
 
+    if (World && OwnsWorld(*World) && MenuTravelOrigin.Get() != World)
+    {
+        MenuTravelOrigin.Reset();
+        MenuTravelFailed.Unbind();
+    }
     if (!World || !OwnsWorld(*World) || Phase == EPhase::Idle || OriginWorld.Get() == World)
     {
         return;

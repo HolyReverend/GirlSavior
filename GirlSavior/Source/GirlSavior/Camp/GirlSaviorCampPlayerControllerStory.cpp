@@ -1,10 +1,17 @@
 #include "Camp/GirlSaviorCampPlayerController.h"
 
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Camp/GirlSaviorCampHeroine.h"
+#include "Camp/GirlSaviorCampUpgradeStation.h"
 #include "Camp/GirlSaviorCampUpgradeWidget.h"
+#include "Camp/GirlSaviorExpeditionResultsWidget.h"
 #include "Core/GirlSaviorGameUserSettings.h"
+#include "Core/GirlSaviorMainMenu.h"
+#include "Core/UI/GirlSaviorUserSettingsWidget.h"
 #include "Engine/Texture2D.h"
+#include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Story/GirlSaviorDialogueRunner.h"
 #include "Story/GirlSaviorRelationshipProgression.h"
@@ -25,6 +32,36 @@ using EStoryOverlay = EGirlSaviorVisualNovelOverlay;
 using EStoryCommit = EGirlSaviorCampaignCommitResult;
 const FName CampfireMeeting(TEXT("Campfire"));
 const FName LioraMeeting(TEXT("ExpeditionTable"));
+
+bool SavesStoryOnExit(EStoryAction Action)
+{
+    return Action == EStoryAction::SaveAndReturn || Action == EStoryAction::SaveAndOpenMainMenu
+        || Action == EStoryAction::SaveAndQuit;
+}
+
+void PlacePawnAtStoryMeeting(APawn& Pawn, const FName Meeting)
+{
+    const AGirlSaviorCampInteractable* Target = nullptr;
+    for (TActorIterator<AGirlSaviorCampInteractable> It(Pawn.GetWorld()); It; ++It)
+    {
+        const auto* Station = Cast<AGirlSaviorCampUpgradeStation>(*It);
+        const auto* Heroine = Cast<AGirlSaviorCampHeroine>(*It);
+        if ((Meeting == CampfireMeeting && Station && Station->GetStation() == EGirlSaviorCampProgressionStation::Campfire)
+            || (Meeting == LioraMeeting && Heroine && Heroine->GetHeroineId() == LioraHeroineId))
+        {
+            Target = *It;
+            break;
+        }
+    }
+    if (Target)
+    {
+        const FVector Anchor = Target->GetInteractionLocation();
+        const FVector ApproachDirection = (Pawn.GetActorLocation() - Anchor).GetSafeNormal2D();
+        FVector Approach = Anchor + ApproachDirection * 170.0;
+        Approach.Z = Pawn.GetActorLocation().Z;
+        Pawn.TeleportTo(Approach, (-ApproachDirection).Rotation());
+    }
+}
 
 FText SceneTitle(const UGirlSaviorVisualNovelCatalog* Catalog, FName Id)
 {
@@ -370,15 +407,60 @@ void AGirlSaviorCampPlayerController::RequestLioraTopic(bool bSecondTopic)
     OpenCampStory(SceneId, bResume);
 }
 
+bool AGirlSaviorCampPlayerController::TryResumeStoryOnCampArrival()
+{
+    const auto* Save = GetCampaignSave();
+    const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
+    if (!State || State->ResumeDestination != EGirlSaviorResumeDestination::Story)
+    {
+        return false;
+    }
+    const auto Point = State->Story.Checkpoint;
+    OpenCampStory(Point.SceneId, true);
+    if (Page == EGirlSaviorCampPage::VisualNovel)
+    {
+        return true;
+    }
+    PresentCampEntryStatus(StoryOfferStatus.IsEmpty()
+        ? LOCTEXT("DirectStoryUnavailable", "Не удалось открыть сохранённую сцену.") : StoryOfferStatus);
+    if (SecondaryModal)
+    {
+        SecondaryModal->SetSecondaryActionLabel(LOCTEXT("ClearDirectStory", "Сбросить точку сцены и войти в лагерь"));
+        SecondaryModal->OnQuit.BindWeakLambda(this, [this, Point, CampaignId = Save->GetCampaignId()]
+        {
+            auto* Campaign = GetCampaignSave();
+            const auto* Camp = ResolveAuthoredCampCatalog();
+            FText Error;
+            if (Campaign && Camp && Camp->WeaponTable)
+            {
+                if (StoryCommitSucceeded(Campaign->TryDiscardStoryCheckpoint(*Camp->WeaponTable, CampaignId, Point, Error)))
+                {
+                    ResolveCampArrival();
+                    return;
+                }
+                if (SecondaryModal)
+                {
+                    SecondaryModal->SetActions(LOCTEXT("DirectStoryRetryTitle", "Сохранённая сцена"), Error,
+                        LOCTEXT("DirectStoryRetry", "Повторить загрузку"));
+                }
+            }
+        });
+    }
+    return true;
+}
+
 void AGirlSaviorCampPlayerController::OpenCampStory(FName SceneId, bool bResume, bool bRestartFromRecovery)
 {
     auto* Source = ModalWidget.Get();
     const auto SourcePage = Page;
-    const FName Meeting = CurrentStoryMeeting();
     auto* Save = GetCampaignSave();
     const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
     const auto* Camp = ResolveAuthoredCampCatalog();
-    if (!Source || Meeting.IsNone() || GetLioraStorySceneLocation(SceneId) != Meeting || !Camp || !IsStoryCampReady(State))
+    const bool bDirectResume = bResume && State && State->ResumeDestination == EGirlSaviorResumeDestination::Story
+        && State->Story.Checkpoint.SceneId == SceneId && CanStartLioraStoryScene(*State, SceneId);
+    const FName SceneMeeting = GetLioraStorySceneLocation(SceneId);
+    const FName Meeting = bDirectResume ? SceneMeeting : CurrentStoryMeeting();
+    if (Meeting.IsNone() || SceneMeeting != Meeting || !Camp || (!bDirectResume && (!Source || !IsStoryCampReady(State))))
     {
         return;
     }
@@ -453,7 +535,14 @@ void AGirlSaviorCampPlayerController::OpenCampStory(FName SceneId, bool bResume,
     StoryVisit = Visit.Get();
     StoryCampaignId = Save->GetCampaignId();
     StoryExpectedCheckpoint = Save->GetCommittedCampaignState()->Story.Checkpoint;
-    Source->RemoveFromParent();
+    if (Source)
+    {
+        Source->RemoveFromParent();
+    }
+    if (bDirectResume && GetPawn())
+    {
+        PlacePawnAtStoryMeeting(*GetPawn(), Meeting);
+    }
     Reader->OnAction.BindUObject(this, &ThisClass::HandleStoryAction);
     LastStoryReaderTickSeconds = FPlatformTime::Seconds();
     GetWorldTimerManager().SetTimer(StoryReaderTimer, this, &ThisClass::TickStoryReader, 1.f / 30.f, true);
@@ -517,7 +606,7 @@ bool AGirlSaviorCampPlayerController::TryClearStoryRecoveryPoint()
 
 void AGirlSaviorCampPlayerController::HandleStoryAction(const EStoryAction Action, const FName Argument)
 {
-    if (!StoryVisit || Page != EGirlSaviorCampPage::VisualNovel || bStoryExitQueued || bStoryWriteInProgress)
+    if (!StoryVisit || Page != EGirlSaviorCampPage::VisualNovel || bStoryExitQueued || bStoryWriteInProgress || StorySettingsWidget)
     {
         return;
     }
@@ -534,7 +623,7 @@ void AGirlSaviorCampPlayerController::HandleStoryAction(const EStoryAction Actio
     }
     if (View.Overlay == EStoryOverlay::ConfirmReplace && Action == EStoryAction::ConfirmSave)
     {
-        CommitStoryAction(EStoryAction::SaveAndReturn);
+        CommitStoryAction(PendingStoryAction.Get(EStoryAction::SaveAndReturn));
         return;
     }
     if (View.Overlay == EStoryOverlay::Reader && View.bCanComplete && Action == EStoryAction::Complete)
@@ -542,10 +631,15 @@ void AGirlSaviorCampPlayerController::HandleStoryAction(const EStoryAction Actio
         CommitStoryAction(Action);
         return;
     }
-    if (View.Overlay == EStoryOverlay::Menu && Action == EStoryAction::SaveAndReturn)
+    if (View.Overlay == EStoryOverlay::Menu && Action == EStoryAction::OpenSettings && PresentSharedStorySettings())
+    {
+        return;
+    }
+    if (View.Overlay == EStoryOverlay::Menu && SavesStoryOnExit(Action))
     {
         if (StoryExpectedCheckpoint.IsSet() && StoryExpectedCheckpoint.SceneId != StoryVisit->GetCheckpoint().SceneId)
         {
+            PendingStoryAction = Action;
             const auto* Camp = ResolveAuthoredCampCatalog();
             StoryVisit->SetOverlay(EStoryOverlay::ConfirmReplace, FText::Format(
                 LOCTEXT("Replace", "Заменить сохранённую точку сцены «{0}»?"),
@@ -616,6 +710,11 @@ void AGirlSaviorCampPlayerController::CommitStoryAction(const EStoryAction Actio
             Result = Save->TrySaveStoryCheckpoint(*Camp, StoryCampaignId, StoryVisit->GetCheckpoint(),
                 StoryExpectedCheckpoint, StoryVisit->GetReadLineIds(), Error);
             break;
+        case EStoryAction::SaveAndOpenMainMenu:
+        case EStoryAction::SaveAndQuit:
+            Result = Save->TrySaveStoryCheckpointForDirectResume(*Camp, StoryCampaignId, StoryVisit->GetCheckpoint(),
+                StoryExpectedCheckpoint, StoryVisit->GetReadLineIds(), Error);
+            break;
         case EStoryAction::ConfirmDiscard:
             Result = StoryExpectedCheckpoint.SceneId == StoryVisit->GetCheckpoint().SceneId
                 ? Save->TryDiscardStoryCheckpoint(*Camp->WeaponTable, StoryCampaignId, StoryExpectedCheckpoint, Error)
@@ -652,6 +751,36 @@ void AGirlSaviorCampPlayerController::TickStoryReader()
         if (!FSlateApplication::IsInitialized()
             || !FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton))
         {
+            if (PendingStoryAction == EStoryAction::SaveAndQuit)
+            {
+                UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+                GetWorldTimerManager().ClearTimer(StoryReaderTimer);
+                return;
+            }
+            if (PendingStoryAction == EStoryAction::SaveAndOpenMainMenu)
+            {
+                const auto OnFailure = FSimpleDelegate::CreateWeakLambda(this, [this]
+                {
+                    if (StoryVisit && bStoryExitQueued)
+                    {
+                        bStoryExitQueued = false;
+                        StoryExpectedCheckpoint = StoryVisit->GetCheckpoint();
+                        StoryVisit->SetOverlay(EStoryOverlay::SaveError,
+                            LOCTEXT("StoryMenuUnavailable", "Сцена сохранена. Не удалось открыть главное меню."), true);
+                        RefreshStoryReader();
+                        GetWorldTimerManager().SetTimer(StoryReaderTimer, this, &ThisClass::TickStoryReader, 1.f / 30.f, true);
+                    }
+                });
+                if (GetWorld() && GirlSavior::MainMenu::Open(*GetWorld(), OnFailure))
+                {
+                    GetWorldTimerManager().ClearTimer(StoryReaderTimer);
+                }
+                else
+                {
+                    OnFailure.ExecuteIfBound();
+                }
+                return;
+            }
             const auto* Camp = ResolveAuthoredCampCatalog();
             const auto* Liora = PendingStoryAction == EStoryAction::Complete && Camp
                 && StoryVisit->GetCheckpoint().SceneId == LioraHandoverSceneId
@@ -664,7 +793,10 @@ void AGirlSaviorCampPlayerController::TickStoryReader()
     const double Seconds = FPlatformTime::Seconds();
     const float DeltaSeconds = static_cast<float>(FMath::Clamp(Seconds - LastStoryReaderTickSeconds, 0.0, 0.10));
     LastStoryReaderTickSeconds = Seconds;
-    StoryVisit->TickReader(DeltaSeconds);
+    if (!StorySettingsWidget)
+    {
+        StoryVisit->TickReader(DeltaSeconds);
+    }
     RefreshStoryReader();
 }
 
@@ -678,6 +810,12 @@ void AGirlSaviorCampPlayerController::RefreshStoryReader()
 
 void AGirlSaviorCampPlayerController::ResetStoryVisit()
 {
+    if (StorySettingsWidget)
+    {
+        StorySettingsWidget->OnBack.Unbind();
+        StorySettingsWidget->RemoveFromParent();
+        StorySettingsWidget = nullptr;
+    }
     if (auto* Reader = Cast<UGirlSaviorVisualNovelWidget>(ModalWidget))
     {
         Reader->OnAction.Unbind();
@@ -691,6 +829,45 @@ void AGirlSaviorCampPlayerController::ResetStoryVisit()
     PendingStoryAction.Reset();
     StoryOfferStatus = FText::GetEmpty();
     bStoryExitQueued = false;
+}
+
+bool AGirlSaviorCampPlayerController::PresentSharedStorySettings()
+{
+    auto* Settings = CreateWidget<UGirlSaviorUserSettingsWidget>(this);
+    if (!Settings)
+    {
+        return false;
+    }
+    Settings->SetStartOnReading(true);
+    if (!Settings->AddToPlayerScreen(30))
+    {
+        return false;
+    }
+    StorySettingsWidget = Settings;
+    Settings->OnBack.BindUObject(this, &ThisClass::CloseSharedStorySettings);
+    ModalWidget->SetIsEnabled(false);
+    Settings->FocusPrimary();
+    return true;
+}
+
+void AGirlSaviorCampPlayerController::CloseSharedStorySettings()
+{
+    if (!StorySettingsWidget || !StoryVisit)
+    {
+        return;
+    }
+    StorySettingsWidget->RemoveFromParent();
+    StorySettingsWidget = nullptr;
+    if (const auto* Settings = Cast<UGirlSaviorGameUserSettings>(UGameUserSettings::GetGameUserSettings()))
+    {
+        StoryVisit->UpdateReadingOptions(Settings->GetReadingOptions());
+    }
+    if (auto* Reader = Cast<UGirlSaviorVisualNovelWidget>(ModalWidget))
+    {
+        Reader->SetIsEnabled(true);
+        RefreshStoryReader();
+        Reader->FocusMenuSettings();
+    }
 }
 
 #undef LOCTEXT_NAMESPACE

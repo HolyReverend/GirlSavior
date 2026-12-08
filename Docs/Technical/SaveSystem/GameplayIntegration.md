@@ -1,6 +1,6 @@
 # Save integration with gameplay
 
-Gameplay writes enter through the campaign owner. Use the linked feature contracts for current settlement and checkpoints. Story resume and the full menu are planned. [Step 2 foundation](ImplementationPlan.md)
+Gameplay writes enter through the campaign owner. Use the linked feature contracts for settlement, checkpoints, and menu travel. [Step 2 foundation](ImplementationPlan.md)
 
 ## Camp and weapon search integration
 
@@ -29,7 +29,7 @@ The encounter captures one consistent simulation boundary under the same bank ge
 
 ## Story resume and menus
 
-Steps 21 and 24 define the planned scene and menu contracts below.
+The [Main Menu](../GameMenus/ImplementationPlan.md) dispatches from the verified campaign and shares user settings with the pause and scene menus.
 
 - The visual novel system owns a stable `SceneId`, per-scene `LineId`, draft choices keyed by choice IDs and the fully presented line IDs. On save and exit, keep the position, draft and visit facts needed to restore the branch and choices. Merge read marks into permanent story progress on saved exit or completion. Rebuild the settled frame through the scene presenter. Validate lasting consequences against current campaign state in the completion transaction. [Visual novel save rules](../../GameDesign/Mechanics/VisualNovel/VisualNovelSaveAndExit.md)
 - Save and return to Camp writes the scene checkpoint with `ResumeDestination = Camp`. Save and exit directly from the scene sets `Story`. Confirm replacement if the slot holds a different scene. Discarding after confirmation or choosing an authored deferral clears the matching checkpoint and sets `Camp` in one operation. Discard the live draft after the operation succeeds. Finishing commits any choices, relationships, requests, inventory debits or rewards together with the matching checkpoint clear and `Camp` destination. Preserve previous completed outcomes and any other scene's checkpoint.

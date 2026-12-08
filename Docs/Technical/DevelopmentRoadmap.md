@@ -1,11 +1,11 @@
 # Technical development roadmap
 
-Updated 2026-12-08. The playable baseline covers steps 1–23, including Liora's copper ring request and support ranks. Step 24, Main menu, pause and Continue, is next. The asset production pilots can start from the current baseline. [Step 23 acceptance](PersonalRequests/Verification.md#player-verdict) · [First-session roadmap](Roadmap/FirstSession.md) · [Asset production pilots](Roadmap/AssetProduction.md) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-08. The playable baseline covers steps 1–24, including Main Menu, pause and Continue. The next step is 25, Torch and campfire lighting. The asset production pilots can start from the current baseline. [Step 24 acceptance](GameMenus/Verification.md#player-verdict) · [First-session roadmap](Roadmap/FirstSession.md) · [Asset production pilots](Roadmap/AssetProduction.md) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–23, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
-| Steps 24–27, menus and environments | [Heroine stories and an integrated first session](Roadmap/FirstSession.md) |
+| Steps 1–24, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
+| Steps 25–27, lighting and environments | [Heroine stories and an integrated first session](Roadmap/FirstSession.md) |
 | Steps 28–31, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
 | Steps 32–33, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |
 | Steps 34–37, one playable asset per pipeline pilot | [Asset production pilots](Roadmap/AssetProduction.md) |

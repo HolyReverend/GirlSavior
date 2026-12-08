@@ -493,6 +493,25 @@ bool FGirlSaviorStoryCheckpointTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Discard preserves permanent marks"), Discarded->Story.HasReadLine(IntroScene, EntryLine)
         && Discarded->Story.HasReadLine(IntroScene, StormReaction));
     TestEqual(TEXT("Discard advances one generation"), Campaign->GetGeneration(), ReactionGeneration + 1);
+    if (!TestEqual(TEXT("Direct exit saves the scene as the resume destination"),
+        Campaign->TrySaveStoryCheckpointForDirectResume(Camp, CampaignId, AtQuestion, NoCheckpoint, OpeningMarks, Error),
+        EStoryCommit::Applied))
+    {
+        return false;
+    }
+    Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Cold load restores the direct story checkpoint"),
+        Campaign->EnsureCampaignLoaded(*Camp.WeaponTable, Error), EStoryLoad::Ready))
+    {
+        return false;
+    }
+    TestEqual(TEXT("Continue targets Story"), Campaign->GetCommittedCampaignState()->ResumeDestination,
+        EGirlSaviorResumeDestination::Story);
+    TestEqual(TEXT("The same line can be saved back to Camp"),
+        Campaign->TrySaveStoryCheckpoint(Camp, CampaignId, AtQuestion, AtQuestion, OpeningMarks, Error), EStoryCommit::Applied);
+    TestEqual(TEXT("Continue targets Camp after returning"), Campaign->GetCommittedCampaignState()->ResumeDestination,
+        EGirlSaviorResumeDestination::Camp);
+    TestTrue(TEXT("The conversation is still available in Camp"), Campaign->GetCommittedCampaignState()->Story.Checkpoint == AtQuestion);
     return !HasAnyErrors();
 }
 

@@ -15,6 +15,8 @@
 
 When a modal handles Tab itself, return a Slate focus reply with `EFocusCause::Navigation`. The project's default focus rule draws an outline for navigation. A direct `UWidget::SetUserFocus` call moved focus in Step 22 while leaving the inactive tab visually unchanged. Verify the outline on both tabs before pressing Enter, then check Escape returns to the same meeting. [Focus evidence](../Relationships/Acceptance.md#win64-package-and-save-checks)
 
+When opening a screen in `FInputModeUIOnly`, build its action state before supplying the focus target. In Step 24 the menu container became focusable and the input mode focused it over the enabled button. Supply the actual active button and check the first Enter without Tab in the rendered game. Repeat with an empty profile and a saved profile to cover both initial actions. [Menu verification](../GameMenus/Verification.md)
+
 ## Optional objective feedback
 
 Test an accepted request alongside the same expedition without its search selected and alongside an unrelated story milestone. A successful main objective can unlock a relationship scene while a request still needs its item. Expose whether the search is selected before launch, switch its dedicated HUD status after verified pickup, and give the terminal report and handover the corresponding next action. Log the frozen request ID with the managed launch so a later report with an empty bag can be diagnosed. Check the finding in the open bag and confirm a deferred handover leaves the original banks byte-identical. [Step 23 player report](../PersonalRequests/Verification.md#request-feedback-follow-up)

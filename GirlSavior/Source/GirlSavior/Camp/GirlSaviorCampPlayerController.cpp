@@ -1,4 +1,5 @@
 #include "Camp/GirlSaviorCampPlayerController.h"
+#include "InputKeyEventArgs.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -351,6 +352,17 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
     }
     return Cards;
 }
+}
+
+bool AGirlSaviorCampPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+    if (Params.Key == EKeys::Escape && Params.Event == IE_Pressed && Page == EGirlSaviorCampPage::Walking
+        && CanUseGameplayInput())
+    {
+        OpenResultsPause();
+        return Page == EGirlSaviorCampPage::ResultsPause;
+    }
+    return Super::InputKey(Params);
 }
 
 // Use an input action edge so holding E cannot reopen a panel.

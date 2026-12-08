@@ -197,6 +197,7 @@ public:
     void ContinueCheckpointPause();
     void RetryCheckpointPause();
     void ExitCheckpointToCamp();
+    void LeaveCheckpointSession(bool bQuitGame);
     const UGirlSaviorExpeditionLootComponent& GetExpeditionLoot() const { return *ExpeditionLoot; }
     UGirlSaviorExpeditionLootComponent& GetExpeditionLoot() { return *ExpeditionLoot; }
     const UDataTable* GetExpeditionLootWeaponTable() const { return ExpeditionLootWeaponTable; }

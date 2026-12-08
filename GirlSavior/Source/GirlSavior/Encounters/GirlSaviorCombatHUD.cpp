@@ -920,12 +920,14 @@ bool AGirlSaviorCombatHUD::ShowCheckpointPause(const FText& CommittedMarker, con
         }
         CheckpointPauseWidget->OnPrimary.BindUObject(this, &ThisClass::HandleCheckpointPrimary);
         CheckpointPauseWidget->OnQuit.BindUObject(this, &ThisClass::HandleCheckpointExit);
+        CheckpointPauseWidget->OnMainMenu.BindUObject(this, &ThisClass::ConfirmCheckpointExit, ECheckpointExit::MainMenu);
+        CheckpointPauseWidget->OnQuitExpedition.BindUObject(this, &ThisClass::ConfirmCheckpointExit, ECheckpointExit::QuitGame);
         CheckpointPauseWidget->OnBack.BindUObject(this, &ThisClass::HandleCheckpointBack);
     }
     CheckpointMarkerText = CommittedMarker;
     CheckpointError = Error;
     bCheckpointRetry = bCanRetry;
-    bConfirmCheckpointExit = false;
+    PendingCheckpointExit.Reset();
     FInputModeUIOnly Mode;
     Mode.SetWidgetToFocus(CheckpointPauseWidget->TakeWidget());
     Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
@@ -937,24 +939,46 @@ bool AGirlSaviorCombatHUD::ShowCheckpointPause(const FText& CommittedMarker, con
 
 void AGirlSaviorCombatHUD::RefreshCheckpointPause()
 {
-    const FText Status = bConfirmCheckpointExit
+    const bool bConfirm = PendingCheckpointExit.IsSet();
+    FText Title = LOCTEXT("RunPause", "Пауза");
+    FText ExitLabel = LOCTEXT("LeaveRun", "В лагерь…");
+    if (bConfirm)
+    {
+        switch (*PendingCheckpointExit)
+        {
+        case ECheckpointExit::Camp:
+            Title = LOCTEXT("ConfirmExit","Вернуться в лагерь?");
+            ExitLabel = LOCTEXT("ConfirmCamp","Вернуться в лагерь");
+            break;
+        case ECheckpointExit::MainMenu:
+            Title = LOCTEXT("ConfirmMenu","Выйти в главное меню?");
+            ExitLabel = LOCTEXT("LeaveToMain","В главное меню");
+            break;
+        case ECheckpointExit::QuitGame:
+            Title = LOCTEXT("ConfirmQuit","Выйти из игры?");
+            ExitLabel = LOCTEXT("LeaveGame","Выйти из игры");
+            break;
+        }
+    }
+    const FText Status = bConfirm
         ? FText::Format(LOCTEXT("ExitDetail", "{0}\nПри продолжении вы вернётесь к этой точке. Более поздние изменения будут потеряны."), CheckpointMarkerText)
         : CheckpointError.IsEmpty() ? CheckpointMarkerText
         : FText::Format(LOCTEXT("CheckpointProblem", "{0}\n{1}"), CheckpointMarkerText, CheckpointError);
-    CheckpointPauseWidget->SetActions(bConfirmCheckpointExit ? LOCTEXT("ConfirmExit", "Вернуться в лагерь?")
-        : LOCTEXT("RunPause", "Пауза"), Status, bConfirmCheckpointExit ? LOCTEXT("CancelExit", "Отмена")
+    CheckpointPauseWidget->SetActions(Title, Status, bConfirm ? LOCTEXT("CancelExit", "Отмена")
         : bCheckpointRetry ? LOCTEXT("RetryWrite", "Повторить") : LOCTEXT("ContinueRun", "Продолжить"));
-    CheckpointPauseWidget->SetSecondaryActionLabel(bConfirmCheckpointExit ? LOCTEXT("ConfirmCamp", "Вернуться в лагерь")
-        : LOCTEXT("LeaveRun", "В лагерь…"));
+    CheckpointPauseWidget->SetSecondaryActionLabel(ExitLabel);
+    CheckpointPauseWidget->SetConfirmationLayout(bConfirm);
     CheckpointPauseWidget->FocusPrimaryAction();
 }
 
 void AGirlSaviorCombatHUD::HandleCheckpointPrimary()
 {
-    if (bConfirmCheckpointExit)
+    if (PendingCheckpointExit)
     {
-        bConfirmCheckpointExit = false;
+        const auto Destination = *PendingCheckpointExit;
+        PendingCheckpointExit.Reset();
         RefreshCheckpointPause();
+        CheckpointPauseWidget->FocusExitAction(Destination == ECheckpointExit::QuitGame, Destination == ECheckpointExit::Camp);
     }
     else if (auto* Current = Encounter.Get())
     {
@@ -963,22 +987,29 @@ void AGirlSaviorCombatHUD::HandleCheckpointPrimary()
     }
 }
 
+void AGirlSaviorCombatHUD::ConfirmCheckpointExit(ECheckpointExit Destination)
+{
+    PendingCheckpointExit = Destination;
+    RefreshCheckpointPause();
+}
+
 void AGirlSaviorCombatHUD::HandleCheckpointExit()
 {
-    if (bConfirmCheckpointExit)
+    if (!PendingCheckpointExit)
     {
-        if (auto* Current = Encounter.Get()) Current->ExitCheckpointToCamp();
+        ConfirmCheckpointExit(ECheckpointExit::Camp);
+        return;
     }
-    else
+    if (auto* Current = Encounter.Get())
     {
-        bConfirmCheckpointExit = true;
-        RefreshCheckpointPause();
+        if (*PendingCheckpointExit == ECheckpointExit::Camp) Current->ExitCheckpointToCamp();
+        else Current->LeaveCheckpointSession(*PendingCheckpointExit == ECheckpointExit::QuitGame);
     }
 }
 
 void AGirlSaviorCombatHUD::HandleCheckpointBack()
 {
-    if (bConfirmCheckpointExit || !bCheckpointRetry) HandleCheckpointPrimary();
+    if (PendingCheckpointExit || !bCheckpointRetry) HandleCheckpointPrimary();
 }
 
 void AGirlSaviorCombatHUD::HideCheckpointPause()

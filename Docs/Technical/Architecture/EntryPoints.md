@@ -34,6 +34,10 @@ For the room connection probe and the separate Table regression, use [12D accept
 
 The expedition pawn uses `DA_ExpeditionTorchSettings`. The bound light and alternate preset are shared by direct combat and Camp-launched expeditions. [Torch runtime](../TorchAndCampfires/Torch.md)
 
+## Main Menu
+
+`/Game/Maps/MainMenu` uses `AGirlSaviorMainMenuGameMode` and `AGirlSaviorMainMenuPlayerController`. It loads the authored Camp definition and presents verified campaign destinations. The map is on the Win64 cook list. [Destination admission](../GameMenus/CampaignAndContinue.md#destination-admission)
+
 ## Camp and Expedition Table
 
 `/Game/Maps/TestMaps/CampPrototype` uses `BP_CampGameMode`, the shared `BP_Character` and `BP_CameraManager`, and `BP_CampPlayerController` with `IMC_Camp`. The walkable floor contains the expedition table, three heroine placeholders, a campfire, workshop, shelter site and one camera room bounds actor. The table assigns `/Game/Data/DataAssets/Camp/DA_CampPrototype` and binds its survey detail actors and `BP_LivingShelterSite` in the saved level. The Buildings tab is part of the existing `WBP_CampPreparation` native layout. [Camp scene](../CampPrototype/CampScene.md) · [Construction presentation](../CampConstruction/TableAndCamp.md)

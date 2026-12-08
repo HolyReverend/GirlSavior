@@ -64,6 +64,7 @@ public:
         TOptional<FGuid> ExpectedCampaignId = {});
     bool RequestResume(UWorld& World, const UGirlSaviorCampDefinition& Camp, FGuid CampaignId, FGuid RunId,
         int64 Generation, FText& OutError);
+    bool TrackMainMenuTravel(UWorld& Origin, FSimpleDelegate OnFailure);
     EGirlSaviorExpeditionClaim ClaimLaunch(UWorld& World, const FString& Options,
         FGirlSaviorExpeditionLaunch& OutLaunch, FText& OutError);
     bool CommitLaunch(UWorld& World, FGuid RunId, FText& OutError);
@@ -117,6 +118,8 @@ public:
 #endif
 
 private:
+    TWeakObjectPtr<UWorld> MenuTravelOrigin;
+    FSimpleDelegate MenuTravelFailed;
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
     friend class FGirlSaviorExpeditionSessionTest;
     friend class FGirlSaviorWeaponSearchSessionTest;
