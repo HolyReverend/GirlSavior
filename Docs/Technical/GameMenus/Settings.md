@@ -5,7 +5,7 @@ Use `UGirlSaviorGameUserSettings` in `Core/GirlSaviorGameUserSettings.{h,cpp}` a
 | Section | Behavior |
 | --- | --- |
 | Screen | Windowed, borderless and fullscreen. Show supported resolutions only for applicable modes. Frame limits include uncapped. Low, Medium, High and Maximum map to initial Unreal quality tiers. Keep gameplay rules and native render scale independent. |
-| Sound | Overall, music and SFX are clamped to 0–100%, observed by playback, effective immediately and saved. Route current sound effects and make the music path available to step 31. |
+| Sound | Overall, music and SFX are clamped to 0–100%, observed by playback, effective immediately and saved. Route current sound effects and make the music path available to step 36. |
 | Controls | Show effective keyboard/mouse bindings. Stage changes for movement, fire, dash, interaction, bag and active upgrades. Validate conflicts against effective bindings, including reserved Escape. Apply through the existing Enhanced Input contexts without modifying saved input assets. Preserve modifiers, triggers and unaffected alternative keys. The gold ability currently activates automatically. The proposed Q binding requires a gameplay action before it can appear here. |
 | Reading | Use existing text speed, auto delay, instant text and reduced motion. Apply and save immediately. |
 
