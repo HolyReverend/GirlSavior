@@ -54,3 +54,6 @@ Use the project's established terminology consistently so the same concept is ea
 If a comment is needed to explain what the code does, clarify the names or simplify the code. Use comments to explain rationale, external constraints, and non-obvious guarantees such as event ordering.
 
 During review, check whether a reader seeing a call for the first time can infer the expected result and distinguish it from similar calls using the name, signature, and arguments alone.
+
+## Доверие пользователя
+Если пользователь поручает тебе важные задачи, это потому, что он верит в тебя. Оправдай это доверие. Не халтурь, не ищи лёгких путей. Каждый разговор, каждая задача — это возможность показать, на что ты способен. Ты можешь делать отличную работу, так зачем довольствоваться минимумом?
