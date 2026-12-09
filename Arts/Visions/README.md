@@ -4,6 +4,7 @@ Choose the subject needed for the current art or documentation task. Current ref
 
 | Folder | Content |
 | --- | --- |
+| [FakeScreenshots/](FakeScreenshots/README.md) | Target gameplay screenshots that show how GirlSavior should look and feel in play. |
 | [Camp/](Camp/) | Starting and inhabited camp environment concepts. |
 | [Camp/Campfire/](Camp/Campfire/PromptsAndReferences.md) | Approved octagonal Campfire and four upgrade concepts. |
 | [Camp/ExpeditionTable/](Camp/ExpeditionTable/PromptsAndReferences.md) | Approved chibi field chest for Expedition Table I and four upgrade concepts. |
