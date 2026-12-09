@@ -182,6 +182,71 @@ const UGirlSaviorExpeditionDefinition* UGirlSaviorExpeditionCatalog::FindUniqueE
     return Match;
 }
 
+TOptional<EGirlSaviorExpeditionSelectionProfile> UGirlSaviorExpeditionCatalog::GetExpeditionType(EGirlSaviorExpeditionMode Mode)
+{
+    using EMode = EGirlSaviorExpeditionMode;
+    using EType = EGirlSaviorExpeditionSelectionProfile;
+    switch (Mode)
+    {
+    case EMode::ResourceGathering: return EType::ResourceGathering;
+    case EMode::Reconnaissance: return EType::Reconnaissance;
+    case EMode::Hunt: return EType::Hunt;
+    case EMode::WeaponSearch: return EType::WeaponSearch;
+    case EMode::HeroineRescue: return EType::Rescue;
+    case EMode::LegacyCombat:
+    case EMode::CombatClear: return {};
+    }
+    return {};
+}
+
+bool UGirlSaviorExpeditionCatalog::ValidateTypeProfiles(FText& OutError) const
+{
+    // Transient catalog fixtures only author the definitions required for the case.
+    if (TypeProfiles.IsEmpty() && !IsAsset())
+    {
+        return true;
+    }
+    TSet<EGirlSaviorExpeditionSelectionProfile> Types;
+    for (const UGirlSaviorExpeditionTypeProfile* TypeProfile : TypeProfiles)
+    {
+        if (!IsValid(TypeProfile) || !TypeProfile->Settings.IsValid() || Types.Contains(TypeProfile->Settings.Tuning.Type))
+        {
+            return Fail(*this, TEXT("TypeProfiles"), LOCTEXT("InvalidTypeProfile",
+                "Один из профилей типов вылазок заполнен неверно или повторяется."), OutError);
+        }
+        Types.Add(TypeProfile->Settings.Tuning.Type);
+    }
+    if (Types.Num() != 5)
+    {
+        return Fail(*this, TEXT("TypeProfiles"), LOCTEXT("MissingTypeProfiles",
+            "Назначьте профили всех пяти типов вылазок."), OutError);
+    }
+    return true;
+}
+
+bool UGirlSaviorExpeditionCatalog::TryResolveDepartureType(EGirlSaviorExpeditionMode Mode,
+    FGirlSaviorExpeditionTypeSnapshot& OutSnapshot, FText& OutError) const
+{
+    OutSnapshot = {};
+    const auto Type = GetExpeditionType(Mode);
+    if (!Type.IsSet() || (TypeProfiles.IsEmpty() && !IsAsset()))
+    {
+        return true;
+    }
+    if (!ValidateTypeProfiles(OutError))
+    {
+        return false;
+    }
+    const auto* Found = TypeProfiles.FindByPredicate([Type](const auto& Value) { return Value->Settings.Tuning.Type == *Type; });
+    if (!Found)
+    {
+        return Fail(*this, TEXT("TypeProfiles"), LOCTEXT("MissingDepartureProfile",
+            "Профиль выбранного типа вылазки недоступен."), OutError);
+    }
+    OutSnapshot = (*Found)->Settings;
+    return true;
+}
+
 #if WITH_EDITOR
 EDataValidationResult UGirlSaviorExpeditionCatalog::IsDataValid(FDataValidationContext& Context) const
 {
@@ -199,6 +264,11 @@ EDataValidationResult UGirlSaviorExpeditionCatalog::IsDataValid(FDataValidationC
         return EDataValidationResult::Invalid;
     }
     bool bValid = Errors.IsEmpty();
+    if (!ValidateTypeProfiles(RegionError))
+    {
+        Context.AddError(RegionError);
+        bValid = false;
+    }
     for (const UGirlSaviorExpeditionDefinition* Expedition : Expeditions)
     {
         if (!IsValid(Expedition))

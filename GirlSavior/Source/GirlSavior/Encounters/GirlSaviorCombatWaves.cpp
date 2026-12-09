@@ -1,5 +1,6 @@
 #include "Encounters/GirlSaviorCombatEncounter.h"
 
+#include "Algo/Count.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Combat/GirlSaviorSafeArea.h"
@@ -143,12 +144,97 @@ const AGirlSaviorEnemyCharacter* AGirlSaviorCombatEncounter::GetEnemyDefaults(ER
     return Class && *Class && !(*Class)->HasAnyClassFlags(CLASS_Abstract) ? Class->GetDefaultObject() : nullptr;
 }
 
+bool AGirlSaviorCombatEncounter::ApplyLaunchWavePolicy(const FGirlSaviorExpeditionLaunch& Launch)
+{
+    if (!Launch.TypeSnapshot.IsSet() || (!bWavesEnabled && !Launch.IsGeneratedLayout()))
+    {
+        return true;
+    }
+
+    const auto& Tuning = Launch.TypeSnapshot.Tuning;
+    if (!IsValid(WaveSettings) || !WaveSettings->IsConfigurationValid()
+        || Tuning.MinimumGroupSize > WaveSettings->MaxGroupSize)
+    {
+        UE_LOG(LogGirlSaviorWaves, Error, TEXT("Expedition %s cannot apply its type wave policy to the map settings."),
+            *Launch.MissionId.ToString());
+        return false;
+    }
+    if (WaveSettings->MinimumGroupGap != static_cast<float>(Tuning.MinimumGroupGapSeconds))
+    {
+        auto* EffectiveSettings = DuplicateObject<UGirlSaviorWaveSettings>(WaveSettings.Get(), this);
+        EffectiveSettings->MinimumGroupGap = static_cast<float>(Tuning.MinimumGroupGapSeconds);
+        if (!EffectiveSettings->IsConfigurationValid())
+        {
+            return false;
+        }
+        WaveSettings = EffectiveSettings;
+    }
+    RunWaveTuning = Tuning;
+    return true;
+}
+
+bool AGirlSaviorCombatEncounter::AllowsWaveRecipe(TConstArrayView<EGirlSaviorEnemyRole> Roles) const
+{
+    return !RunWaveTuning.IsSet() || RunWaveTuning->AllowsWaveRecipe(Roles);
+}
+
+bool AGirlSaviorCombatEncounter::IsWaveProfileCompatible(const UGirlSaviorWaveProfile& Profile,
+    const AGirlSaviorCombatRoom* Room) const
+{
+    if (!RunWaveTuning.IsSet())
+    {
+        return true;
+    }
+
+    const int32 EmptyRoomBudget = Room ? GetWaveGroupBudget(*Room, Profile, 0)
+        : FMath::Min(GirlSaviorWavePolicy::GetBudget(*WaveSettings, Profile, 0), RunWaveTuning->MaximumGroupSize);
+    return (!Profile.bHasIntroduction || AllowsWaveRecipe(MakeArrayView(&Profile.IntroductionRole, 1)))
+        && Profile.Recipes.ContainsByPredicate([this, EmptyRoomBudget](const FGirlSaviorWaveRecipe& Recipe)
+        {
+            return AllowsWaveRecipe(Recipe.Roles)
+                && MeetsWaveGroupMinimum(GirlSaviorWavePolicy::SelectRepeatRoles(*WaveSettings, Recipe.Roles, EmptyRoomBudget, {}).Num(),
+                    EmptyRoomBudget, RunWaveTuning->MinimumGroupSize, false);
+        });
+}
+
+int32 AGirlSaviorCombatEncounter::GetWaveGroupBudget(const AGirlSaviorCombatRoom& Room,
+    const UGirlSaviorWaveProfile& Profile, int32 Occupied) const
+{
+    int32 Budget = GirlSaviorWavePolicy::GetBudget(*WaveSettings, Profile, Occupied);
+    if (RunWaveTuning.IsSet())
+    {
+        Budget = FMath::Min(Budget, RunWaveTuning->MaximumGroupSize);
+    }
+    if (&Profile == Room.Profile && Room.GeneratedMaximumGroupSize > 0)
+    {
+        Budget = FMath::Min(Budget, Room.GeneratedMaximumGroupSize);
+    }
+    return Budget;
+}
+
+bool AGirlSaviorCombatEncounter::MeetsWaveGroupMinimum(int32 GroupSize, int32 AvailablePlaces,
+    int32 MinimumGroupSize, bool bIntroduction)
+{
+    return GroupSize > 0 && (bIntroduction || GroupSize >= FMath::Min(MinimumGroupSize, AvailablePlaces));
+}
+
+double AGirlSaviorCombatEncounter::GetWavePollIntervalSeconds() const
+{
+    return RunWaveTuning.IsSet() ? RunWaveTuning->WavePollIntervalSeconds : QueryInterval;
+}
+
 // The ordered room list also supplies a deterministic tie break for exact boundary contacts.
 bool AGirlSaviorCombatEncounter::ValidateWaveRoute() const
 {
     if (!IsValid(WaveSettings) || !WaveSettings->IsConfigurationValid() || Rooms.IsEmpty())
     {
         UE_LOG(LogGirlSaviorWaves, Error, TEXT("Wave route requires valid shared settings and an ordered room list."));
+        return false;
+    }
+    if (RunWaveTuning.IsSet() && IsValid(ExpeditionRoute) && IsValid(ExpeditionRoute->ActiveRescueWaveProfile)
+        && !IsWaveProfileCompatible(*ExpeditionRoute->ActiveRescueWaveProfile))
+    {
+        UE_LOG(LogGirlSaviorWaves, Error, TEXT("The active rescue wave does not satisfy the expedition type policy."));
         return false;
     }
     for (const auto EnemyRole : {ERole::Pursuer, ERole::Shooter, ERole::Charger})
@@ -170,7 +256,8 @@ bool AGirlSaviorCombatEncounter::ValidateWaveRoute() const
             return false;
         }
         if (Room->bAllowsReinforcements
-            && (!IsValid(Room->Profile) || !Room->Profile->IsConfigurationValid(WaveSettings) || Room->Entrances.IsEmpty()))
+            && (!IsValid(Room->Profile) || !Room->Profile->IsConfigurationValid(WaveSettings)
+                || !IsWaveProfileCompatible(*Room->Profile, Room) || Room->Entrances.IsEmpty()))
         {
             UE_LOG(LogGirlSaviorWaves, Error, TEXT("Invalid/duplicate wave room %s."), *GetNameSafe(Room));
             return false;
@@ -396,7 +483,7 @@ void AGirlSaviorCombatEncounter::UpdateWaves(double Now)
     const bool bQueryDue = Now >= NextWaveQuery;
     if (bQueryDue)
     {
-        NextWaveQuery = Now + QueryInterval;
+        NextWaveQuery = Now + GetWavePollIntervalSeconds();
         UpdateEnemyRoomsAndRetire();
     }
     if (RunState != EGirlSaviorRunState::Active || IsHeroProtected())
@@ -611,26 +698,27 @@ bool AGirlSaviorCombatEncounter::CheckSpawnSlot(const AGirlSaviorCombatRoom& Roo
 void AGirlSaviorCombatEncounter::TryReserveGroup(double Now, AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile)
 {
     const auto Live = GetLivePopulation();
-    int32 Budget = GirlSaviorWavePolicy::GetBudget(*WaveSettings, Profile, Live.Total);
-    if (&Profile == Room.Profile && Room.GeneratedMaximumGroupSize > 0)
-    {
-        Budget = FMath::Min(Budget, Room.GeneratedMaximumGroupSize);
-    }
+    const int32 Budget = GetWaveGroupBudget(Room, Profile, Live.Total);
     if (Budget <= 0 || !WaveTimingAllows(Profile, Now))
     {
         return;
     }
     const bool bIntro = Profile.bHasIntroduction && !ServedIntroductions.Contains(Room.RoomId);
+    const int32 MinimumGroupSize = RunWaveTuning.IsSet() ? RunWaveTuning->MinimumGroupSize : 1;
     const TArray<ERole> IntroRoles = {Profile.IntroductionRole};
-    if (bIntro && !GirlSaviorWavePolicy::CanAddGroup(*WaveSettings, Profile, Live, IntroRoles))
+    if (bIntro && (!AllowsWaveRecipe(IntroRoles) || !GirlSaviorWavePolicy::CanAddGroup(*WaveSettings, Profile, Live, IntroRoles)))
     {
         return;
     }
     for (int32 RecipeIndex = 0; RecipeIndex < (bIntro ? 1 : Profile.Recipes.Num()); ++RecipeIndex)
     {
+        if (!bIntro && !AllowsWaveRecipe(Profile.Recipes[RecipeIndex].Roles))
+        {
+            continue;
+        }
         const auto Roles = bIntro ? IntroRoles : GirlSaviorWavePolicy::SelectRepeatRoles(
             *WaveSettings, Profile.Recipes[RecipeIndex].Roles, Budget, Live);
-        if (Roles.IsEmpty())
+        if (!MeetsWaveGroupMinimum(Roles.Num(), Budget, MinimumGroupSize, bIntro))
         {
             continue;
         }
@@ -691,7 +779,8 @@ void AGirlSaviorCombatEncounter::TryReserveGroup(double Now, AGirlSaviorCombatRo
                     break;
                 }
             }
-            if (ByRecipeOrder[RequiredIndex].IsSet()
+            const int32 AssignedCount = Algo::CountIf(ByRecipeOrder, [](const auto& Member) { return Member.IsSet(); });
+            if (ByRecipeOrder[RequiredIndex].IsSet() && MeetsWaveGroupMinimum(AssignedCount, Budget, MinimumGroupSize, bIntro)
                 && (!BestEntrance || Nearest < BestApproach - 0.1 || (FMath::IsNearlyEqual(Nearest, BestApproach, 0.1)
                     && Entrance.EntranceId.LexicalLess(BestEntrance->EntranceId))))
             {
@@ -753,13 +842,16 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
     }
     const bool bIntro = Profile->bHasIntroduction && !ServedIntroductions.Contains(Room->RoomId);
     const bool bRecipeAllowed = bIntro
-        ? Roles.Num() == 1 && Roles[0] == Profile->IntroductionRole
+        ? Roles.Num() == 1 && Roles[0] == Profile->IntroductionRole && AllowsWaveRecipe(Roles)
         : Roles.Contains(ERole::Pursuer) && Profile->Recipes.ContainsByPredicate(
-            [&](const auto& Recipe) { return ContainsOrderedRoles(Recipe.Roles, Roles); });
+            [&](const auto& Recipe) { return AllowsWaveRecipe(Recipe.Roles) && ContainsOrderedRoles(Recipe.Roles, Roles); });
     const bool bUseGeneratedRoomSettings = Profile == Room->Profile && Room->GeneratedMaximumGroupSize > 0;
+    const auto Live = GetLivePopulation();
+    const int32 Budget = GetWaveGroupBudget(*Room, *Profile, Live.Total);
+    const int32 MinimumGroupSize = RunWaveTuning.IsSet() ? RunWaveTuning->MinimumGroupSize : 1;
     if (bIntro != Pending.bIntroduction || !bRecipeAllowed
-        || (bUseGeneratedRoomSettings && Roles.Num() > Room->GeneratedMaximumGroupSize)
-        || !GirlSaviorWavePolicy::CanAddGroup(*WaveSettings, *Profile, GetLivePopulation(), Roles))
+        || Roles.Num() > Budget || !MeetsWaveGroupMinimum(Roles.Num(), Budget, MinimumGroupSize, bIntro)
+        || !GirlSaviorWavePolicy::CanAddGroup(*WaveSettings, *Profile, Live, Roles))
     {
         CancelReservation(TEXT("occupancy-or-recipe"));
         return;
@@ -779,7 +871,7 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
 
     // Keep each place reserved through BeginPlay until it is exchanged or reclaimed.
     const FWaveReservation Group = Pending;
-    NextWaveQuery = Now + QueryInterval;
+    NextWaveQuery = Now + GetWavePollIntervalSeconds();
     TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>> Spawned;
     for (int32 MemberIndex = 0; MemberIndex < Group.Members.Num(); ++MemberIndex)
     {
@@ -809,9 +901,10 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
             Enemy->Destroy();
         }
     }
-    if (RunState != EGirlSaviorRunState::Active || !Reservation.IsSet())
+    const bool bRunInvalidated = RunState != EGirlSaviorRunState::Active || !Reservation.IsSet();
+    if (bRunInvalidated || !MeetsWaveGroupMinimum(Spawned.Num(), Budget, MinimumGroupSize, bIntro))
     {
-        // A spawn callback may close the run or invalidate the group's admission.
+        // Spawn callbacks can invalidate admission after some members have already registered.
         for (const auto& Entry : Spawned)
         {
             if (auto* Enemy = Entry.Get(); Enemy && LiveEnemies.Contains(Enemy))
@@ -820,14 +913,14 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
                 Enemy->Destroy();
             }
         }
+        if (!bRunInvalidated)
+        {
+            Reservation.Reset();
+            LogGroup(Group, TEXT("cancel"), TEXT("spawn-failed"));
+        }
         return;
     }
     Reservation.Reset();
-    if (Spawned.IsEmpty())
-    {
-        LogGroup(Group, TEXT("cancel"), TEXT("spawn-failed"));
-        return;
-    }
     LastCommittedGroupTime = Now;
     ++CommittedWaveGroups;
     if (Group.bIntroduction)
@@ -906,7 +999,7 @@ void AGirlSaviorCombatEncounter::CancelReservation(const TCHAR* Reason)
     {
         LogGroup(Reservation.GetValue(), TEXT("cancel"), Reason);
         Reservation.Reset();
-        NextWaveQuery = GetWorld()->GetTimeSeconds() + QueryInterval;
+        NextWaveQuery = GetWorld()->GetTimeSeconds() + GetWavePollIntervalSeconds();
     }
 }
 

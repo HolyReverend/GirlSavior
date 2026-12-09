@@ -95,6 +95,7 @@ bool MatchesCheckpointMission(const FGirlSaviorExpeditionLaunch& Launch, const F
         || (!Checkpoint.Launch.WeaponTable.IsNull() && Checkpoint.Launch.WeaponTable != FSoftObjectPath(Launch.WeaponTable.Get()))
         || (Checkpoint.RecordVersion >= 4 && Checkpoint.Launch.RewardWeaponId != Spec.RewardWeaponId)
         || Checkpoint.Launch.PersonalRequestId != Launch.PersonalRequestId
+        || Checkpoint.TypeSnapshot != Launch.TypeSnapshot
         || Checkpoint.Launch.MaximumHealthMultiplier != Launch.PermanentBuild.MaximumHealthMultiplier
         || Checkpoint.Experience.StartingExperience != Launch.PermanentBuild.StartingExperience
         || Checkpoint.Experience.Rules != Launch.PermanentBuild.ExperienceRules)
@@ -555,6 +556,12 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     {
         return false;
     }
+    FGirlSaviorExpeditionTypeSnapshot TypeSnapshot;
+    if (IsValid(Camp.ExpeditionCatalog)
+        && !Camp.ExpeditionCatalog->TryResolveDepartureType(SelectedExpedition.Mode, TypeSnapshot, OutError))
+    {
+        return false;
+    }
     const auto* Rules = Selection.ProgressionRules;
     if (SelectedExpedition.Mode != EGirlSaviorExpeditionMode::LegacyCombat
         && (!IsValid(Rules) || !Rules->ExperienceRules.IsValid()))
@@ -614,6 +621,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     Launch.MissionId = SelectedExpedition.MissionId;
     Launch.MissionDefinition = MoveTemp(MissionDefinition);
     Launch.PermanentBuild = MoveTemp(PermanentBuild);
+    Launch.TypeSnapshot = MoveTemp(TypeSnapshot);
     Launch.bReplayForResources = bRewardOwned;
     TSet<FName> RescuedHeroineIds;
     if (!Campaign || !Campaign->GetRescuedHeroineIds(LaunchCampaignId, RescuedHeroineIds))
@@ -726,8 +734,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
                 // This fixture exercises tier III from a fresh isolated campaign without granting progress.
                 Progress.HeroLevel = FMath::Max(Progress.HeroLevel, 7);
             }
-            const auto Budget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(
-                EGirlSaviorExpeditionSelectionProfile::Rescue, Progress);
+            const auto Budget = Launch.TypeSnapshot.IsSet()
+                ? GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Launch.TypeSnapshot, Progress)
+                : GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(EGirlSaviorExpeditionSelectionProfile::Rescue, Progress);
             if (SideTier > 0)
             {
                 const auto* Plates = LoadObject<UGirlSaviorMusicalPlatesDefinition>(nullptr, SideTier == 1
@@ -882,6 +891,13 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestResume(UWorld& World, const U
         OutError = LOCTEXT("ResumeContentUnavailable", "Содержимое сохранённой вылазки недоступно или изменилось.");
         return false;
     };
+    const auto MissionType = UGirlSaviorExpeditionCatalog::GetExpeditionType(Candidate.MissionSpec.Mode);
+    if (Checkpoint->TypeSnapshot.IsSet()
+        && (!MissionType.IsSet() || Checkpoint->TypeSnapshot.Tuning.Type != *MissionType))
+    {
+        return RejectContent();
+    }
+    Candidate.TypeSnapshot = Checkpoint->TypeSnapshot;
     if ((Candidate.bReplayForResources && (!Candidate.MissionSpec.CanReplayForResources()
             || !State->UnlockedWeaponIds.Contains(Candidate.MissionSpec.RewardWeaponId)))
         || (Candidate.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt

@@ -45,7 +45,7 @@ Save raw rows and same-weapon deltas under the proposed `GirlSavior/Saved/MixedC
 - [x] In rendered PIE, complete the matrix at normal game speed with actual AI, damage, HUD and camera. Save real-time clips from the 950 cm Torch view with sound muted and reduced saturation. Inspect clear, busy and cleared-after-return states. Reproduce one cue overlap at both 1280×720 and 1920×1080 with the loot feed active. Exercise one protected-area crossing separately from the fixed comparisons.
 - [x] Cook and archive Win64 Development. Reopen saved presenter/HUD defaults and confirm their mesh, Niagara and sound dependencies resolve in the archive. From the archived game executable, run the ordinary Table flow with a fresh isolated profile, equip Liora on return, and run a provisioned Ida/Saira pair so the test props and countdown are exercised. Record run IDs, gameplay pass markers, return to Camp, asset-load errors and process exit codes. A synthetic cue broadcast or suppressed enemy attacks cannot establish mixed-fight readability. [Packaged verification precedent](../TorchAndCampfires/Acceptance.md#8d-execution-record--2026-12-01)
 - [x] Record the player's overall manual verdict and the mechanics they confirmed. Keep scenario-specific readability and retreat observations separate.
-- [x] Record the technical evidence, the current turret schedule used for 9D and the player verdict. Link the mock-up anchors and recorded clips for Step 33.
+- [x] Record the technical evidence, the current turret schedule used for 9D and the player verdict. Link the mock-up anchors and recorded clips for Step 34.
 
 ## 9D execution record · 2026-12-01
 
@@ -70,4 +70,4 @@ All 21 matched builds cleared the fixed group. The rescue arena ended with six f
 
 ### Player acceptance · 2026-12-01
 
-The player reported an overall pass after checking the mechanics. They confirmed the skill effects, the turret animation and correct dash behavior. Separate observations on threat recognition, target switching and walking retreat with dash unavailable are unrecorded. The current turret schedule served as the comparison baseline. Step 33 can use the mock-up anchors and recorded overlap clips as references. Muted PIE launcher (`GirlSavior/Saved/MixedCombatSupport/9D/StartManual9D.ps1`) · [9C prop anchors](CombatCues.md#9c-execution-record--2026-12-01)
+The player reported an overall pass after checking the mechanics. They confirmed the skill effects, the turret animation and correct dash behavior. Separate observations on threat recognition, target switching and walking retreat with dash unavailable are unrecorded. The current turret schedule served as the comparison baseline. Step 34 can use the mock-up anchors and recorded overlap clips as references. Muted PIE launcher (`GirlSavior/Saved/MixedCombatSupport/9D/StartManual9D.ps1`) · [9C prop anchors](CombatCues.md#9c-execution-record--2026-12-01)

@@ -238,7 +238,7 @@ bool FGirlSaviorExpeditionLayoutRecordMalformedTest::RunTest(const FString& Para
                 !Error.IsEmpty() && Decoded.RunId == FGuid(4, 3, 2, 1));
         }
     };
-    Reject(TEXT("Reject a future schema"), TEXT("\"schemaVersion\":2"), TEXT("\"schemaVersion\":3"));
+    Reject(TEXT("Reject a future schema"), TEXT("\"schemaVersion\":2"), TEXT("\"schemaVersion\":4"));
     Reject(TEXT("Reject a missing field"), TEXT("\"schemaVersion\""), TEXT("\"unrecognizedVersionKey\""));
     Reject(TEXT("Reject a numeric string"), TEXT("\"seed\":-2147483648"), TEXT("\"seed\":\"-2147483648\""));
     Reject(TEXT("Reject an embedded null in a package path"), TEXT("/Game/Maps/Rescue.Rescue"),

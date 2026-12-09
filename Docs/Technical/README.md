@@ -26,6 +26,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Openings, graybox joins, and shared gates | [Expedition room connections](ExpeditionRoomConnections/ImplementationPlan.md) |
 | Fixed two-branch rescue and retreat | [Fixed two-branch rescue](FixedTwoBranchRescue/ImplementationPlan.md) |
 | Launch budget, room selection, layout reproduction | [Expedition room selection](ExpeditionRoomSelection/ImplementationPlan.md) |
+| Expedition type profiles, new departures and versioned tuning | [Step 26 implementation](ExpeditionTypeProfiles/ImplementationPlan.md) |
 | Return signs, puzzle runtime and selector integration | [Expedition puzzles](ExpeditionPuzzles/ImplementationPlan.md) |
 | Experience, Camp purchases, permanent combat stats | [Hero and weapon progression](HeroWeaponProgression/ImplementationPlan.md) |
 | Active expedition checkpoint capture and restart | [Expedition checkpoints](ExpeditionCheckpoints/ImplementationPlan.md) |

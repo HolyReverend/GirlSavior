@@ -1916,6 +1916,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
     const bool bCanAdvance = Current && Current->DestinationMap == Checkpoint.DestinationMap
         && Current->Route.Revision == Checkpoint.Route.Revision
         && Current->Route.BindingSignature == Checkpoint.Route.BindingSignature
+        && Current->TypeSnapshot == Checkpoint.TypeSnapshot
         && FGirlSaviorExpeditionCheckpointLaunch::StaticStruct()->CompareScriptStruct(&CurrentLaunch, &Checkpoint.Launch, 0)
         && MatchesActiveExpedition(*Current, Checkpoint.RunId, Checkpoint.MissionId, Checkpoint.RunType,
             Checkpoint.Objective, Checkpoint.Experience)

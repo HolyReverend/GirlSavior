@@ -7,6 +7,7 @@
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionTypeProfile.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "Progression/GirlSaviorExpeditionSettlementTypes.h"
 #include "GirlSaviorExpeditionCheckpoint.generated.h"
@@ -746,7 +747,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
     static constexpr int32 ResourceGatheringRecordVersion = 5;
     static constexpr int32 ReconnaissanceRecordVersion = 6;
     static constexpr int32 PersonalRequestRecordVersion = 7;
-    static constexpr int32 CurrentRecordVersion = PersonalRequestRecordVersion;
+    static constexpr int32 TypeSnapshotRecordVersion = 8;
+    static constexpr int32 CurrentRecordVersion = TypeSnapshotRecordVersion;
     UPROPERTY()
     int32 RecordVersion = CurrentRecordVersion;
     UPROPERTY()
@@ -799,6 +801,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
     FGirlSaviorReconnaissanceSpec Reconnaissance;
     UPROPERTY()
     FName ReconnaissanceFinalGateId;
+    UPROPERTY()
+    FGirlSaviorExpeditionTypeSnapshot TypeSnapshot;
 
     bool IsStructurallyValid() const;
     bool MatchesRescueReceipt(const FGirlSaviorRescueObjectiveReceipt& Receipt) const;

@@ -52,7 +52,13 @@ bool RequiresGateForLength(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, 
 bool MatchesRecordedBudget(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGirlSaviorExpeditionAssemblyRequest& Request)
 {
     const auto& Budget = Request.Budget;
-    const auto Canonical = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Catalog.Profile, Budget.Progress);
+    if (Budget.TypeSnapshot.IsSet() && (!Budget.TypeSnapshot.IsValid() || Budget.TypeSnapshot.Tuning.Type != Catalog.Profile))
+    {
+        return false;
+    }
+    const auto Canonical = Budget.TypeSnapshot.IsSet()
+        ? GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Budget.TypeSnapshot, Budget.Progress)
+        : GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Catalog.Profile, Budget.Progress);
     return Request.MissionId == Catalog.MissionId && Request.ObjectiveId == Catalog.ObjectiveId && Budget.Profile == Catalog.Profile
         && FMath::IsNearlyEqual(Budget.MissionMultiplier, Canonical.MissionMultiplier)
         && FMath::IsNearlyEqual(Budget.DifficultyBudget, Canonical.DifficultyBudget)
@@ -68,6 +74,11 @@ bool MatchesRecordedPathChoice(const UGirlSaviorExpeditionAssemblyCatalog& Catal
         return Record.Layout.Puzzle.IsSet() && Record.Layout.Request.Seed == 0 && Record.RequestedPathLength == Record.Layout.PathLength;
     }
     if (!Catalog.Shapes.ContainsByPredicate([&Record](const auto& Shape) { return Shape.PathLength == Record.RequestedPathLength; }))
+    {
+        return false;
+    }
+    if (Record.Layout.Request.Budget.TypeSnapshot.IsSet()
+        && Record.RequestedPathLength != ResolveRequestedExpeditionPathLength(Catalog, Record.Layout.Request))
     {
         return false;
     }
@@ -646,6 +657,7 @@ FGirlSaviorExpeditionLayoutRecord ReadCheckpointLayout(const FGirlSaviorExpediti
     Budget.DifficultyBudget = Assembly.DifficultyBudget;
     Budget.NormalizedDifficulty = Assembly.NormalizedDifficulty;
     Budget.BasePathLength = Assembly.BasePathLength;
+    Budget.TypeSnapshot = Checkpoint.TypeSnapshot;
 
     Layout.Rooms.Reserve(Route.Rooms.Num());
     for (const auto& Row : Route.Rooms)
@@ -884,6 +896,7 @@ bool TryPrepareGeneratedCheckpointLaunch(const FGirlSaviorExpeditionCheckpoint& 
         return Reject(TEXT("The admitted destination does not match the saved world."));
     }
     Candidate.AssemblyCatalog = Catalog;
+    Candidate.TypeSnapshot = Record.Layout.Request.Budget.TypeSnapshot;
     Candidate.AssemblyRecord = MakeShared<FGirlSaviorExpeditionLayoutRecord>(MoveTemp(Record));
     Launch = MoveTemp(Candidate);
     return true;
@@ -1078,7 +1091,17 @@ bool TryPrepareGeneratedExpeditionLaunch(const FGirlSaviorCampaignState& Verifie
         Request.MissionId = Launch.MissionId;
         Request.ObjectiveId = Catalog->ObjectiveId;
         Request.Seed = Seed;
-        Request.Budget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Catalog->Profile, Progress);
+        FString TypeReason;
+        if (Launch.TypeSnapshot.IsSet() && !ValidateExpeditionTypeForAssembly(Launch.TypeSnapshot, *Catalog, TypeReason))
+        {
+            UE_LOG(LogGirlSaviorGeneratedExpedition, Warning, TEXT("Type profile rejected mission=%s profile=%s revision=%d: %s"),
+                *Launch.MissionId.ToString(), *Launch.TypeSnapshot.ProfileId.ToString(), Launch.TypeSnapshot.Revision, *TypeReason);
+            OutError = LOCTEXT("AssemblyTypeMismatch", "Профиль типа не подходит для каталога сборки вылазки.");
+            return false;
+        }
+        Request.Budget = Launch.TypeSnapshot.IsSet()
+            ? GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Launch.TypeSnapshot, Progress)
+            : GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Catalog->Profile, Progress);
         Request.Eligibility.UnlockIds.Append(VerifiedCampaignState.UnlockedWeaponIds);
         Record->RequestedPathLength = ResolveRequestedExpeditionPathLength(*Catalog, Request);
     }
@@ -1145,6 +1168,7 @@ bool TryPrepareGeneratedExpeditionLaunch(const FGirlSaviorCampaignState& Verifie
             return false;
         }
         Replay.RunId = Launch.RunId;
+        Launch.TypeSnapshot = Replay.Layout.Request.Budget.TypeSnapshot;
         *Record = MoveTemp(Replay);
     }
     else if (Fault != EGirlSaviorGeneratedLaunchFault::RejectPreflight

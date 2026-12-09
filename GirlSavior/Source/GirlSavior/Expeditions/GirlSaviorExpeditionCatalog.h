@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionTypeProfile.h"
 #include "GirlSaviorExpeditionCatalog.generated.h"
 
 class UGirlSaviorExpeditionDefinition;
+enum class EGirlSaviorExpeditionMode : uint8;
 
 USTRUCT(BlueprintType)
 struct GIRLSAVIOR_API FGirlSaviorExpeditionRegionDefinition
@@ -34,11 +36,17 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expeditions")
     TArray<TObjectPtr<UGirlSaviorExpeditionDefinition>> Expeditions;
 
+    // Общие настройки пяти типов карточек. Карточки одного типа используют одну редакцию.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expeditions")
+    TArray<TObjectPtr<UGirlSaviorExpeditionTypeProfile>> TypeProfiles;
+
     // Районы и их соседство для показа карточек и проверки маршрутов Разведки.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expeditions", meta=(TitleProperty="RegionId"))
     TArray<FGirlSaviorExpeditionRegionDefinition> Regions;
 
     static FName GetStartingRegionId();
+    static TOptional<EGirlSaviorExpeditionSelectionProfile> GetExpeditionType(EGirlSaviorExpeditionMode Mode);
+    bool TryResolveDepartureType(EGirlSaviorExpeditionMode Mode, FGirlSaviorExpeditionTypeSnapshot& OutSnapshot, FText& OutError) const;
     bool ValidateMissionRegions(const UGirlSaviorExpeditionDefinition& Mission, FText& OutError) const;
     void InspectMissionIds(TArray<FName>& OutListedMissionIds, TArray<FText>& OutErrors) const;
     const UGirlSaviorExpeditionDefinition* FindUniqueExpedition(FName MissionId, FText& OutError) const;
@@ -49,4 +57,5 @@ public:
 
 private:
     bool ValidateRegions(FText& OutError) const;
+    bool ValidateTypeProfiles(FText& OutError) const;
 };

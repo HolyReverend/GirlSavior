@@ -1,15 +1,16 @@
 # Technical development roadmap
 
-Updated 2026-12-09. The playable baseline covers steps 1–25, including Main Menu Continue and the Lumen Lite selection. Step 26 starts the expedition generation rollout, before procedural room interiors. The asset production pilots can start from the current baseline. [Step 25 acceptance](LightingBaseline.md#player-verdict) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-09. The playable baseline covers steps 1–26, including the five editable expedition type profiles. Step 27 adds the separate fixed test expedition before step 28 rolls out normal generation. The asset production pilots can start from the current baseline. [Step 26 acceptance](ExpeditionTypeProfiles/Execution.md#player-verdict) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–25, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
-| Steps 26–31, expedition balance, teaching routes and generation rollout | [Generation for all expeditions](Roadmap/ExpeditionGeneration.md) |
-| Steps 32–33, procedural interiors and representative environments | [First-session environments](Roadmap/FirstSession.md#steps-32-and-33) |
-| Steps 34–37, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
-| Steps 38–39, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |
-| Steps 40–43, one playable asset per pipeline pilot | [Asset production pilots](Roadmap/AssetProduction.md) |
+| Steps 1–26, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
+| Steps 27–32, fixed test expedition, teaching routes and generation rollout | [Generation for all expeditions](Roadmap/ExpeditionGeneration.md) |
+| Steps 33–34, procedural interiors and representative environments | [First-session environments](Roadmap/FirstSession.md#steps-33-and-34) |
+| Steps 35–38, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
+| Steps 39–40, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |
+| Steps 41–44, one playable asset per pipeline pilot | [Asset production pilots](Roadmap/AssetProduction.md) |
+| Step 45, lighting on integrated assets | [Post-integration lighting](Roadmap/AssetProduction.md#post-integration-lighting) |
 
 ## Blender asset integration
 

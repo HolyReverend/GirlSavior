@@ -8,6 +8,7 @@
 #include "Progression/GirlSaviorRunExperience.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionTypeProfile.h"
 #include "GameFramework/Actor.h"
 #include "SceneView.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
@@ -260,6 +261,7 @@ private:
     friend class FGirlSaviorRescueExpeditionRouteTest;
     friend class FGirlSaviorRescueWaveRouteTest;
     friend class FGirlSaviorCheckpointWaveReservationTest;
+    friend class FGirlSaviorExpeditionTypeWaveTest;
     friend class FGirlSaviorExpeditionLootKillCreditTest;
     friend class FGirlSaviorExpeditionCampfireLifecycleTest;
     friend class FGirlSaviorExpeditionCampfireProtectionTest;
@@ -378,6 +380,13 @@ private:
     bool RestoreCheckpointWaves(const FGirlSaviorExpeditionCheckpoint& Checkpoint, double Now);
     void ActivateRegisteredEnemy(AGirlSaviorEnemyCharacter& Enemy);
     const UGirlSaviorWaveProfile* ResolveWaveProfileForRoom(const AGirlSaviorCombatRoom& Room) const;
+    bool ApplyLaunchWavePolicy(const FGirlSaviorExpeditionLaunch& Launch);
+    bool AllowsWaveRecipe(TConstArrayView<EGirlSaviorEnemyRole> Roles) const;
+    bool IsWaveProfileCompatible(const UGirlSaviorWaveProfile& Profile, const AGirlSaviorCombatRoom* Room = nullptr) const;
+    int32 GetWaveGroupBudget(const AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile, int32 Occupied) const;
+    static bool MeetsWaveGroupMinimum(int32 GroupSize, int32 AvailablePlaces, int32 MinimumGroupSize, bool bIntroduction);
+    double GetWavePollIntervalSeconds() const;
+    TOptional<FGirlSaviorExpeditionTypeTuning> RunWaveTuning;
     AGirlSaviorCombatRoom* FindRoomAt(const FVector& Location) const;
     void RefreshHeroRoom();
     void UpdateWaves(double Now);

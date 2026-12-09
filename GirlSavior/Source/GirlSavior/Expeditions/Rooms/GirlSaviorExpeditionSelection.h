@@ -12,10 +12,13 @@ GIRLSAVIOR_API bool TryCaptureExpeditionProgress(const FGirlSaviorCampaignState&
     const FGirlSaviorExperienceRules& Rules, FGirlSaviorExpeditionProgressInputs& OutProgress);
 GIRLSAVIOR_API FGirlSaviorExpeditionLaunchBudget ResolveExpeditionLaunchBudget(EGirlSaviorExpeditionSelectionProfile Profile,
     const FGirlSaviorExpeditionProgressInputs& Progress);
+GIRLSAVIOR_API FGirlSaviorExpeditionLaunchBudget ResolveExpeditionLaunchBudget(const FGirlSaviorExpeditionTypeSnapshot& TypeSnapshot,
+    const FGirlSaviorExpeditionProgressInputs& Progress);
 
 GIRLSAVIOR_API FRandomStream MakeExpeditionSelectionStream(int32 Seed, EGirlSaviorExpeditionRandomPurpose Purpose,
     uint32 AttemptOrdinal = 0);
 GIRLSAVIOR_API int32 ResolveExpeditionLengthDelta(double UnitSample);
+int32 ResolveExpeditionLengthDelta(double UnitSample, const FGirlSaviorExpeditionTypeTuning& Tuning);
 GIRLSAVIOR_API double ResolveExpeditionPocketChance(const FGirlSaviorExpeditionLaunchBudget& Budget);
 // Zero identifies a shape outside the supported range.
 GIRLSAVIOR_API int32 ResolveExpeditionPathLength(const FGirlSaviorExpeditionLaunchBudget& Budget,

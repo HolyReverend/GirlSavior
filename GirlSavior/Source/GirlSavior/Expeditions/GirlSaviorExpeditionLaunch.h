@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionTypeProfile.h"
 #include "Progression/GirlSaviorProgressionRules.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "Support/GirlSaviorSupportTypes.h"
@@ -39,6 +40,7 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
     FGuid RunId;
 
     FGirlSaviorResolvedPermanentBuild PermanentBuild;
+    FGirlSaviorExpeditionTypeSnapshot TypeSnapshot;
 
     UPROPERTY(Transient)
     FName MissionId;

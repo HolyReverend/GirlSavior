@@ -119,6 +119,12 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
         }
     }
 
+    if (!ApplyLaunchWavePolicy(Launch))
+    {
+        EnterCampRecovery(Pawn.GetController(), LOCTEXT("WavePolicyBinding", "Настройки волн этой вылазки несовместимы с маршрутом."));
+        return false;
+    }
+
     if (Launch.IsGeneratedLayout())
     {
         LayoutMaterializer = MakeShared<FGirlSaviorExpeditionLayoutMaterializer>();
@@ -865,6 +871,7 @@ bool AGirlSaviorCombatEncounter::StageRouteCheckpoint(EGirlSaviorExpeditionCheck
     Candidate.MissionId = Launch->MissionId;
     Candidate.DestinationMap = Launch->ExpeditionMap.ToSoftObjectPath();
     Candidate.RunType = ResultRunType;
+    Candidate.TypeSnapshot = Launch->TypeSnapshot;
     Candidate.Launch.MissionDefinition = Launch->MissionDefinition;
     Candidate.Launch.WeaponTable = FSoftObjectPath(Launch->WeaponTable.Get());
     Candidate.Launch.PersonalRequestId = Launch->PersonalRequestId;

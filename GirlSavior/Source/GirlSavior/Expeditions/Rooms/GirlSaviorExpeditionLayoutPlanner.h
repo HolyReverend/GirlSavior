@@ -98,6 +98,8 @@ struct FGirlSaviorExpeditionAssemblyDiagnostics
 
 namespace GirlSavior::ExpeditionAssembly
 {
+bool ValidateExpeditionTypeForAssembly(const FGirlSaviorExpeditionTypeSnapshot& TypeSnapshot,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FString& OutReason);
 int32 ResolveRequestedExpeditionPathLength(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
     const FGirlSaviorExpeditionAssemblyRequest& Request);
 GIRLSAVIOR_API bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Request,

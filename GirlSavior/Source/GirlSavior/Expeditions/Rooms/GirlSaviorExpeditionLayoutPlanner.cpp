@@ -1,4 +1,5 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Encounters/GirlSaviorWavePolicy.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlate.h"
 
 #include "Algo/AllOf.h"
@@ -167,7 +168,8 @@ bool UsesOnlyPursuerAnd(const UGirlSaviorWaveProfile& Profile, EGirlSaviorEnemyR
     });
 }
 
-void AddProfilePursuitRoles(const UGirlSaviorWaveProfile& Profile, TArray<FName>& OutRoles)
+void AddProfilePursuitRoles(const UGirlSaviorWaveProfile& Profile,
+    const FGirlSaviorExpeditionTypeTuning& Tuning, TArray<FName>& OutRoles)
 {
     const auto AddEnemy = [&OutRoles](EGirlSaviorEnemyRole Enemy)
     {
@@ -175,6 +177,10 @@ void AddProfilePursuitRoles(const UGirlSaviorWaveProfile& Profile, TArray<FName>
     };
     for (const auto& Recipe : Profile.Recipes)
     {
+        if (!Tuning.AllowsWaveRecipe(Recipe.Roles))
+        {
+            continue;
+        }
         for (auto Enemy : Recipe.Roles)
         {
             AddEnemy(Enemy);
@@ -197,8 +203,16 @@ bool ResolveCandidateWave(const FGirlSaviorExpeditionAssemblyRequest& Request, c
     Limits.ApproachCapacity = Variant.ApproachCapacity;
     const auto* Profile = Variant.WaveProfile.LoadSynchronous();
     const auto* ActiveRescueProfile = Variant.ActiveRescueWaveProfile.LoadSynchronous();
+    const auto& Tuning = Request.Budget.GetTypeTuning();
+    const auto MatchesType = [&Tuning, &Request](const UGirlSaviorWaveProfile& Wave)
+    {
+        return !Request.Budget.TypeSnapshot.IsSet()
+            || ((!Wave.bHasIntroduction || Tuning.AllowedWaveRoles.Contains(Wave.IntroductionRole))
+                && Wave.Recipes.ContainsByPredicate([&Tuning](const auto& Recipe) { return Tuning.AllowsWaveRecipe(Recipe.Roles); }));
+    };
     if ((!Variant.ActiveRescueWaveProfile.IsNull() && (!ActiveRescueProfile || !ActiveRescueProfile->IsConfigurationValid()))
         || (!Variant.WaveProfile.IsNull() && (!Profile || !Profile->IsConfigurationValid()))
+        || (Profile && !MatchesType(*Profile)) || (ActiveRescueProfile && !MatchesType(*ActiveRescueProfile))
         || (!Profile && (Limits.Mode != EWaveMode::Authored || Variant.Type == EGirlSaviorExpeditionRoomContentType::Ordinary)))
     {
         return false;
@@ -230,7 +244,11 @@ bool ResolveCandidateWave(const FGirlSaviorExpeditionAssemblyRequest& Request, c
         {
             const EEnemy Required = Slot.RoleId == TEXT("RepeatShooter") ? EEnemy::Shooter : EEnemy::Charger;
             if (!Profile || Profile->bHasIntroduction || Limits.Mode != EWaveMode::Ordinary || Variant.UsableApproaches < 2
-                || !Profile->Recipes.ContainsByPredicate([Required](const auto& Recipe) { return Recipe.Roles.Contains(Required); })
+                || !Profile->Recipes.ContainsByPredicate([Required, &Tuning, &Request](const auto& Recipe)
+                {
+                    return Recipe.Roles.Contains(Required)
+                        && (!Request.Budget.TypeSnapshot.IsSet() || Tuning.AllowsWaveRecipe(Recipe.Roles));
+                })
                 || !UsesOnlyPursuerAnd(*Profile, Required))
             {
                 return false;
@@ -258,11 +276,11 @@ bool ResolveCandidateWave(const FGirlSaviorExpeditionAssemblyRequest& Request, c
     Out.PursuingThreatIds = Variant.PursuingThreatIds;
     if (ActiveRescueProfile)
     {
-        AddProfilePursuitRoles(*ActiveRescueProfile, Out.PursuingThreatIds);
+        AddProfilePursuitRoles(*ActiveRescueProfile, Tuning, Out.PursuingThreatIds);
     }
     if (Profile)
     {
-        AddProfilePursuitRoles(*Profile, Out.PursuingThreatIds);
+        AddProfilePursuitRoles(*Profile, Tuning, Out.PursuingThreatIds);
         Limits.BaseTargetCount = Profile->TargetCount;
         Limits.BaseIntervalSeconds = Profile->Interval;
         Limits.BaseRefillThreshold = Profile->RefillThreshold;
@@ -274,10 +292,31 @@ bool ResolveCandidateWave(const FGirlSaviorExpeditionAssemblyRequest& Request, c
     }
     if (Limits.Mode == EGirlSaviorExpeditionWaveMode::Ordinary)
     {
-        Limits.BaseTargetCount = Slot.bLateStage ? 6 : 5;
-        Limits.BaseIntervalSeconds = Slot.bLateStage ? 5.0 : 6.0;
+        Limits.BaseTargetCount = Slot.bLateStage ? Tuning.LateWaveTargetCount : Tuning.EarlyWaveTargetCount;
+        Limits.BaseIntervalSeconds = Slot.bLateStage ? Tuning.LateWaveIntervalSeconds : Tuning.EarlyWaveIntervalSeconds;
     }
     Out.Room.WaveSettings = ResolveExpeditionWaveSettings(Request.Budget, Slot.bRiskBranch, Limits);
+    if (Request.Budget.TypeSnapshot.IsSet() && Profile)
+    {
+        const auto* SharedSettings = GetDefault<UGirlSaviorWaveSettings>();
+        const int32 AvailablePlaces = FMath::Min3(Out.Room.WaveSettings.TargetCount, Out.Room.WaveSettings.MaximumGroupSize,
+            Tuning.MaximumGroupSize);
+        const int32 RequiredGroupSize = FMath::Min(Tuning.MinimumGroupSize, AvailablePlaces);
+        const TOptional<EEnemy> RequiredRepeatRole = Slot.RoleId == TEXT("RepeatShooter") ? TOptional<EEnemy>(EEnemy::Shooter)
+            : (Slot.RoleId == TEXT("RepeatCharger") ? TOptional<EEnemy>(EEnemy::Charger) : TOptional<EEnemy>());
+        if (AvailablePlaces <= 0 || !Profile->Recipes.ContainsByPredicate([&](const auto& Recipe)
+        {
+            if (!Tuning.AllowsWaveRecipe(Recipe.Roles))
+            {
+                return false;
+            }
+            const auto Roles = GirlSaviorWavePolicy::SelectRepeatRoles(*SharedSettings, Recipe.Roles, AvailablePlaces, {});
+            return Roles.Num() >= RequiredGroupSize && (!RequiredRepeatRole.IsSet() || Roles.Contains(*RequiredRepeatRole));
+        }))
+        {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -402,6 +441,8 @@ bool PrepareSlots(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGi
         Focus.Eligibility.RoleId = Slot.RoleId;
         Focus.Eligibility.RequiredVariantId = Slot.RequiredVariantId;
         Focus.Eligibility.MaximumTier = ResolveExpeditionContentTier(Request.Budget, Slot.bRiskBranch);
+        const auto& Tuning = Request.Budget.GetTypeTuning();
+        Focus.Eligibility.ContentCaps = {Tuning.ExtraEliteCap, Tuning.PuzzleCap, Tuning.TrapCap, Tuning.MixedCap};
         Focus.Eligibility.bAllowsHeavyContent = Slot.bAllowsHeavyContent;
         Focus.Eligibility.bAllowsBlockingPuzzle = Slot.bAllowsBlockingPuzzle;
         Focus.Eligibility.bAllowsSidePuzzle = Slot.bAllowsSidePuzzle && Slot.SlotId == Shape.PocketSlotId;
@@ -685,6 +726,13 @@ bool MatchesCatalog(const FGirlSaviorExpeditionAssemblyRequest& Request, const U
         Out.Reason = TEXT("Request does not match the catalog mission, objective and profile.");
         return false;
     }
+    if (Request.Budget.TypeSnapshot.IsSet()
+        && (!Request.Budget.TypeSnapshot.IsValid() || Request.Budget.TypeSnapshot.Tuning.Type != Catalog.Profile))
+    {
+        Out.Failure = EFailure::Catalog;
+        Out.Reason = TEXT("The recorded type profile does not match the assembly catalog.");
+        return false;
+    }
     const auto Errors = Catalog.GetAssemblyMetadataErrors();
     if (!Errors.IsEmpty())
     {
@@ -702,16 +750,97 @@ bool ContainsExactRecords(const TArray<T>& Actual, const TArray<T>& Expected)
 }
 }
 
-int32 ResolveRequestedExpeditionPathLength(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
-    const FGirlSaviorExpeditionAssemblyRequest& Request)
+namespace
+{
+int32 GetShortestCatalogPathLength(const UGirlSaviorExpeditionAssemblyCatalog& Catalog)
 {
     int32 MinimumPathLength = 12;
     for (const auto& Shape : Catalog.Shapes)
     {
         MinimumPathLength = FMath::Min(MinimumPathLength, Shape.PathLength);
     }
+    return MinimumPathLength;
+}
+}
+
+bool ValidateExpeditionTypeForAssembly(const FGirlSaviorExpeditionTypeSnapshot& TypeSnapshot,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FString& OutReason)
+{
+    if (!TypeSnapshot.IsValid() || TypeSnapshot.Tuning.Type != Catalog.Profile || Catalog.Shapes.IsEmpty())
+    {
+        OutReason = TEXT("The type profile does not match the assembly catalog.");
+        return false;
+    }
+
+    const auto& Tuning = TypeSnapshot.Tuning;
+    const auto MinimumBudget = ResolveExpeditionLaunchBudget(TypeSnapshot, {});
+    const auto MaximumBudget = ResolveExpeditionLaunchBudget(TypeSnapshot, {10, 3, 3, 18, 18, 12});
+    const int32 CatalogMinimum = GetShortestCatalogPathLength(Catalog);
+    const int32 ShortestPath = ResolveExpeditionPathLength(MinimumBudget, CatalogMinimum, Tuning.ShortLengthChance > 0.0 ? -1 : 0);
+    const int32 LongestPath = ResolveExpeditionPathLength(MaximumBudget, CatalogMinimum, Tuning.LongLengthThreshold < 1.0 ? 1 : 0);
+    if (ShortestPath == 0 || LongestPath == 0)
+    {
+        OutReason = TEXT("The profile path limit is shorter than the catalog's shortest complete route.");
+        return false;
+    }
+    for (int32 PathLength = ShortestPath; PathLength <= LongestPath; ++PathLength)
+    {
+        if (!Catalog.Shapes.ContainsByPredicate([PathLength](const auto& Shape) { return Shape.PathLength == PathLength; }))
+        {
+            OutReason = FString::Printf(TEXT("The profile can choose a path of %d rooms without a catalog shape."), PathLength);
+            return false;
+        }
+    }
+    for (const auto& Shape : Catalog.Shapes)
+    {
+        if (Shape.PathLength < ShortestPath || Shape.PathLength > LongestPath)
+        {
+            continue;
+        }
+        int32 MandatoryPuzzleCount = 0;
+        for (const auto& Slot : Shape.Slots)
+        {
+            if (Slot.SlotId == Shape.PocketSlotId)
+            {
+                continue;
+            }
+            const auto* Variant = Slot.RequiredVariantId.IsNone() ? nullptr
+                : Catalog.Variants.FindByPredicate([&Slot](const auto& Entry) { return Entry.VariantId == Slot.RequiredVariantId; });
+            MandatoryPuzzleCount += Slot.bRequiresBlockingPuzzle || (Variant && Variant->PuzzleRole != EGirlSaviorExpeditionPuzzleRole::None);
+            if (!Slot.TeachingThreatId.IsNone() && !Tuning.AllowedWaveRoles.ContainsByPredicate([&Slot](EGirlSaviorEnemyRole Role)
+                { return FName(StaticEnum<EGirlSaviorEnemyRole>()->GetNameStringByValue(static_cast<int64>(Role))) == Slot.TeachingThreatId; }))
+            {
+                OutReason = FString::Printf(TEXT("Wave policy forbids the required lesson in slot %s."), *Slot.SlotId.ToString());
+                return false;
+            }
+            if (Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Rescue
+                && (Slot.RoleId == TEXT("RepeatShooter") || Slot.RoleId == TEXT("RepeatCharger")))
+            {
+                FGirlSaviorExpeditionWaveLimits Limits;
+                Limits.BaseTargetCount = Slot.bLateStage ? Tuning.LateWaveTargetCount : Tuning.EarlyWaveTargetCount;
+                const auto WeakestWave = ResolveExpeditionWaveSettings(MinimumBudget, Slot.bRiskBranch, Limits);
+                if (!Tuning.bAllowMixedWaveRecipes || WeakestWave.MaximumGroupSize < 2)
+                {
+                    OutReason = FString::Printf(TEXT("Wave limits exclude the required mixed wave in slot %s."), *Slot.SlotId.ToString());
+                    return false;
+                }
+            }
+        }
+        if (MandatoryPuzzleCount > Tuning.PuzzleCap)
+        {
+            OutReason = FString::Printf(TEXT("The puzzle cap excludes a required slot in shape %s."), *Shape.ShapeId.ToString());
+            return false;
+        }
+    }
+    return true;
+}
+
+int32 ResolveRequestedExpeditionPathLength(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    const FGirlSaviorExpeditionAssemblyRequest& Request)
+{
     const auto LengthRandom = MakeExpeditionSelectionStream(Request.Seed, EGirlSaviorExpeditionRandomPurpose::Length);
-    return ResolveExpeditionPathLength(Request.Budget, MinimumPathLength, ResolveExpeditionLengthDelta(LengthRandom.GetFraction()));
+    return ResolveExpeditionPathLength(Request.Budget, GetShortestCatalogPathLength(Catalog),
+        ResolveExpeditionLengthDelta(LengthRandom.GetFraction(), Request.Budget.GetTypeTuning()));
 }
 
 bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Request, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,

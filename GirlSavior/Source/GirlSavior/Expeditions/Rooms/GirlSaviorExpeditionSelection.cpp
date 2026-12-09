@@ -5,6 +5,20 @@
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Weapons/GirlSaviorWeaponLoadout.h"
 
+const FGirlSaviorExpeditionTypeTuning& FGirlSaviorExpeditionLaunchBudget::GetTypeTuning() const
+{
+    using EProfile = EGirlSaviorExpeditionSelectionProfile;
+    using GirlSavior::ExpeditionSelection::MakeLegacyExpeditionTypeTuning;
+    static const FGirlSaviorExpeditionTypeTuning LegacyTunings[] = {
+        MakeLegacyExpeditionTypeTuning(EProfile::ResourceGathering),
+        MakeLegacyExpeditionTypeTuning(EProfile::Reconnaissance),
+        MakeLegacyExpeditionTypeTuning(EProfile::Hunt),
+        MakeLegacyExpeditionTypeTuning(EProfile::WeaponSearch),
+        MakeLegacyExpeditionTypeTuning(EProfile::Rescue),
+    };
+    return TypeSnapshot.IsSet() ? TypeSnapshot.Tuning : LegacyTunings[static_cast<int32>(Profile)];
+}
+
 namespace GirlSavior::ExpeditionSelection
 {
 namespace
@@ -12,20 +26,6 @@ namespace
 using EProfile = EGirlSaviorExpeditionSelectionProfile;
 using EType = EGirlSaviorExpeditionRoomContentType;
 using EPuzzleRole = EGirlSaviorExpeditionPuzzleRole;
-
-int32 GetMissionMultiplierInQuarters(EProfile Profile)
-{
-    switch (Profile)
-    {
-        case EProfile::ResourceGathering: return 4;
-        case EProfile::Reconnaissance: return 5;
-        case EProfile::Hunt: return 6;
-        case EProfile::WeaponSearch: return 7;
-        case EProfile::Rescue: return 8;
-    }
-    checkNoEntry();
-    return 4;
-}
 
 uint32 MixSeed(uint32 Value)
 {
@@ -42,7 +42,8 @@ int32 RoundHalfUp(double Value)
 
 double GetSlotDifficulty(const FGirlSaviorExpeditionLaunchBudget& Budget, bool bRiskBranch)
 {
-    return FMath::Clamp(Budget.NormalizedDifficulty + (bRiskBranch ? 0.10 : 0.0), 0.0, 1.0);
+    return FMath::Clamp(Budget.NormalizedDifficulty
+        + (bRiskBranch ? Budget.GetTypeTuning().RiskBranchDifficultyBonus : 0.0), 0.0, 1.0);
 }
 
 bool ContainsAll(const TSet<FName>& Available, const TSet<FName>& Required)
@@ -165,7 +166,10 @@ bool TryCaptureExpeditionProgress(const FGirlSaviorCampaignState& VerifiedCampai
     return true;
 }
 
-FGirlSaviorExpeditionLaunchBudget ResolveExpeditionLaunchBudget(EProfile Profile, const FGirlSaviorExpeditionProgressInputs& Progress)
+namespace
+{
+FGirlSaviorExpeditionLaunchBudget CalculateExpeditionLaunchBudget(const FGirlSaviorExpeditionTypeTuning& Tuning,
+    const FGirlSaviorExpeditionProgressInputs& Progress)
 {
     // The six weighted rank increments share a denominator of 360. Use exact units until the final
     // division so equivalent campaigns land on the same side of each length, tier and group threshold.
@@ -176,16 +180,31 @@ FGirlSaviorExpeditionLaunchBudget ResolveExpeditionLaunchBudget(EProfile Profile
         + 5 * FMath::Clamp(Progress.WeaponRankSum, 0, 18)
         + 3 * FMath::Clamp(Progress.SupportRankSum, 0, 18)
         + 3 * FMath::Clamp(Progress.PassiveRankSum, 0, 12);
-    const int32 MissionQuarters = GetMissionMultiplierInQuarters(Profile);
+    const int32 MissionQuarters = Tuning.MissionMultiplierQuarters;
     const double Multiplier = MissionQuarters / 4.0;
     const double ProgressFraction = static_cast<double>(ProgressUnits) / ProgressDenominator;
-    // D = (M quarters / 4) * (1 + 7 * P / 20) and x = (D - 1) * 10 / 17.
-    constexpr int32 BudgetDenominator = 4 * 20 * ProgressDenominator;
-    const int32 BudgetUnits = MissionQuarters * (20 * ProgressDenominator + 7 * ProgressUnits);
+    constexpr int32 BudgetDenominator = 4 * 100 * ProgressDenominator;
+    const int32 BudgetUnits = MissionQuarters * (100 * ProgressDenominator + Tuning.ProgressDifficultyPercent * ProgressUnits);
     const double DifficultyBudget = static_cast<double>(BudgetUnits) / BudgetDenominator;
     const double NormalizedDifficulty = FMath::Clamp(10.0 * (BudgetUnits - BudgetDenominator) / (17 * BudgetDenominator), 0.0, 1.0);
-    return { Profile, Progress, Multiplier, ProgressFraction, DifficultyBudget,
-        NormalizedDifficulty, RoundHalfUp(9.0 + 2.0 * (Multiplier - 1.0) + ProgressFraction) };
+    return { Tuning.Type, Progress, Multiplier, ProgressFraction, DifficultyBudget,
+        NormalizedDifficulty, RoundHalfUp(Tuning.BasePathHalfRooms / 2.0 + Tuning.ProgressLengthRooms * ProgressFraction), {} };
+}
+}
+
+FGirlSaviorExpeditionLaunchBudget ResolveExpeditionLaunchBudget(EProfile Profile, const FGirlSaviorExpeditionProgressInputs& Progress)
+{
+    FGirlSaviorExpeditionLaunchBudget Legacy;
+    Legacy.Profile = Profile;
+    return CalculateExpeditionLaunchBudget(Legacy.GetTypeTuning(), Progress);
+}
+
+FGirlSaviorExpeditionLaunchBudget ResolveExpeditionLaunchBudget(const FGirlSaviorExpeditionTypeSnapshot& TypeSnapshot,
+    const FGirlSaviorExpeditionProgressInputs& Progress)
+{
+    auto Budget = CalculateExpeditionLaunchBudget(TypeSnapshot.Tuning, Progress);
+    Budget.TypeSnapshot = TypeSnapshot;
+    return Budget;
 }
 
 FRandomStream MakeExpeditionSelectionStream(int32 Seed, EGirlSaviorExpeditionRandomPurpose Purpose, uint32 AttemptOrdinal)
@@ -196,21 +215,29 @@ FRandomStream MakeExpeditionSelectionStream(int32 Seed, EGirlSaviorExpeditionRan
 
 int32 ResolveExpeditionLengthDelta(double UnitSample)
 {
-    return UnitSample < 0.20 ? -1 : (UnitSample < 0.80 ? 0 : 1);
+    return ResolveExpeditionLengthDelta(UnitSample, FGirlSaviorExpeditionLaunchBudget{}.GetTypeTuning());
+}
+
+int32 ResolveExpeditionLengthDelta(double UnitSample, const FGirlSaviorExpeditionTypeTuning& Tuning)
+{
+    return UnitSample < Tuning.ShortLengthChance ? -1 : (UnitSample < Tuning.LongLengthThreshold ? 0 : 1);
 }
 
 double ResolveExpeditionPocketChance(const FGirlSaviorExpeditionLaunchBudget& Budget)
 {
-    return 0.20 + 0.30 * Budget.ProgressFraction;
+    const auto& Tuning = Budget.GetTypeTuning();
+    return Tuning.PocketBaseChance + Tuning.PocketProgressGain * Budget.ProgressFraction;
 }
 
 int32 ResolveExpeditionPathLength(const FGirlSaviorExpeditionLaunchBudget& Budget, int32 MinimumPathLength, int32 LengthDelta)
 {
-    if (MinimumPathLength > 12 || LengthDelta < -1 || LengthDelta > 1)
+    const auto& Tuning = Budget.GetTypeTuning();
+    if (MinimumPathLength > Tuning.MaximumPathLength || LengthDelta < -1 || LengthDelta > 1)
     {
         return 0;
     }
-    return FMath::Clamp(Budget.BasePathLength + LengthDelta, FMath::Max(9, MinimumPathLength), 12);
+    return FMath::Clamp(Budget.BasePathLength + LengthDelta, FMath::Max(Tuning.MinimumPathLength, MinimumPathLength),
+        Tuning.MaximumPathLength);
 }
 
 FGirlSaviorExpeditionRouteLength ResolveExpeditionRouteLength(const FGirlSaviorExpeditionLaunchBudget& Budget,
@@ -277,25 +304,18 @@ TArray<int32> CollectEligibleExpeditionRoomVariants(TConstArrayView<FGirlSaviorE
 TArray<FGirlSaviorExpeditionRoomTypeWeight> ResolveExpeditionRoomTypeWeights(const FGirlSaviorExpeditionLaunchBudget& Budget,
     const TSet<EType>& EligibleTypes)
 {
-    const double MissionBonus = Budget.MissionMultiplier - 1.0;
-    const double Progress = Budget.ProgressFraction;
-    const FGirlSaviorExpeditionRoomTypeWeight RawWeights[] = {
-        { EType::Quiet, 30.0 - 8.0 * MissionBonus - 4.0 * Progress },
-        { EType::Ordinary, 36.0 + 7.0 * MissionBonus + 4.0 * Progress },
-        { EType::Elite, 4.0 + 3.0 * MissionBonus + 2.0 * Progress },
-        { EType::Puzzle, 6.0 - 2.0 * MissionBonus },
-        { EType::Trap, 5.0 + 2.0 * MissionBonus + Progress },
-        { EType::Mixed, 4.0 + 3.0 * MissionBonus + 2.0 * Progress },
-        { EType::ResourceEvent, 15.0 - 5.0 * MissionBonus - 5.0 * Progress },
-    };
+    const auto& Tuning = Budget.GetTypeTuning();
     TArray<FGirlSaviorExpeditionRoomTypeWeight> Weights;
     double Total = 0.0;
-    for (const auto& Entry : RawWeights)
+    for (int32 TypeIndex = 0; TypeIndex <= static_cast<int32>(EType::ResourceEvent); ++TypeIndex)
     {
-        if (Entry.Probability > 0.0 && EligibleTypes.Contains(Entry.Type))
+        const auto Type = static_cast<EType>(TypeIndex);
+        const auto* Rule = Tuning.RoomWeights.FindByPredicate([Type](const auto& Row) { return Row.RoomType == Type; });
+        const double Weight = Rule ? Rule->BaseWeight + Rule->ProgressWeightGain * Budget.ProgressFraction : 0.0;
+        if (Weight > 0.0 && EligibleTypes.Contains(Type))
         {
-            Weights.Add(Entry);
-            Total += Entry.Probability;
+            Weights.Add({Type, Weight});
+            Total += Weight;
         }
     }
     for (auto& Entry : Weights)
@@ -307,7 +327,8 @@ TArray<FGirlSaviorExpeditionRoomTypeWeight> ResolveExpeditionRoomTypeWeights(con
 
 double ResolveExpeditionTemplateWeight(double BaseWeight, bool bAlreadyPlaced)
 {
-    return FMath::IsFinite(BaseWeight) && BaseWeight > 0.0 ? BaseWeight * (bAlreadyPlaced ? 0.25 : 1.0) : 0.0;
+    return FMath::IsFinite(BaseWeight) && BaseWeight > 0.0
+        ? BaseWeight * (bAlreadyPlaced ? FGirlSaviorExpeditionLaunchBudget{}.GetTypeTuning().RepeatTemplateWeight : 1.0) : 0.0;
 }
 
 TOptional<FGirlSaviorExpeditionRoomChoice> SelectExpeditionRoom(const FGirlSaviorExpeditionLaunchBudget& Budget,
@@ -366,7 +387,8 @@ TOptional<FGirlSaviorExpeditionRoomChoice> SelectExpeditionRoom(const FGirlSavio
     for (FName Template : Templates)
     {
         const double* BaseWeight = Slot.TemplateBaseWeights.Find(Template);
-        const double Weight = ResolveExpeditionTemplateWeight(BaseWeight ? *BaseWeight : 1.0, UsedTemplateIds.Contains(Template));
+        const double Weight = ResolveExpeditionTemplateWeight(BaseWeight ? *BaseWeight : 1.0, false)
+            * (UsedTemplateIds.Contains(Template) ? Budget.GetTypeTuning().RepeatTemplateWeight : 1.0);
         MaxTemplateWeight = FMath::Max(MaxTemplateWeight, Weight);
         Weights.Add(Weight);
     }
@@ -387,7 +409,9 @@ TOptional<FGirlSaviorExpeditionRoomChoice> SelectExpeditionRoom(const FGirlSavio
 int32 ResolveExpeditionContentTier(const FGirlSaviorExpeditionLaunchBudget& Budget, bool bRiskBranch)
 {
     const double Difficulty = GetSlotDifficulty(Budget, bRiskBranch);
-    return 1 + (Difficulty >= 1.0 / 3.0) + (Difficulty >= 2.0 / 3.0);
+    const auto& Tuning = Budget.GetTypeTuning();
+    return FMath::Max(Tuning.BaselineEnemyTier,
+        1 + (Difficulty >= Tuning.TierTwoThreshold) + (Difficulty >= Tuning.TierThreeThreshold));
 }
 
 FGirlSaviorResolvedWaveSettings ResolveExpeditionWaveSettings(const FGirlSaviorExpeditionLaunchBudget& Budget, bool bRiskBranch,
@@ -408,14 +432,20 @@ FGirlSaviorResolvedWaveSettings ResolveExpeditionWaveSettings(const FGirlSaviorE
         return { Target, FMath::Clamp(Limits.BaseRefillThreshold, 0, FMath::Min(1, Target)), Limits.BaseIntervalSeconds, MaxGroup };
     }
 
-    const int32 Target = FMath::Min(Capacity, FMath::Clamp(Limits.BaseTargetCount, 0, 8) + RoundHalfUp(2.0 * Difficulty));
-    const double Interval = 0.5 * RoundHalfUp(2.0 * FMath::Max(3.0, Limits.BaseIntervalSeconds - 1.5 * Difficulty));
+    const auto& Tuning = Budget.GetTypeTuning();
+    const int32 Target = FMath::Min(Capacity, FMath::Clamp(Limits.BaseTargetCount, 0, 8)
+        + RoundHalfUp(Tuning.WaveTargetDifficultyGain * Difficulty));
+    const int32 MinimumHalfSeconds = FMath::CeilToInt(2.0 * Tuning.MinimumWaveIntervalSeconds);
+    const int32 ResolvedHalfSeconds = RoundHalfUp(2.0
+        * (Limits.BaseIntervalSeconds - Tuning.WaveIntervalDifficultyReductionSeconds * Difficulty));
+    const double Interval = 0.5 * FMath::Max(MinimumHalfSeconds, ResolvedHalfSeconds);
     const int32 AuthoredMaximum = FMath::Max(0, FMath::Min(Limits.BaseMaximumGroupSize, Limits.ApproachCapacity));
-    const int32 MaxGroup = FMath::Min3(Target, Difficulty < 0.5 ? 3 : 4, AuthoredMaximum);
+    const int32 TunedGroupMaximum = Difficulty < Tuning.LargeGroupDifficultyThreshold
+        ? FMath::Min(Tuning.SmallGroupMaximumSize, Tuning.MaximumGroupSize) : Tuning.MaximumGroupSize;
+    const int32 MaxGroup = FMath::Min3(Target, TunedGroupMaximum, AuthoredMaximum);
     const int32 Tier = ResolveExpeditionContentTier(Budget, bRiskBranch);
-    constexpr double HealthScales[] = { 1.00, 1.10, 1.20 };
-    constexpr double DamageScales[] = { 1.00, 1.05, 1.10 };
-    return { Target, FMath::Max(0, Target - 2), Interval, MaxGroup, Tier, HealthScales[Tier - 1], DamageScales[Tier - 1] };
+    return { Target, FMath::Max(0, Target - Tuning.WaveRefillVacancies), Interval, MaxGroup, Tier,
+        Tuning.EnemyHealthScales[Tier - 1], Tuning.EnemyDamageScales[Tier - 1] };
 }
 
 double ResolveExpeditionTrapIntervalSeconds(double BaseIntervalSeconds, double SafeMinimumSeconds, int32 ContentTier)

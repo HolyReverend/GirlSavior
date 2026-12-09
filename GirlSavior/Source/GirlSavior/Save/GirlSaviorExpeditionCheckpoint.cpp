@@ -85,6 +85,7 @@ constexpr int32 MaxWaveMembers = 8;
 constexpr int32 MaxAttackVertices = 256;
 constexpr int32 MaxOfferCards = 8;
 constexpr int32 MaxNameBytes = NAME_SIZE * 4;
+constexpr int32 MaxTypeSnapshotBytes = 16 * 1024;
 
 bool TransferCount(FArchive& Ar, int32& Count, int32 Maximum)
 {
@@ -141,6 +142,13 @@ void TransferBoundedText(FArchive& Ar, FString& Value, int32 MaxBytes)
     {
         Ar.Serialize(const_cast<UTF8CHAR*>(Encoded.Get()), ByteCount);
     }
+}
+
+bool HasValidTypeSnapshot(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    return Checkpoint.TypeSnapshot == FGirlSaviorExpeditionTypeSnapshot{}
+        || (Checkpoint.RecordVersion >= FGirlSaviorExpeditionCheckpoint::TypeSnapshotRecordVersion
+            && Checkpoint.TypeSnapshot.IsValid());
 }
 
 void Transfer(FArchive& Ar, FName& Name)
@@ -1592,6 +1600,7 @@ bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
     const bool bWeaponMission = RunType == EGirlSaviorExpeditionResultRunType::Weapon
         || RunType == EGirlSaviorExpeditionResultRunType::ResourceReplay;
     if (RecordVersion < 1 || RecordVersion > CurrentRecordVersion
+        || !HasValidTypeSnapshot(*this)
         || (!Launch.PersonalRequestId.IsNone()
             && (RecordVersion < PersonalRequestRecordVersion
                 || Launch.PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
@@ -1657,7 +1666,8 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
 
     // Only the active checkpoint uses this format. Its version comes before any collection.
     Ar << RecordVersion;
-    if (Ar.IsError() || RecordVersion < 1 || RecordVersion > CurrentRecordVersion)
+    if (Ar.IsError() || RecordVersion < 1 || RecordVersion > CurrentRecordVersion
+        || (Ar.IsSaving() && !HasValidTypeSnapshot(*this)))
     {
         Ar.SetError();
         return true;
@@ -1791,6 +1801,30 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
     else if (Ar.IsLoading())
     {
         Launch.PersonalRequestId = NAME_None;
+    }
+    if (RecordVersion >= TypeSnapshotRecordVersion)
+    {
+        FString SnapshotJson;
+        if (Ar.IsSaving() && TypeSnapshot.IsSet()
+            && !GirlSavior::ExpeditionSelection::TrySerializeExpeditionTypeSnapshot(TypeSnapshot, SnapshotJson))
+        {
+            Ar.SetError();
+        }
+        TransferBoundedText(Ar, SnapshotJson, MaxTypeSnapshotBytes);
+        if (Ar.IsLoading())
+        {
+            TypeSnapshot = {};
+            if (!Ar.IsError() && !SnapshotJson.IsEmpty()
+                && (!GirlSavior::ExpeditionSelection::TryDeserializeExpeditionTypeSnapshot(SnapshotJson, TypeSnapshot)
+                    || !TypeSnapshot.IsValid()))
+            {
+                Ar.SetError();
+            }
+        }
+    }
+    else if (Ar.IsLoading())
+    {
+        TypeSnapshot = {};
     }
     return true;
 }

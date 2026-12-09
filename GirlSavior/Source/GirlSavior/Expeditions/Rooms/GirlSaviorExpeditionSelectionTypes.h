@@ -1,17 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionTypeProfile.h"
 #include "GirlSaviorExpeditionSelectionTypes.generated.h"
-
-UENUM(BlueprintType)
-enum class EGirlSaviorExpeditionSelectionProfile : uint8
-{
-    ResourceGathering,
-    Reconnaissance,
-    Hunt,
-    WeaponSearch,
-    Rescue,
-};
 
 struct FGirlSaviorExpeditionProgressInputs
 {
@@ -32,6 +23,9 @@ struct FGirlSaviorExpeditionLaunchBudget
     double DifficultyBudget = 1.0;
     double NormalizedDifficulty = 0.0;
     int32 BasePathLength = 9;
+    FGirlSaviorExpeditionTypeSnapshot TypeSnapshot;
+
+    const FGirlSaviorExpeditionTypeTuning& GetTypeTuning() const;
 };
 
 enum class EGirlSaviorExpeditionRandomPurpose : uint32
@@ -48,18 +42,6 @@ struct FGirlSaviorExpeditionRouteLength
     bool bHasPocket = false;
 
     int32 GetTotalRoomCount() const { return PathLength + SecondBranchRoomCount + int32(bHasPocket); }
-};
-
-UENUM(BlueprintType)
-enum class EGirlSaviorExpeditionRoomContentType : uint8
-{
-    Quiet,
-    Ordinary,
-    Elite,
-    Puzzle,
-    Trap,
-    Mixed,
-    ResourceEvent,
 };
 
 struct FGirlSaviorExpeditionRoomTypeWeight

@@ -447,20 +447,43 @@ void TransferRoom(TJson& Json, FGirlSaviorResolvedExpeditionRoom& Room)
     });
 }
 
-template<typename TJson>
-void TransferRequest(TJson& Json, FGirlSaviorExpeditionAssemblyRequest& Request)
+template<bool bReading>
+void TransferRequest(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionAssemblyRequest& Request, int32 Version)
 {
+    using TJson = TLayoutRecordJson<bReading>;
     Json.Id(TEXT("missionId"), Request.MissionId);
     Json.Id(TEXT("objectiveId"), Request.ObjectiveId, true);
     Json.Integer(TEXT("seed"), Request.Seed);
-    Json.Row(TEXT("budget"), Request.Budget, [](TJson& Row, FGirlSaviorExpeditionLaunchBudget& Budget)
+    Json.Row(TEXT("budget"), Request.Budget, [Version](TJson& Row, FGirlSaviorExpeditionLaunchBudget& Budget)
     {
         Row.Enum(TEXT("profile"), Budget.Profile, EGirlSaviorExpeditionSelectionProfile::Rescue);
-        Row.Number(TEXT("missionMultiplier"), Budget.MissionMultiplier, 1.0, 2.0);
+        const bool bHasTypeField = Version >= 3;
+        Row.Number(TEXT("missionMultiplier"), Budget.MissionMultiplier, 1.0, bHasTypeField ? 3.0 : 2.0);
         Row.Number(TEXT("progressFraction"), Budget.ProgressFraction, 0.0, 1.0);
-        Row.Number(TEXT("difficultyBudget"), Budget.DifficultyBudget, 1.0, 2.7);
+        Row.Number(TEXT("difficultyBudget"), Budget.DifficultyBudget, 1.0, bHasTypeField ? 6.0 : 2.7);
         Row.Number(TEXT("normalizedDifficulty"), Budget.NormalizedDifficulty, 0.0, 1.0);
-        Row.Integer(TEXT("basePathLength"), Budget.BasePathLength, 9, 12);
+        Row.Integer(TEXT("basePathLength"), Budget.BasePathLength, 9, bHasTypeField ? 15 : 12);
+        if (bHasTypeField)
+        {
+            FString SnapshotJson;
+            if constexpr (!bReading)
+            {
+                if (Budget.TypeSnapshot.Tuning.Type != Budget.Profile
+                    || !GirlSavior::ExpeditionSelection::TrySerializeExpeditionTypeSnapshot(Budget.TypeSnapshot, SnapshotJson))
+                {
+                    Row.Reject(TEXT("typeSnapshot"), TEXT("invalid type settings"));
+                }
+            }
+            Row.String(TEXT("typeSnapshot"), SnapshotJson);
+            if constexpr (bReading)
+            {
+                if (!GirlSavior::ExpeditionSelection::TryDeserializeExpeditionTypeSnapshot(
+                        SnapshotJson, Budget.TypeSnapshot) || Budget.TypeSnapshot.Tuning.Type != Budget.Profile)
+                {
+                    Row.Reject(TEXT("typeSnapshot"), TEXT("invalid settings or mismatched type"));
+                }
+            }
+        }
         Row.Row(TEXT("rawProgress"), Budget.Progress, [](TJson& ProgressJson, FGirlSaviorExpeditionProgressInputs& Progress)
         {
             ProgressJson.Integer(TEXT("heroLevel"), Progress.HeroLevel);
@@ -483,7 +506,9 @@ void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayo
 {
     using TJson = TLayoutRecordJson<bReading>;
 
-    int32 Version = FGirlSaviorExpeditionLayoutRecord::CurrentSchemaVersion;
+    constexpr int32 LastSchemaWithoutTypeSnapshot = 2;
+    int32 Version = Record.Layout.Request.Budget.TypeSnapshot.IsSet()
+        ? FGirlSaviorExpeditionLayoutRecord::CurrentSchemaVersion : LastSchemaWithoutTypeSnapshot;
     Json.Integer(TEXT("schemaVersion"), Version, LegacyLayoutRecordSchemaVersion,
         FGirlSaviorExpeditionLayoutRecord::CurrentSchemaVersion);
     if (Json.HasError())
@@ -524,7 +549,10 @@ void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayo
     {
         Row.Integer(TEXT("catalogRevision"), Layout.CatalogRevision, 1);
         Row.Integer(TEXT("algorithmRevision"), Layout.AlgorithmRevision, 1);
-        Row.Row(TEXT("request"), Layout.Request, TransferRequest<TJson>);
+        Row.Row(TEXT("request"), Layout.Request, [Version](TJson& RequestJson, FGirlSaviorExpeditionAssemblyRequest& Request)
+        {
+            TransferRequest(RequestJson, Request, Version);
+        });
         Row.Id(TEXT("shapeId"), Layout.ShapeId);
         Row.Number(TEXT("gridStepCm"), Layout.GridStepCm, 0.0);
         Row.Integer(TEXT("pathLength"), Layout.PathLength, 1);

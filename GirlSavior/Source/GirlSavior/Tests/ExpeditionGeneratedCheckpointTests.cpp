@@ -4,6 +4,7 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
 
@@ -20,6 +21,14 @@ bool FGirlSaviorGeneratedCheckpointTest::RunTest(const FString& Parameters)
     {
         return false;
     }
+    auto* TypeProfile = LoadObject<UGirlSaviorExpeditionTypeProfile>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/TypeProfiles/DA_ExpeditionType_Rescue.DA_ExpeditionType_Rescue"));
+    if (!TestNotNull(TEXT("Saved Rescue type profile"), TypeProfile))
+    {
+        return false;
+    }
+    const auto BaselineType = TypeProfile->Settings;
+    ON_SCOPE_EXIT { TypeProfile->Settings = BaselineType; };
 
     const auto MakeLaunch = [Rescue](FGuid RunId)
     {
@@ -37,17 +46,23 @@ bool FGirlSaviorGeneratedCheckpointTest::RunTest(const FString& Parameters)
         int32 RequestedLength;
         bool bPuzzleCatalog;
         bool bFallback;
+        bool bProfileSnapshot;
     } Cases[] = {
-        {TEXT("Short"), 2, 11, false, false},
-        {TEXT("Long puzzle"), 1, 12, true, false},
-        {TEXT("Authored fallback"), 2, 11, false, true},
-        {TEXT("Authored puzzle fallback"), 1, 12, true, true},
+        {TEXT("Legacy short"), 2, 11, false, false, false},
+        {TEXT("Profiled long puzzle"), 1, 12, true, false, true},
+        {TEXT("Legacy authored fallback"), 2, 11, false, true, false},
+        {TEXT("Profiled authored puzzle fallback"), 1, 12, true, true, true},
     };
 
     for (const auto& Case : Cases)
     {
         const FGuid RunId = FGuid::NewGuid();
         auto Launch = MakeLaunch(RunId);
+        TypeProfile->Settings = BaselineType;
+        if (Case.bProfileSnapshot)
+        {
+            Launch.TypeSnapshot = TypeProfile->Settings;
+        }
         const FGirlSaviorCampaignState Campaign;
         FText Error;
         if (!TestTrue(Case.Name, TryPrepareGeneratedExpeditionLaunch(Campaign, Case.Seed, {},
@@ -93,11 +108,32 @@ bool FGirlSaviorGeneratedCheckpointTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("Original requested path"), Original->RequestedPathLength, Case.RequestedLength);
         TestEqual(TEXT("Original authored decision"), Original->bAuthoredFallback, Case.bFallback);
         TestEqual(TEXT("Original puzzle assignment"), Original->Layout.Puzzle.IsSet(), Case.bPuzzleCatalog);
+        if (Case.bProfileSnapshot)
+        {
+            FString Json, CodecError;
+            FGirlSaviorExpeditionLayoutRecord Decoded;
+            if (!TestTrue(TEXT("Encode and decode a schema 3 record with a type profile"),
+                TrySerializeLayoutRecord(*Original, Json, CodecError) && TryDeserializeLayoutRecord(Json, Decoded, CodecError)))
+            {
+                AddError(CodecError);
+                return false;
+            }
+            TestEqual(TEXT("Type snapshot layout schema"), Decoded.SchemaVersion, 3);
+            TestTrue(TEXT("Layout JSON preserves exact type tuning"),
+                Decoded.Layout.Request.Budget.TypeSnapshot == Launch.TypeSnapshot);
+            const auto MissingProfile = Json.Replace(TEXT("\"typeSnapshot\":"), TEXT("\"removedProfile\":"));
+            TestFalse(TEXT("Schema 3 rejects missing type settings"), TryDeserializeLayoutRecord(MissingProfile, Decoded, CodecError));
+        }
 
         FGirlSaviorExpeditionCheckpoint Checkpoint;
         Checkpoint.RunId = RunId;
         Checkpoint.MissionId = Launch.MissionId;
         Checkpoint.RunType = EGirlSaviorExpeditionResultRunType::HeroineRescue;
+        Checkpoint.TypeSnapshot = Launch.TypeSnapshot;
+        if (!Case.bProfileSnapshot)
+        {
+            Checkpoint.RecordVersion = FGirlSaviorExpeditionCheckpoint::PersonalRequestRecordVersion;
+        }
         Checkpoint.DestinationMap = Launch.ExpeditionMap.ToSoftObjectPath();
         Checkpoint.Objective.ObjectiveId = Launch.MissionSpec.RescuedHeroineId;
         const auto* LaterRoom = Original->Layout.Rooms.FindByPredicate([](const auto& Room) { return Room.RoleId == TEXT("EarlyExit"); });
@@ -147,6 +183,9 @@ bool FGirlSaviorGeneratedCheckpointTest::RunTest(const FString& Parameters)
 
         auto Resumed = MakeLaunch(RunId);
         Resumed.PermanentBuild.StartingExperience = 100000;
+        ++TypeProfile->Settings.Revision;
+        TypeProfile->Settings.Tuning.EarlyWaveTargetCount = 8;
+        TypeProfile->Settings.Tuning.MinimumGroupGapSeconds = 5.0;
         if (!TestTrue(TEXT("Readmit from the typed checkpoint without using current campaign progress"),
             TryPrepareGeneratedCheckpointLaunch(Checkpoint, Resumed, Error)))
         {
@@ -154,6 +193,8 @@ bool FGirlSaviorGeneratedCheckpointTest::RunTest(const FString& Parameters)
             return false;
         }
         const auto& Actual = *Resumed.AssemblyRecord;
+        TestTrue(TEXT("Continue takes the checkpoint settings after the asset is edited"),
+            Resumed.TypeSnapshot == Launch.TypeSnapshot && Actual.Layout.Request.Budget.TypeSnapshot == Launch.TypeSnapshot);
         TestEqual(TEXT("Original run ID"), Actual.RunId, RunId);
         TestTrue(TEXT("Original destination"), Actual.Destination == Original->Destination);
         TestEqual(TEXT("Original fallback reason"), Actual.FallbackReason, Original->FallbackReason);
