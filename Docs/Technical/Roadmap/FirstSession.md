@@ -1,14 +1,8 @@
 # Heroine stories and an integrated first session
 
-Step 25 and steps 32–33 build on the accepted first playable loop through Liora's request, support ranks and Main Menu Continue. [Roadmap](../DevelopmentRoadmap.md) · [Step 24 baseline](PlayableBaseline.md#step-24)
+Steps 32–33 build on the accepted first playable loop through Liora's request, support ranks and Main Menu Continue. They use the accepted Lumen Lite renderer. [Roadmap](../DevelopmentRoadmap.md) · [Step 25 baseline](PlayableBaseline.md#step-25)
 
 [Step 21 implementation plan](../VisualNovel/ImplementationPlan.md) · [Step 21 player verdict](../VisualNovel/Acceptance.md#player-verdict) · [Step 24 player verdict](../GameMenus/Verification.md#player-verdict)
-
-## Step 25
-
-| Step | System and increment | Playable check |
-| --- | --- | --- |
-| 25 | **Torch and campfire lighting.** Compare direct dynamic light, Lumen Lite and localized material fill using the accepted Torch presets, Clear Light and the small campfire. Choose the baseline from footage and frame-time measurements. [Comparison details](#lighting-and-interior-checks) | Use the same camera and exposure in the design scenarios. Check the lit floor against the separate protection boundary. Measure the selected rendering with the [project frame budgets and control hardware](../../GameDesign/ArtAndPerformance/PerformanceBudget.md#контрольные-пк). [Lighting rules](../../GameDesign/Mechanics/Lighting/Lighting.md) · [Lighting tuning](../../GameDesign/Mechanics/Lighting/LightingTuning.md) · [Rendering candidates](../LightingRenderingOptions.md#first-comparison) · [Acceptance scenes](../../GameDesign/Mechanics/Lighting/LightingAcceptance.md) · [GS-026](../../OpenItems/GS-026-TorchAndCampfires.md) |
 
 ## Steps 32 and 33
 
@@ -20,8 +14,6 @@ These steps follow the [expedition generation rollout](ExpeditionGeneration.md).
 | 33 | **Representative environments and support visuals.** Apply the tested lighting and interior systems to two joined Abyss rooms and finish the representative Camp presentation. Use accepted assets from the production pilots as they become available. Use the heroine-world references. Refine Ida's hovering accelerator and animated turret from the confirmed cues in step 9. | Recheck thresholds, navigation, camera, warnings and escape paths in the densest supported setup under the base Torch. Compare frame cost and stability in the same mixed encounter before and after the art pass in Win64 Development. Verify the accelerator tracks each weapon and that the turret shot has a visible origin and contact. [Asset production pilots](AssetProduction.md) · [Visual direction](../../GameDesign/VisualDirection.md) · [Support visual contract](../HeroineSupport/VisualEffects.md) · [Art direction](../../OpenItems/GS-009-ArtDirection.md) |
 
 ### Lighting and interior checks
-
-For Step 25, preview first ignition and ordinary return in Camp. Include a closed door, an open arch, a dash across the threshold and a shot warning under overlapping Torch and small-fire light. Check that the warning edge and walkable escape remain visible with the base Torch during exposure and quality changes. Compare material detail, silhouettes and dark neighboring rooms under the same camera. Evaluate hardware ray tracing separately when a specific shadow or reflection warrants it. The Torch radii are comparison presets. Evaluate permanent Torch reach and Camp expansion visuals when their progression is available. [Lighting scenarios](../../GameDesign/Mechanics/Lighting/LightingAcceptance.md) · [GS-026](../../OpenItems/GS-026-TorchAndCampfires.md)
 
 For Step 32, apply the [runtime integration contract](../ExpeditionInteriors/RuntimeIntegration.md) before first visibility. Use the same undecorated hall as the Win64 launch and frame-time control. Keep the encounter and approach fixed across the three themes. Record the seed, room and recipe IDs and any fallback so the same case can be reopened. Check gameplay reservations in every tested recipe. Compare distribution and repetition across the sample, then play the chosen cases from the gameplay camera with the base Torch and compare the objective, warning and retreat path. Check restored decor and playable state on resume. [Interior acceptance](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriorValidation.md#критерии-приёмки) · [Theme examples](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md)
 

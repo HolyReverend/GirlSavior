@@ -10,6 +10,9 @@
 - [Прицеливание мышью](Mechanics/Player/CharacterAIM.md)
 - [Следование камеры, кадрирование комнат и затухание переднего плана](Mechanics/Player/GameCamera.md)
 - [Выбор, вынос и открытие оружия](Mechanics/Weapons/Weapons.md)
+- [Главное меню, пауза и настройки](Mechanics/Interface/GameMenus.md)
+
+На шаге 24 приняты новая игра и продолжение из главного меню, пауза и общие настройки. В Win64 проверены продолжение в Лагере, загрузка чекпоинта вылазки и возврат к сохранённой реплике новеллы. [Приёмка шага 24](../Technical/GameMenus/Verification.md#player-verdict)
 
 ## Требует доработки
 
@@ -44,26 +47,26 @@
 - [Ида](Mechanics/Heroines/Ida/Ida.md) · [Разгон механизма](Mechanics/Heroines/Ida/MechanismOverdrive.md) · [Рунная турель](Mechanics/Heroines/Ida/RuneTurret.md)
 - [Сайра](Mechanics/Heroines/Saira/Saira.md) · [Барьер путника](Mechanics/Heroines/Saira/TravelersBarrier.md) · [Печать хранительницы](Mechanics/Heroines/Saira/GuardianSeal.md)
 - [Итоги вылазки](Mechanics/Interface/ExpeditionResults.md)
-- [Главное меню, пауза и настройки](Mechanics/Interface/GameMenus.md)
 - [Сохранение и продолжение в лагере, вылазке и визуальной новелле](Mechanics/Progression/SaveProgress.md)
 
-После перезапуска восстанавливаются данные кампании и непоказанные итоги завершённой вылазки. В шаге 17 принято продолжение активной вылазки через Стол Лагеря. После холодного запуска проверили возврат к «Старту» с авторским и сгенерированным маршрутом Лиоры и авторским резервом головоломки. Часть сложных состояний проверена Automation и ждёт холодного прогона, включая зарядку портала, цель поиска оружия и полученную, но не выбранную карту. Полное главное меню и продолжение сцены ВН относятся к следующим шагам. [Сохранения кампании](../Technical/SaveSystem/Acceptance.md#persistent-sessions-and-deferred-reset--2026-11-29) · [Приёмка 17E](../Technical/ExpeditionCheckpoints/Acceptance.md#17e-integrated-acceptance) · [GS-022](../OpenItems/GS-022-SaveProgressPlaytest.md)
+После перезапуска восстанавливаются данные кампании и непросмотренные итоги. В шаге 17 принято продолжение активной вылазки через Стол, а в шаге 24 — продолжение из главного меню, в том числе на сохранённой реплике новеллы. Часть состояний вылазки пока проверена автотестами и ждёт отдельного прогона после перезапуска, включая зарядку портала, цель поиска оружия и полученную, но не выбранную карту усиления. [Приёмка 17E](../Technical/ExpeditionCheckpoints/Acceptance.md#17e-integrated-acceptance) · [Проверки шага 24](../Technical/GameMenus/Verification.md) · [GS-022](../OpenItems/GS-022-SaveProgressPlaytest.md)
 
 ### Спасение и поддержка
 
 - [Спасение героинь](Mechanics/Expeditions/HeroineRescue.md)
+- [Личные просьбы](Mechanics/Heroines/SupportRequests.md)
 
 На маршруте спасения Лиоры проверены заряд портала, досрочный выход, эвакуация и гибель после неё. Успешное спасение открывает Лиору в Лагере и в списке поддержки. На подходе к порталу и на выходе давление волн снижено, а во время заряда действует отдельный профиль. Проверка темпа и настройка давления продолжаются. Остальные маршруты спасения ещё предстоят. [Проверка спасения](../OpenItems/GS-014-RescueTrialPlaytest.md) · [Проверка давления волн](../OpenItems/GS-013-EnemyWavePressure.md)
 
-Отдельное освобождение и боевые профили трёх авторских Жертвенников описаны в целевом дизайне. [Жертвенники Лиоры, Иды и Сайры](Mechanics/Expeditions/HeroineRescue.md#первые-три-жертвенника)
+Стол позволяет выбрать от нуля до двух спасённых героинь. На шаге 9 принята проверка всех шести базовых умений в смешанном бою. Оценка сочетаний в обычных вылазках продолжается. [Приёмка шага 9](../Technical/MixedCombatSupport/Acceptance.md#player-acceptance--2026-12-01) · [Проверка поддержки](../OpenItems/GS-018-HeroineSupportPlaytest.md)
 
-Стол позволяет выбрать от нуля до двух спасённых героинь. Для Лиоры, Иды и Сайры работают все шесть базовых умений. Оценка сочетаний в обычном бою продолжается. [Проверка поддержки](../OpenItems/GS-018-HeroineSupportPlaytest.md)
-
-На шаге 23 приняты поиск, вынос и передача медного кольца Лиоры. Передача открывает покупку рангов обеих способностей. Игрок подтвердил доработанные подсказки, а Automation проверила раздельные покупки, их сохранение, расчёт боевых эффектов и вклад в сложность новой вылазки. [Личные просьбы](Mechanics/Heroines/SupportRequests.md) · [Приёмка шага 23](../Technical/PersonalRequests/Verification.md#player-verdict)
+На шаге 23 приняты поиск, вынос и передача медного кольца Лиоры. Передача открывает покупку рангов обеих способностей. Игрок подтвердил доработанные подсказки, а автотесты проверили покупки, их сохранение, боевые эффекты и вклад в сложность следующей вылазки. Просьбы и покупка рангов Иды и Сайры ещё предстоят. [Приёмка шага 23](../Technical/PersonalRequests/Verification.md#player-verdict)
 
 ### Факел и малые костры
 
-На маршруте Лиоры проверены оба тестовых радиуса Факела, однократный розжиг малого костра, защита и возобновление угрозы при угасании. Постоянные улучшения Факела остаются в плане. Восстановление очага и открытого выбора карты требует отдельного холодного прогона. Целевой художественный свет ждёт собственной приёмки. [Приёмка Факела и костров](../Technical/TorchAndCampfires/Acceptance.md) · [Сцены проверки света](Mechanics/Lighting/LightingAcceptance.md)
+- [Свет Факела и костров](Mechanics/Lighting/Lighting.md) · [Свет малого костра и Костра Лагеря](Mechanics/Lighting/CampfireLighting.md)
+
+На маршруте Лиоры проверены оба тестовых радиуса Факела, однократный розжиг малого костра, защита и возобновление угрозы при угасании. Постоянные улучшения Факела остаются в плане. Восстановление очага и открытого выбора карты требует отдельного холодного прогона. Для обычной игры выбран Lumen Lite. Целевой художественный свет с готовыми ассетами ещё предстоит проверить. [Базовая конфигурация](../Technical/LightingBaseline.md) · [Приёмка Факела и костров](../Technical/TorchAndCampfires/Acceptance.md) · [Сцены проверки света](Mechanics/Lighting/LightingAcceptance.md)
 
 ### Временные усиления
 
@@ -77,25 +80,49 @@
 Шаги 12–14 проверили общие стыки, авторский маршрут спасения с двумя ветками и запуск короткой и длинной сборок Лиоры со Стола. В 14D воспроизвели готовые раскладки по записи запуска. Ручная приёмка 14D выявила, что неясны указатели отхода на развилке и при слиянии. В шаге 15 добавили указатели возвращения на развилке и при слиянии. Расширение каталога, темп обычного прохождения и остальные элементы целевой навигации требуют проверок. [Сцепка 12D](../Technical/ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02) · [Маршрут 13D](../Technical/FixedTwoBranchRescue/Acceptance.md#13d-execution-record--2026-12-02) · [Сборка 14D](../Technical/ExpeditionRoomSelection/Acceptance.md#14d-execution-record) · [GS-006](../OpenItems/GS-006-ExpeditionPacing.md) · [GS-036](../OpenItems/GS-036-ExpeditionRoomSelection.md)
 
 - [Структура маршрута](Mechanics/Expeditions/ExpeditionRouteVision.md) · [Стандарт сцепки](Mechanics/Expeditions/ExpeditionRoomConnections.md) · [Подбор комнат](Mechanics/Expeditions/ExpeditionRoomSelection.md)
+- [Сборка маршрута и наполнение комнат](Mechanics/Expeditions/ExpeditionRouteAssembly.md) · [Настройки наполнения](Mechanics/Expeditions/ExpeditionRoomTuning.md)
+- [Навигация в вылазке](Mechanics/Expeditions/ExpeditionNavigation.md) · [Разметка маршрута](Mechanics/Expeditions/ExpeditionNavigationLayout.md) · [Отклики окружения](Mechanics/Expeditions/ExpeditionNavigationFeedback.md)
 
 ### Головоломки
+
+- [Общие правила головоломок](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md)
+- [Капризная дверь](Mechanics/Expeditions/Puzzles/CapriciousDoor.md)
+- [Музыкальные плиты](Mechanics/Expeditions/Puzzles/MusicalPlates.md)
 
 В 15D игрок подтвердил прохождение сгенерированных «Капризной двери» и «Музыкальных плит III». В 15E приняты проверки этих загадок под боевым давлением. «Музыкальные плиты I» входят в проверочные сценарии. Первый контакт, живая атака во время частичного ввода, баланс и восстановление из чекпоинта остаются открытыми. [Приёмка 15E](../Technical/ExpeditionPuzzles/Acceptance.md#15e-execution-record) · [GS-037](../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md)
 
 ### Добыча
 
-- [Ресурсы для прокачки и их получение](Mechanics/Progression/UpgradeResources.md)
+- [Ресурсы для прокачки](Mechanics/Progression/UpgradeResources.md) · [Добыча материалов](Mechanics/Progression/UpgradeLoot.md)
 - [Сумка вылазки и лента добычи](Mechanics/Interface/ExpeditionInventory.md)
 
-На обоих оружейных маршрутах работают добыча с врагов, сундуки, сумка, лента добычи и повторные заходы за ресурсами. Перенос добычи на склад, потери при гибели и отчёт в Лагере проверены на оружейных вылазках и тестовом боевом маршруте. Над отчётом работает пауза Лагеря. Холодная проверка сумки со свежими незаписанными изменениями, главное меню и настройки ещё предстоят. [Добыча в экспедиции](../Technical/ExpeditionLoot/ImplementationPlan.md) · [Проверки возврата и итогов](../Technical/ExpeditionSettlement/ImplementationPlan.md#execution-record--2026-11-29)
+На обоих оружейных маршрутах работают добыча с врагов, сундуки, сумка, лента добычи и повторные заходы за ресурсами. Перенос добычи на склад, потери при гибели и отчёт в Лагере проверены на оружейных вылазках и тестовом боевом маршруте. Проверка сумки со свежими незаписанными изменениями после перезапуска остаётся открытой. [Добыча в экспедиции](../Technical/ExpeditionLoot/ImplementationPlan.md) · [Проверки возврата и итогов](../Technical/ExpeditionSettlement/ImplementationPlan.md#execution-record--2026-11-29)
 
 На шаге 18 принят отдельный повторяемый «Сбор ресурсов» на авторской карте. Проверены ранняя сдача добычи, завершение двумя тайниками, необязательный финальный сундук, холодное продолжение и повтор через Стол. Темп и доход на обычном боевом проходе предстоит проверить. [Приёмка 18D](../Technical/ResourceGathering/Acceptance.md#manual-player-acceptance)
 
 ### Постройки лагеря
 
+- [Постройки и расширение Лагеря](Mechanics/Camp/ShelterDevelopment.md)
+
 На шаге 19 приняты покупки Стола II и Навеса I после спасения Лиоры. Игрок проверил обе очередности покупок и сохранение результата после перезапуска. Темп накопления ресурсов и понятность первой покупки предстоит проверить в обычной игре. [Приёмка шага 19](../Technical/CampConstruction/Acceptance.md#player-acceptance) · [GS-007](../OpenItems/GS-007-ShelterEconomy.md)
 
 На шаге 20 принята «Разведка» после покупки Стола II. Два ориентира дают карту, а её вынос открывает «Сбор ресурсов» в Пограничье. Игрок назвал маршрут быстрым и понятным. [Приёмка шага 20](../Technical/RegionsAndReconnaissance/Acceptance.md#20d--win64-development-and-player-acceptance)
+
+### Визуальная новелла и отношения
+
+- [Режим визуальной новеллы](Mechanics/VisualNovel/VisualNovel.md) · [Чтение и управление](Mechanics/VisualNovel/VisualNovelReading.md)
+- [Диалоги и выборы](Mechanics/VisualNovel/VisualNovelDialogue.md) · [Сюжетные сцены и прогресс](Mechanics/VisualNovel/VisualNovelProgression.md)
+- [Сохранение и выход из сцены](Mechanics/VisualNovel/VisualNovelSaveAndExit.md) · [Спрайты персонажей](Mechanics/VisualNovel/VisualNovelSprites.md)
+- [Отношения с героинями](Mechanics/Heroines/HeroineRelationships.md) · [Интерфейс отношений](Mechanics/Camp/RelationshipInterface.md)
+
+На шаге 21 принят первый разговор с Лиорой у Костра с двумя ответами. На шаге 22 принят её следующий разговор. Проверены журнал «Истории», доверие, отложенная сцена и сохранение дружеского и романтического исходов. Остальные героини и полная постановка сцен остаются в плане. [Приёмка новеллы](../Technical/VisualNovel/Acceptance.md#player-verdict) · [Приёмка отношений](../Technical/Relationships/Acceptance.md#player-verdict) · [GS-021](../OpenItems/GS-021-VisualNovelPlaytest.md)
+
+### Звук
+
+- [Геймплейные сигналы](Mechanics/Audio/GameplayAudio.md) · [Пространственное аудио](Mechanics/Audio/SpatialAudio.md)
+- [Звуковой микс](Mechanics/Audio/AudioMix.md)
+
+У оружия и атак есть боевые сигналы. Некоторые источники, включая выстрел турели и угасание малого костра, слышны из игрового пространства. В настройках сохраняются уровни громкости. Целевой микс и читаемость конкурирующих сигналов ещё предстоит проверить. [Проверка звука](../OpenItems/GS-042-AudioDesignPlaytest.md)
 
 ### Постоянная прокачка
 
@@ -132,8 +159,21 @@
 ### Вылазки
 
 - [Художественное оформление комнат Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) · [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md)
-- [Остальные элементы целевой навигации](Mechanics/Expeditions/ExpeditionNavigation.md) после указателей шага 15.
+
+### Ловушки
+
 - [Ловушки в экспедициях](Mechanics/Expeditions/Traps/ExpeditionTraps.md)
+- [Предательский пол](Mechanics/Expeditions/Traps/BetrayingFloor.md)
+- [Скользкий пол](Mechanics/Expeditions/Traps/SlipperyFloor.md)
+- [Катящийся валун](Mechanics/Expeditions/Traps/RollingBoulder.md)
+- [Липкая слизь](Mechanics/Expeditions/Traps/StickySlime.md)
+- [Проклятие утки](Mechanics/Expeditions/Traps/DuckCurse.md)
+
+### Жертвенники
+
+- [Грозовые оковы Лиоры](Mechanics/Expeditions/SacrificeAltars/LioraStormShackles.md)
+- [Рунная машина Иды](Mechanics/Expeditions/SacrificeAltars/IdaRuneMachine.md)
+- [Печать вечного убежища Сайры](Mechanics/Expeditions/SacrificeAltars/SairaSanctuarySeal.md)
 
 ### Остальной каталог головоломок
 
@@ -142,15 +182,8 @@
 - [Сбежавший ключ](Mechanics/Expeditions/Puzzles/RunawayKey.md)
 - [Три сундука](Mechanics/Expeditions/Puzzles/ThreeChests.md)
 
-### Лагерь и героини
+### Звуковое окружение и музыка
 
-- [Дальнейшее расширение лагеря](Mechanics/Camp/ShelterDevelopment.md)
-- [Личные просьбы Иды и Сайры](Mechanics/Heroines/SupportRequests.md)
-
-### Визуальная новелла
-
-- [Режим визуальной новеллы](Mechanics/VisualNovel/VisualNovel.md) — чтение, диалоги с выбором, сюжетные итоги, сохранение сцены и постановка спрайтов.
-
-На шаге 22 игрок подтвердил, что новый разговор Лиоры работает. Доступны её личные сцены и журнал «Истории». [Отношения](Mechanics/Heroines/HeroineRelationships.md) · [Интерфейс](Mechanics/Camp/RelationshipInterface.md) · [Приёмка](../Technical/Relationships/Acceptance.md#player-verdict)
-
-На шаге 21 принят первый разговор с Лиорой у Костра. Игрок прошёл оба варианта ответа, в том числе с новой кампании. [Приёмка](../Technical/VisualNovel/Acceptance.md#player-verdict) · [Дальнейшие проверки ВН](../OpenItems/GS-021-VisualNovelPlaytest.md)
+- [Атмосферные слои экспедиции](Mechanics/Audio/ExpeditionAudio.md)
+- [Звуковое окружение Лагеря и личных сцен](Mechanics/Audio/CampAudio.md)
+- [Музыкальное сопровождение](Mechanics/Audio/MusicDirection.md)

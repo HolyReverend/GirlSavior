@@ -1,6 +1,6 @@
 # Enable generation for all expeditions
 
-Steps 26–31 follow [lighting](FirstSession.md#step-25) and precede [procedural interiors](FirstSession.md#steps-32-and-33). Reuse the room selection, route fitting and checkpoint support from steps 14–17. The current playable generator is the Development opt-in for Liora. Enable standard generation one mission type at a time after the relevant route passes its checks. Keep authoring and rollout independent of the later interior and art passes. [Accepted baseline](PlayableBaseline.md#step-14-semi-random-assembly) · [Current launch and replay](../ExpeditionRoomSelection/LaunchAndReplay.md) · [Design contract](../../GameDesign/Mechanics/Expeditions/ExpeditionRouteAssembly.md#как-собирается-одна-вылазка)
+Steps 26–31 follow [lighting](PlayableBaseline.md#step-25) and precede [procedural interiors](FirstSession.md#steps-32-and-33). Reuse the room selection, route fitting and checkpoint support from steps 14–17. The current playable generator is the Development opt-in for Liora. Enable standard generation one mission type at a time after the relevant route passes its checks. Keep authoring and rollout independent of the later interior and art passes. [Accepted baseline](PlayableBaseline.md#step-14-semi-random-assembly) · [Current launch and replay](../ExpeditionRoomSelection/LaunchAndReplay.md) · [Design contract](../../GameDesign/Mechanics/Expeditions/ExpeditionRouteAssembly.md#как-собирается-одна-вылазка)
 
 | Step | System and increment | Playable check |
 | --- | --- | --- |

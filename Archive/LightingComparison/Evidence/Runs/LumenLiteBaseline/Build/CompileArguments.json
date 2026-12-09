@@ -1,0 +1,33 @@
+{
+  "Build": [
+    "GirlSavior",
+    "Win64",
+    "Development",
+    "-Project=E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\GirlSavior.uproject",
+    "-NoHotReloadFromIDE",
+    "-NoUBA",
+    "-Log=E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification/Build.log"
+  ],
+  "CookStageArchive": [
+    "BuildCookRun",
+    "-project=E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\GirlSavior.uproject",
+    "-installed",
+    "-nocompileuat",
+    "-nop4",
+    "-unattended",
+    "-platform=Win64",
+    "-clientconfig=Development",
+    "-skipbuild",
+    "-cook",
+    "-stage",
+    "-pak",
+    "-iostore",
+    "-archive",
+    "-nodebuginfo",
+    "-CookOutputDir=E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification/Cooked/Windows",
+    "-stagingdirectory=E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification/Staged",
+    "-archivedirectory=E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification/Package",
+    "-map=/Game/Maps/MainMenu+/Game/Maps/Demo+/Game/Maps/TestMaps/CombatPrototype+/Game/Maps/TestMaps/CombatPrototypeRoute+/Game/Maps/TestMaps/CampPrototype+/Game/Maps/TestMaps/SupplyVault+/Game/Maps/TestMaps/AbandonedGuardroom+/Game/Maps/TestMaps/RescueLiora+/Game/Maps/TestMaps/RescueLioraGenerated+/Game/Maps/TestMaps/RescueLioraPuzzleGate+/Game/Maps/TestMaps/RescueLioraPuzzleSide+/Game/Maps/TestMaps/HuntStonebreaker+/Game/Maps/TestMaps/ResourceGathering+/Game/Maps/TestMaps/ReconnaissanceBorderland+/Game/Maps/TestMaps/ResourceGatheringBorderland+/Game/Maps/TestMaps/ExpeditionRoomConnections",
+    "-AdditionalCookerOptions=-SkipZenStore -NoZenAutoLaunch -DDC=(EnginePak=InstalledEnginePak,Local) -LocalDataCachePath=\"E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\ExpeditionCheckpoints\\17D\\LocalDdc\" -UserDir=\"E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification/CookUser\" -ForceLogFlush"
+  ]
+}

@@ -12,6 +12,8 @@
 
 namespace
 {
+constexpr int32 LightingScalabilityLevel = 1;
+
 const FViewport* FindSettingsViewport(const UObject& Owner)
 {
     const UWorld* World = Owner.GetWorld();
@@ -185,6 +187,8 @@ void UGirlSaviorGameUserSettings::ApplyVisualQuality(int32 Level)
     const float RenderScale = ScalabilityQuality.ResolutionQuality;
     SetOverallScalabilityLevel(FMath::Clamp(Level, 0, 3));
     ScalabilityQuality.ResolutionQuality = RenderScale;
+    ScalabilityQuality.SetGlobalIlluminationQuality(LightingScalabilityLevel);
+    ScalabilityQuality.SetReflectionQuality(LightingScalabilityLevel);
     ApplyNonResolutionSettings();
     SaveSettings();
 }
@@ -195,6 +199,8 @@ int32 UGirlSaviorGameUserSettings::GetOverallScalabilityLevel() const
     Scalability::FQualityLevels Preset;
     Preset.SetFromSingleQualityLevel(Quality.ViewDistanceQuality);
     Quality.ResolutionQuality = Preset.ResolutionQuality;
+    Quality.GlobalIlluminationQuality = Preset.GlobalIlluminationQuality;
+    Quality.ReflectionQuality = Preset.ReflectionQuality;
     return Quality.GetSingleQualityLevel();
 }
 

@@ -27,6 +27,8 @@ Use [weapon data and combat](../Weapons/WeaponDataAndCombat.md) for per-weapon i
 
 The [wave route contract](../ExpeditionCombat/WaveRouteAndLifecycle.md) owns rescue overrides, reservation invalidation and live enemy carryover. [Campfire combat rules](../TorchAndCampfires/CombatProtection.md) own ward admission, egress, attack and projectile cleanup.
 
+The encounter applies the effective Torch radius when attaching the Torch, applying Clear Light or restoring a checkpoint. Cleanup restores the base radius. The expedition hearth uses its own light through ignition, fading, restore and stop. Its safe area owns the protection boundary. [Lighting baseline](../LightingBaseline.md)
+
 ## Presenter and combat HUD
 
 - The encounter uses a weak warning-capability delegate from the registered feedback presenter. Detaching a presenter restores the authored mesh transform of a living posed enemy before a replacement takes ownership. The combat HUD retries incomplete viewport attachment during paused settlement and falls back to native widgets when an authored class fails. Only an attached action receives UI-only focus. [Outcome flow](../ExpeditionSettlement/ReturnFlow.md#recover-failures)

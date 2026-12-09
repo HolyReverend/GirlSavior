@@ -1,8 +1,10 @@
 # Dynamic lighting candidates
 
-Working hypotheses for the Torch, expedition campfire and Campfire. Use [lighting design](../GameDesign/Mechanics/Lighting/Lighting.md) for visibility and appearance. Use the [performance budget](../GameDesign/ArtAndPerformance/PerformanceBudget.md) and [acceptance method](GraphicsPerformanceAcceptance.md#lighting-comparison) for metrics and target hardware.
+Historical record of the Step 25 comparison. Procedures and settings below describe the experiment. Historical output paths identify the original local files. [Accepted baseline](../../../Docs/Technical/LightingBaseline.md) · [Retained material](../../LightingComparison/README.md)
 
-Unreal 5.9 uses DX12 and SM6 on Windows. The checked-in configuration enables Lumen GI and reflections, Virtual Shadow Maps, Mesh Distance Fields, Substrate and ray tracing support. Static lighting is disabled. Record the active trace path in the running build. Use the accepted moving Torch and small campfire as the comparison baseline. [Engine configuration](../../GirlSavior/Config/DefaultEngine.ini) · [Torch baseline](TorchAndCampfires/Torch.md#8a-execution-record--2026-12-01)
+Working hypotheses for the Torch, expedition campfire and Campfire. Use [lighting design](../../../Docs/GameDesign/Mechanics/Lighting/Lighting.md) for visibility and appearance. Use the [performance budget](../../../Docs/GameDesign/ArtAndPerformance/PerformanceBudget.md) and [acceptance method](../../../Docs/Technical/GraphicsPerformanceAcceptance.md#lighting-comparison) for metrics and target hardware.
+
+Unreal 5.9 uses DX12 and SM6 on Windows. The checked-in configuration enables Lumen GI and reflections, Virtual Shadow Maps, Mesh Distance Fields, Substrate and ray tracing support. Static lighting is disabled. Record the active trace path in the running build. Use the accepted moving Torch and small campfire as the comparison baseline. [Engine configuration](../../../GirlSavior/Config/DefaultEngine.ini) · [Torch baseline](../../../Docs/Technical/TorchAndCampfires/Torch.md#8a-execution-record--2026-12-01)
 
 ## Candidates
 
@@ -36,11 +38,11 @@ Compare the Campfire bowl, table legs and canopy before trying the same shadow o
 
 ## First comparison
 
-Compare Lumen Lite against direct dynamic light with local material fill. Use ordinary direct dynamic light as the control. If both candidates meet 60 FPS, prefer the clearer space and combat cues. Evaluate individual hardware-traced effects afterward. Try baked lighting separately on a fixed authored area. [GS-026](../OpenItems/GS-026-TorchAndCampfires.md)
+Compare Lumen Lite against direct dynamic light with local material fill. Use ordinary direct dynamic light as the control. If both candidates meet 60 FPS, prefer the clearer space and combat cues. Evaluate individual hardware-traced effects afterward. Try baked lighting separately on a fixed authored area. [GS-026](../../../Docs/OpenItems/GS-026-TorchAndCampfires.md)
 
 ## Comparison scenes
 
-Use the same scenes, camera, exposure, content and native 2560 × 1440 on the [control PC](../GameDesign/ArtAndPerformance/PerformanceBudget.md#контрольные-пк). Pair still captures with motion footage. Measure combat and room transitions, lighting pass costs and resident memory against the shared GPU budget and its direct-light, shadow, reflection and fill categories.
+Use the same scenes, camera, exposure, content and native 2560 × 1440 on the [control PC](../../../Docs/GameDesign/ArtAndPerformance/PerformanceBudget.md#контрольные-пк). Pair still captures with motion footage. Measure combat and room transitions, lighting pass costs and resident memory against the shared GPU budget and its direct-light, shadow, reflection and fill categories.
 
 | Scene | Compare |
 | --- | --- |
@@ -49,4 +51,4 @@ Use the same scenes, camera, exposure, content and native 2560 × 1440 on the [c
 | Torch overlapping a small campfire | Floor, hero and protection boundary with both sources active. |
 | Occupied Camp | Volume of bowl and canopy. Keep routes to the Table, Workshop and heroines readable. |
 
-[Design acceptance scenes](../GameDesign/Mechanics/Lighting/LightingAcceptance.md) · [Performance acceptance](GraphicsPerformanceAcceptance.md#lighting-comparison)
+[Design acceptance scenes](../../../Docs/GameDesign/Mechanics/Lighting/LightingAcceptance.md) · [Performance acceptance](../../../Docs/Technical/GraphicsPerformanceAcceptance.md#lighting-comparison)

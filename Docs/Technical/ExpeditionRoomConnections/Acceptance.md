@@ -2,6 +2,8 @@
 
 Record results under `GirlSavior/Saved/ExpeditionRoomConnections/` with separate paths for Editor, PIE and the archived Win64 build. Include the tested revision, engine build, resolved fixture map, room and opening IDs, measured dimensions and relevant errors. [Open item GS-035](../../OpenItems/GS-035-ExpeditionRoomConnections.md)
 
+The current packaged A2 regression captures the static closed and open gate views. The locked warning and sidestep run without any capture work during their timed window. The warning frame listed in the December 2 result belongs to that historical run. [Step 25 timing traces](../../../Archive/LightingComparison/README.md#rtx-5080-captures)
+
 ## Automated and packaged checks
 
 - [x] Build `GirlSaviorEditor Win64 Development`. Run the focused `GirlSavior.Expeditions.RoomConnections` filter, then `GirlSavior.` with a fresh report and log. Use `UnrealEditor-Cmd.exe`, `-unattended -NullRHI`, `-ExecCmds="Automation RunTests GirlSavior."`, `-TestExit="Automation Test Queue Empty"` and separate report output paths. Require all expected cases to complete with zero failures or unfinished tests. [Project build and Automation commands](../../../Codex/UnrealMCP.md#build-and-recover)

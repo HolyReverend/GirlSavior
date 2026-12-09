@@ -1,0 +1,17 @@
+{
+  "Scenario": "MenuClean",
+  "Exe": "E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\Package\\Windows\\GirlSavior\\Binaries\\Win64\\GirlSavior.exe",
+  "ExecutableSHA256": "A72A22E47BA5F5E16B55A159F31AA7DE94C3650AA59D7625EE7BD7C6B7D7F695",
+  "Arguments": [
+    "-UserDir=E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\QA\\MenuClean\\User",
+    "-abslog=E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\QA\\MenuClean\\Run.log",
+    "-unattended",
+    "-RenderOffscreen",
+    "-NoSound",
+    "-ForceLogFlush",
+    "-ExecCmds=obj list class=GirlSaviorSessionMenuWidget,obj list class=GirlSaviorMainMenuPlayerController,r.DynamicGlobalIlluminationMethod,r.Lumen.DiffuseIndirect.Allow,r.Lumen.FinalGatherMethod,r.Lumen.HardwareRayTracing,r.ReflectionMethod,r.Lumen.Reflections.Allow,r.RayTracing.Shadows,sg.GlobalIlluminationQuality,sg.ReflectionQuality,sg.ResolutionQuality,sg.ViewDistanceQuality,sg.AntiAliasingQuality,sg.ShadowQuality,sg.PostProcessQuality,sg.TextureQuality,sg.EffectsQuality,sg.FoliageQuality,sg.ShadingQuality,sg.LandscapeQuality,r.ScreenPercentage,r.DefaultFeature.AutoExposure,r.EyeAdaptationQuality,r.DynamicRes.OperationMode,r.VSync,t.MaxFPS,quit"
+  ],
+  "TempDir": "E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\QA\\MenuClean\\Temp",
+  "UserDir": "E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\QA\\MenuClean\\User",
+  "Log": "E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\QA\\MenuClean\\Run.log"
+}

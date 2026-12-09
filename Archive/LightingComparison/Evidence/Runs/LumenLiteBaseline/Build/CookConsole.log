@@ -1,0 +1,843 @@
+Starting AutomationTool...
+Parsing command line: BuildCookRun -project=E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject -installed -nocompileuat -nop4 -unattended -platform=Win64 -clientconfig=Development -skipbuild -cook -stage -pak -iostore -archive -nodebuginfo -CookOutputDir=E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final/Cooked/Windows -stagingdirectory=E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final/Staged -archivedirectory=E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final/Package -map=/Game/Maps/MainMenu+/Game/Maps/Demo+/Game/Maps/TestMaps/CombatPrototype+/Game/Maps/TestMaps/CombatPrototypeRoute+/Game/Maps/TestMaps/CampPrototype+/Game/Maps/TestMaps/SupplyVault+/Game/Maps/TestMaps/AbandonedGuardroom+/Game/Maps/TestMaps/RescueLiora+/Game/Maps/TestMaps/RescueLioraGenerated+/Game/Maps/TestMaps/RescueLioraPuzzleGate+/Game/Maps/TestMaps/RescueLioraPuzzleSide+/Game/Maps/TestMaps/HuntStonebreaker+/Game/Maps/TestMaps/ResourceGathering+/Game/Maps/TestMaps/ReconnaissanceBorderland+/Game/Maps/TestMaps/ResourceGatheringBorderland+/Game/Maps/TestMaps/ExpeditionRoomConnections -AdditionalCookerOptions="-SkipZenStore -NoZenAutoLaunch -DDC=(EnginePak=InstalledEnginePak,Local) -LocalDataCachePath=\"E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\ExpeditionCheckpoints\17D\LocalDdc\" -UserDir=\"E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final/CookUser\" -ForceLogFlush"
+Initializing script modules...
+Total script module initialization time: 0.17 s.
+Using C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe
+Final log location: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolFinalLogs\Log.txt
+Executing commands...
+Setting up ProjectParams for E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject
+********** COOK COMMAND STARTED **********
+HasMapsToCook /Game/Maps/MainMenu+/Game/Maps/Demo+/Game/Maps/TestMaps/CombatPrototype+/Game/Maps/TestMaps/CombatPrototypeRoute+/Game/Maps/TestMaps/CampPrototype+/Game/Maps/TestMaps/SupplyVault+/Game/Maps/TestMaps/AbandonedGuardroom+/Game/Maps/TestMaps/RescueLiora+/Game/Maps/TestMaps/RescueLioraGenerated+/Game/Maps/TestMaps/RescueLioraPuzzleGate+/Game/Maps/TestMaps/RescueLioraPuzzleSide+/Game/Maps/TestMaps/HuntStonebreaker+/Game/Maps/TestMaps/ResourceGathering+/Game/Maps/TestMaps/ReconnaissanceBorderland+/Game/Maps/TestMaps/ResourceGatheringBorderland+/Game/Maps/TestMaps/ExpeditionRoomConnections
+Params.HasMapsToCook /Game/Maps/MainMenu+/Game/Maps/Demo+/Game/Maps/TestMaps/CombatPrototype+/Game/Maps/TestMaps/CombatPrototypeRoute+/Game/Maps/TestMaps/CampPrototype+/Game/Maps/TestMaps/SupplyVault+/Game/Maps/TestMaps/AbandonedGuardroom+/Game/Maps/TestMaps/RescueLiora+/Game/Maps/TestMaps/RescueLioraGenerated+/Game/Maps/TestMaps/RescueLioraPuzzleGate+/Game/Maps/TestMaps/RescueLioraPuzzleSide+/Game/Maps/TestMaps/HuntStonebreaker+/Game/Maps/TestMaps/ResourceGathering+/Game/Maps/TestMaps/ReconnaissanceBorderland+/Game/Maps/TestMaps/ResourceGatheringBorderland+/Game/Maps/TestMaps/ExpeditionRoomConnections
+Running UnrealEditor Cook for project E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject
+Commandlet log file is E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\EngineSaved\Cook-2026.12.09-09.19.38.txt
+Running: C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe "E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject" -run=Cook -Map=/Game/Maps/MainMenu+/Game/Maps/Demo+/Game/Maps/TestMaps/CombatPrototype+/Game/Maps/TestMaps/CombatPrototypeRoute+/Game/Maps/TestMaps/CampPrototype+/Game/Maps/TestMaps/SupplyVault+/Game/Maps/TestMaps/AbandonedGuardroom+/Game/Maps/TestMaps/RescueLiora+/Game/Maps/TestMaps/RescueLioraGenerated+/Game/Maps/TestMaps/RescueLioraPuzzleGate+/Game/Maps/TestMaps/RescueLioraPuzzleSide+/Game/Maps/TestMaps/HuntStonebreaker+/Game/Maps/TestMaps/ResourceGathering+/Game/Maps/TestMaps/ReconnaissanceBorderland+/Game/Maps/TestMaps/ResourceGatheringBorderland+/Game/Maps/TestMaps/ExpeditionRoomConnections -TargetPlatform=Windows  -unversioned -outputdir="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final/Cooked/Windows" -SkipZenStore -NoZenAutoLaunch -DDC=(EnginePak=InstalledEnginePak,Local) -LocalDataCachePath="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\ExpeditionCheckpoints\17D\LocalDdc" -UserDir="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final/CookUser" -ForceLogFlush -fileopenlog -abslog="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\EngineSaved\Cook-2026.12.09-09.19.38.txt" -stdout -CrashForUAT -unattended -NoLogTimes
+LogInit: Display: Running engine for game: GirlSavior
+LogCore: Display: Requested channels: 'cpu,gpu,frame,log,bookmark,screenshot,region'
+LogTrace: Display: Control listening on port 1985
+LogCsvProfiler: Display: Metadata set : platform="Windows"
+LogCsvProfiler: Display: Metadata set : config="Development"
+LogCsvProfiler: Display: Metadata set : buildversion="++UE5+Release-5.9-CL-60738873"
+LogCsvProfiler: Display: Metadata set : engineversion="5.9.0-60738873+++UE5+Release-5.9"
+LogCsvProfiler: Display: Metadata set : enginereleaseversion="5.9.0"
+LogCsvProfiler: Display: Metadata set : os="Windows 11 (26H1) [10.0.28000.3501] "
+LogCsvProfiler: Display: Metadata set : cpu="AuthenticAMD|AMD Ryzen 7 9700X 8-Core Processor"
+LogCsvProfiler: Display: Metadata set : pgoenabled="0"
+LogCsvProfiler: Display: Metadata set : pgoprofilingenabled="0"
+LogCsvProfiler: Display: Metadata set : ltoenabled="0"
+LogCsvProfiler: Display: Metadata set : asan="0"
+LogCsvProfiler: Display: Metadata set : mergedmodules="0"
+LogCsvProfiler: Display: Metadata set : compacttset="0"
+LogCsvProfiler: Display: Metadata set : commandline="" E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject -run=Cook -Map=/Game/Maps/MainMenu+/Game/Maps/Demo+/Game/Maps/TestMaps/CombatPrototype+/Game/Maps/TestMaps/CombatPrototypeRoute+/Game/Maps/TestMaps/CampPrototype+/Game/Maps/TestMaps/SupplyVault+/Game/Maps/TestMaps/AbandonedGuardroom+/Game/Maps/TestMaps/RescueLiora+/Game/Maps/TestMaps/RescueLioraGenerated+/Game/Maps/TestMaps/RescueLioraPuzzleGate+/Game/Maps/TestMaps/RescueLioraPuzzleSide+/Game/Maps/TestMaps/HuntStonebreaker+/Game/Maps/TestMaps/ResourceGathering+/Game/Maps/TestMaps/ReconnaissanceBorderland+/Game/Maps/TestMaps/ResourceGatheringBorderland+/Game/Maps/TestMaps/ExpeditionRoomConnections -TargetPlatform=Windows -unversioned -outputdir=E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final/Cooked/Windows -SkipZenStore -NoZenAutoLaunch -DDC=(EnginePak=InstalledEnginePak,Local) -LocalDataCachePath=E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\ExpeditionCheckpoints\17D\LocalDdc -UserDir=E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final/CookUser -ForceLogFlush -fileopenlog -abslog=E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\EngineSaved\Cook-2026.12.09-09.19.38.txt -stdout -CrashForUAT -unattended -NoLogTimes""
+LogCsvProfiler: Display: Metadata set : loginid="17d8a9de4810a4ab41515b8fff8dc036"
+LogCsvProfiler: Display: Metadata set : llm="0"
+LogCsvProfiler: Display: Metadata set : zenstreaming="0"
+LogCsvProfiler: Display: Metadata set : systemresolution.resx="1280"
+LogCsvProfiler: Display: Metadata set : systemresolution.resy="720"
+LogAudio: Display: Audio Device Manager not initializing due to all audio being disabled. If this is not intentional, please check command line arguments for "-nosound".
+LogAssetRegistry: Display: FindShardedCacheFiles: 0 via .ref, 0 via migration fallback, 0 total
+LogAssetRegistry: Display: PlatformFileJournal is not available on volume 'E:' of project directory 'E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/', so AssetDiscovery cache will not be read or written. Unavailability reason:
+	NTFS Journal is not active for volume 'E:'. Launch cmd.exe as admin and run command `fsutil usn createJournal E: m=<SizeInBytes>`. Recommended <SizeInBytes> is 0x40000000 (1GB).
+LogConfig: Display: Loading Mac ini files took 0.04 seconds
+LogConfig: Display: Loading Android ini files took 0.05 seconds
+LogConfig: Display: Loading IOS ini files took 0.05 seconds
+LogConfig: Display: Loading Wasm ini files took 0.05 seconds
+LogConfig: Display: Loading VulkanPC ini files took 0.05 seconds
+LogConfig: Display: Loading VisionOS ini files took 0.06 seconds
+LogConfig: Display: Loading Unix ini files took 0.06 seconds
+LogConfig: Display: Loading Windows ini files took 0.06 seconds
+LogConfig: Display: Loading TVOS ini files took 0.06 seconds
+LogConfig: Display: Loading Linux ini files took 0.06 seconds
+RenderDocPlugin: Display: RenderDoc plugin will not be loaded. Use '-AttachRenderDoc' on the cmd line or enable 'renderdoc.AutoAttach' in the plugin settings.
+LogAnalytics: Display: Provider StudioTelemetry.Provider.Log is disabled for this application
+LogAnalytics: Display: Provider StudioTelemetry.Provider.CSV is disabled for this application
+LogAnalytics: Display: Provider StudioTelemetry.Provider.Horde is disabled for this application
+LogAnalytics: Display: Provider StudioTelemetry.Provider.Log is disabled for this application
+LogAnalytics: Display: Provider StudioTelemetry.Provider.CSV is disabled for this application
+LogAnalytics: Display: Provider StudioTelemetry.Provider.Horde is disabled for this application
+LogAsyncCompilation: Display: MemorySharingInfo: UsedMemory=341MiB, MaxMemoryAvailable=65186MiB
+LogStreaming: Display: AsyncLoading2 - Created: Async Loading Thread: false, Async Post Load: false, Multithreaded: false
+LogHAL: Display: Platform has ~ 32 GB [33993183232 / 34359738368 / 32], which maps to Largest [LargestMinGB=32, LargerMinGB=12, DefaultMinGB=8, SmallerMinGB=6, SmallestMinGB=0)
+LogCsvProfiler: Display: Metadata set : extradevelopmentmemorymb="0"
+LogObj: Display: Attempting to load config data for Default__DownlinkBandwidthManagerConfig before the Class has been constructed/registered/linked (likely during module loading or early startup). This will result in the load silently failing and should be fixed.
+LogTextureFormatASTC: Display: ASTCEnc version 5.0.1 library loaded
+LogTextureFormatManager: Display: Loaded Base TextureFormat: TextureFormatASTC
+LogTextureFormatManager: Display: Loaded Base TextureFormat: TextureFormatDXT
+LogTextureFormatManager: Display: Loaded Base TextureFormat: TextureFormatETC2
+LogTextureFormatManager: Display: Loaded Base TextureFormat: TextureFormatIntelISPCTexComp
+LogTextureFormatOodle: Display: Oodle Texture TFO init; latest sdk version = 2.9.16
+LogTextureFormatOodle: Display: Oodle Texture loading DLL: oo2tex_win64_2.9.16.dll
+LogTextureFormatManager: Display: Loaded Base TextureFormat: TextureFormatOodle
+LogTextureFormatManager: Display: Loaded Base TextureFormat: TextureFormatUncompressed
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Android'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Android_ASTC'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Android_DXT'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Android_ETC2'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'AndroidClient'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Android_ASTCClient'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Android_DXTClient'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Android_ETC2Client'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Android_Multi'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Android_MultiClient'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'IOS'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'IOSClient'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Linux'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'LinuxEditor'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'LinuxServer'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'LinuxClient'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Mac'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'MacEditor'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'MacServer'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'MacClient'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'TVOS'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'TVOSClient'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Windows'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'WindowsEditor'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'WindowsServer'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'WindowsClient'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Wasm'
+LogTargetPlatformManager: Display: Loaded TargetPlatform 'Wasm_ASTC'
+LogTargetPlatformManager: Display: Building Assets For Windows
+LogAudioDebug: Display: Lib vorbis DLL was dynamically loaded.
+LogObj: Display: Attempting to load config data for Default__SlateThemeManager before the Class has been constructed/registered/linked (likely during module loading or early startup). This will result in the load silently failing and should be fixed.
+LogCsvProfiler: Display: Metadata set : verbatimrhiname="Null"
+LogCsvProfiler: Display: Metadata set : rhiname="Null"
+LogCsvProfiler: Display: Metadata set : rhifeaturelevel="SM6"
+LogCsvProfiler: Display: Metadata set : shaderplatform="PCD3D_SM6"
+LogCsvProfiler: Display: Metadata set : gpu=""
+LogCsvProfiler: Display: Metadata set : gpudriver=""
+LogDerivedDataCache: Display: ../../../Engine/DerivedDataCache/Compressed.ddp: Opened pak cache for reading. (1908 MiB)
+LogDerivedDataCache: Warning: Local: The FileSystem cache store is deprecated and will be removed in a future release. Migrate to Unreal Zen Storage (Type=Zen).
+LogDerivedDataCache: Display: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/ExpeditionCheckpoints/17D/LocalDdc: Performance: Latency=0.01ms. RandomReadSpeed=867.25MBs, RandomWriteSpeed=183.62MBs. Assigned SpeedClass 'Local'
+LogUbaHorde: Display: UBA/Horde Configuration [Uba.Provider.Horde]: Not Enabled
+LogShaderCompilers: Display: No distributed shader compiler controller found
+LogShaderCompilers: Display: Using 13 local workers for shader compilation
+LogShaderCompilers: Display: Compiling shader autogen file: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Intermediate/ShaderAutogen/PCD3D_SM6/AutogenShaderHeaders.ush
+LogShaderCompilers: Display: Failed to delete old shader autogen file: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Intermediate/ShaderAutogen/PCD3D_SM6/AutogenShaderHeaders.ush
+LogShaderCompilers: Display: Shader autogen file written: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Intermediate/ShaderAutogen/PCD3D_SM6/AutogenShaderHeaders.ush
+LogEditorDomain: Display: EditorDomain is Disabled
+LogAssetRegistry: Display: AssetDataGatherer spent 0.000s loading caches from E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Intermediate/CachedAssetRegistry.
+LogDeviceProfileManager: Display: Deviceprofile LinuxArm64Editor not found.
+LogDeviceProfileManager: Display: Deviceprofile LinuxArm64 not found.
+LogCsvProfiler: Display: Metadata set : deviceprofile="WindowsEditor"
+LogStreaming: Display: FlushAsyncLoading(1): 1 QueuedPackages, 0 AsyncPackages
+LogTextureEncodingSettings: Display: Texture Encode Speed: Final (cook).
+LogTextureEncodingSettings: Display: Oodle Texture Encode Speed settings: Fast: RDO Off Lambda=0, Effort=Normal Final: RDO Off Lambda=0, Effort=Normal
+LogTextureEncodingSettings: Display: Shared linear texture encoding: Disabled
+LogMeshReduction: Display: Using QuadricMeshReduction for automatic static mesh reduction
+LogMeshReduction: Display: Using SkeletalMeshReduction for automatic skeletal mesh reduction
+LogMeshReduction: Display: Using ProxyLODMeshReduction for automatic mesh merging
+LogMeshReduction: Display: No distributed automatic mesh merging module available
+LogShaderCompilers: Display: Compiling shader autogen file: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Intermediate/ShaderAutogen/PCD3D_SM5/AutogenShaderHeaders.ush
+LogShaderCompilers: Display: Failed to delete old shader autogen file: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Intermediate/ShaderAutogen/PCD3D_SM5/AutogenShaderHeaders.ush
+LogShaderCompilers: Display: Shader autogen file written: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Intermediate/ShaderAutogen/PCD3D_SM5/AutogenShaderHeaders.ush
+LogVirtualization: Display: VirtualizationSystem name found in ini file: None
+LogVirtualization: Display: FNullVirtualizationSystem mounted, virtualization will be disabled
+LogWorldPartition: Display: FWorldPartitionClassDescRegistry::Initialize started...
+LogWorldPartition: Display: FWorldPartitionClassDescRegistry::Initialize took 1.649 ms
+LogLore: Display: Successfully initialized Lore SDK (0.12.1-nightly+2160_3929)
+LogMetaSound: Display: MetaSound Page Target Initialized to 'Default'
+LogAudio: Display: Registering Engine Module Parameter Interfaces...
+LogToolsetRegistry: Display: Registering Toolset PCGEditor.PCGEditorSubsystem
+LogToolsetRegistry: Display: Registering Toolset UMGEditor.UMGDebuggerSubsystem
+LogToolsetRegistry: Display: Registering Toolset UMGEditor.WidgetBlueprintEditorSubsystem
+LogToolsetRegistry: Display: Registering Toolset SequencerAnimTools.SequencerAnimToolsEditorLibrary
+LogToolsetRegistry: Display: Registering Toolset SequencerScriptingEditor.SequencerToolsFunctionLibrary
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneConditionExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneEventTrackExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneFolderExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneTrackExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieScenePropertyTrackExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneBindingTagExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneSectionExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneSectionEasingExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneSequenceExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneBindingExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneFloatVectorTrackExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneDoubleVectorTrackExtensions
+LogToolsetRegistry: Display: Registering Toolset SequencerScripting.MovieSceneTimeWarpExtensions
+LogAudioCaptureCore: Display: No Audio Capture implementations found. Audio input will be silent.
+LogAudioCaptureCore: Display: No Audio Capture implementations found. Audio input will be silent.
+LogToolsetRegistry: Display: Registering Toolset BlueprintToolsets.BlueprintToolset
+LogToolsetRegistry: Display: Registering Toolset BlueprintToolsets.BlueprintDslToolset
+LogToolsetRegistry: Display: Registering Toolset FabToolset.FabToolset
+LogToolsetRegistry: Display: Registering Toolset DataflowEditor.DataflowScriptingSubsystem
+LogToolsetRegistry: Display: Registering Toolset ToolsetRegistry.AgentSkillToolset
+LogToolsetRegistry: Display: Registering Toolset AIAssistantEditor.AIAssistantToolset
+LogCsvProfiler: Display: Metadata set : largeworldcoordinates="1"
+LogToolsetRegistry: Display: Registering Toolset SourceControl.SourceControlHelpers
+LogCsvProfiler: Display: Metadata set : raytracing="0"
+LogToolsetRegistry: Display: Registering Toolset SlateDebugger.SlateDebuggerSubsystem
+LogToolsetRegistry: Display: Registering Toolset ControlRigEditor.ControlRigSequencerEditorLibrary
+LogToolsetRegistry: Display: Registering Toolset OptimusScripting.DeformerGraphScriptingSubsystem
+LogToolsetRegistry: Display: Registering Toolset LevelSequenceEditor.LevelSequenceEditorBlueprintLibrary
+LogToolsetRegistry: Display: Registering Toolset LevelSequenceEditor.LevelSequenceEditorSubsystem
+LogToolsetRegistry: Display: Registering Toolset SequenceValidator.SequenceValidatorSubsystem
+LogToolsetRegistry: Display: Registering Toolset TemplateSequenceEditor.TemplateSequenceEditorSubsystem
+LogToolsetRegistry: Display: Registering Toolset AutomationTestToolset.AutomationTestToolset
+LogToolsetRegistry: Display: Registering Toolset ConsoleToolset.ConsoleToolset
+LogToolsetRegistry: Display: Registering Toolset ConsoleToolset.LogsToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.ActorToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.AssetToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.CurveAtlasToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.CurveTableToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.DataAssetToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.DataTableToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.EditorAppToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.LevelToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.MaterialInstanceToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.MaterialToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.ObjectToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.PrimitiveToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.SkeletalMeshToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.SoundWaveToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.StaticMeshToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.StringTableToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.TextureToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.UndoHistoryToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.UserDefinedEnumToolset
+LogToolsetRegistry: Display: Registering Toolset EditorToolset.UserDefinedStructToolset
+LogCook: Display: CookProcessCount=1. CookMultiprocess is disabled and the cooker is running as a single process.
+LogCook: Display: CookSettings for Memory:
+	MemoryMaxUsedVirtual 0MiB
+	MemoryMaxUsedPhysical 0MiB
+	MemoryMinFreeVirtual 2048MiB
+	MemoryMinFreePhysical 2048MiB
+	MemoryTriggerGCAtPressureLevel None
+	SoftGCMemoryUseTrigger disabled
+	SoftGCTimeBudgetTrigger enabled (0.05 budget, 30s min period)
+LogCook: Display: SkipOnlyEditorOnly is enabled, unsolicited packages will not be cooked unless they are referenced from the cooked version of the instigator package.
+LogCook: Display: ---- Pre Content Initialisation: End ----
+LogCook: Display: ---- Post Content Initialisation: Start ----
+LogEditorDomain: Display: Cycle detected in parents of class /Script/RigVMDeveloper.RigVMUnitNode. Allow flags for editordomain and incremental cooking will be invalid.
+LogZenServiceInstance: Display: Launching zen utility 'C:/Program Files/Epic Games/UE_5.9/Engine/Binaries/Win64/zen.exe service status'.
+LogEditorDomain: Display: Failed to connect to ZenServer; EditorDomain oplog is unavailable.
+LogCook: Display: Waiting for Asset Registry
+LogAssetRegistry: Display: OnInitialSearchCompleted: requesting cache save: 9241 package(s) were parsed from disk since the last save (NumCachedAssetFiles=0, NumUncachedAssetFiles=9241, LastCacheSaveNumUncachedAssetFiles=0) -- the on-disk cache is stale and needs rewriting.
+LogAssetRegistry: Display: Asset registry cache written as 121.1 MiB to E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Intermediate/CachedAssetRegistry/CachedAssetRegistry_*.ref (1 shards for 9241 assets with 64433514 tag characters, heaviest shard 64433514)
+LogAssetRegistry: Display: CleanupOrphanedCacheFiles (PostWrite): 1 .ref files found, 1 referenced binaries
+LogAssetRegistry: Display: CleanupOrphanedCacheFiles: 1 total binaries, 1 referenced (kept), 0 old-style pre-migration (kept), 0 orphans deleted, 0 orphans locked (kept)
+LogAssetRegistry: Display: CleanupOrphanedCacheFiles (PostWrite): 1 .ref files found, 1 referenced binaries
+LogAssetRegistry: Display: CleanupOrphanedCacheFiles: 1 total binaries, 1 referenced (kept), 0 old-style pre-migration (kept), 0 orphans deleted, 0 orphans locked (kept)
+LogCook: Display: INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled because the cooker is not using ZenStore, and we do not yet support storage of Incremental Cook dependency data with loose cooked packages. Falling back to legacy iterative cook mode.
+LogCook: Display: CalculateGlobalDependenciesHash(Windows):
+LogCook: Display: 	FGuid CookIncrementalVersion = 2a76bc74-3fbc-4203-bddc-20ffa01de846
+LogCook: Display: 	[Editor]:CookSettings.ProjectCookIncrementalVersion = 00000000-0000-0000-0000-000000000000
+LogCook: Display: 	[Engine]:Core.System.CanStripEditorOnlyExportsAndImports = True
+LogCook: Display: 	[Engine]:Core.System.CanSkipEditorReferencedPackagesWhenCooking = False
+LogCook: Display: 	CanUseUnversionedPropertySerialization = True
+LogCook: Display: 	[Editor]:CookSettings.AutomaticOptionalInclusionAssetType = /Script/Niagara.NiagaraScript, /Script/Niagara.NiagaraEmitter, /Script/Niagara.NiagaraSystem, /Script/NiagaraEditor.NiagaraParameterDefinitions, /Script/Niagara.NiagaraEffectType, /Script/Niagara.NiagaraValidationRuleSet, /Script/OptimusCore.OptimusDeformer
+LogCook: Display: 	IsCookFlagSet(ECookInitializationFlags::Unversioned) = True
+LogCook: Display: 	FCoreRedirects::AppendHashOfGlobalRedirects = 166cf55d130b7b08bc85334484423e49f83d10e58ba685469f63d632b4b68cbb
+LogCook: Display: 	GlobalDependenciesHash(Windows) = 05dfdf0c764cccad99a23542418a28822b6206d0559c51a4808607e81c427e4b
+LogCook: Display: FULL COOK: Incremental Cook Dependencies are disabled, and -legacyiterative was not specified. Deleting previously cooked packages for platform Windows and recooking all packages discovered in the current cook.
+LogCook: Display: Sandbox cleanup took 0.055 seconds for platforms Windows
+LogCook: Display: Compiling global changed shaders for platform 'Windows'
+LogShaderLibrary: Display:
+LogShaderLibrary: Display: Shader Library 'Global' (PCD3D_SM6-PCD3D_SM6) Stats:
+LogShaderLibrary: Display: =================
+LogShaderLibrary: Display: Assets: 1, Unique Shadermaps: 571 (57100.00%)
+LogShaderLibrary: Display: Total Shaders: 12001, Unique Shaders: 11998 (99.98%)
+LogShaderLibrary: Display: Total Shader Size: 165.28mb, Unique Shaders Size: 165.27mb (100.00%)
+LogShaderLibrary: Display: === Extended info:
+LogShaderLibrary: Display: Minimum number of shaders in shadermap: 1
+LogShaderLibrary: Display: Median number of shaders in shadermap: 3
+LogShaderLibrary: Display: Maximum number of shaders in shadermap: 548
+LogShaderLibrary: Display: Number of shadermaps referencing top 10 most shared shaders:
+LogShaderLibrary: Display:     2, 2, 2, 1, 1, 1, 1, 1, 1, 1
+LogShaderLibrary: Display: Unique shaders itemization (sorted by compressed size):
+LogShaderLibrary: Display: SF_Compute: 8885 shaders (74.05%), compressed size: 116.16 MB (13.39 KB avg per shader), uncompressed size: 151.12 MB (17.42 KB avg per shader)
+LogShaderLibrary: Display: SF_Pixel: 2493 shaders (20.78%), compressed size: 25.57 MB (10.50 KB avg per shader), uncompressed size: 32.60 MB (13.39 KB avg per shader)
+LogShaderLibrary: Display: SF_RayGen: 433 shaders (3.61%), compressed size: 23.03 MB (54.45 KB avg per shader), uncompressed size: 33.27 MB (78.67 KB avg per shader)
+LogShaderLibrary: Display: SF_Vertex: 157 shaders (1.31%), compressed size: 0.43 MB (2.79 KB avg per shader), uncompressed size: 0.53 MB (3.48 KB avg per shader)
+LogShaderLibrary: Display: SF_RayCallable: 7 shaders (0.06%), compressed size: 0.04 MB (5.44 KB avg per shader), uncompressed size: 0.05 MB (6.84 KB avg per shader)
+LogShaderLibrary: Display: SF_RayHitGroup: 13 shaders (0.11%), compressed size: 0.04 MB (2.93 KB avg per shader), uncompressed size: 0.04 MB (3.47 KB avg per shader)
+LogShaderLibrary: Display: SF_RayMiss: 6 shaders (0.05%), compressed size: 0.01 MB (1.45 KB avg per shader), uncompressed size: 0.01 MB (1.63 KB avg per shader)
+LogShaderLibrary: Display: SF_Geometry: 3 shaders (0.03%), compressed size: 0.01 MB (2.15 KB avg per shader), uncompressed size: 0.01 MB (3.31 KB avg per shader)
+LogShaderLibrary: Display: SF_WorkGraphComputeNode: 1 shaders (0.01%), compressed size: 0.00 MB (2.91 KB avg per shader), uncompressed size: 0.00 MB (3.38 KB avg per shader)
+LogShaderLibrary: Display: Textual dump saved to 'E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Saved/Shaders/PCD3D_SM6-PCD3D_SM6/ShaderDebug-Global-PCD3D_SM6-PCD3D_SM6/Dump.txt'
+LogShaderLibrary: Display: =================
+LogShaderLibrary: Display:
+LogShaderLibrary: Display: Shader Library 'Global' (PCD3D_SM5-PCD3D_SM5) Stats:
+LogShaderLibrary: Display: =================
+LogShaderLibrary: Display: Assets: 1, Unique Shadermaps: 391 (39100.00%)
+LogShaderLibrary: Display: Total Shaders: 4776, Unique Shaders: 4760 (99.66%)
+LogShaderLibrary: Display: Total Shader Size: 14.89mb, Unique Shaders Size: 14.88mb (99.96%)
+LogShaderLibrary: Display: === Extended info:
+LogShaderLibrary: Display: Minimum number of shaders in shadermap: 1
+LogShaderLibrary: Display: Median number of shaders in shadermap: 2
+LogShaderLibrary: Display: Maximum number of shaders in shadermap: 384
+LogShaderLibrary: Display: Number of shadermaps referencing top 10 most shared shaders:
+LogShaderLibrary: Display:     3, 3, 2, 2, 2, 2, 2, 2, 2, 2
+LogShaderLibrary: Display: Unique shaders itemization (sorted by compressed size):
+LogShaderLibrary: Display: SF_Pixel: 2123 shaders (44.60%), compressed size: 8.25 MB (3.98 KB avg per shader), uncompressed size: 34.04 MB (16.42 KB avg per shader)
+LogShaderLibrary: Display: SF_Compute: 2506 shaders (52.65%), compressed size: 6.55 MB (2.68 KB avg per shader), uncompressed size: 26.60 MB (10.87 KB avg per shader)
+LogShaderLibrary: Display: SF_Vertex: 129 shaders (2.71%), compressed size: 0.08 MB (0.64 KB avg per shader), uncompressed size: 0.18 MB (1.39 KB avg per shader)
+LogShaderLibrary: Display: SF_Geometry: 2 shaders (0.04%), compressed size: 0.00 MB (0.49 KB avg per shader), uncompressed size: 0.00 MB (1.55 KB avg per shader)
+LogShaderLibrary: Display: Textual dump saved to 'E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Saved/Shaders/PCD3D_SM5-PCD3D_SM5/ShaderDebug-Global-PCD3D_SM5-PCD3D_SM5/Dump.txt'
+LogShaderLibrary: Display: =================
+LogCook: Display: Discovering localized assets for cultures: en
+LogCook: Display: Found 0 localized assets
+LogCook: Display: ---- Post Content Initialisation: End ----
+LogCook: Display: Cooked packages 0 Packages Remain 476 Total 476
+LogCook: Display: Cook Diagnostics: OpenFileHandles=281, VirtualMemory=2040MiB, VirtualMemoryAvailable=45040MiB
+LogCook: Display: Garbage collection triggered (Soft). Triggered by conditions:
+  CookSettings.SoftGCTimeTrigger: Periodic triggering of SoftGC: No duration data.
+LogCookCommandlet: Display: GarbageCollection... (Periodic GC)
+LogCook: Display: Cooked packages 168 Packages Remain 647 Total 815
+LogStaticMesh: Display: Waiting for static meshes to be ready 17/27 (/ControlRig/Controls/ControlRig_Diamond_1mm) ...
+LogTextureFormatOodle: Display: Oodle Texture loading DLL: oo2tex_win64_2.9.5.dll
+LogCook: Display: Splitting Package /ToolsetRegistry/ToolsetManifestSeed with splitter FToolsetManifestCookPackageSplitter acting on object ToolsetManifestSeed /ToolsetRegistry/ToolsetManifestSeed.ToolsetManifestSeed.
+LogCook: Display: Cooked packages 600 Packages Remain 216 Total 816
+LogTextureFormatOodle: Display: Oodle Texture loading DLL: oo2tex_win64_2.9.11.dll
+LogTextureFormatOodle: Display: Oodle Texture loading DLL: oo2tex_win64_2.9.12.dll
+LogTextureFormatOodle: Display: Oodle Texture loading DLL: oo2tex_win64_2.9.15.dll
+LogTextureFormatOodle: Display: Oodle Texture loading DLL: oo2tex_win64_2.9.13.dll
+LogCook: Display: Cooked packages 816 Packages Remain 0 Total 816
+LogCook: Display: Cook Diagnostics: OpenFileHandles=5530, VirtualMemory=2453MiB, VirtualMemoryAvailable=44514MiB
+LogCook: Display: ---- Finalisation: Start ----
+LogAssetRegistryGenerator: Display: Saving asset registry v24.
+LogAssetRegistryGenerator: Display: Generated development asset registry E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/Cooked/Windows/GirlSavior/Metadata/DevelopmentAssetRegistry.bin num assets 872, size is 628.43kb, XxHash64[LE] = 0xDF99D03A27594B45, waited on hash 0.00 seconds
+LogAssetRegistryGenerator: Display: Generated asset registry num assets 865, size is 230.26kb
+LogShaderLibrary: Display:
+LogShaderLibrary: Display: Shader Library 'GirlSavior' (PCD3D_SM6-PCD3D_SM6) Stats:
+LogShaderLibrary: Display: =================
+LogShaderLibrary: Display: Assets: 143, Unique Shadermaps: 135 (94.41%)
+LogShaderLibrary: Display: Total Shaders: 3250, Unique Shaders: 2270 (69.85%)
+LogShaderLibrary: Display: Total Shader Size: 27.33mb, Unique Shaders Size: 21.33mb (78.04%)
+LogShaderLibrary: Display: === Extended info:
+LogShaderLibrary: Display: Minimum number of shaders in shadermap: 1
+LogShaderLibrary: Display: Median number of shaders in shadermap: 13
+LogShaderLibrary: Display: Maximum number of shaders in shadermap: 882
+LogShaderLibrary: Display: Number of shadermaps referencing top 10 most shared shaders:
+LogShaderLibrary: Display:     120, 52, 42, 26, 19, 17, 17, 17, 16, 16
+LogShaderLibrary: Display: Unique shaders itemization (sorted by compressed size):
+LogShaderLibrary: Display: SF_Compute: 418 shaders (18.41%), compressed size: 6.41 MB (15.69 KB avg per shader), uncompressed size: 8.63 MB (21.15 KB avg per shader)
+LogShaderLibrary: Display: SF_Pixel: 819 shaders (36.08%), compressed size: 5.32 MB (6.66 KB avg per shader), uncompressed size: 6.90 MB (8.62 KB avg per shader)
+LogShaderLibrary: Display: SF_RayHitGroup: 341 shaders (15.02%), compressed size: 4.42 MB (13.28 KB avg per shader), uncompressed size: 5.63 MB (16.92 KB avg per shader)
+LogShaderLibrary: Display: SF_Vertex: 544 shaders (23.96%), compressed size: 3.81 MB (7.17 KB avg per shader), uncompressed size: 5.03 MB (9.46 KB avg per shader)
+LogShaderLibrary: Display: SF_Mesh: 145 shaders (6.39%), compressed size: 1.36 MB (9.57 KB avg per shader), uncompressed size: 1.64 MB (11.61 KB avg per shader)
+LogShaderLibrary: Display: SF_RayMiss: 2 shaders (0.09%), compressed size: 0.01 MB (3.89 KB avg per shader), uncompressed size: 0.01 MB (4.66 KB avg per shader)
+LogShaderLibrary: Display: SF_RayCallable: 1 shaders (0.04%), compressed size: 0.00 MB (4.53 KB avg per shader), uncompressed size: 0.01 MB (5.71 KB avg per shader)
+LogShaderLibrary: Display: Textual dump saved to 'E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Saved/Shaders/PCD3D_SM6-PCD3D_SM6/ShaderDebug-GirlSavior-PCD3D_SM6-PCD3D_SM6/Dump.txt'
+LogShaderLibrary: Display: =================
+LogShaderLibrary: Display:
+LogShaderLibrary: Display: Shader Library 'GirlSavior' (PCD3D_SM5-PCD3D_SM5) Stats:
+LogShaderLibrary: Display: =================
+LogShaderLibrary: Display: Assets: 143, Unique Shadermaps: 134 (93.71%)
+LogShaderLibrary: Display: Total Shaders: 1594, Unique Shaders: 985 (61.79%)
+LogShaderLibrary: Display: Total Shader Size: 3.39mb, Unique Shaders Size: 2.08mb (61.44%)
+LogShaderLibrary: Display: === Extended info:
+LogShaderLibrary: Display: Minimum number of shaders in shadermap: 1
+LogShaderLibrary: Display: Median number of shaders in shadermap: 6
+LogShaderLibrary: Display: Maximum number of shaders in shadermap: 361
+LogShaderLibrary: Display: Number of shadermaps referencing top 10 most shared shaders:
+LogShaderLibrary: Display:     42, 16, 16, 15, 15, 15, 12, 11, 11, 11
+LogShaderLibrary: Display: Unique shaders itemization (sorted by compressed size):
+LogShaderLibrary: Display: SF_Vertex: 428 shaders (43.45%), compressed size: 1.07 MB (2.56 KB avg per shader), uncompressed size: 3.25 MB (7.79 KB avg per shader)
+LogShaderLibrary: Display: SF_Pixel: 508 shaders (51.57%), compressed size: 0.92 MB (1.85 KB avg per shader), uncompressed size: 3.15 MB (6.34 KB avg per shader)
+LogShaderLibrary: Display: SF_Compute: 49 shaders (4.97%), compressed size: 0.10 MB (2.06 KB avg per shader), uncompressed size: 0.36 MB (7.47 KB avg per shader)
+LogShaderLibrary: Display: Textual dump saved to 'E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/CookUser/Saved/Shaders/PCD3D_SM5-PCD3D_SM5/ShaderDebug-GirlSavior-PCD3D_SM5-PCD3D_SM5/Dump.txt'
+LogShaderLibrary: Display: =================
+LogCook: Display: Dependent plugin "SteamShared" referenced by "EOS Shared" wasn't found in enabled plugins list when creating cook metadata file... skipping
+LogCook: Display: Dependent plugin "UAF" referenced by "IK Rig" wasn't found in enabled plugins list when creating cook metadata file... skipping
+LogCook: Display: Dependent plugin "UAFAnimGraph" referenced by "IK Rig" wasn't found in enabled plugins list when creating cook metadata file... skipping
+LogCook: Display: Finalize package store(s)...
+LogCook: Display: Cook by the book total time in tick 4.752268s total time 8.687623
+LogCook: Display: Peak Used virtual 2563 MiB Peak Used physical 2610 MiB
+LogCook: Display: Packages Cooked: 809, Packages Incrementally Skipped: 0, Packages Skipped by Platform: 7, Total Packages: 816
+LogCookStats: Display: Hierarchy Timer Information:
+LogCookStats: Display:   Root: 0.000s (0)
+LogCookStats: Display:     CleanSandbox: 0.055s (1)
+LogCookStats: Display:     CollectFilesToCook: 0.004s (1)
+LogCookStats: Display:       CookModificationDelegate: 0.000s (1)
+LogCookStats: Display:     GenerateLongPackageName: 0.000s (1)
+LogCookStats: Display:     TickMainCookLoop: 4.756s (Workers: 4.617s) (14185)
+LogCookStats: Display:       PumpPollables: 0.000s (Workers: 0.000s) (16)
+LogCookStats: Display:       PumpRequests: 0.018s (26)
+LogCookStats: Display:       LoadPackageForCooking: 1.173s (Workers: 0.728s) (10856)
+LogCookStats: Display:       ValidateSourcePackage: 0.000s (816)
+LogCookStats: Display:       PostLoadPackageFixup: 0.000s (17)
+LogCookStats: Display:       SavingPackages: 3.363s (Workers: 3.328s) (3951)
+LogCookStats: Display:         PollPendingCookedPlatformDatas: 0.206s (Workers: 0.000s) (3034)
+LogCookStats: Display:         PrepareSave: 0.134s (Workers: 0.308s) (2596)
+LogCookStats: Display:         PrecachePlatformDataForNextPackage: 1.183s (Workers: 0.454s) (2045)
+LogCookStats: Display:           PrepareSave: 1.182s (Workers: 0.454s) (2219)
+LogCookStats: Display:         SaveCookedPackage: 1.821s (Workers: 2.563s) (2592)
+LogCookStats: Display:           GEditorSavePackage: 1.529s (Workers: 0.004s) (1592)
+LogCookStats: Display:             VerifyCanCookPackage: 0.005s (809)
+LogCookStats: Display:         ClearAllCachedCookedPlatformData: 0.011s (Workers: 0.002s) (958)
+LogCookStats: Display:       WaitForAsync: 0.089s (5)
+LogCookStats: Display:     CookByTheBookFinished: 0.194s (Workers: 0.014s) (99)
+LogCookStats: Display:       SavingCurrentIniSettings: 0.022s (1)
+LogCookStats: Display:         ProcessingAccessedStrings: 0.002s (1)
+LogCookStats: Display:       ChunkGeneration: 0.009s (1)
+LogCookStats: Display:       FinishPopulateShaderLibrary: 0.000s (1)
+LogCookStats: Display:       CalculateReferencedSet: 0.000s (1)
+LogCookStats: Display:       CookArtifacts.UpdateOplogPackages: 0.003s (Workers: 0.000s) (4)
+LogCookStats: Display:       GeneratorPreSave: 0.000s (1)
+LogCookStats: Display:       BuildChunkManifest: 0.010s (1)
+LogCookStats: Display:         FixupPackageDependenciesForChunks: 0.005s (1)
+LogCookStats: Display:       SaveManifests: 0.000s (1)
+LogCookStats: Display:       SaveAssetRegistry: 0.040s (Workers: 0.014s) (96)
+LogCookStats: Display:       WriteCookerOpenOrder: 0.019s (1)
+LogCookStats: Display:       WriteCookMetadata: 0.001s (1)
+LogCookStats: Display:       WriteReferencedSet: 0.001s (1)
+LogCookStats: Display:       FinalizePackageStore: 0.002s (1)
+LogCookStats: Display: Misc Cook Stats
+LogCookStats: Display: ===============
+LogCookStats: Display: Niagara
+LogCookStats: Display:     NiagaraScriptTranslationCount=0
+LogCookStats: Display:     NiagaraCpuScriptCompileCount=0
+LogCookStats: Display:     NiagaraCpuScriptDdcCacheHitCount=0
+LogCookStats: Display:     NiagaraCpuScriptDdcCacheMissCount=0
+LogCookStats: Display:     NiagaraGpuScriptCompileCount=0
+LogCookStats: Display:     NiagaraGpuScriptDdcCacheHitCount=0
+LogCookStats: Display:     NiagaraGpuScriptDdcCacheMissCount=0
+LogCookStats: Display:     NiagaraSystemWaitForCompilationCompleteTime=0.000037
+LogCookStats: Display: Validation
+LogCookStats: Display:     Stats=[]
+LogCookStats: Display: ComputeKernelShader.Misc
+LogCookStats: Display:     ShadersCompiled=0
+LogCookStats: Display: NiagaraShader.Misc
+LogCookStats: Display:     ShadersCompiled=0
+LogCookStats: Display: ShaderCompiler
+LogCookStats: Display:     BlockingTimeSec=0.000129
+LogCookStats: Display:     AsyncCompileTimeSec=0.000000
+LogCookStats: Display:     GlobalBeginCompileShaderTimeSec=0.000000
+LogCookStats: Display:     GlobalBeginCompileShaderCalls=0
+LogCookStats: Display:     ProcessAsyncResultsTimeSec=0.000143
+LogCookStats: Display: GlobalShader.Misc
+LogCookStats: Display:     ShadersCompiled=0
+LogCookStats: Display: Material
+LogCookStats: Display:     FinishCacheShadersSec=0.340144
+LogCookStats: Display: Cook.Profile.Params
+LogCookStats: Display:     CookProject=GirlSavior
+LogCookStats: Display:     CookCultures=
+LogCookStats: Display:     CookLabel=
+LogCookStats: Display:     TargetPlatforms=Windows
+LogCookStats: Display:     IsCookAll=false
+LogCookStats: Display:     IsCookOnTheFly=false
+LogCookStats: Display:     IsIncrementalCook=false
+LogCookStats: Display:     IsIterativeCook=false
+LogCookStats: Display:     IsFastCook=false
+LogCookStats: Display:     IsUnversioned=true
+LogCookStats: Display: CookOnTheFlyServer.Package.Load
+LogCookStats: Display:     NumRequestedLoads=3401
+LogCookStats: Display:     NumPackagesLoaded=3629
+LogCookStats: Display:     NumInlineLoads=228
+LogCookStats: Display: CookOnTheFlyServer.Package.Save
+LogCookStats: Display:     NumPackagesIncrementallySkipped=0
+LogCookStats: Display: CookOnTheFlyServer.QueueSize
+LogCookStats: Display:     PeakRequest=814
+LogCookStats: Display:     PeakLoad=56
+LogCookStats: Display:     PeakSave=91
+LogCookStats: Display: Package.Load
+LogCookStats: Display:     LoadPackageTimeSec=1.334474
+LogCookStats: Display: Package.Save
+LogCookStats: Display:     NumPackagesSaved=816
+LogCookStats: Display:     SavePackageTimeSec=1.509506
+LogCookStats: Display:     TagPackageExportsPresaveTimeSec=0.000000
+LogCookStats: Display:     TagPackageExportsTimeSec=0.000000
+LogCookStats: Display:     FullyLoadLoadersTimeSec=0.000000
+LogCookStats: Display:     ResetLoadersTimeSec=0.000000
+LogCookStats: Display:     TagPackageExportsGetObjectsWithOuter=0.000000
+LogCookStats: Display:     TagPackageExportsGetObjectsWithMarks=0.000000
+LogCookStats: Display:     SerializeImportsTimeSec=0.000000
+LogCookStats: Display:     SortExportsSeekfreeInnerTimeSec=0.000000
+LogCookStats: Display:     SerializeExportsTimeSec=0.000000
+LogCookStats: Display:     SerializeBulkDataTimeSec=0.004675
+LogCookStats: Display:     AsyncWriteTimeSec=0.000000
+LogCookStats: Display:     MBWritten=0.000000
+LogCookStats: Display: Package.DifferentPackagesSizeMBPerAsset
+LogCookStats: Display: Package.NumberOfDifferencesInPackagesPerAsset
+LogCookStats: Display: Package.PackageDifferencesSizeMBPerAsset
+LogCookStats: Display: Package.DiffTotal
+LogCookStats: Display:     NumberOfDifferentPackages=0
+LogCookStats: Display:     DifferentPackagesSizeMB=0.000000
+LogCookStats: Display:     NumberOfDifferencesInPackages=0
+LogCookStats: Display:     PackageDifferencesSizeMB=0.000000
+LogCookStats: Display: UnversionedProperties
+LogCookStats: Display:     SavedStructs=0
+LogCookStats: Display:     SavedMB=0
+LogCookStats: Display:     EquivalentTaggedMB=0
+LogCookStats: Display:     CompressionRatio=-nan(ind)
+LogCookStats: Display:     BitfieldWasteKB=0
+LogCookStats: Display:
+LogCookStats: Display: Cook Profile
+LogCookStats: Display: ============
+LogCookStats: Display:  0.CookWallTimeSec=14.891666
+LogCookStats: Display:  0. 0.StartupWallTimeSec=5.820019
+LogCookStats: Display:  0. 1.CookProcessingTime=9.071647
+LogCookStats: Display:  0. 1. 1.StartCookByTheBookTimeSec=4.107988
+LogCookStats: Display:  0. 1. 1. 0.BlockOnAssetRegistryTimeSec=1.122895
+LogCookStats: Display:  0. 1. 1. 1.GameCookModificationDelegateTimeSec=0.000196
+LogCookStats: Display:  0. 1. 2.TickCookOnTheSideTimeSec=0.435169
+LogCookStats: Display:  0. 1. 2. 0.TickCookOnTheSideLoadPackagesTimeSec=1.173703
+LogCookStats: Display:  0. 1. 2. 1.TickCookOnTheSideSaveCookedPackageTimeSec=4.384543
+LogCookStats: Display:  0. 1. 2. 1. 0.TickCookOnTheSideResolveRedirectorsTimeSec=0.000000
+LogCookStats: Display:  0. 1. 2. 2.TickCookOnTheSidePrepareSaveTimeSec=1.316139
+LogCookStats: Display:  0. 1. 3.TickLoopGCTimeSec=0.017495
+LogCookStats: Display:  0. 1. 4.TickLoopRecompileShaderRequestsTimeSec=0.000000
+LogCookStats: Display:  0. 1. 5.TickLoopShaderProcessAsyncResultsTimeSec=0.000006
+LogCookStats: Display:  0. 1. 6.TickLoopProcessDeferredCommandsTimeSec=0.000001
+LogCookStats: Display:  0. 1. 7.TickLoopTickCommandletStatsTimeSec=0.000000
+LogCookStats: Display:  0. 1. 8.TickLoopFlushRenderingCommandsTimeSec=0.000136
+LogCookStats: Display:  0. 1. 9.ShaderFlushTimeSec=0.000000
+LogCookStats: Display:  0. 1. 10.ValidationTimeSec=0.000231
+LogCookStats: Display:
+LogCookStats: Display: DDC Summary Stats
+LogCookStats: Display: =================
+LogCookStats: Display: BackEnd         =(EnginePak=InstalledEnginePak,Local)
+LogCookStats: Display: HasLocalCache   =      true
+LogCookStats: Display: HasSharedCache  =     false
+LogCookStats: Display: HasCloudCache   =     false
+LogCookStats: Display: HasZenCache     =     false
+LogCookStats: Display: TotalGetHits    =      5203
+LogCookStats: Display: TotalGetMisses  =         0
+LogCookStats: Display: TotalGets       =      5203
+LogCookStats: Display: TotalGetHitPct  =  1.000000
+LogCookStats: Display: GetMissPct      =  0.000000
+LogCookStats: Display: TotalPutHits    =         0
+LogCookStats: Display: TotalPutMisses  =         0
+LogCookStats: Display: TotalPuts       =         0
+LogCookStats: Display: TotalPutHitPct  =  0.000000
+LogCookStats: Display: PutMissPct      =  0.000000
+LogCookStats: Display: LocalGetHits    =      4284
+LogCookStats: Display: LocalGetMisses  =         0
+LogCookStats: Display: LocalGetTotal   =      4284
+LogCookStats: Display: LocalGetHitPct  =  1.000000
+LogCookStats: Display: SharedGetHits   =         0
+LogCookStats: Display: SharedGetTotal  =         0
+LogCookStats: Display: SharedGetHitPct =  0.000000
+LogCookStats: Display: ZenLocalGetHits =         0
+LogCookStats: Display: ZenLocalGetTotal=         0
+LogCookStats: Display: ZenLocalGetHitPct=  0.000000
+LogCookStats: Display: ZenRemoteGetHits=         0
+LogCookStats: Display: ZenRemoteGetTotal=         0
+LogCookStats: Display: ZenRemoteGetHitPct=  0.000000
+LogCookStats: Display: ZenRemoteReadSpeed=  0.000000
+LogCookStats: Display: ZenRemoteWriteSpeed=  0.000000
+LogCookStats: Display: ZenRemoteLatency=  0.000000
+LogCookStats: Display: CloudGetHits    =         0
+LogCookStats: Display: CloudGetTotal   =         0
+LogCookStats: Display: CloudGetHitPct  =  0.000000
+LogCookStats: Display: LocalLatency    =  0.016453
+LogCookStats: Display: LocalReadSpeed  =149.548103
+LogCookStats: Display: LocalWriteSpeed =  0.000000
+LogCookStats: Display: SharedLatency   =  0.000000
+LogCookStats: Display: SharedReadSpeed =  0.000000
+LogCookStats: Display: SharedWriteSpeed=  0.000000
+LogCookStats: Display: CloudLatency    =  0.000000
+LogCookStats: Display: CloudReadSpeed  =  0.000000
+LogCookStats: Display: CloudWriteSpeed =  0.000000
+LogCookStats: Display:
+LogCookStats: Display: DDC Resource Stats
+LogCookStats: Display: =======================================================================================================
+LogCookStats: Display: Asset Type                          Total Time (Sec)  GameThread Time (Sec)  Assets Built  MB Processed
+LogCookStats: Display: ----------------------------------  ----------------  ---------------------  ------------  ------------
+LogCookStats: Display: GlobalShader                                    0.78                   0.78             0        184.13
+LogCookStats: Display: BulkDataList                                    0.46                   0.00             0          1.12
+LogCookStats: Display: MaterialShader                                  0.23                   0.29             0         34.09
+LogCookStats: Display: STREAMEDAUDIO                                   0.16                   0.00             0          0.24
+LogCookStats: Display: Audio                                           0.08                   0.00             0          0.21
+LogCookStats: Display: Texture                                         0.05                   0.00             0         18.14
+LogCookStats: Display: StaticMesh                                      0.01                   0.00             0          0.96
+LogCookStats: Display: NavCollision                                    0.00                   0.00             0          0.04
+LogCookStats: Display: DistanceField                                   0.00                   0.00             0          0.76
+LogCookStats: Display: CardRepresentation                              0.00                   0.00             0          0.02
+LogCookStats: Display: ComputeKernel                                   0.00                   0.00             0          0.37
+LogCookStats: Display: BodySetup                                       0.00                   0.00             0          0.31
+LogCookStats: Display:
+LogCookStats: Display: Accumulated DDC Resource Stats Per Asset Type
+LogCookStats: Display: =======================================================================================================
+LogCookStats: Display: AnimationSequence                               0.00                   0.00             0          0.00
+LogCookStats: Display: Audio                                           0.08                   0.00             0          0.21
+LogCookStats: Display: CardRepresentation                              0.00                   0.00             0          0.02
+LogCookStats: Display: DistanceField                                   0.00                   0.00             0          0.76
+LogCookStats: Display: MaterialShader                                  0.23                   0.29             0         34.09
+LogCookStats: Display: MaterialTranslation                             0.00                   0.00             0          0.00
+LogCookStats: Display: NiagaraScript                                   0.00                   0.00             0          0.00
+LogCookStats: Display: SkeletalMesh                                    0.00                   0.00             0          0.00
+LogCookStats: Display: StaticMesh                                      0.01                   0.00             0          0.96
+LogCookStats: Display: Texture                                         0.05                   0.00             0         18.14
+LogCookStats: Display: Other                                           1.41                   0.78             0        186.21
+LogPackageBuildDependencyTracker: Display: Package Accesses (360 referencing packages with a total of 2962 unique accesses)
+LogConfigBuildDependencyTracker: Display: Config Accesses (278 referencing packages with a total of 469 unique accesses). 1892 unique accesses that were not associated with a package.
+LogCook: Display: ---- Finalisation: End ----
+LogCook: Display: Done!
+LogSavePackage: Display: Took 0.002509s to verify the EDL loading graph.
+LogInit: Display:
+LogInit: Display: Warning/Error Summary (Unique only)
+LogInit: Display: -----------------------------------
+LogInit: Display: LogDerivedDataCache: Warning: Local: The FileSystem cache store is deprecated and will be removed in a future release. Migrate to Unreal Zen Storage (Type=Zen).
+LogInit: Display:
+LogInit: Display: Success - 0 error(s), 1 warning(s)
+LogInit: Display:
+
+Execution of commandlet took:  9.08 seconds, PeakPhysMemoryMB=2610 MB, PeakVirtMemoryMB=2563 MB
+LogToolsetRegistry: Display: Unregistering Toolset DataflowEditor.DataflowScriptingSubsystem
+LogToolsetRegistry: Display: Unregistering Toolset ToolsetRegistry.AgentSkillToolset
+LogToolsetRegistry: Display: Unregistering Toolset AIAssistantEditor.AIAssistantToolset
+LogToolsetRegistry: Display: Unregistering Toolset OptimusScripting.DeformerGraphScriptingSubsystem
+LogToolsetRegistry: Display: Unregistering Toolset AutomationTestToolset.AutomationTestToolset
+LogToolsetRegistry: Display: Unregistering Toolset PCGEditor.PCGEditorSubsystem
+LogAssetRegistry: Display: CleanupOrphanedCacheFiles (PostWrite): 1 .ref files found, 1 referenced binaries
+LogAssetRegistry: Display: CleanupOrphanedCacheFiles: 1 total binaries, 1 referenced (kept), 0 old-style pre-migration (kept), 0 orphans deleted, 0 orphans locked (kept)
+LogStreaming: Display: ============ Loader Stats ============
+LogStreaming: Display: Unique Partial Flushes: 0
+LogStreaming: Display: ============ Loader Stats End ============
+LogShaderCompilers: Display: Exiting ShaderCompilingThread
+Took 17,34s to run UnrealEditor-Cmd.exe, ExitCode=0
+Cook command time: 17.40 s
+********** COOK COMMAND COMPLETED **********
+********** STAGE COMMAND STARTED **********
+Creating Staging Manifest...
+Patching bootstrap executable; E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Intermediate\Staging\GirlSavior.exe
+Begin update resource 'E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Intermediate\Staging\GirlSavior.exe' (0)
+Add resource 101, length 104 (True)
+Add resource 1, length 1996 (True)
+Add resource 2, length 2447 (True)
+Add resource 3, length 2535 (True)
+Add resource 4, length 3037 (True)
+Add resource 5, length 3244 (True)
+Add resource 6, length 3531 (True)
+Add resource 7, length 6931 (True)
+Add resource 201, length 82 (True)
+Add resource 202, length 22 (True)
+Add resource 205, length 2 (True)
+End update resource (True/0)
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Localization\ToolTips.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Localization\PortableObjectImport.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Windows\WindowsEditorPerProjectUserSettings.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseEditorSettings.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Localization\Category.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Localization\Engine.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BasePakFileRules.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseSourceControlSettings.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseLightmass.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseEditor.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Localization\WordCount.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Localization\PropertyNames.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Windows\WindowsEditorSettings.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Localization\Editor.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Localization\Keywords.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseUnrealInsightsSettings.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseEditorKeyBindings.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Localization\RepairData.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Localization\PortableObjectExport.ini
+Excluding config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseEditorPerProjectUserSettings.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\ConfigRedirects.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Layouts\DefaultLayout.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\PluginBase.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\ConsoleVariables.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\VulkanPC\DataDrivenPlatformInfo.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseScalability.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseRuntimeOptions.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseGame.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseEngine.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Windows\BaseWindowsGame.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Windows\BaseWindowsEngine.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseDeviceProfiles.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseCompat.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Base.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseInput.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseHardware.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseGameUserSettings.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseMaterialExpressions.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\BaseInstallBundle.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Windows\WindowsInput.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Windows\WindowsGame.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Windows\DataDrivenPlatformInfo.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Windows\BaseWindowsInput.ini
+Including config file C:\Program Files\Epic Games\UE_5.9\Engine\Config\Layouts\UE4ClassicLayout.ini
+Excluding config file E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Config\DefaultEditorPerProjectUserSettings.ini
+Excluding config file E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Config\DefaultEditor.ini
+Including config file E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Config\DefaultEngine.ini
+Including config file E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Config\DefaultInput.ini
+Including config file E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Config\DefaultGame.ini
+Cleaning Stage Directory: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Staged\Windows
+Creating pak using staging manifest.
+DumpManifest: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\PrePak_Windows_NonUFSFiles.txt, NumItems: 34
+DumpManifest: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\PrePak_Windows_NonUFSFilesDebug.txt, NumItems: 6
+DumpManifest: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\PrePak_Windows_UFSFiles.txt, NumItems: 3674
+No matching platform for PakFileRules for Section ExcludeContentForMobile : Windows
+Using 0 pak order files:
+Running UnrealPak with arguments: "E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject"  -cryptokeys="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Metadata\Crypto.json" -unattended -patchpaddingalign=2048 -compressionformats=Oodle -compresslevel=4 -compressmethod=Kraken  -platform=Windows  -CreateMultiple="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\PakCommands.txt"
+Running: C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealPak.exe "E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject"  -cryptokeys="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Metadata\Crypto.json" -unattended -patchpaddingalign=2048 -compressionformats=Oodle -compresslevel=4 -compressmethod=Kraken  -platform=Windows  -CreateMultiple="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\PakCommands.txt"
+LogTrace: Display: Control listening on port 1985
+OodleDataCompression: Display: Oodle v2.9.16 format for pak/iostore with method=Kraken, level=4=Normal
+LogStreaming: Display: AsyncLoading2 - Created: Async Loading Thread: false, Async Post Load: false, Multithreaded: false
+LogPakFile: Display: ProjectDir: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/
+LogPakFile: Display: Parsing crypto keys from a crypto key cache file
+LogPakFile: Display: CompressionFormats in priority order: Oodle, Zlib
+LogPakFile: Display: Oodle enabled on 'NoPluginCompression' files
+LogPakFile: Display: Loading response file E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\EngineSaved\ResponseFiles\PakList_GirlSavior-Windows.txt
+LogPakFile: Display: Added 1884 entries to add to pak file.
+LogPakFile: Display: Collecting files to add to pak file...
+LogPakFile: Display: Collected 1884 files in 0.00s.
+LogPakFile: Display: Creating pak E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/Staged/Windows/GirlSavior/Content/Paks/GirlSavior-Windows.pak.
+LogPakFile: Display: Created pak file: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/Staged/Windows/GirlSavior/Content/Paks/GirlSavior-Windows.pak
+LogPakFile: Display: CompressionFormat 0 [Oodle] : 426 files, 29979842 -> 10047792 bytes
+LogPakFile: Display: CompressionFormat 2 [None] : 1458 files, 803399 -> 803399 bytes
+LogPakFile: Display: Added 1884 files, 11550787 bytes total
+LogPakFile: Display: PrimaryIndex size: 26202 bytes
+LogPakFile: Display: PathHashIndex size: 59524 bytes
+LogPakFile: Display: FullDirectoryIndex size: 61354 bytes
+LogPakFile: Display: Compression summary: 33.52% of original size. Compressed Size 10047792 bytes, Original Size 29979842 bytes.
+LogPakFile: Display: Encryption - DISABLED
+LogPakFile: Display:
+LogPakFile: Display: Writer and Compression Threads exited.
+LogPakFile: Display: UnrealPak executed in 0.098073 seconds
+Took 0,28s to run UnrealPak.exe, ExitCode=0
+Running UnrealPak with arguments: "E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject" E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject -CreateGlobalContainer="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Staged\Windows\GirlSavior\Content\Paks\global.utoc" -PackageStoreManifest="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Metadata\packagestore.manifest" -CookedDirectory="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows" -Commands="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\IoStoreCommands.txt" -ScriptObjects="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Metadata\scriptobjects.bin" -patchpaddingalign=2048 -compressionformats=Oodle -compresslevel=4 -compressmethod=Kraken   -cryptokeys="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Metadata\Crypto.json" -compressionMinBytesSaved=1024 -compressionMinPercentSaved=5 -WriteBackMetadataToAssetRegistry=Disabled -platform=Windows  -unattended
+Running: C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealPak.exe "E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject" E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\GirlSavior.uproject -CreateGlobalContainer="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Staged\Windows\GirlSavior\Content\Paks\global.utoc" -PackageStoreManifest="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Metadata\packagestore.manifest" -CookedDirectory="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows" -Commands="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\IoStoreCommands.txt" -ScriptObjects="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Metadata\scriptobjects.bin" -patchpaddingalign=2048 -compressionformats=Oodle -compresslevel=4 -compressmethod=Kraken   -cryptokeys="E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Metadata\Crypto.json" -compressionMinBytesSaved=1024 -compressionMinPercentSaved=5 -WriteBackMetadataToAssetRegistry=Disabled -platform=Windows  -unattended
+LogTrace: Display: Control listening on port 1985
+OodleDataCompression: Display: Oodle v2.9.16 format for pak/iostore with method=Kraken, level=4=Normal
+LogStreaming: Display: AsyncLoading2 - Created: Async Loading Thread: false, Async Post Load: false, Multithreaded: false
+LogPakFile: Display: ProjectDir: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/
+LogIoStore: Display: ==================== IoStore Utils ====================
+LogIoStore: Display: Parsing crypto keys from a crypto key cache file 'E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Metadata\Crypto.json'
+LogIoStore: Display: Container signing - DISABLED
+LogIoStore: Display: Directory index - ENABLED
+LogIoStore: Display: Using compression format 'Oodle'
+LogConfig: Display: Read in platform Windows ini files took 0.02 seconds
+LogIoStore: Display: Using memory mapping alignment '16384'
+LogIoStore: Display: Using compression block size '65536'
+LogIoStore: Display: Using compression block alignment '2048'
+LogIoStore: Display: Using compression min bytes saved '1024'
+LogIoStore: Display: Using compression min percent saved '5'
+LogIoStore: Display: Using max partition size '0'
+LogIoStore: Display: Not using DDC for compression
+LogIoStore: Display: Container metadata disabled
+LogIoStore: Display: Using command list file: 'E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\IoStoreCommands.txt'
+LogIoStore: Display: Selected Oodle level 4 (Normal) from command line for shaders
+LogIoStore: Display: Fetched 816 oplog items from Manifest in 0.00 seconds
+LogIoStore: Display: Parsed 816 oplog items 0.00 seconds, 977 chunks
+LogIoStore: Display: Using input asset registry: E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/Cooked/Windows/GirlSavior/Metadata/DevelopmentAssetRegistry.bin
+LogIoStore: Display: Loaded 168 chunk hashes from AssetRegistry in 0.00 seconds, 168 hashes updated in 0.00 seconds
+LogIoStore: Display: Searching for cooked assets in folder 'E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows'
+LogIoStore: Display: Found '1794' files
+LogIoStore: Display: Creating container targets...
+LogIoStore: Display: Parsing packages...
+LogIoStore: Display: Reading package assets...
+LogIoStore: Display: Packages read 809 files in 0.00 seconds, 2,172,889 total bytes, 645,502,358 bytes per second
+LogIoStore: Display: Processing shader libraries, compressing with Oodle Mermaid, level 4 (Normal)
+LogIoStore: Display: Shader library chunk override is disabled
+LogShaderLibrary: Display: Created IoStoreShaderArchive header: shaders grouped in 250 groups (65 of them didn't need new indices), average uncompressed size 116796 bytes, min 2386 bytes, max 1022717 bytes (r.ShaderCodeLibrary.MaxShaderGroupSize=1048576)
+LogIoStore: Display: GirlSavior-PCD3D_SM6(PCD3D_SM6): Recompressed 2270 shaders as 250 groups. Library size changed from 21840 KB (1.31 : 1 ratio) to 15105 KB (1.89 : 1 ratio), 69.16% of previous.
+LogIoStore: Display: Save IoStoreShaderCodeArchive 'GirlSavior-PCD3D_SM6-PCD3D_SM6' with ChunkId '9fc07ca847ba1ebb00000008' into container 'GirlSavior-Windows' for target file 'E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/Cooked/Windows/GirlSavior/Content/ShaderArchive-GirlSavior-PCD3D_SM6-PCD3D_SM6.ushaderbytecode'
+LogShaderLibrary: Display: Created IoStoreShaderArchive header: shaders grouped in 437 groups (207 of them didn't need new indices), average uncompressed size 145932 bytes, min 253 bytes, max 1044723 bytes (r.ShaderCodeLibrary.MaxShaderGroupSize=1048576)
+LogIoStore: Display: Global-PCD3D_SM5(PCD3D_SM5): Recompressed 4760 shaders as 437 groups. Library size changed from 15242 KB (4.09 : 1 ratio) to 6476 KB (9.62 : 1 ratio), 42.49% of previous.
+LogIoStore: Display: Save IoStoreShaderCodeArchive 'Global-PCD3D_SM5-PCD3D_SM5' with ChunkId 'c3fad98e7ca0cc3100000008' into container 'GirlSavior-Windows' for target file 'E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/Cooked/Windows/GirlSavior/Content/ShaderArchive-Global-PCD3D_SM5-PCD3D_SM5.ushaderbytecode'
+LogShaderLibrary: Display: Created IoStoreShaderArchive header: shaders grouped in 741 groups (274 of them didn't need new indices), average uncompressed size 307973 bytes, min 1261 bytes, max 1050106 bytes (r.ShaderCodeLibrary.MaxShaderGroupSize=1048576)
+LogIoStore: Display: Global-PCD3D_SM6(PCD3D_SM6): Recompressed 11998 shaders as 741 groups. Library size changed from 169241 KB (1.32 : 1 ratio) to 104991 KB (2.12 : 1 ratio), 62.04% of previous.
+LogIoStore: Display: Save IoStoreShaderCodeArchive 'Global-PCD3D_SM6-PCD3D_SM6' with ChunkId '1680bae1ae38d5b900000008' into container 'GirlSavior-Windows' for target file 'E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/Cooked/Windows/GirlSavior/Content/ShaderArchive-Global-PCD3D_SM6-PCD3D_SM6.ushaderbytecode'
+LogShaderLibrary: Display: Created IoStoreShaderArchive header: shaders grouped in 203 groups (128 of them didn't need new indices), average uncompressed size 34905 bytes, min 506 bytes, max 998520 bytes (r.ShaderCodeLibrary.MaxShaderGroupSize=1048576)
+LogIoStore: Display: GirlSavior-PCD3D_SM5(PCD3D_SM5): Recompressed 985 shaders as 203 groups. Library size changed from 2134 KB (3.24 : 1 ratio) to 1133 KB (6.10 : 1 ratio), 53.11% of previous.
+LogIoStore: Display: Save IoStoreShaderCodeArchive 'GirlSavior-PCD3D_SM5-PCD3D_SM5' with ChunkId 'd027f6230ae8e0a800000008' into container 'GirlSavior-Windows' for target file 'E:/Projects/VibeCoding/GirlSaviorProject/GirlSavior/Saved/LightingBaselineVerification/Final/Cooked/Windows/GirlSavior/Content/ShaderArchive-GirlSavior-PCD3D_SM5-PCD3D_SM5.ushaderbytecode'
+LogIoStore: Display: Shaders processed in 0.90 seconds
+LogIoStore: Display: Initialized WriteRequestManager with MaxConcurrentSourceReads=8 (16 cores), MaxSourceBufferMemory=3072MiB
+LogIoStore: Display: Processing redirects...
+LogIoStore: Display: Creating disk layout...
+LogIoStore: Display: Ordered 809 packages using fallback bundle order
+LogIoStore: Display: Disabled WriteRequestManager memory throttling, MaxConcurrentSourceReads=8 (16 cores)
+LogIoStore: Display: Writing container(s)...
+LogIoStore: Display: Writing and compressing took 0.32 seconds, writes to disk took 0.24 seconds for 264,074,528 bytes @ 1,093,487,173 bytes per second.
+LogIoStore: Display: global: Found perfect hashmap for 1 items.
+LogIoStore: Display: GirlSavior-Windows: Found perfect hashmap for 2613 items.
+LogIoStore: Display: Finalize took 0.0 seconds for 2 writers to write 261,567 bytes, 45,549,313 bytes per second
+LogIoStore: Display: Writing tocs... [Physical: 849 MiB, Virtual: 3541 MiB]
+LogIoStore: Display: 168 / 2,614 hashes were loaded from the hash database, by type:
+LogIoStore: Display:     BulkData                   168
+LogIoStore: Display: 977 / 2,614 chunks attempted to compress, by type:
+LogIoStore: Display:     ExportBundleData           809 / 809
+LogIoStore: Display:     BulkData                   168 / 168
+LogIoStore: Display:     ScriptObjects              0 / 1
+LogIoStore: Display:     ContainerHeader            0 / 1
+LogIoStore: Display:     ShaderCodeLibrary          0 / 4
+LogIoStore: Display:     ShaderCode                 0 / 1,631
+LogIoStore: Display: Source bytes read:
+LogIoStore: Display:     Zen:                                  0
+LogIoStore: Display:     Loose File:                 389,824,283
+LogIoStore: Display:         ExportBundleData        374,386,450 bytes over 1,618 reads
+LogIoStore: Display:         BulkData                 15,437,833 bytes over 168 reads
+LogIoStore: Display:     Memory:                     262,640,334
+LogIoStore: Display:         ShaderCodeLibrary         1,096,848 bytes over 8 reads
+LogIoStore: Display:         ShaderCode              261,543,486 bytes over 3,262 reads
+LogIoStore: Display: Calculating stats...
+LogIoStore: Display:
+LogIoStore: Display: Container Summary
+LogIoStore: Display: ==================
+LogIoStore: Display:
+LogIoStore: Display:            Container      Flags      Chunk(s) #       TOC (KiB)       Raw Size (MiB)           Size (MiB)
+LogIoStore: Display: ---------------------------------------------------------------------------------------------------------
+LogIoStore: Display:               global  -/-/-/-/-               1            0.83                 3.39                 3.39 -
+LogIoStore: Display:   GirlSavior-Windows  C/-/-/I/-            2613          254.60               321.81               248.45 (22.80% Oodle)
+LogIoStore: Display: ---------------------------------------------------------------------------------------------------------
+LogIoStore: Display:                Total                       2614          255.44               325.20               251.84
+LogIoStore: Display:
+LogIoStore: Display: ** Flags: (C)ompressed / (E)ncrypted / (S)igned) / (I)ndexed) / (O)nDemand **
+LogIoStore: Display:
+LogIoStore: Display: Compression block padding:     1.87 MiB
+LogIoStore: Display:
+LogIoStore: Display: Container Directory Index
+LogIoStore: Display: ==========================
+LogIoStore: Display:
+LogIoStore: Display:            Container      Size (KiB)
+LogIoStore: Display: ------------------------------------
+LogIoStore: Display:               global            0.00
+LogIoStore: Display:   GirlSavior-Windows           47.43
+LogIoStore: Display:
+LogIoStore: Display: Container Patch Report
+LogIoStore: Display: ========================
+LogIoStore: Display:
+LogIoStore: Display:            Container          Total #       Modified #          Added #   Modified (MiB)      Added (MiB)
+LogIoStore: Display: ---------------------------------------------------------------------------------------------------------
+LogIoStore: Display:               global                1                0                0             0.00             0.00
+LogIoStore: Display:   GirlSavior-Windows             2613                0             2613             0.00           246.58
+LogIoStore: Display: ---------------------------------------------------------------------------------------------------------
+LogIoStore: Display:
+LogIoStore: Display: PackageStore
+LogIoStore: Display: =============
+LogIoStore: Display:
+LogIoStore: Display:            Container      Size (KiB)      Packages #     Localized #
+LogIoStore: Display: --------------------------------------------------------------------
+LogIoStore: Display:   GirlSavior-Windows              24             809               0
+LogIoStore: Display: --------------------------------------------------------------------
+LogIoStore: Display:                Total              24             809               0
+LogIoStore: Display:
+LogIoStore: Display:
+LogIoStore: Display: Input:       809 Packages
+LogIoStore: Display: Input:    178.52 MiB UExp
+LogIoStore: Display: Input:      2.07 MiB UAsset
+LogIoStore: Display: Input:     14.72 MiB UBulk
+LogIoStore: Display: Input:    108.86 MiB for 1178 Global shaders
+LogIoStore: Display: Input:      1.84 MiB for 203 Shared shaders
+LogIoStore: Display: Input:         0   B for 0 Unique shaders
+LogIoStore: Display: Input:     14.02 MiB for 250 Inline shaders
+LogIoStore: Display:
+LogIoStore: Display: Output:     9634 Name map entries
+LogIoStore: Display: Output:     1159 Imported package entries
+LogIoStore: Display: Output:      505 Packages without imports
+LogIoStore: Display: Output:        0 Public runtime script objects
+LogIoStore: Display: Output:     1.43 MiB HeaderData
+LogIoStore: Display: Output:     3.39 MiB InitialLoadData
+LogIoStore: Display:
+LogIoStore: Display: Success
+LogPakFile: Display: UnrealPak executed in 1.395749 seconds
+Took 1,62s to run UnrealPak.exe, ExitCode=0
+DumpManifest: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\FinalCopyWin64_UFSFiles.txt, NumItems: 3675
+DumpManifest: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\FinalCopyWin64_NonUFSFiles.txt, NumItems: 34
+DumpManifest: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\ToolLogs\FinalCopyWin64_NonUFSFilesDebug.txt, NumItems: 6
+Copying NonUFSFiles to staging directory: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Staged\Windows
+Stage command time: 2.54 s
+********** STAGE COMMAND COMPLETED **********
+********** ARCHIVE COMMAND STARTED **********
+Archiving to E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final/Package
+Archive command time: 0.25 s
+********** ARCHIVE COMMAND COMPLETED **********
+BuildCookRun time: 21.09 s
+BUILD SUCCESSFUL
+AutomationTool executed for 0h 0m 21s
+AutomationTool exiting with ExitCode=0 (Success)

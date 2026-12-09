@@ -1,11 +1,10 @@
 # Technical development roadmap
 
-Updated 2026-12-08. The playable baseline covers steps 1–24, including Main Menu, pause and Continue. The next step is 25, Torch and campfire lighting. Expedition generation follows in steps 26–31, before procedural room interiors. The asset production pilots can start from the current baseline. [Step 24 acceptance](GameMenus/Verification.md#player-verdict) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-09. The playable baseline covers steps 1–25, including Main Menu Continue and the Lumen Lite selection. Step 26 starts the expedition generation rollout, before procedural room interiors. The asset production pilots can start from the current baseline. [Step 25 acceptance](LightingBaseline.md#player-verdict) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–24, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
-| Step 25, Torch and campfire lighting | [Lighting comparison](Roadmap/FirstSession.md#step-25) |
+| Steps 1–25, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
 | Steps 26–31, expedition balance, teaching routes and generation rollout | [Generation for all expeditions](Roadmap/ExpeditionGeneration.md) |
 | Steps 32–33, procedural interiors and representative environments | [First-session environments](Roadmap/FirstSession.md#steps-32-and-33) |
 | Steps 34–37, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |

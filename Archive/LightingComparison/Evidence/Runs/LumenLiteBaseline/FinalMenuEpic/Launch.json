@@ -1,0 +1,17 @@
+{
+  "Scenario": "MenuEpic",
+  "Exe": "E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\Final\\Package\\Windows\\GirlSavior\\Binaries\\Win64\\GirlSavior.exe",
+  "ExecutableSHA256": "A72A22E47BA5F5E16B55A159F31AA7DE94C3650AA59D7625EE7BD7C6B7D7F695",
+  "EngineConfigSHA256": "D0C6961E56DD444F014D5E5CC2D831CDAE21A6DF915705F6E4F33BDD75ADEFB7",
+  "Arguments": [
+    "-UserDir=E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\QA\\FinalMenuEpic\\User",
+    "-abslog=E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\QA\\FinalMenuEpic\\Run.log",
+    "-unattended",
+    "-RenderOffscreen",
+    "-NoSound",
+    "-ExecCmds=obj list class=GirlSaviorSessionMenuWidget,obj list class=GirlSaviorMainMenuPlayerController,r.DynamicGlobalIlluminationMethod,r.Lumen.DiffuseIndirect.Allow,r.Lumen.FinalGatherMethod,r.LumenScene.SurfaceCache.AtlasSize,r.Lumen.HardwareRayTracing,r.ReflectionMethod,r.SSR.Quality,r.Lumen.Reflections.Allow,r.RayTracing.Shadows,sg.GlobalIlluminationQuality,sg.ReflectionQuality,sg.ResolutionQuality,sg.ViewDistanceQuality,sg.AntiAliasingQuality,sg.ShadowQuality,sg.PostProcessQuality,sg.TextureQuality,sg.EffectsQuality,sg.FoliageQuality,sg.ShadingQuality,sg.LandscapeQuality,r.ScreenPercentage,r.DefaultFeature.AutoExposure,r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange,r.EyeAdaptationQuality,r.DynamicRes.OperationMode,r.VSync,t.MaxFPS,quit"
+  ],
+  "TempDir": "E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\QA\\FinalMenuEpic\\Temp",
+  "UserDir": "E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\QA\\FinalMenuEpic\\User",
+  "Log": "E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingBaselineVerification\\QA\\FinalMenuEpic\\Run.log"
+}

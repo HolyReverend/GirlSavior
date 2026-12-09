@@ -1,0 +1,5103 @@
+﻿{
+	"devices": [
+		{
+			"deviceName": "ReverendPC2026",
+			"instance": "4A0FA5514BF587E64D670C9317C4C1F3",
+			"instanceName": "ReverendPC2026-3636",
+			"platform": "WindowsEditor",
+			"oSVersion": "Windows 11 (26H1) [10.0.28000.3501] ",
+			"model": "Default",
+			"gPU": "NVIDIA GeForce RTX 5080",
+			"cPUModel": "AMD Ryzen 7 9700X 8-Core Processor             ",
+			"rAMInGB": 32,
+			"renderMode": "SM6",
+			"rHI": "",
+			"appInstanceLog": ""
+		}
+	],
+	"reportCreatedOn": "2026.12.09-05.47.23",
+	"succeeded": 221,
+	"succeededWithWarnings": 15,
+	"failed": 0,
+	"notRun": 0,
+	"inProcess": 0,
+	"totalDuration": 17.863096237182617,
+	"comparisonExported": false,
+	"comparisonExportDirectory": "",
+	"tests": [
+		{
+			"testDisplayName": "RoomBoundsLifetime",
+			"fullTestPath": "GirlSavior.Camera.RoomBoundsLifetime",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.026019800454378128,
+			"dateTime": "2026.12.09-05.47.02",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RoomFraming",
+			"fullTestPath": "GirlSavior.Camera.RoomFraming",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0031329989433288574,
+			"dateTime": "2026.12.09-05.47.03",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Rules",
+			"fullTestPath": "GirlSavior.Camp.Construction.Rules",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0069878995418548584,
+			"dateTime": "2026.12.09-05.47.03",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SavedCatalog",
+			"fullTestPath": "GirlSavior.Camp.Construction.SavedCatalog",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.66319751739501953,
+			"dateTime": "2026.12.09-05.47.03",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CommittedPresentation",
+			"fullTestPath": "GirlSavior.Camp.Results.CommittedPresentation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0028279013931751251,
+			"dateTime": "2026.12.09-05.47.03",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "HuntTargetPresentation",
+			"fullTestPath": "GirlSavior.Camp.Results.HuntTargetPresentation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0063832998275756836,
+			"dateTime": "2026.12.09-05.47.03",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ResourceGatheringProgress",
+			"fullTestPath": "GirlSavior.Camp.Results.ResourceGatheringProgress",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0087416023015975952,
+			"dateTime": "2026.12.09-05.47.03",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogEOS: SDK Config Platform Update Request Failed, Result Code: EOS_NoConnection, Retrying after 10.461745 seconds",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				}
+			],
+			"warnings": 1,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CombatMechanics",
+			"fullTestPath": "GirlSavior.Camp.CombatMechanics",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.14912889897823334,
+			"dateTime": "2026.12.09-05.47.03",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogEOSAnalytics: Unable to get the client auth token. Last result: EOS_NoConnection.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				}
+			],
+			"warnings": 1,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ExpeditionSession",
+			"fullTestPath": "GirlSavior.Camp.ExpeditionSession",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.025551099330186844,
+			"dateTime": "2026.12.09-05.47.03",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Rejected launch claim RunId=00000000000000000000000000000000 Map=/Game/Maps/TestMaps/CombatPrototypeRoute TrustedDestination=0 MatchingToken=0 Details=",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Launch dispatch did not leave origin RunId=9D29083C4E94CF8FA3D0C889D9A2249E Map=/Game/Maps/TestMaps/CampPrototype",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Rejected launch claim RunId=6ABB91D7407E117BB73BCAB84F8C1B50 Map=/Game/Maps/TestMaps/CombatPrototypeRoute TrustedDestination=1 MatchingToken=0 Details=",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Expedition recovery RunId=6ABB91D7407E117BB73BCAB84F8C1B50 Map=/Game/Maps/TestMaps/CombatPrototypeRoute Details=Не удалось подтвердить данные вылазки.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Rejected launch claim RunId=571A973249D452959D4E7CA776234234 Map=/Game/Maps/TestMaps/CombatPrototypeRoute TrustedDestination=1 MatchingToken=0 Details=",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Expedition recovery RunId=571A973249D452959D4E7CA776234234 Map=/Game/Maps/TestMaps/CombatPrototypeRoute Details=Не удалось подтвердить данные вылазки.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Rejected launch claim RunId=3F594FDC42384A3CE31545B2DCFA5129 Map=/Game/Maps/TestMaps/CombatPrototypeRoute TrustedDestination=1 MatchingToken=0 Details=",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Expedition recovery RunId=3F594FDC42384A3CE31545B2DCFA5129 Map=/Game/Maps/TestMaps/CombatPrototypeRoute Details=Не удалось подтвердить данные вылазки.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Rejected launch claim RunId=EBA95516465092D3494208B1B66424DD Map=/Game/Maps/TestMaps/CombatPrototypeRoute TrustedDestination=0 MatchingToken=1 Details=",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Duplicate launch claim RunId=EBA95516465092D3494208B1B66424DD Map=/Game/Maps/TestMaps/CombatPrototypeRoute",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Return dispatch did not leave origin RunId=EBA95516465092D3494208B1B66424DD Map=/Game/Maps/TestMaps/CombatPrototypeRoute",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Expedition recovery RunId=2FDBF8A4424ED315316252BFA7027C20 Map=/Game/Maps/TestMaps/CombatPrototypeRoute Details=Карта не подтвердила запуск вылазки. Возврат в лагерь.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Expedition recovery RunId=45A4D5654B203E745465D599111A52E8 Map=/Game/Maps/TestMaps/CombatPrototypeRoute Details=Карта не подтвердила запуск вылазки. Возврат в лагерь.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.03"
+				}
+			],
+			"warnings": 13,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Preparation",
+			"fullTestPath": "GirlSavior.Camp.Preparation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0023414008319377899,
+			"dateTime": "2026.12.09-05.47.03",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SavedFixture",
+			"fullTestPath": "GirlSavior.Camp.SavedFixture",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080018006265163422,
+			"dateTime": "2026.12.09-05.47.03",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Schema",
+			"fullTestPath": "GirlSavior.Camp.Schema",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0078813023865222931,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Validation",
+			"fullTestPath": "GirlSavior.Camp.Validation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0075720027089118958,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SupportBarrierAndSeal",
+			"fullTestPath": "GirlSavior.Checkpoint.SupportBarrierAndSeal",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.036716800183057785,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Tuning",
+			"fullTestPath": "GirlSavior.Combat.BaseRoster.Tuning",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0046129971742630005,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GroundPath",
+			"fullTestPath": "GirlSavior.Combat.Dash.GroundPath",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.024126499891281128,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ChargerPresenterDetach",
+			"fullTestPath": "GirlSavior.Combat.Feedback.ChargerPresenterDetach",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.013917900621891022,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Sector",
+			"fullTestPath": "GirlSavior.Combat.Pursuer.Sector",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0084898993372917175,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ApproachETA",
+			"fullTestPath": "GirlSavior.Combat.Waves.ApproachETA",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.008834298700094223,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Policy",
+			"fullTestPath": "GirlSavior.Combat.Waves.Policy",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080484002828598022,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Projection",
+			"fullTestPath": "GirlSavior.Combat.Waves.Projection",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0084774978458881378,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "DamageResolution",
+			"fullTestPath": "GirlSavior.Combat.DamageResolution",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.023967299610376358,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogSpawn: UWorld::DestroyActor: World has no context! World: Untitled, Actor: /Temp/Untitled_6.Untitled:PersistentLevel.Actor_6",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.04"
+				}
+			],
+			"warnings": 1,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "FireSchedule",
+			"fullTestPath": "GirlSavior.Combat.FireSchedule",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081643015146255493,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "AtomicAwards",
+			"fullTestPath": "GirlSavior.EliteHunt.Loot.AtomicAwards",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0075391978025436401,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Authored",
+			"fullTestPath": "GirlSavior.EliteHunt.Route.Authored",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.017137501388788223,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "AttackRange",
+			"fullTestPath": "GirlSavior.EliteHunt.Stonebreaker.AttackRange",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.002392202615737915,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "AuthoredEnemy",
+			"fullTestPath": "GirlSavior.EliteHunt.Stonebreaker.AuthoredEnemy",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0093364007771015167,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SlabFootprint",
+			"fullTestPath": "GirlSavior.EliteHunt.Stonebreaker.SlabFootprint",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.012070100754499435,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "WaveCover",
+			"fullTestPath": "GirlSavior.EliteHunt.Stonebreaker.WaveCover",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0085474997758865356,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "WaveSweep",
+			"fullTestPath": "GirlSavior.EliteHunt.Stonebreaker.WaveSweep",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0075425989925861359,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Scheduling",
+			"fullTestPath": "GirlSavior.Expedition.Checkpoint.Scheduling",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0093670003116130829,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "StonebreakerLockedFan",
+			"fullTestPath": "GirlSavior.Expedition.Checkpoint.StonebreakerLockedFan",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080479010939598083,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "WaveReservationAndProjectile",
+			"fullTestPath": "GirlSavior.Expedition.Checkpoint.WaveReservationAndProjectile",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.027079898864030838,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogSpawn: UWorld::DestroyActor: World has no context! World: Untitled, Actor: /Temp/Untitled_7.Untitled:PersistentLevel.GirlSaviorTestProjectile_0",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.04"
+				}
+			],
+			"warnings": 1,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "AuthoredCache",
+			"fullTestPath": "GirlSavior.Expedition.Loot.AuthoredCache",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0085408985614776611,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "BagInputAssets",
+			"fullTestPath": "GirlSavior.Expedition.Loot.BagInputAssets",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0086457990109920502,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "BagProjection",
+			"fullTestPath": "GirlSavior.Expedition.Loot.BagProjection",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.006278499960899353,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CacheAndFind",
+			"fullTestPath": "GirlSavior.Expedition.Loot.CacheAndFind",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0075167007744312286,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CacheBatch",
+			"fullTestPath": "GirlSavior.Expedition.Loot.CacheBatch",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0090391971170902252,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Catalog",
+			"fullTestPath": "GirlSavior.Expedition.Loot.Catalog",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0052838996052742004,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CombatCadence",
+			"fullTestPath": "GirlSavior.Expedition.Loot.CombatCadence",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0088889002799987793,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Feed",
+			"fullTestPath": "GirlSavior.Expedition.Loot.Feed",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0086634010076522827,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "FeedAssets",
+			"fullTestPath": "GirlSavior.Expedition.Loot.FeedAssets",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0078843981027603149,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "KillCredit",
+			"fullTestPath": "GirlSavior.Expedition.Loot.KillCredit",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.03769490122795105,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RescueObjective",
+			"fullTestPath": "GirlSavior.Expedition.Loot.RescueObjective",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0090006999671459198,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Snapshot",
+			"fullTestPath": "GirlSavior.Expedition.Loot.Snapshot",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0099066980183124542,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "DirectionalGateRestore",
+			"fullTestPath": "GirlSavior.ExpeditionCheckpoints.FixedRescue.DirectionalGateRestore",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.068239800631999969,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GeneratedLayout",
+			"fullTestPath": "GirlSavior.ExpeditionCheckpoints.GeneratedLayout",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.15342611074447632,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Fresh",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.Hunt.Fresh",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.54403400421142578,
+			"dateTime": "2026.12.09-05.47.04",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=Hunt progress=Fresh source=fixture seeds=1024 requested=9=210,10=608,11=206 admitted=9=210,10=608,11=206 placements=9=165,10=522,11=312,12=25 firstSeed=9=0,10=2,11=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.05"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=6140 types=0=1682,1=2638,2=308,4=338,5=313,6=861 variantTiers=1=6140 capUse=308/26/338/313 repeatPlacements=8389 pocketDraws=201 pocketPlacements=201 examined=10437 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.05"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Maximum",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.Hunt.Maximum",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.78005021810531616,
+			"dateTime": "2026.12.09-05.47.05",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=Hunt progress=Maximum source=fixture seeds=1024 requested=10=210,11=608,12=206 admitted=10=210,11=608,12=206 placements=10=94,11=399,12=441,13=90 firstSeed=10=0,11=2,12=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.06"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=7164 types=0=1680,1=3516,2=477,4=431,5=481,6=579 variantTiers=1=5775,2=1389 capUse=477/88/431/481 repeatPlacements=9743 pocketDraws=531 pocketPlacements=531 examined=11791 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.06"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Worked",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.Hunt.Worked",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.73286581039428711,
+			"dateTime": "2026.12.09-05.47.06",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=Hunt progress=Worked source=fixture seeds=1024 requested=9=210,10=608,11=206 admitted=9=210,10=608,11=206 placements=9=136,10=464,11=378,12=46 firstSeed=9=0,10=2,11=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.06"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=6140 types=0=1577,1=2774,2=347,4=345,5=359,6=738 variantTiers=1=5089,2=1051 capUse=347/44/345/359 repeatPlacements=8526 pocketDraws=338 pocketPlacements=338 examined=10574 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.06"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Fresh",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.Reconnaissance.Fresh",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.48849371075630188,
+			"dateTime": "2026.12.09-05.47.07",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=Reconnaissance progress=Fresh source=fixture seeds=1024 requested=9=210,10=608,11=206 admitted=9=210,10=608,11=206 placements=9=165,10=522,11=312,12=25 firstSeed=9=0,10=2,11=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.07"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=5116 types=0=1502,1=2090,2=251,4=263,5=232,6=778 variantTiers=1=5116 capUse=251/35/263/232 repeatPlacements=8389 pocketDraws=201 pocketPlacements=201 examined=10437 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.07"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Maximum",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.Reconnaissance.Maximum",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.64609760046005249,
+			"dateTime": "2026.12.09-05.47.07",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=Reconnaissance progress=Maximum source=fixture seeds=1024 requested=10=210,11=608,12=206 admitted=10=210,11=608,12=206 placements=10=94,11=399,12=441,13=90 firstSeed=10=0,11=2,12=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.08"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=6140 types=0=1539,1=2879,2=383,4=348,5=394,6=597 variantTiers=1=5015,2=1125 capUse=383/104/348/394 repeatPlacements=9743 pocketDraws=531 pocketPlacements=531 examined=11791 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.08"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Worked",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.Reconnaissance.Worked",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.42536100745201111,
+			"dateTime": "2026.12.09-05.47.08",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=Reconnaissance progress=Worked source=fixture seeds=1024 requested=9=210,10=608,11=206 admitted=9=210,10=608,11=206 placements=9=136,10=464,11=378,12=46 firstSeed=9=0,10=2,11=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.08"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=5116 types=0=1434,1=2181,2=282,4=283,5=270,6=666 variantTiers=1=5116 capUse=282/65/283/270 repeatPlacements=8526 pocketDraws=338 pocketPlacements=338 examined=10574 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.08"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Fresh",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.Rescue.Fresh",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.40833041071891785,
+			"dateTime": "2026.12.09-05.47.08",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D shared ordinary seed=6 progress=Fresh",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.08"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=Rescue progress=Fresh source=saved seeds=1024 requested=11=818,12=206 admitted=11=818,12=206 placements=13=642,14=357,15=25 firstSeed=11=0,12=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.09"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=3=206 types=0=70,1=136 variantTiers=1=206 capUse=0/0/0/0 repeatPlacements=9623 pocketDraws=201 pocketPlacements=201 examined=13719 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.09"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Maximum",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.Rescue.Maximum",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.41759130358695984,
+			"dateTime": "2026.12.09-05.47.09",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D shared ordinary seed=1 progress=Maximum",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.09"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=Rescue progress=Maximum source=saved seeds=1024 requested=11=210,12=814 admitted=11=210,12=814 placements=13=94,14=515,15=415 firstSeed=11=0,12=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.09"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=3=814 types=0=211,1=603 variantTiers=1=814 capUse=0/0/0/0 repeatPlacements=10561 pocketDraws=531 pocketPlacements=531 examined=14657 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.09"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Worked",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.Rescue.Worked",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.42355960607528687,
+			"dateTime": "2026.12.09-05.47.09",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D shared ordinary seed=6 progress=Worked",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.09"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=Rescue progress=Worked source=saved seeds=1024 requested=11=818,12=206 admitted=11=818,12=206 placements=13=526,14=452,15=46 firstSeed=11=0,12=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.09"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=3=206 types=0=68,1=138 variantTiers=1=206 capUse=0/0/0/0 repeatPlacements=9760 pocketDraws=338 pocketPlacements=338 examined=13856 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.09"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Fresh",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.ResourceGathering.Fresh",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.53506052494049072,
+			"dateTime": "2026.12.09-05.47.09",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=ResourceGathering progress=Fresh source=fixture seeds=1024 requested=9=818,10=206 admitted=9=818,10=206 placements=9=642,10=357,11=25 firstSeed=9=0,10=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.10"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=5326 types=0=1659,1=2096,2=194,4=258,5=199,6=920 variantTiers=1=5326 capUse=194/26/258/199 repeatPlacements=7575 pocketDraws=201 pocketPlacements=201 examined=9623 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.10"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Maximum",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.ResourceGathering.Maximum",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.58719801902770996,
+			"dateTime": "2026.12.09-05.47.10",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=ResourceGathering progress=Maximum source=fixture seeds=1024 requested=9=210,10=608,11=206 admitted=9=210,10=608,11=206 placements=9=94,10=399,11=441,12=90 firstSeed=9=0,10=2,11=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.10"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=6140 types=0=1703,1=2711,2=342,4=344,5=351,6=689 variantTiers=1=6140 capUse=342/88/344/351 repeatPlacements=8719 pocketDraws=531 pocketPlacements=531 examined=10767 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.10"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Worked",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.ResourceGathering.Worked",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.47143968939781189,
+			"dateTime": "2026.12.09-05.47.11",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=ResourceGathering progress=Worked source=fixture seeds=1024 requested=9=818,10=206 admitted=9=818,10=206 placements=9=526,10=452,11=46 firstSeed=9=0,10=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.11"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=5326 types=0=1565,1=2206,2=226,4=274,5=250,6=805 variantTiers=1=5326 capUse=226/47/274/250 repeatPlacements=7712 pocketDraws=338 pocketPlacements=338 examined=9760 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.11"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Fresh",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.WeaponSearch.Fresh",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.56277787685394287,
+			"dateTime": "2026.12.09-05.47.11",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=WeaponSearch progress=Fresh source=fixture seeds=1024 requested=10=210,11=608,12=206 admitted=10=210,11=608,12=206 placements=10=165,11=522,12=312,13=25 firstSeed=10=0,11=2,12=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.12"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=5116 types=0=1265,1=2309,2=322,4=306,5=296,6=618 variantTiers=1=4192,2=924 capUse=322/33/306/296 repeatPlacements=9413 pocketDraws=201 pocketPlacements=201 examined=11461 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.12"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Maximum",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.WeaponSearch.Maximum",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.79192352294921875,
+			"dateTime": "2026.12.09-05.47.12",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=WeaponSearch progress=Maximum source=fixture seeds=1024 requested=11=210,12=814 admitted=11=210,12=814 placements=11=94,12=515,13=415 firstSeed=11=0,12=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.12"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=5934 types=0=1286,1=2982,2=437,4=398,5=438,6=393 variantTiers=1=4661,3=1273 capUse=437/98/398/438 repeatPlacements=10561 pocketDraws=531 pocketPlacements=531 examined=12609 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.12"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Worked",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.SeedSweep.WeaponSearch.Worked",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.54350441694259644,
+			"dateTime": "2026.12.09-05.47.12",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep profile=WeaponSearch progress=Worked source=fixture seeds=1024 requested=10=210,11=608,12=206 admitted=10=210,11=608,12=206 placements=10=136,11=464,12=378,13=46 firstSeed=10=0,11=2,12=1 attempts=1=1024",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.13"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D sweep content types=0 Quiet,1 Ordinary,2 Elite,3 Puzzle,4 Trap,5 Mixed,6 ResourceEvent; pre-cap mask=119=5116 types=0=1189,1=2423,2=351,4=316,5=330,6=507 variantTiers=1=4119,2=997 capUse=351/65/316/330 repeatPlacements=9550 pocketDraws=338 pocketPlacements=338 examined=11598 backtracks=0 rejections=0 plannerFallback=not-applicable",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.13"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ConditionalDraw",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.ConditionalDraw",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.053593698889017105,
+			"dateTime": "2026.12.09-05.47.13",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D candidate draw control=0 samples=16384 quiet=7353 ordinary=9031 quietTemplateA=7353",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.13"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D candidate draw control=1 samples=16384 quiet=7353 ordinary=9031 quietTemplateA=7353",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.13"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D candidate draw control=2 samples=16384 quiet=7353 ordinary=9031 quietTemplateA=3703",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.13"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D candidate draw control=3 samples=16384 quiet=7353 ordinary=9031 quietTemplateA=1495",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.13"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PurchasedRanksReplay",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.PurchasedRanksReplay",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.018179100006818771,
+			"dateTime": "2026.12.09-05.47.13",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RestrictedCatalogs",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Acceptance.RestrictedCatalogs",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.22611729800701141,
+			"dateTime": "2026.12.09-05.47.13",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D constrained seeds=1024 admitted=1024 candidateMask=3 droppedPockets=201 attempts=1=823,5=201 rejections=0",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.13"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "14D impossible seeds=1024 admitted=0 attemptsPerSeed=8 rejectionsByReason=3=1024 NoCompatiblePlacement=3 diagnostic=No complete legal layout within the attempt and placement limits.",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.13"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Backtracking",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.Backtracking",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.077738098800182343,
+			"dateTime": "2026.12.09-05.47.13",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Fit",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.Fit",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0937390998005867,
+			"dateTime": "2026.12.09-05.47.13",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GraphObjectives",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.GraphObjectives",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082537010312080383,
+			"dateTime": "2026.12.09-05.47.13",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GraphProfiles",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.GraphProfiles",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082127004861831665,
+			"dateTime": "2026.12.09-05.47.13",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GraphTopology",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.GraphTopology",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081548988819122314,
+			"dateTime": "2026.12.09-05.47.13",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PuzzleGraph",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.PuzzleGraph",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080618970096111298,
+			"dateTime": "2026.12.09-05.47.13",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PuzzlePlacement",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.PuzzlePlacement",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0084605999290943146,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Rejection",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.Rejection",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.015696898102760315,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ReplayTier",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.ReplayTier",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0066000968217849731,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SavedCatalog",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.SavedCatalog",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.029384199529886246,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SavedPuzzleCatalog",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.SavedPuzzleCatalog",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0088553987443447113,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "15D SAVED PUZZLE SEEDS side=8 gate=1 ordinary=0",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.14"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "15D SAVED PUZZLE TIER III SEED side=0",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.14"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SidePuzzleTier",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Layout.SidePuzzleTier",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082435011863708496,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "LegacySchema",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Record.LegacySchema",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0084776990115642548,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Malformed",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Record.Malformed",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0085580982267856598,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Puzzles",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Record.Puzzles",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081946998834609985,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RoundTrip",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Record.RoundTrip",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082591995596885681,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Budget",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Budget",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081347003579139709,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "FilteredWeights",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.FilteredWeights",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.008138701319694519,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Launch",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Launch",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.024761300534009933,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorGeneratedExpedition: Preflight rejected mission=Rescue.Liora seed=17 shape=None slot=None attempts=0 reason=Generated placement or required assets unavailable. fallback=",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.14"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Rejected launch claim RunId=3DE3DC6A446661C159D70CBCA41B256A Map=/Game/Maps/TestMaps/RescueLiora TrustedDestination=0 MatchingToken=1 Details=",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.14"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Duplicate launch claim RunId=3DE3DC6A446661C159D70CBCA41B256A Map=/Game/Maps/TestMaps/RescueLioraGenerated",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.14"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Expedition recovery RunId=3DE3DC6A446661C159D70CBCA41B256A Map=/Game/Maps/TestMaps/RescueLioraGenerated Details=Эта вылазка уже была открыта.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.14"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorGeneratedExpedition: Preflight rejected mission=Rescue.Liora seed=17 shape=Rescue.Liora.Path11 slot=None attempts=1 reason=Development fixture requested authored fallback. fallback=The authored fallback does not match the selected rescue and rewards.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.14"
+				}
+			],
+			"warnings": 5,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Length",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.Length",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080499984323978424,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PuzzleFamilyWeights",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.PuzzleFamilyWeights",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0086034983396530151,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RepeatAndCaps",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.RepeatAndCaps",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081057995557785034,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "WaveSettings",
+			"fullTestPath": "GirlSavior.ExpeditionRoomSelection.WaveSettings",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0084459036588668823,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Lifecycle",
+			"fullTestPath": "GirlSavior.Expeditions.Campfire.Lifecycle",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.29292240738868713,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Protection",
+			"fullTestPath": "GirlSavior.Expeditions.Campfire.Protection",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.03622029721736908,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Waves",
+			"fullTestPath": "GirlSavior.Expeditions.Campfire.Waves",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.033877100795507431,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "AuthoredMaps",
+			"fullTestPath": "GirlSavior.Expeditions.Catalog.AuthoredMaps",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.072574898600578308,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "DefinitionValidation",
+			"fullTestPath": "GirlSavior.Expeditions.Catalog.DefinitionValidation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080193020403385162,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Selection",
+			"fullTestPath": "GirlSavior.Expeditions.Catalog.Selection",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.037625599652528763,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SettlementTrial",
+			"fullTestPath": "GirlSavior.Expeditions.Catalog.SettlementTrial",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0078560002148151398,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "DirectionalArrival",
+			"fullTestPath": "GirlSavior.Expeditions.Checkpoints.DirectionalArrival",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0085474997758865356,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "TorchFillLifecycle",
+			"fullTestPath": "GirlSavior.Expeditions.Lighting.TorchFillLifecycle",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.024386599659919739,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "StagedRescueAward",
+			"fullTestPath": "GirlSavior.Expeditions.Loot.StagedRescueAward",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0085434019565582275,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Branches",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Navigation.Branches",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.007615700364112854,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CueTransform",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Navigation.CueTransform",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.011578600853681564,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RescueAndFinalGate",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Navigation.RescueAndFinalGate",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0079357996582984924,
+			"dateTime": "2026.12.09-05.47.14",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CacheClaim",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Rewards.CacheClaim",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0085553005337715149,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GateBudget",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Rewards.GateBudget",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0072441995143890381,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RejectedCacheClaim",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Rewards.RejectedCacheClaim",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082334987819194794,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SidePuzzleBudget",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Rewards.SidePuzzleBudget",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082368999719619751,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "BindingAndProjection",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Runtime.MusicalPlates.BindingAndProjection",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.024741098284721375,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GroundedEntryAndRetry",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Runtime.MusicalPlates.GroundedEntryAndRetry",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082935988903045654,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "InterruptionAndHint",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Runtime.MusicalPlates.InterruptionAndHint",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0078622028231620789,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Timing",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Runtime.MusicalPlates.Timing",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080485977232456207,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CapriciousDoorBinding",
+			"fullTestPath": "GirlSavior.Expeditions.Puzzles.Runtime.CapriciousDoorBinding",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.021941103041172028,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SavedRegions",
+			"fullTestPath": "GirlSavior.Expeditions.Reconnaissance.Catalog.SavedRegions",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0088504999876022339,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Validation",
+			"fullTestPath": "GirlSavior.Expeditions.Reconnaissance.Catalog.Validation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0075687989592552185,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CampaignTransaction",
+			"fullTestPath": "GirlSavior.Expeditions.Reconnaissance.Persistence.CampaignTransaction",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.020478200167417526,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Binding",
+			"fullTestPath": "GirlSavior.Expeditions.Reconnaissance.Route.Binding",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.18735550343990326,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Access",
+			"fullTestPath": "GirlSavior.Expeditions.Reconnaissance.Access",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0032083988189697266,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "LaunchAccess",
+			"fullTestPath": "GirlSavior.Expeditions.Reconnaissance.LaunchAccess",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.018448300659656525,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SavedContent",
+			"fullTestPath": "GirlSavior.Expeditions.Reconnaissance.SavedContent",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.085934996604919434,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "AdmitsDiamond",
+			"fullTestPath": "GirlSavior.Expeditions.Rescue.FixedRoute.AdmitsDiamond",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.041310399770736694,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PreservesLinearAdmission",
+			"fullTestPath": "GirlSavior.Expeditions.Rescue.FixedRoute.PreservesLinearAdmission",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.037898499518632889,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RejectsBrokenRetreatAndBypass",
+			"fullTestPath": "GirlSavior.Expeditions.Rescue.FixedRoute.RejectsBrokenRetreatAndBypass",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.2165101021528244,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RejectsInvalidBindings",
+			"fullTestPath": "GirlSavior.Expeditions.Rescue.FixedRoute.RejectsInvalidBindings",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.70619070529937744,
+			"dateTime": "2026.12.09-05.47.15",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PortalPresentation",
+			"fullTestPath": "GirlSavior.Expeditions.Rescue.PortalPresentation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.015067797154188156,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Route",
+			"fullTestPath": "GirlSavior.Expeditions.Rescue.Route",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.084515303373336792,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogSpawn: UWorld::DestroyActor: World has no context! World: Untitled, Actor: /Temp/Untitled_62.Untitled:PersistentLevel.GirlSaviorEnemyCharacter_0",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogSpawn: UWorld::DestroyActor: World has no context! World: Untitled, Actor: /Temp/Untitled_62.Untitled:PersistentLevel.GirlSaviorExpeditionInteractionPoint_2",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				}
+			],
+			"warnings": 2,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "WaveRoute",
+			"fullTestPath": "GirlSavior.Expeditions.Rescue.WaveRoute",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.068478502333164215,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CampaignTransaction",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.Persistence.CampaignTransaction",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082878991961479187,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CheckpointCodec",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.Persistence.CheckpointCodec",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0076158009469509125,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GenuineV10",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.Persistence.GenuineV10",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0077615976333618164,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Supply the retained Step 17 active-checkpoint and report bank directories to run the genuine v10 check.",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogHttp: 000001C5308D9600: invalid HTTP response code received. URL: https://api.epicgames.dev/sdk/v1/default?platformId=WIN, HTTP code: 0, content length: 0, actual payload size: 0",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogHttp: 000001C5308D9600: request failed, libcurl error: 6 (Couldn't resolve host name)",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogHttp: 000001C5308D9600: libcurl info message cache 0 (Could not resolve host: api.epicgames.dev)",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogHttp: 000001C5308D9600: libcurl info message cache 1 (Closing connection)",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogHttp: Retry exhausted on https://api.epicgames.dev/sdk/v1/default?platformId=WIN",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogEOS: Failed to connect to the backend. ServiceName=[SDKConfig], OperationName=[GetPlatformConfigRoute], Url=[<Redacted>]",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogEOSHTTP: Received successful unexpected response 0 from backend. ServiceName=[SDKConfig], OperationName=[GetPlatformConfigRoute], Url=[<Redacted>], HttpStatus=[0], CorrId=[EOS-5sbC-SDwH0ytozFQZM58hw-ZCdYaJhHI0Kd_PjYp0cEYg]",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				}
+			],
+			"warnings": 7,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PersonalRequest",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.Persistence.PersonalRequest",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0072574988007545471,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SettlementCodec",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.Persistence.SettlementCodec",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0083926022052764893,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Claims",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.Claims",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082276016473770142,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Definition",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.Definition",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080169029533863068,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Launch",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.Launch",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.016481902450323105,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Expedition recovery RunId=E84FE1F4444F2D101BCC10A0D12B3A77 Map=/Game/Maps/TestMaps/SupplyVault Details=",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.16"
+				}
+			],
+			"warnings": 1,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Overflow",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.Overflow",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081402994692325592,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RouteGate",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.RouteGate",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.038268700242042542,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SavedMap",
+			"fullTestPath": "GirlSavior.Expeditions.ResourceGathering.SavedMap",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.10591420531272888,
+			"dateTime": "2026.12.09-05.47.16",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "FitAndOrientation",
+			"fullTestPath": "GirlSavior.Expeditions.RoomConnections.FitAndOrientation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.070629201829433441,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "OverlapAndLoopClosure",
+			"fullTestPath": "GirlSavior.Expeditions.RoomConnections.OverlapAndLoopClosure",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.025175198912620544,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RejectInvalidMetadata",
+			"fullTestPath": "GirlSavior.Expeditions.RoomConnections.RejectInvalidMetadata",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.24467019736766815,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SavedMap",
+			"fullTestPath": "GirlSavior.Expeditions.RoomConnections.SavedMap",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.025738202035427094,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Hunt",
+			"fullTestPath": "GirlSavior.Expeditions.Session.Hunt",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.019140802323818207,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "WeaponSearch",
+			"fullTestPath": "GirlSavior.Expeditions.Session.WeaponSearch",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.031842499971389771,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Launch validation failed in /Game/Maps/TestMaps/CampPrototype: /Engine/Transient.GirlSaviorCampDefinition_15:GirlSaviorExpeditionCatalog_0 · Expeditions: Mission ID WeaponSearch.Shotgun is unavailable.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.17"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Launch validation failed in /Game/Maps/TestMaps/CampPrototype: Назначьте правила опыта в данных лагеря.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.17"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Rejected launch claim RunId=2D7EB8E0473C04CC6FAFCEB782A5C6E0 Map=/Game/Maps/Demo TrustedDestination=0 MatchingToken=1 Details=",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.17"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Rejected launch claim RunId=2D7EB8E0473C04CC6FAFCEB782A5C6E0 Map=/Game/Maps/TestMaps/CombatPrototypeRoute TrustedDestination=0 MatchingToken=1 Details=",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.17"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Return dispatch did not leave origin RunId=2D7EB8E0473C04CC6FAFCEB782A5C6E0 Map=/Game/Maps/TestMaps/CombatPrototypeRoute",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.17"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorExpeditionSession: Camp did not acknowledge return RunId=2D7EB8E0473C04CC6FAFCEB782A5C6E0 Map=/Game/Maps/TestMaps/CampPrototype. Retiring travel; campaign result remains available.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.17"
+				}
+			],
+			"warnings": 6,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CampAndDemo",
+			"fullTestPath": "GirlSavior.Expeditions.Torch.CampAndDemo",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.024408601224422455,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "FailedInitialization",
+			"fullTestPath": "GirlSavior.Expeditions.Torch.FailedInitialization",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.031054701656103134,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Lifecycle",
+			"fullTestPath": "GirlSavior.Expeditions.Torch.Lifecycle",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.035124797374010086,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CatalogAndSelection",
+			"fullTestPath": "GirlSavior.Expeditions.Upgrades.CatalogAndSelection",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0083298012614250183,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "EliteChance",
+			"fullTestPath": "GirlSavior.Expeditions.Upgrades.EliteChance",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0072831995785236359,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "EliteOffer",
+			"fullTestPath": "GirlSavior.Expeditions.Upgrades.EliteOffer",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0079626999795436859,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RewardAndConfirmation",
+			"fullTestPath": "GirlSavior.Expeditions.Upgrades.RewardAndConfirmation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0079493001103401184,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "StatsAndRebind",
+			"fullTestPath": "GirlSavior.Expeditions.Upgrades.StatsAndRebind",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.043055899441242218,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Route",
+			"fullTestPath": "GirlSavior.Expeditions.WeaponSearch.Route",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.058811899274587631,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogSpawn: UWorld::DestroyActor: World has no context! World: Untitled, Actor: /Temp/Untitled_97.Untitled:PersistentLevel.GirlSaviorExpeditionInteractionPoint_0",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.17"
+				}
+			],
+			"warnings": 1,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "LaunchSnapshot",
+			"fullTestPath": "GirlSavior.Progression.Combat.LaunchSnapshot",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.021434098482131958,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PermanentBuildAndPawnHandoff",
+			"fullTestPath": "GirlSavior.Progression.Combat.PermanentBuildAndPawnHandoff",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.050272200256586075,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PermanentPower",
+			"fullTestPath": "GirlSavior.Progression.Combat.PermanentPower",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.67485511302947998,
+			"dateTime": "2026.12.09-05.47.17",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "HUDComposition",
+			"fullTestPath": "GirlSavior.Progression.Experience.HUDComposition",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.024715699255466461,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "HUDTiming",
+			"fullTestPath": "GirlSavior.Progression.Experience.HUDTiming",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0083159990608692169,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Rules",
+			"fullTestPath": "GirlSavior.Progression.Experience.Rules",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0079059004783630371,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GenuineEditorV9Migration",
+			"fullTestPath": "GirlSavior.Save.Campaign.Checkpoints.GenuineEditorV9Migration",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0085023976862430573,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Genuine v9 fixture check not run. Supply -GirlSaviorCampaignV9EditorFixtureDir with EditorPIEUnread's SaveGames directory.",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.18"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "MissingContent",
+			"fullTestPath": "GirlSavior.Save.Campaign.Checkpoints.MissingContent",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0086080022156238556,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ReadEarlierV10Record",
+			"fullTestPath": "GirlSavior.Save.Campaign.Checkpoints.ReadEarlierV10Record",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082404986023902893,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Supply the 17A physical witness directory to check the original v10 record.",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.18"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RescueAndSettlement",
+			"fullTestPath": "GirlSavior.Save.Campaign.Checkpoints.RescueAndSettlement",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081105008721351624,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RoundTrip",
+			"fullTestPath": "GirlSavior.Save.Campaign.Checkpoints.RoundTrip",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081913992762565613,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Schema",
+			"fullTestPath": "GirlSavior.Save.Campaign.Checkpoints.Schema",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082569010555744171,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Win64DiskReadback",
+			"fullTestPath": "GirlSavior.Save.Campaign.Checkpoints.Win64DiskReadback",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.030846200883388519,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Checkpoint physical baseline A=3895 B=3894 bytes, two verified writes 19.780 ms, reopen with raw bank reads 2.418 ms",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.18"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "WriteFaults",
+			"fullTestPath": "GirlSavior.Save.Campaign.Checkpoints.WriteFaults",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.007553398609161377,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "BankValidation",
+			"fullTestPath": "GirlSavior.Save.Campaign.Construction.BankValidation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0085957981646060944,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GenuineV11",
+			"fullTestPath": "GirlSavior.Save.Campaign.Construction.GenuineV11",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0077532008290290833,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Genuine v11 compatibility fixtures were not supplied. Pass -GirlSaviorConstructionV11Dir.",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.18"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "MixedV12ColdReplay",
+			"fullTestPath": "GirlSavior.Save.Campaign.Construction.MixedV12ColdReplay",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0079414993524551392,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "For cold replay, pass -GirlSaviorConstructionColdReplay and the genuine v11 fixture root in a fresh process.",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.18"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PurchaseGate",
+			"fullTestPath": "GirlSavior.Save.Campaign.Construction.PurchaseGate",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0079258978366851807,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PurchaseOrder",
+			"fullTestPath": "GirlSavior.Save.Campaign.Construction.PurchaseOrder",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0079653002321720123,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PurchaseRecovery",
+			"fullTestPath": "GirlSavior.Save.Campaign.Construction.PurchaseRecovery",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080415010452270508,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Availability",
+			"fullTestPath": "GirlSavior.Save.Campaign.PersonalRequests.Availability",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082526020705699921,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "HandoverAndRanks",
+			"fullTestPath": "GirlSavior.Save.Campaign.PersonalRequests.HandoverAndRanks",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0086449012160301208,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Settlement",
+			"fullTestPath": "GirlSavior.Save.Campaign.PersonalRequests.Settlement",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0079797022044658661,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Compatibility",
+			"fullTestPath": "GirlSavior.Save.Campaign.Reconnaissance.Compatibility",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0073039978742599487,
+			"dateTime": "2026.12.09-05.47.18",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Set GirlSaviorReconnaissanceV12Dir to run with the pinned Editor fixture pairs.",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.18"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Compatibility",
+			"fullTestPath": "GirlSavior.Save.Campaign.Relationships.Compatibility",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.008143201470375061,
+			"dateTime": "2026.12.09-05.47.19",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Use -GirlSaviorV14StoryBank=<genuine v14 checkpoint bank> to run the compatibility fixture.",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.19"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Progression",
+			"fullTestPath": "GirlSavior.Save.Campaign.Relationships.Progression",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0070817023515701294,
+			"dateTime": "2026.12.09-05.47.19",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "QualifyingExpedition",
+			"fullTestPath": "GirlSavior.Save.Campaign.Relationships.QualifyingExpedition",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.011080998927354813,
+			"dateTime": "2026.12.09-05.47.19",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Writes",
+			"fullTestPath": "GirlSavior.Save.Campaign.Relationships.Writes",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080690979957580566,
+			"dateTime": "2026.12.09-05.47.19",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Persistence",
+			"fullTestPath": "GirlSavior.Save.Campaign.Rescue.Persistence",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081290975213050842,
+			"dateTime": "2026.12.09-05.47.19",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Roster",
+			"fullTestPath": "GirlSavior.Save.Campaign.Rescue.Roster",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080914981663227081,
+			"dateTime": "2026.12.09-05.47.19",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RosterDoesNotCompleteRun",
+			"fullTestPath": "GirlSavior.Save.Campaign.Rescue.RosterDoesNotCompleteRun",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0083333998918533325,
+			"dateTime": "2026.12.09-05.47.19",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "V3Migration",
+			"fullTestPath": "GirlSavior.Save.Campaign.Rescue.V3Migration",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0071740001440048218,
+			"dateTime": "2026.12.09-05.47.19",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "AdoptsAmbiguousWrite",
+			"fullTestPath": "GirlSavior.Save.Campaign.AdoptsAmbiguousWrite",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081869997084140778,
+			"dateTime": "2026.12.09-05.47.19",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "BeyondV5Capacity",
+			"fullTestPath": "GirlSavior.Save.Campaign.BeyondV5Capacity",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.81431418657302856,
+			"dateTime": "2026.12.09-05.47.19",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "v5 349477 IDs / 16777243 bytes; Camp 273.62 ms; first v6 commit 36.05 ms; 11 mirrored pages / 34221176 bytes; head 20523 bytes; cold A/B 214.03 ms (injected byte store).",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.19"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "BlocksUnsafeBanks",
+			"fullTestPath": "GirlSavior.Save.Campaign.BlocksUnsafeBanks",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.008107699453830719,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "DeferredDiskReset",
+			"fullTestPath": "GirlSavior.Save.Campaign.DeferredDiskReset",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.075482599437236786,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Experience",
+			"fullTestPath": "GirlSavior.Save.Campaign.Experience",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.011685002595186234,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ExplicitRecovery",
+			"fullTestPath": "GirlSavior.Save.Campaign.ExplicitRecovery",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0072844997048377991,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ExtractionAdoptsAmbiguousWrite",
+			"fullTestPath": "GirlSavior.Save.Campaign.ExtractionAdoptsAmbiguousWrite",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0070427991449832916,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ExtractionReceipt",
+			"fullTestPath": "GirlSavior.Save.Campaign.ExtractionReceipt",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0085131973028182983,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "FreshWithoutWrite",
+			"fullTestPath": "GirlSavior.Save.Campaign.FreshWithoutWrite",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0084672980010509491,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "FullExpeditionResult",
+			"fullTestPath": "GirlSavior.Save.Campaign.FullExpeditionResult",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0078001990914344788,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "HistoryPageTransactions",
+			"fullTestPath": "GirlSavior.Save.Campaign.HistoryPageTransactions",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.017280001193284988,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "HuntResultPersistence",
+			"fullTestPath": "GirlSavior.Save.Campaign.HuntResultPersistence",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.011000100523233414,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "HuntResultValidation",
+			"fullTestPath": "GirlSavior.Save.Campaign.HuntResultValidation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0075431019067764282,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "InterruptedWrite",
+			"fullTestPath": "GirlSavior.Save.Campaign.InterruptedWrite",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0083369985222816467,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "LegacyImport",
+			"fullTestPath": "GirlSavior.Save.Campaign.LegacyImport",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080589987337589264,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "MalformedLegacyHeader",
+			"fullTestPath": "GirlSavior.Save.Campaign.MalformedLegacyHeader",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081846006214618683,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "NewestContentError",
+			"fullTestPath": "GirlSavior.Save.Campaign.NewestContentError",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0083141028881072998,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorWeaponDefinition: /Engine/Transient.DataTable_43 [Shotgun]: Оружие «Shotgun» отсутствует в таблице.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.20"
+				}
+			],
+			"warnings": 1,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "NewGame",
+			"fullTestPath": "GirlSavior.Save.Campaign.NewGame",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081036016345024109,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "PinnedSettlementHistory",
+			"fullTestPath": "GirlSavior.Save.Campaign.PinnedSettlementHistory",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.010060500353574753,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ProgressionPurchase",
+			"fullTestPath": "GirlSavior.Save.Campaign.ProgressionPurchase",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081849992275238037,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ResultCapacity",
+			"fullTestPath": "GirlSavior.Save.Campaign.ResultCapacity",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.06792759895324707,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Synthetic campaign with 500 full receipts: 2304047 bytes of 16777256 allowed.",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.20"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ResultValidation",
+			"fullTestPath": "GirlSavior.Save.Campaign.ResultValidation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0067379996180534363,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SettlementHistoryRetention",
+			"fullTestPath": "GirlSavior.Save.Campaign.SettlementHistoryRetention",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 1.6292110681533813,
+			"dateTime": "2026.12.09-05.47.20",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Old A/B BLAKE3 6bf11fa5631554f6067d11e44c0af668f53fd0bd8cf14880e7eaea43ae34620d 017e70d3dcde9dcfb8888ca78313cde65f296e18f88464369666ad0af4eae0e1",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.20"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Old A/B 1926 reports each: Camp 339.57 ms; active rescue 10.92 ms, payloads decoded 0, receipts archived 0 (injected byte store)",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.21"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "v4 1926 six-row reports, 16774107 bytes, marginal 8708 bytes, encode 147.04 ms, open 174.49 ms",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.21"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Migrated snapshot 115513 bytes, uncertain commit and recovery 10.51 ms",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.21"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Game-thread disk sample 16774107 bytes, write 4.86 ms, read 7.96 ms, compare+decode 164.55 ms",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Game-thread disk sample 115513 bytes, write 0.40 ms, read 4.18 ms, compare+decode 1.05 ms",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "v6 head re-encode 0.77 ms; hot-tail marginal 48 bytes; tail seals at 1024 IDs",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SettlementRetry",
+			"fullTestPath": "GirlSavior.Save.Campaign.SettlementRetry",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081484019756317139,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SettlementValidation",
+			"fullTestPath": "GirlSavior.Save.Campaign.SettlementValidation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.008197002112865448,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "StoryCheckpoint",
+			"fullTestPath": "GirlSavior.Save.Campaign.StoryCheckpoint",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0080865994095802307,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogHttp: 000001C53B9E2A00: invalid HTTP response code received. URL: https://api.epicgames.dev/sdk/v1/default?platformId=WIN, HTTP code: 0, content length: 0, actual payload size: 0",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogHttp: 000001C53B9E2A00: request failed, libcurl error: 6 (Couldn't resolve host name)",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogHttp: 000001C53B9E2A00: libcurl info message cache 0 (Could not resolve host: api.epicgames.dev)",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogHttp: 000001C53B9E2A00: libcurl info message cache 1 (Closing connection)",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogHttp: Retry exhausted on https://api.epicgames.dev/sdk/v1/default?platformId=WIN",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogEOS: Failed to connect to the backend. ServiceName=[SDKConfig], OperationName=[GetPlatformConfigRoute], Url=[<Redacted>]",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogEOSHTTP: Received successful unexpected response 0 from backend. ServiceName=[SDKConfig], OperationName=[GetPlatformConfigRoute], Url=[<Redacted>], HttpStatus=[0], CorrId=[EOS-5sbC-SDwH0ytozFQZM58hw-eHrfRGnAXUuX4DP4gJ6CFA]",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				}
+			],
+			"warnings": 7,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "StoryCompatibility",
+			"fullTestPath": "GirlSavior.Save.Campaign.StoryCompatibility",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082427002489566803,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Use -GirlSaviorStoryV13EditorDir=<Editor fixture directory> for the pinned v13 fixtures.",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogEOSSDK: LogEOSAnalytics: Unable to get the client auth token. Last result: EOS_NoConnection.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				}
+			],
+			"warnings": 1,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "StoryCompletion",
+			"fullTestPath": "GirlSavior.Save.Campaign.StoryCompletion",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082003995776176453,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "TypedCreditHistory",
+			"fullTestPath": "GirlSavior.Save.Campaign.TypedCreditHistory",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0083082988858222961,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "V1SettlementMigration",
+			"fullTestPath": "GirlSavior.Save.Campaign.V1SettlementMigration",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082650035619735718,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "V7Progression",
+			"fullTestPath": "GirlSavior.Save.Campaign.V7Progression",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0084268972277641296,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Win64DiskLease",
+			"fullTestPath": "GirlSavior.Save.Campaign.Win64DiskLease",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.055176299065351486,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Branching",
+			"fullTestPath": "GirlSavior.Story.DialogueRunner.Branching",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0079156979918479919,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Restore",
+			"fullTestPath": "GirlSavior.Story.DialogueRunner.Restore",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.00823260098695755,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "DialogueDataTableImport",
+			"fullTestPath": "GirlSavior.Story.DialogueDataTableImport",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081796981394290924,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SavedDialogueContent",
+			"fullTestPath": "GirlSavior.Story.SavedDialogueContent",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.010156702250242233,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "VisualNovelReader",
+			"fullTestPath": "GirlSavior.Story.VisualNovelReader",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081936977803707123,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "AttackPhaseTiming",
+			"fullTestPath": "GirlSavior.Support.AttackPhaseTiming",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0480973981320858,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Role=2 Slow=0 walk=380.00 start=3.000000 lock=3.600000 commit=4.000000 deadline=4.576923 step=81.25 travel=750.00 flight=0.000000 recovery=4.576923..5.676923",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Role=2 Slow=1 walk=342.00 start=3.000000 lock=3.600000 commit=4.000000 deadline=4.576923 step=81.25 travel=750.00 flight=0.000000 recovery=4.576923..5.676923",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Role=1 Slow=0 walk=380.00 start=3.000000 lock=3.500000 commit=3.850000 deadline=0.000000 step=68.75 travel=1100.00 flight=1.000000 recovery=3.850000..4.650000",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Role=1 Slow=1 walk=380.00 start=3.000000 lock=3.500000 commit=3.850000 deadline=0.000000 step=68.75 travel=1100.00 flight=1.000000 recovery=3.850000..4.650000",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "BarrierAfterFortress",
+			"fullTestPath": "GirlSavior.Support.BarrierAfterFortress",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.025961797684431076,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GuardianSeal",
+			"fullTestPath": "GirlSavior.Support.GuardianSeal",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.029671400785446167,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "OffensiveActives",
+			"fullTestPath": "GirlSavior.Support.OffensiveActives",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.052991200238466263,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "catch-up default +2.2s hits=[1,2] HP=88 nextCheck=3 prop=1 activeUntil=4.0 readyAt=12.0",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "latest-only candidate +2.2s hits=[2] HP=94 nextCheck=3 prop=1 activeUntil=4.0 readyAt=12.0",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "catch-up default +4.8s hits=[1,2,3,4] HP=76 nextCheck=0 prop=0 activeUntil=0.0 readyAt=12.0",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "latest-only candidate +4.8s hits=[4] HP=94 nextCheck=0 prop=0 activeUntil=0.0 readyAt=12.0",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "catch-up default +5.0s hits=[1,2,3,4] HP=76 nextCheck=0 prop=0 activeUntil=0.0 readyAt=12.0",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "latest-only candidate +5.0s hits=[] HP=100 nextCheck=0 prop=0 activeUntil=0.0 readyAt=12.0",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "CheckpointRestore",
+			"fullTestPath": "GirlSavior.Weapons.Combat.CheckpointRestore",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.010154798626899719,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "DamageFalloff",
+			"fullTestPath": "GirlSavior.Weapons.Combat.DamageFalloff",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082052014768123627,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RifleSpread",
+			"fullTestPath": "GirlSavior.Weapons.Combat.RifleSpread",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0082095004618167877,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "ShotgunFan",
+			"fullTestPath": "GirlSavior.Weapons.Combat.ShotgunFan",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081830993294715881,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "SwitchSchedule",
+			"fullTestPath": "GirlSavior.Weapons.Combat.SwitchSchedule",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.011092200875282288,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Pistol intervals without/with Ida: 0.250000 / 0.235849 s",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Shotgun intervals without/with Ida: 0.700001 / 0.660378 s",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "AssaultRifle intervals without/with Ida: 0.125000 / 0.117925 s",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Info",
+						"message": "Switch schedule shotgun deadline 0.660378 s, pistol sample 0.780000 s, next deadline 1.015849 s",
+						"context": "",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				}
+			],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "LoadoutResolution",
+			"fullTestPath": "GirlSavior.Weapons.Definitions.LoadoutResolution",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0079353004693984985,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorWeaponDefinition: /Engine/Transient.DataTable_85 [Pistol]: Оружие «Pistol» выбрано дважды.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorWeaponDefinition: /Engine/Transient.DataTable_85 [Unknown]: Оружие «Unknown» отсутствует в таблице.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				},
+				{
+					"event":
+					{
+						"type": "Warning",
+						"message": "LogGirlSaviorWeaponDefinition: /Engine/Transient.DataTable_85 [None]: Выберите хотя бы одно оружие.",
+						"context": "log",
+						"artifact": "00000000000000000000000000000000"
+					},
+					"filename": "",
+					"lineNumber": -1,
+					"timestamp": "2026.12.09-05.47.22"
+				}
+			],
+			"warnings": 3,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "RowValidation",
+			"fullTestPath": "GirlSavior.Weapons.Definitions.RowValidation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0081194974482059479,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "GroupedCues",
+			"fullTestPath": "GirlSavior.Weapons.Feedback.GroupedCues",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.012161601334810257,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "HeroHurtPose",
+			"fullTestPath": "GirlSavior.Weapons.Feedback.HeroHurtPose",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.020742699503898621,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Confirmation",
+			"fullTestPath": "GirlSavior.Weapons.Profile.Confirmation",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.024240799248218536,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Playtest",
+			"fullTestPath": "GirlSavior.Weapons.Profile.Playtest",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.0085811987519264221,
+			"dateTime": "2026.12.09-05.47.22",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Recovery",
+			"fullTestPath": "GirlSavior.Weapons.Profile.Recovery",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.020737398415803909,
+			"dateTime": "2026.12.09-05.47.23",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		},
+		{
+			"testDisplayName": "Unlock",
+			"fullTestPath": "GirlSavior.Weapons.Profile.Unlock",
+			"tags": [],
+			"state": "Success",
+			"deviceInstance": [
+				"4A0FA5514BF587E64D670C9317C4C1F3"
+			],
+			"duration": 0.021425101906061172,
+			"dateTime": "2026.12.09-05.47.23",
+			"entries": [],
+			"warnings": 0,
+			"errors": 0,
+			"artifacts": []
+		}
+	]
+}

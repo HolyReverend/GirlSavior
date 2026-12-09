@@ -42,9 +42,13 @@ Report threshold misses on cold first presentation separately, including PSO wai
 
 ## Lighting comparison
 
-Match materials, camera, visibility rules, poses, movement and sources. Capture the saved project configuration first. Use the [lighting candidates and comparison order](LightingRenderingOptions.md#first-comparison) and test any baked option on a static scene separately.
+Match materials, camera, visibility rules, poses, movement and sources. Capture the accepted Lumen Lite configuration first. Verify its effective lighting modes when changing quality or comparing a later candidate. [Lighting baseline](LightingBaseline.md)
+
+When a project pins Unreal scalability groups, load the pins after the engine registers the group callbacks. In UE 5.9 the project `[ConsoleVariables]` section runs at that point. Putting the pins in `[SystemSettings]` made the GI group report Medium at a fresh launch while Final Gather and the reflections allow flag retained constructor defaults. Read back the renderer variables as well as `sg.*` in an ordinary packaged launch with fresh and existing user settings.
 
 Review native-resolution stills and the dash frame sequence. Inspect shadow behind the crate, a control subject hidden by a wall, hero turning, projectile across support effects, arch traversal and an expiring campfire. Reject missed cues, hidden areas exposed and altered protection boundaries. Choose an in-budget option with a visible art improvement. For equivalent results, choose lower critical-path cost. Record Maximum and Low separately.
+
+For a light containment check, confirm that the panel is opaque in the captured view and place a marked subject on the far side. Foreground camera fade can expose the hero through a mechanically closed gate. Capture that camera behavior in a separate take. For hearth visibility, capture the middle of the fade and a settled spent frame as well as the transition, so the viewport and HUD have time to reflect the new state. [Step 25 observations](../../Archive/OldDocs/LightingComparison/Verification.md#rendered-1440p-comparison)
 
 ## Content acceptance
 

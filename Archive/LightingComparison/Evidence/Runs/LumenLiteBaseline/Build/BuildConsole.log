@@ -1,0 +1,48 @@
+Log file: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Build.log
+Determining max actions to execute in parallel (8 physical cores, 16 logical cores)
+  Executing up to 8 processes, one per physical core
+Using 'git status' to determine working set for adaptive non-unity build (E:\Projects\VibeCoding\GirlSaviorProject).
+UbaSessionServer - Disable remote execution (remote sessions will finish current processes)
+Invalidating makefile for GirlSavior (source file removed)
+UHT compiled-in object format Default
+Building GirlSavior...
+===== Toolchain Information =====
+Using ISPC compiler (C:\Program Files\Epic Games\UE_5.9\Engine\Source\ThirdParty\Intel\ISPC\bin\Windows\ispc.exe)
+  Intel(r) Implicit SPMD Program Compiler (Intel(r) ISPC), 1.24.0 (build commit  @ 20250404, LLVM 18.1.2) 
+Using Visual Studio 14.50.35739 toolchain (C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717) and Windows 10.0.26100.0 SDK (C:\Program Files (x86)\Windows Kits\10).
+[Upgrade]
+[Upgrade] Using backward-compatible include order. The latest version of UE has changed the order of includes, which may require code changes. The current setting is:
+[Upgrade]     IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8
+[Upgrade] Suppress this message by setting 'IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;' in GirlSavior.Target.cs.
+[Upgrade] Alternatively you can set this to 'EngineIncludeOrderVersion.Latest' to always use the latest include order. This will potentially cause compile errors when integrating new versions of the engine.
+[Upgrade]
+[Adaptive Build] Excluded from GirlSavior unity file: GirlSaviorCampUpgradeStation.cpp, GirlSaviorGameUserSettings.cpp, GirlSaviorCombatCheckpoint.cpp, GirlSaviorCombatUpgrades.cpp, GirlSaviorExpeditionCampfire.cpp, RoomConnectionPackageProbe.cpp
+===== End Toolchain Information =====
+Using Unreal Build Accelerator local executor to run 17 action(s)
+  CPU 8 physical cores, 16 logical cores
+  Memory 31.66 GB physical, 19.63 GB/63.66 GB committed
+  UBA Storage capacity 40 GB
+[1/17] Compile [x64] GirlSaviorCampUpgradeStation.cpp [NoUba]
+[2/17] Compile [x64] GirlSaviorGameUserSettings.cpp [NoUba]
+[3/17] Compile [x64] GirlSaviorExpeditionCampfire.cpp [NoUba]
+[4/17] Compile [x64] GirlSaviorCombatUpgrades.cpp [NoUba]
+[5/17] Compile [x64] GirlSaviorCombatCheckpoint.cpp [NoUba]
+[6/17] Compile [x64] Module.GirlSavior.1.cpp [NoUba]
+[7/17] Compile [x64] Module.GirlSavior.2.cpp [NoUba]
+[8/17] Compile [x64] Module.GirlSavior.3.cpp [NoUba]
+[9/17] Compile [x64] Module.GirlSavior.6.cpp [NoUba]
+[10/17] Compile [x64] Module.GirlSavior.5.cpp [NoUba]
+[11/17] Compile [x64] Module.GirlSavior.4.cpp [NoUba]
+[12/17] Compile [x64] Module.GirlSavior.7.cpp [NoUba]
+[13/17] Compile [x64] RoomConnectionPackageProbe.cpp [NoUba]
+[14/17] Compile [x64] Module.GirlSavior.8.cpp [NoUba]
+[15/17] Compile [x64] Module.GirlSavior.9.cpp [NoUba]
+[16/17] Link [x64] GirlSavior.exe [NoUba]
+   ﾑﾮﾧﾤﾠﾥ￢￡￯ ﾡﾨﾡﾫﾨﾮ￢ﾥﾪﾠ E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Binaries\Win64\GirlSavior.lib ﾨ ﾮﾡ￪ﾥﾪ￢ E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Binaries\Win64\GirlSavior.exp
+[17/17] WriteMetadata GirlSavior.target [NoUba]
+
+Total time in Unreal Build Accelerator local executor: 28.44 seconds
+Output binary: E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Binaries\Win64\GirlSavior.exe
+
+Result: Succeeded
+Trace written to file C:\Users\DrDre\AppData\Local\UnrealBuildTool\Trace.uba with size 11.8kb

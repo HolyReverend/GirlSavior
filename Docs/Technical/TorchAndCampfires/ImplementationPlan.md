@@ -10,7 +10,7 @@
 
 **Design** — [Roadmap Step 8](../Roadmap/PlayableBaseline.md#b-decisions-during-an-expedition) · [Torch](../../GameDesign/Mechanics/Expeditions/Torch.md) · [Safe rooms](../../GameDesign/Mechanics/Expeditions/SafeRooms.md) · [Wave rules](../../GameDesign/Mechanics/Encounters/EnemyWaves.md) · [GS-026](../../OpenItems/GS-026-TorchAndCampfires.md)
 
-For future visual work, see the [design comparison of dynamic lighting options](../LightingRenderingOptions.md).
+For future visual work, see the [accepted lighting baseline](../LightingBaseline.md).
 
 ## Required skills
 

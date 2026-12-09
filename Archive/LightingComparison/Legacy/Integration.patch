@@ -1,0 +1,1335 @@
+diff --git a/GirlSavior/Source/GirlSavior/Camp/GirlSaviorCampUpgradeStation.cpp b/GirlSavior/Source/GirlSavior/Camp/GirlSaviorCampUpgradeStation.cpp
+index 53b94f2..84acf0e 100644
+--- a/GirlSavior/Source/GirlSavior/Camp/GirlSaviorCampUpgradeStation.cpp
++++ b/GirlSavior/Source/GirlSavior/Camp/GirlSaviorCampUpgradeStation.cpp
+@@ -1,6 +1,99 @@
+ #include "Camp/GirlSaviorCampUpgradeStation.h"
+ #include "Camp/GirlSaviorCampPlayerController.h"
+ 
++#if UE_BUILD_DEVELOPMENT
++#include "Components/PointLightComponent.h"
++#include "Engine/GameInstance.h"
++#include "Engine/World.h"
++#include "GameFramework/Pawn.h"
++#include "Kismet/GameplayStatics.h"
++#include "Lighting/GirlSaviorLocalLightFill.h"
++#include "Misc/CommandLine.h"
++#include "Misc/Parse.h"
++#include "TimerManager.h"
++
++DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorCampLightingPreview, Log, All);
++#endif
++
++void AGirlSaviorCampUpgradeStation::BeginPlay()
++{
++    Super::BeginPlay();
++#if UE_BUILD_DEVELOPMENT
++    auto* GameInstance = GetGameInstance();
++    if (Station != EGirlSaviorCampProgressionStation::Campfire || GetInteractionId() != TEXT("Camp.Campfire.Upgrades")
++        || !GameInstance || !FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLightingCampPreview")))
++    {
++        return;
++    }
++
++    // The preview belongs to the standalone test session and carries no campaign facts.
++    static TWeakObjectPtr<UGameInstance> PreviewedGameInstance;
++    const bool bFirstVisit = PreviewedGameInstance.Get() != GameInstance;
++    PreviewedGameInstance = GameInstance;
++    constexpr float LitIntensityLumens = 1800.f;
++    auto* KeyLight = NewObject<UPointLightComponent>(this, NAME_None, RF_Transient);
++    KeyLight->SetupAttachment(GetRootComponent());
++    KeyLight->SetMobility(EComponentMobility::Movable);
++    KeyLight->SetRelativeLocation(FVector(0, 0, 35));
++    KeyLight->SetLightColor(FLinearColor(1.f, 0.49f, 0.20f));
++    KeyLight->SetIntensityUnits(ELightUnits::Lumens);
++    KeyLight->SetIntensity(bFirstVisit ? 0.f : LitIntensityLumens);
++    KeyLight->SetAttenuationRadius(1100.f);
++    KeyLight->SetSourceRadius(22.f);
++    KeyLight->SetCastShadows(true);
++    KeyLight->RegisterComponent();
++    auto* FillLight = GirlSavior::LocalLightFill::Create(*KeyLight);
++    UE_LOG(LogGirlSaviorCampLightingPreview, Display, TEXT("Step 25 Camp preview: %s"),
++        bFirstVisit ? TEXT("first arrival") : TEXT("lit on return"));
++    if (!bFirstVisit)
++    {
++        return;
++    }
++
++    GetWorldTimerManager().SetTimer(CampLightingPreviewTimer,
++        FTimerDelegate::CreateWeakLambda(this, [this, Key = TWeakObjectPtr<UPointLightComponent>(KeyLight),
++            Fill = TWeakObjectPtr<UPointLightComponent>(FillLight), IgnitionStartSeconds = TOptional<double>()]() mutable
++        {
++            auto* Light = Key.Get();
++            if (!Light)
++            {
++                GetWorldTimerManager().ClearTimer(CampLightingPreviewTimer);
++                return;
++            }
++            const double NowSeconds = GetWorld()->GetTimeSeconds();
++            if (!IgnitionStartSeconds.IsSet())
++            {
++                const APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
++                if (!Pawn || FVector::DistSquared(Pawn->GetActorLocation(), GetActorLocation()) > FMath::Square(300.0))
++                {
++                    return;
++                }
++                IgnitionStartSeconds = NowSeconds;
++                UE_LOG(LogGirlSaviorCampLightingPreview, Display, TEXT("Step 25 Camp ignition ramp started"));
++            }
++            const double Fraction = FMath::Clamp((NowSeconds - IgnitionStartSeconds.GetValue()) / 1.2, 0., 1.);
++            Light->SetIntensity(LitIntensityLumens * static_cast<float>(FMath::SmoothStep(0., 1., Fraction)));
++            GirlSavior::LocalLightFill::Synchronize(*Light, Fill.Get());
++            if (Fraction >= 1.)
++            {
++                GetWorldTimerManager().ClearTimer(CampLightingPreviewTimer);
++                UE_LOG(LogGirlSaviorCampLightingPreview, Display, TEXT("Step 25 Camp ignition ramp complete"));
++            }
++        }), 0.05f, true);
++#endif
++}
++
++void AGirlSaviorCampUpgradeStation::EndPlay(EEndPlayReason::Type EndPlayReason)
++{
++#if UE_BUILD_DEVELOPMENT
++    if (CampLightingPreviewTimer.IsValid())
++    {
++        GetWorldTimerManager().ClearTimer(CampLightingPreviewTimer);
++    }
++#endif
++    Super::EndPlay(EndPlayReason);
++}
++
+ void AGirlSaviorCampUpgradeStation::Interact(AGirlSaviorCampPlayerController& Controller) const
+ {
+     Controller.OpenProgressionStation(Station);
+diff --git a/GirlSavior/Source/GirlSavior/Camp/GirlSaviorCampUpgradeStation.h b/GirlSavior/Source/GirlSavior/Camp/GirlSaviorCampUpgradeStation.h
+index 6dd2a99..bb89ea2 100644
+--- a/GirlSavior/Source/GirlSavior/Camp/GirlSaviorCampUpgradeStation.h
++++ b/GirlSavior/Source/GirlSavior/Camp/GirlSaviorCampUpgradeStation.h
+@@ -20,8 +20,15 @@ public:
+     virtual void Interact(AGirlSaviorCampPlayerController& Controller) const override;
+ 
+ protected:
++    virtual void BeginPlay() override;
++    virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
+     virtual FText GetInteractionName() const override;
+ 
+     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camp")
+     EGirlSaviorCampProgressionStation Station = EGirlSaviorCampProgressionStation::Campfire;
++
++private:
++#if UE_BUILD_DEVELOPMENT
++    FTimerHandle CampLightingPreviewTimer;
++#endif
+ };
+diff --git a/GirlSavior/Source/GirlSavior/Camp/GirlSaviorRescueProbe.cpp b/GirlSavior/Source/GirlSavior/Camp/GirlSaviorRescueProbe.cpp
+index 269669b..3cdb98f 100644
+--- a/GirlSavior/Source/GirlSavior/Camp/GirlSaviorRescueProbe.cpp
++++ b/GirlSavior/Source/GirlSavior/Camp/GirlSaviorRescueProbe.cpp
+@@ -14,12 +14,15 @@
+ #include "Camp/GirlSaviorExpeditionTable.h"
+ #include "Characters/GirlSaviorCharacter.h"
+ #include "Characters/GirlSaviorCharacterMovementComponent.h"
++#include "Characters/GirlSaviorTorchSettings.h"
+ #include "Combat/GirlSaviorDamageReceiverComponent.h"
+ #include "Combat/GirlSaviorFireComponent.h"
+ #include "Combat/GirlSaviorSafeArea.h"
++#include "Combat/GirlSaviorTestProjectile.h"
+ #include "CollisionShape.h"
+ #include "Components/BoxComponent.h"
+ #include "Components/CapsuleComponent.h"
++#include "Components/PointLightComponent.h"
+ #include "Components/ProgressBar.h"
+ #include "Components/StaticMeshComponent.h"
+ #include "Components/TextBlock.h"
+@@ -53,7 +56,9 @@
+ #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
+ #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+ #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
++#include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
+ #include "GameFramework/CharacterMovementComponent.h"
++#include "HAL/FileManager.h"
+ #include "HAL/PlatformMisc.h"
+ #include "InputAction.h"
+ #include "InputKeyEventArgs.h"
+@@ -132,6 +137,7 @@ public:
+     {
+         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
+         FTSTicker::RemoveTicker(CampfireUpgradeTicker);
++        UnbindOverlapCombat();
+         UnbindLiveShots();
+         UnbindGeneratedDamage();
+         UnbindLivePuzzleTelemetry();
+@@ -179,6 +185,7 @@ private:
+         FWorldDelegates::OnWorldPostActorTick.Remove(TickHandle);
+         TickHandle.Reset();
+         FTSTicker::RemoveTicker(CampfireUpgradeTicker);
++        UnbindOverlapCombat();
+         UnbindLiveShots();
+         UnbindGeneratedDamage();
+         UnbindLivePuzzleTelemetry();
+@@ -1535,6 +1542,270 @@ private:
+         UE_LOG(LogRescueProbe, Display, TEXT("12D LIORA walked to early extraction gate=closed objective=incomplete"));
+     }
+ 
++    static constexpr int32 OverlapFramesPerSecond = 30;
++    static constexpr int32 OverlapFrameCount = 75;
++
++    FString GetOverlapFramePath(int32 Frame) const
++    {
++        return OverlapCaptureDirectory / FString::Printf(TEXT("OverlapFrame%06d.png"), Frame);
++    }
++
++    void UnbindOverlapCombat()
++    {
++        if (auto* Encounter = OverlapEncounter.Get())
++        {
++            Encounter->OnProjectileRegistered.Remove(OverlapProjectileHandle);
++        }
++        if (auto* Shooter = OverlapShooter.Get())
++        {
++            Shooter->GetAttackComponent()->OnNativeAttackCue.Remove(OverlapAttackHandle);
++        }
++    }
++
++    bool StartOverlapCombat(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionCampfire& Hearth,
++        AGirlSaviorCharacter& Hero)
++    {
++        constexpr TCHAR ShooterClassPath[] = TEXT("/Game/Blueprints/Combat/BP_EnemyShooter.BP_EnemyShooter_C");
++        const auto* Ward = Hearth.Boundary.Get();
++        const auto* Box = Ward->SafeVolume.Get();
++        UClass* ShooterClass = LoadClass<AGirlSaviorEnemyCharacter>(nullptr, ShooterClassPath);
++        const auto* ShooterDefaults = ShooterClass ? ShooterClass->GetDefaultObject<AGirlSaviorEnemyCharacter>() : nullptr;
++        const auto* Definition = ShooterDefaults ? ShooterDefaults->Definition.Get() : nullptr;
++        if (!Box || !Definition || Definition->Role != EGirlSaviorEnemyRole::Shooter || !Definition->IsValidForSpawn())
++        {
++            Finish(false, TEXT("Step 25 overlap requires the saved ward and cooked Shooter Blueprint"));
++            return false;
++        }
++        if (!FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRescueCaptureDir="), OverlapCaptureDirectory)
++            || OverlapCaptureDirectory.IsEmpty()
++            || !IFileManager::Get().MakeDirectory(*OverlapCaptureDirectory, true)
++            || IFileManager::Get().FileExists(*GetOverlapFramePath(0))
++            || IFileManager::Get().FileExists(*(OverlapCaptureDirectory / TEXT("OverlapWarning.png"))))
++        {
++            Finish(false, TEXT("Step 25 overlap requires a fresh GirlSaviorRescueCaptureDir"));
++            return false;
++        }
++        const auto* Settings = IsValid(Hero.TorchSettings) && Hero.TorchSettings->IsValidForUse()
++            ? Hero.TorchSettings.Get() : GetDefault<UGirlSaviorTorchSettings>();
++        OverlapBaseTorchRadiusCm = Settings->BaseRadiusCm;
++        const TInlineComponentArray<UPointLightComponent*> HeroLights(&Hero);
++        for (auto* Light : HeroLights)
++        {
++            if (Light->GetAttachParent() == Hero.GetRootComponent() && Light->CastShadows
++                && FMath::IsNearlyEqual(Light->AttenuationRadius, OverlapBaseTorchRadiusCm, 0.01f))
++            {
++                OverlapTorch = Light;
++                break;
++            }
++        }
++        if (!OverlapTorch.IsValid() || !Encounter.IsHeroProtected())
++        {
++            Finish(false, TEXT("Step 25 overlap must start protected with the active Base Torch"));
++            return false;
++        }
++
++        // Stage along the saved ward's west egress, with the line of fire running beside the ward.
++        const FVector Center = Box->GetComponentLocation();
++        const double WestEdgeX = Center.X - Box->GetScaledBoxExtent().X;
++        const double FloorZ = Center.Z - Box->GetScaledBoxExtent().Z;
++        const auto* HeroCapsule = Hero.GetCapsuleComponent();
++        OverlapProtectedPosition = FVector(WestEdgeX + 35.0, Center.Y, FloorZ + HeroCapsule->GetScaledCapsuleHalfHeight() + 2.0);
++        OverlapExposedPosition = OverlapProtectedPosition;
++        OverlapExposedPosition.X = WestEdgeX - HeroCapsule->GetScaledCapsuleRadius() - 34.0;
++        const FVector ShooterPosition(OverlapExposedPosition.X - 30.0, Center.Y - 340.0,
++            FloorZ + Definition->CapsuleHalfHeight + 2.0);
++        auto* World = Hero.GetWorld();
++        TActorIterator<AGirlSaviorCombatFeedbackPresenter> Presenters(World);
++        if (!Presenters)
++        {
++            Finish(false, TEXT("Step 25 overlap requires the saved combat feedback presenter"));
++            return false;
++        }
++        OverlapPresenter = *Presenters;
++        FCollisionQueryParams WalkQuery(SCENE_QUERY_STAT(OverlapWalkLane), false, &Hero);
++        if (World->SweepTestByChannel(OverlapProtectedPosition, OverlapExposedPosition, FQuat::Identity,
++                HeroCapsule->GetCollisionObjectType(), HeroCapsule->GetCollisionShape(), WalkQuery,
++                FCollisionResponseParams(HeroCapsule->GetCollisionResponseToChannels()))
++            || Encounter.CrossesSafeArea(ShooterPosition, OverlapExposedPosition, Definition->Shooter.ProjectileRadius))
++        {
++            Finish(false, TEXT("Step 25 overlap could not stage a clear ward crossing and exterior shot"));
++            return false;
++        }
++        FActorSpawnParameters Spawn;
++        Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding;
++        auto* Shooter = World->SpawnActor<AGirlSaviorEnemyCharacter>(ShooterClass, ShooterPosition,
++            (OverlapExposedPosition - ShooterPosition).Rotation(), Spawn);
++        // The saved entry roster has no Shooter. This opt-in fixture replaces wave scheduling only
++        // for its sample so the real attack can engage from a controlled position.
++        Encounter.bWavesEnabled = false;
++        for (auto* OtherEnemy : Encounter.GetLivingEnemies())
++        {
++            OtherEnemy->StopForEncounter();
++        }
++        MoveWithCamera(Hero, OverlapProtectedPosition);
++        Hero.GetCharacterMovement()->StopMovementImmediately();
++        if (!Shooter || !Encounter.RegisterLightingCaptureShooterForTest(*Shooter))
++        {
++            if (Shooter)
++            {
++                Shooter->Destroy();
++            }
++            Finish(false, TEXT("Step 25 overlap could not register the staged Shooter"));
++            return false;
++        }
++        Shooter->GetController()->SetActorTickEnabled(false);
++        OverlapEncounter = &Encounter;
++        OverlapShooter = Shooter;
++        OverlapAttackHandle = Shooter->GetAttackComponent()->OnNativeAttackCue.AddLambda(
++            [this](AGirlSaviorEnemyCharacter&, const FGirlSaviorAttackCue& Cue)
++            {
++                if (const auto* Current = OverlapEncounter.Get();
++                    Current && Current->IsHeroProtected()
++                    && (Cue.Phase == EGirlSaviorEnemyAttackPhase::Preparation || Cue.Phase == EGirlSaviorEnemyAttackPhase::Active))
++                {
++                    bOverlapInvalidProtectedAttack = true;
++                }
++            });
++        OverlapProjectileHandle = Encounter.OnProjectileRegistered.AddLambda([this](AGirlSaviorTestProjectile& Projectile)
++        {
++            if (Projectile.GetOwner() != OverlapShooter.Get() || Projectile.GetSourceFaction() != EGirlSaviorFaction::Enemy)
++            {
++                return;
++            }
++            const auto* Current = OverlapEncounter.Get();
++            if (!Current || Current->IsHeroProtected() || OverlapWarningAttackId == 0
++                || Projectile.GetAttackId() != OverlapWarningAttackId || OverlapShotFrame != INDEX_NONE)
++            {
++                bOverlapInvalidProtectedAttack = true;
++                return;
++            }
++            OverlapShotFrame = OverlapNextFrame;
++            UE_LOG(LogRescueProbe, Display, TEXT("STEP 25 SHOOTER SHOT attack=%lld frame=%d t=%.3f"),
++                Projectile.GetAttackId(), OverlapShotFrame, Projectile.GetWorld()->GetTimeSeconds());
++        });
++        OverlapStartingHealth = Hero.GetDamageReceiver()->GetHealth();
++        UE_LOG(LogRescueProbe, Display, TEXT("STEP 25 SHOOTER START fps=%d frames=%d torch_cm=%.1f protected=%s exposed=%s shooter=%s"),
++            OverlapFramesPerSecond, OverlapFrameCount, OverlapBaseTorchRadiusCm, *OverlapProtectedPosition.ToString(),
++            *OverlapExposedPosition.ToString(), *Shooter->GetActorLocation().ToString());
++        return true;
++    }
++
++    void CaptureOverlapCombat(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionCampfire& Hearth,
++        AGirlSaviorCharacter& Hero)
++    {
++        auto* Shooter = OverlapShooter.Get();
++        const auto* Torch = OverlapTorch.Get();
++        const auto* Light = Hearth.HearthLight.Get();
++        if (!Shooter || !Torch || !Light || !Torch->IsVisible() || !Light->IsVisible()
++            || Torch->Intensity <= 0.f || Light->Intensity <= 0.f
++            || !FMath::IsNearlyEqual(Torch->AttenuationRadius, OverlapBaseTorchRadiusCm, 0.01f)
++            || FVector::Dist(Torch->GetComponentLocation(), Light->GetComponentLocation()) >= Torch->AttenuationRadius + Light->AttenuationRadius
++            || Encounter.GetActiveCampfireBoundary() != Hearth.Boundary.Get()
++            || bOverlapInvalidProtectedAttack || !Hero.GetDamageReceiver()->IsAlive())
++        {
++            Finish(false, TEXT("Step 25 overlap lost the lights, real ward or valid Shooter attack"));
++            return;
++        }
++        const double Now = Hero.GetWorld()->GetTimeSeconds();
++        if (OverlapNextFrame > 0 && (!FMath::IsNearlyEqual(Now - OverlapPreviousFrameTime, 1.0 / OverlapFramesPerSecond, 0.001)
++            || FScreenshotRequest::IsScreenshotRequested()
++            || IFileManager::Get().FileSize(*GetOverlapFramePath(OverlapNextFrame - 1)) <= 0))
++        {
++            Finish(false, TEXT("Step 25 overlap needs one rendered PNG per 30 Hz game tick (-benchmark -fps=30)"));
++            return;
++        }
++        if (OverlapNextFrame == OverlapFrameCount)
++        {
++            const auto StillPath = OverlapCaptureDirectory / TEXT("OverlapWarning.png");
++            if (OverlapWarningFrame == INDEX_NONE || OverlapShotFrame == INDEX_NONE || !bOverlapReturnedProtected
++                || IFileManager::Get().Copy(*StillPath, *GetOverlapFramePath(OverlapWarningFrame)) != COPY_OK)
++            {
++                UE_LOG(LogRescueProbe, Error, TEXT("STEP 25 SHOOTER incomplete warning=%d shot=%d retreat=%d hero=%s shooter=%s"),
++                    OverlapWarningFrame, OverlapShotFrame, bOverlapReturnedProtected,
++                    *Hero.GetActorLocation().ToString(), *Shooter->GetActorLocation().ToString());
++                Finish(false, TEXT("Step 25 overlap requires a warning, matching projectile and walking retreat"));
++                return;
++            }
++            Finish(true, TEXT("Step 25 overlap captured the Shooter warning and shot beside the active hearth ward"));
++            return;
++        }
++
++        const auto Cue = Shooter->GetAttackComponent()->GetAttackCue();
++        const bool bProtected = Encounter.IsHeroProtected();
++        const FVector FloorPoint = Hero.GetActorLocation() - FVector(0, 0, Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
++        if (!bProtected && (FVector::DistSquared(FloorPoint, Torch->GetComponentLocation()) >= FMath::Square(Torch->AttenuationRadius)
++            || FVector::DistSquared(FloorPoint, Light->GetComponentLocation()) >= FMath::Square(Light->AttenuationRadius)))
++        {
++            Finish(false, TEXT("Step 25 exposed floor left the Torch or hearth light volume"));
++            return;
++        }
++        FVector WalkDirection = FVector::ZeroVector;
++        if (OverlapNextFrame < 12)
++        {
++            if (!bProtected || Encounter.CanEnemyEngage(*Shooter) || Hero.GetDamageReceiver()->GetHealth() != OverlapStartingHealth)
++            {
++                Finish(false, TEXT("Step 25 starting ward protection did not hold"));
++                return;
++            }
++        }
++        else if (OverlapShotFrame == INDEX_NONE)
++        {
++            if (OverlapNextFrame == 12 || OverlapNextFrame == 30)
++            {
++                const auto* Controller = Cast<AGirlSaviorPlayerController>(Hero.GetController());
++                UE_LOG(LogRescueProbe, Display,
++                    TEXT("STEP 25 SHOOTER APPROACH frame=%d t=%.3f input=%d protected=%d phase=%d hero=%s"),
++                    OverlapNextFrame, Now, Controller && Controller->CanUseGameplayInput() && !Controller->IsMoveInputIgnored(),
++                    bProtected, int32(Cue.Phase), *Hero.GetActorLocation().ToString());
++            }
++            if (Hero.GetActorLocation().X > OverlapExposedPosition.X)
++            {
++                WalkDirection = -FVector::ForwardVector;
++            }
++            else
++            {
++                Hero.GetCharacterMovement()->StopMovementImmediately();
++            }
++            if (!bProtected && Cue.Phase == EGirlSaviorEnemyAttackPhase::Preparation && Cue.bLocked
++                && Cue.AttackId > 0 && OverlapWarningFrame == INDEX_NONE)
++            {
++                const auto* Presenter = OverlapPresenter.Get();
++                if (!Presenter || Presenter->GetActiveWarningCount() != 1)
++                {
++                    Finish(false, TEXT("Step 25 locked Shooter attack must have a single active presented warning"));
++                    return;
++                }
++                OverlapWarningFrame = OverlapNextFrame;
++                OverlapWarningAttackId = Cue.AttackId;
++                UE_LOG(LogRescueProbe, Display, TEXT("STEP 25 SHOOTER WARNING attack=%lld frame=%d t=%.3f presented=1"),
++                    Cue.AttackId, OverlapWarningFrame, Now);
++            }
++        }
++        else if (OverlapNextFrame > OverlapShotFrame + 2)
++        {
++            if (bProtected)
++            {
++                Hero.GetCharacterMovement()->StopMovementImmediately();
++                if (!bOverlapReturnedProtected)
++                {
++                    UE_LOG(LogRescueProbe, Display, TEXT("STEP 25 SHOOTER RETREAT frame=%d health=%.1f"),
++                        OverlapNextFrame, Hero.GetDamageReceiver()->GetHealth());
++                    bOverlapReturnedProtected = true;
++                }
++            }
++            else
++            {
++                WalkDirection = FVector::ForwardVector;
++            }
++        }
++        if (!InjectRescueWalkInput(Hero, WalkDirection))
++        {
++            return;
++        }
++        FScreenshotRequest::RequestScreenshot(GetOverlapFramePath(OverlapNextFrame++), true, false);
++        OverlapPreviousFrameTime = Now;
++    }
++
+     bool VerifySavedCampfire(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+         AGirlSaviorCharacter& Hero)
+     {
+@@ -1579,8 +1850,13 @@ private:
+             {
+                 const TWeakObjectPtr<AGirlSaviorCombatEncounter> ObservedEncounter(&Encounter);
+                 const TWeakObjectPtr<AGirlSaviorPlayerController> ObservedController(Controller);
++                const bool bSelectClearLight = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLightingClearLight"));
++                int32 DelaySeconds = 0;
++                FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorLightingChoiceDelay="), DelaySeconds);
++                DelaySeconds = FMath::Clamp(DelaySeconds, 0, 15);
+                 CampfireUpgradeTicker = FTSTicker::GetCoreTicker().AddTicker(
+-                    FTickerDelegate::CreateLambda([this, ObservedEncounter, ObservedController](float)
++                    FTickerDelegate::CreateLambda([this, ObservedEncounter, ObservedController, bSelectClearLight,
++                        DelaySeconds, OfferReadyAt = 0.0](float) mutable
+                     {
+                         auto* Current = ObservedEncounter.Get();
+                         auto* Player = ObservedController.Get();
+@@ -1596,12 +1872,50 @@ private:
+                         {
+                             return true;
+                         }
++                        const double RealSeconds = FPlatformTime::Seconds();
++                        if (OfferReadyAt == 0.0)
++                        {
++                            OfferReadyAt = RealSeconds;
++                        }
++                        if (RealSeconds - OfferReadyAt < DelaySeconds)
++                        {
++                            return true;
++                        }
+                         const auto Choice = *Offer;
++                        const FName ClearLightId(TEXT("ClearLight"));
++                        const auto* BaseTorchChoice = bCaptureHearthCombat
++                            ? Choice.CardIds.FindByPredicate([&](FName Id) { return Id != ClearLightId; }) : nullptr;
++                        if (bCaptureHearthCombat && !BaseTorchChoice)
++                        {
++                            Finish(false, TEXT("Step 25 overlap did not offer a Base Torch choice"));
++                            return false;
++                        }
++                        const FName CardId = BaseTorchChoice ? *BaseTorchChoice
++                            : (bSelectClearLight ? ClearLightId : Choice.CardIds[0]);
+                         FText Error;
+                         CampfireUpgradeTicker.Reset();
+-                        if (!Current->TryConfirmExpeditionUpgrade(*Player, Choice.RunId, Choice.Source, Choice.CardIds[0], Error))
++                        if (!Choice.CardIds.Contains(CardId))
++                        {
++                            Finish(false, TEXT("Step 25 sample did not offer Clear Light"));
++                            return false;
++                        }
++                        const double BeforeCm = Current->CaptureExpeditionUpgradeBuild().ResolvedTorchRadiusCm;
++                        if (!Current->TryConfirmExpeditionUpgrade(*Player, Choice.RunId, Choice.Source, CardId, Error))
+                         {
+                             Finish(false, *Error.ToString());
++                            return false;
++                        }
++                        if (CardId == ClearLightId && bSelectClearLight)
++                        {
++                            const double AfterCm = Current->CaptureExpeditionUpgradeBuild().ResolvedTorchRadiusCm;
++                            if (!FMath::IsNearlyEqual(AfterCm, BeforeCm * 1.08, 0.01))
++                            {
++                                Finish(false, TEXT("Step 25 Clear Light did not extend the Torch by 8 percent"));
++                                return false;
++                            }
++                            UE_LOG(LogRescueProbe, Display, TEXT("Step 25 Clear Light: beforeCm=%.1f afterCm=%.1f wait=%.3fs"),
++                                BeforeCm, AfterCm, RealSeconds - OfferReadyAt);
++                            Capture(TEXT("CampfireClearLight.png"));
+                         }
+                         return false;
+                     }));
+@@ -1635,6 +1949,19 @@ private:
+                 *CampfireRunId.ToString(), *Hearth->SourceId.ToString(), Now,
+                 Encounter.GetLivingEnemies().Num(), Encounter.GetReservedEnemyCount());
+             Capture(TEXT("CampfireBurning.png"));
++            if (bCaptureHearthCombat)
++            {
++                return false;
++            }
++        }
++        if (bCaptureHearthCombat)
++        {
++            if (!OverlapShooter.IsValid() && !StartOverlapCombat(Encounter, *Hearth, Hero))
++            {
++                return false;
++            }
++            CaptureOverlapCombat(Encounter, *Hearth, Hero);
++            return false;
+         }
+         if (Phase == EGirlSaviorCampfirePhase::Burning)
+         {
+@@ -1646,8 +1973,27 @@ private:
+                     *CampfireRunId.ToString(), Now, Hearth->GetRemainingBurnSeconds(), View.CampfireFadeSeconds.GetValue());
+                 Capture(TEXT("CampfireFading.png"));
+             }
++            if (bCaptureSettledHearthPhases && bCampfireFadeObserved && !bCampfireMidFadeCaptured
++                && Hearth->GetRemainingBurnSeconds() <= Hearth->FadeWarningSeconds * 0.5)
++            {
++                bCampfireMidFadeCaptured = true;
++                Capture(TEXT("CampfireMidFade.png"));
++            }
+             return false;
+         }
++        if (CampfireSpentCaptureAt.IsSet())
++        {
++            if (!bCampfireSettledCaptured)
++            {
++                if (Now - CampfireSpentCaptureAt.GetValue() >= 0.3)
++                {
++                    bCampfireSettledCaptured = true;
++                    Capture(TEXT("CampfireSettledSpent.png"));
++                }
++                return false;
++            }
++            return !FScreenshotRequest::IsScreenshotRequested();
++        }
+         if (!bCampfireFadeObserved || Hearth->Boundary->IsProtectionActive() || Hearth->GetRemainingBurnSeconds() != 0.0
+             || !Route.GetInteractionView(Hero).bCampfireSpentNearby || !Hearth->IsPawnInReach(Hero)
+             || !FMath::IsNearlyEqual(Now - CampfireIgnitionObserved.GetValue(), double(Hearth->BurnDurationSeconds), 0.25))
+@@ -1664,6 +2010,11 @@ private:
+         UE_LOG(LogRescueProbe, Display, TEXT("8D campfire package spent: run=%s t=%.3f live=%d reserved=%d"),
+             *CampfireRunId.ToString(), Now, Encounter.GetLivingEnemies().Num(), Encounter.GetReservedEnemyCount());
+         Capture(TEXT("CampfireSpent.png"));
++        if (bCaptureSettledHearthPhases)
++        {
++            CampfireSpentCaptureAt = Now;
++            return false;
++        }
+         return true;
+     }
+ 
+@@ -4576,6 +4927,30 @@ private:
+     TOptional<double> CampfireIgnitionObserved;
+     bool bCampfireInteractHeld = true;
+     bool bCampfireFadeObserved = false;
++    const bool bCaptureHearthCombat = Mode == ERescueProbeMode::Campfire
++        && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLightingCombatCapture"));
++    FString OverlapCaptureDirectory;
++    TWeakObjectPtr<AGirlSaviorCombatEncounter> OverlapEncounter;
++    TWeakObjectPtr<AGirlSaviorEnemyCharacter> OverlapShooter;
++    TWeakObjectPtr<AGirlSaviorCombatFeedbackPresenter> OverlapPresenter;
++    TWeakObjectPtr<UPointLightComponent> OverlapTorch;
++    FDelegateHandle OverlapProjectileHandle;
++    FDelegateHandle OverlapAttackHandle;
++    FVector OverlapProtectedPosition;
++    FVector OverlapExposedPosition;
++    float OverlapBaseTorchRadiusCm = 0.f;
++    double OverlapStartingHealth = 0.0;
++    double OverlapPreviousFrameTime = 0.0;
++    int32 OverlapNextFrame = 0;
++    int32 OverlapWarningFrame = INDEX_NONE;
++    int32 OverlapShotFrame = INDEX_NONE;
++    int64 OverlapWarningAttackId = 0;
++    bool bOverlapInvalidProtectedAttack = false;
++    bool bOverlapReturnedProtected = false;
++    const bool bCaptureSettledHearthPhases = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLightingHearthCaptures"));
++    bool bCampfireMidFadeCaptured = false;
++    TOptional<double> CampfireSpentCaptureAt;
++    bool bCampfireSettledCaptured = false;
+     bool bCampfireSmokePassed = false;
+     FTSTicker::FDelegateHandle CampfireUpgradeTicker;
+ #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+diff --git a/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatCheckpoint.cpp b/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatCheckpoint.cpp
+index 33547e2..9cb2a2b 100644
+--- a/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatCheckpoint.cpp
++++ b/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatCheckpoint.cpp
+@@ -298,7 +298,7 @@ bool AGirlSaviorCombatEncounter::RestoreCombatCheckpointHeld(const FGirlSaviorEx
+     }
+     if (IsValid(ExpeditionTorch))
+     {
+-        ExpeditionTorch->SetAttenuationRadius(ResolveExpeditionTorchRadius(ExpeditionTorchBaseRadiusCm));
++        SetExpeditionTorchRadius(ResolveExpeditionTorchRadius(ExpeditionTorchBaseRadiusCm));
+     }
+     auto* Vitals = Pawn->GetDamageReceiver();
+     const auto& SavedHero = Checkpoint.Hero;
+diff --git a/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatEncounter.cpp b/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatEncounter.cpp
+index 9e5f9bd..e85b2bd 100644
+--- a/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatEncounter.cpp
++++ b/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatEncounter.cpp
+@@ -35,6 +35,7 @@
+ #include "Engine/GameViewportClient.h"
+ #include "Engine/LocalPlayer.h"
+ #include "Engine/World.h"
++#include "Lighting/GirlSaviorLocalLightFill.h"
+ #include "GameFramework/CharacterMovementComponent.h"
+ #include "GameFramework/GameModeBase.h"
+ #include "Kismet/GameplayStatics.h"
+@@ -608,7 +609,7 @@ void AGirlSaviorCombatEncounter::AttachExpeditionTorch(AGirlSaviorCharacter& Paw
+     ExpeditionTorch->SetMobility(EComponentMobility::Movable);
+     ExpeditionTorch->SetIntensityUnits(ELightUnits::Lumens);
+     ExpeditionTorch->SetIntensity(Settings.IntensityLumens);
+-    ExpeditionTorch->SetAttenuationRadius(ResolveExpeditionTorchRadius(RadiusCm));
++    SetExpeditionTorchRadius(ResolveExpeditionTorchRadius(RadiusCm));
+     ExpeditionTorch->SetLightColor(Color);
+     ExpeditionTorch->SetSourceRadius(Settings.SourceRadiusCm);
+     ExpeditionTorch->SetCastShadows(true);
+@@ -622,6 +623,9 @@ void AGirlSaviorCombatEncounter::AttachExpeditionTorch(AGirlSaviorCharacter& Paw
+         BodyMesh->SetCastShadow(false);
+     }
+     ExpeditionTorch->RegisterComponent();
++#if UE_BUILD_DEVELOPMENT
++    ExpeditionTorchFill = GirlSavior::LocalLightFill::Create(*ExpeditionTorch);
++#endif
+ 
+     if (AuthoredSettings && !bUseAuthoredSettings)
+     {
+@@ -638,6 +642,13 @@ void AGirlSaviorCombatEncounter::AttachExpeditionTorch(AGirlSaviorCharacter& Paw
+ 
+ void AGirlSaviorCombatEncounter::DetachExpeditionTorch()
+ {
++#if UE_BUILD_DEVELOPMENT
++    if (IsValid(ExpeditionTorchFill))
++    {
++        ExpeditionTorchFill->DestroyComponent();
++    }
++    ExpeditionTorchFill = nullptr;
++#endif
+     if (IsValid(ExpeditionTorch))
+     {
+         ExpeditionTorch->DestroyComponent();
+@@ -651,6 +662,14 @@ void AGirlSaviorCombatEncounter::DetachExpeditionTorch()
+     TorchBodyMesh.Reset();
+ }
+ 
++void AGirlSaviorCombatEncounter::SetExpeditionTorchRadius(float RadiusCm)
++{
++    ExpeditionTorch->SetAttenuationRadius(RadiusCm);
++#if UE_BUILD_DEVELOPMENT
++    GirlSavior::LocalLightFill::Synchronize(*ExpeditionTorch, ExpeditionTorchFill);
++#endif
++}
++
+ bool AGirlSaviorCombatEncounter::TryRebindHero(APawn* Current)
+ {
+     CancelReservation(TEXT("hero-changed"));
+diff --git a/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatEncounter.h b/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatEncounter.h
+index 6b5d46c..685489c 100644
+--- a/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatEncounter.h
++++ b/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatEncounter.h
+@@ -130,6 +130,7 @@ public:
+ #if !UE_BUILD_SHIPPING
+     bool GiveAllWeaponsForCheat(FText& OutError);
+     AGirlSaviorEnemyCharacter* SpawnPuzzlePressurePursuerForTest(const FVector& FloorLocation);
++    bool RegisterLightingCaptureShooterForTest(AGirlSaviorEnemyCharacter& Shooter);
+ #endif
+ 
+     UFUNCTION(BlueprintPure, Category = "Combat")
+@@ -328,6 +329,7 @@ private:
+     void RememberHeroHealthOnEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
+     void AttachExpeditionTorch(AGirlSaviorCharacter& Pawn);
+     void DetachExpeditionTorch();
++    void SetExpeditionTorchRadius(float RadiusCm);
+     float ResolveExpeditionTorchRadius(float BaseRadiusCm) const;
+     bool TryApplyExpeditionUpgrade(const FGirlSaviorExpeditionUpgradeCardDefinition& Card, FText& OutError);
+     bool RestoreExpeditionPawnUpgrades(AGirlSaviorCharacter& Pawn, bool bGrantAddedHealth);
+@@ -401,6 +403,8 @@ private:
+ 
+     UPROPERTY(Transient)
+     TObjectPtr<UPointLightComponent> ExpeditionTorch;
++    UPROPERTY(Transient)
++    TObjectPtr<UPointLightComponent> ExpeditionTorchFill;
+     float ExpeditionTorchBaseRadiusCm = 0.f;
+ 
+     TWeakObjectPtr<UMeshComponent> TorchBodyMesh;
+diff --git a/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatUpgrades.cpp b/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatUpgrades.cpp
+index d983a66..c0f0bf9 100644
+--- a/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatUpgrades.cpp
++++ b/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatUpgrades.cpp
+@@ -232,7 +232,7 @@ bool AGirlSaviorCombatEncounter::TryApplyExpeditionUpgrade(const FGirlSaviorExpe
+         UpgradeInstalledHero = Pawn;
+         break;
+     case EGirlSaviorUpgradeEffect::TorchRadiusMultiplier:
+-        ExpeditionTorch->SetAttenuationRadius(static_cast<float>(Build.ResolvedTorchRadiusCm));
++        SetExpeditionTorchRadius(static_cast<float>(Build.ResolvedTorchRadiusCm));
+         break;
+     case EGirlSaviorUpgradeEffect::ChainLightningDamageMultiplier:
+         // Lightning reads its modifier from the committed card IDs at the next strike.
+@@ -301,7 +301,7 @@ void AGirlSaviorCombatEncounter::CloseExpeditionUpgrades()
+     ClearExpeditionPawnUpgrades();
+     if (IsValid(ExpeditionTorch) && ExpeditionTorch->AttenuationRadius != ExpeditionTorchBaseRadiusCm)
+     {
+-        ExpeditionTorch->SetAttenuationRadius(ExpeditionTorchBaseRadiusCm);
++        SetExpeditionTorchRadius(ExpeditionTorchBaseRadiusCm);
+     }
+ }
+ 
+diff --git a/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatWaves.cpp b/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatWaves.cpp
+index 2cc5513..f7c7b96 100644
+--- a/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatWaves.cpp
++++ b/GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatWaves.cpp
+@@ -26,6 +26,18 @@
+ DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorWaves, Log, All);
+ 
+ #if !UE_BUILD_SHIPPING
++bool AGirlSaviorCombatEncounter::RegisterLightingCaptureShooterForTest(AGirlSaviorEnemyCharacter& Shooter)
++{
++    auto* Room = FindRoomAt(Shooter.GetActorLocation());
++    if (!Room || !FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLightingCombatCapture"))
++        || !RegisterEnemy(Shooter, Room, Room->RoomId, false, 0))
++    {
++        return false;
++    }
++    ActivateRegisteredEnemy(Shooter);
++    return true;
++}
++
+ AGirlSaviorEnemyCharacter* AGirlSaviorCombatEncounter::SpawnPuzzlePressurePursuerForTest(const FVector& FloorLocation)
+ {
+     const TCHAR* CommandLine = FCommandLine::Get();
+diff --git a/GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionCampfire.cpp b/GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionCampfire.cpp
+index 5d1d759..09958d2 100644
+--- a/GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionCampfire.cpp
++++ b/GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionCampfire.cpp
+@@ -10,6 +10,7 @@
+ #include "Encounters/GirlSaviorCombatEncounter.h"
+ #include "Engine/StaticMesh.h"
+ #include "Engine/World.h"
++#include "Lighting/GirlSaviorLocalLightFill.h"
+ #include "Materials/MaterialInterface.h"
+ #include "Save/GirlSaviorExpeditionCheckpoint.h"
+ #include "Sound/SoundAttenuation.h"
+@@ -81,12 +82,18 @@ void AGirlSaviorExpeditionCampfire::BeginPlay()
+         }
+     }
+     StopBurnPresentation();
++#if UE_BUILD_DEVELOPMENT
++    HearthFill = GirlSavior::LocalLightFill::Create(*HearthLight);
++#endif
+ }
+ 
+ void AGirlSaviorExpeditionCampfire::StartBurnPresentation(const AGirlSaviorSafeArea& Ward)
+ {
+     HearthLight->SetIntensity(FullLightIntensity);
+     HearthLight->SetVisibility(true);
++#if UE_BUILD_DEVELOPMENT
++    GirlSavior::LocalLightFill::Synchronize(*HearthLight, HearthFill);
++#endif
+     FlameVisual->SetRelativeScale3D(FullFlameScale);
+     FlameVisual->SetVisibility(true);
+ 
+@@ -118,6 +125,9 @@ void AGirlSaviorExpeditionCampfire::StopBurnPresentation()
+         World->GetTimerManager().ClearTimer(FadePresentationTimer);
+     }
+     HearthLight->SetVisibility(false);
++#if UE_BUILD_DEVELOPMENT
++    GirlSavior::LocalLightFill::Synchronize(*HearthLight, HearthFill);
++#endif
+     FlameVisual->SetVisibility(false);
+     for (UStaticMeshComponent* Strip : WardOutline)
+     {
+@@ -130,6 +140,9 @@ void AGirlSaviorExpeditionCampfire::UpdateFadePresentation()
+ {
+     const float Fraction = FMath::Clamp(static_cast<float>(GetRemainingBurnSeconds()) / FadeWarningSeconds, 0.f, 1.f);
+     HearthLight->SetIntensity(FullLightIntensity * Fraction);
++#if UE_BUILD_DEVELOPMENT
++    GirlSavior::LocalLightFill::Synchronize(*HearthLight, HearthFill);
++#endif
+     FlameVisual->SetRelativeScale3D(FullFlameScale * FMath::Max(Fraction, 0.05f));
+ }
+ 
+@@ -402,5 +415,12 @@ void AGirlSaviorExpeditionCampfire::HandleBoundaryEndPlay(AActor* Actor, EEndPla
+ void AGirlSaviorExpeditionCampfire::EndPlay(EEndPlayReason::Type EndPlayReason)
+ {
+     StopCampfire();
++#if UE_BUILD_DEVELOPMENT
++    if (IsValid(HearthFill))
++    {
++        HearthFill->DestroyComponent();
++    }
++    HearthFill = nullptr;
++#endif
+     Super::EndPlay(EndPlayReason);
+ }
+diff --git a/GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionCampfire.h b/GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionCampfire.h
+index f6139c8..e866978 100644
+--- a/GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionCampfire.h
++++ b/GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionCampfire.h
+@@ -112,6 +112,8 @@ private:
+     TArray<TObjectPtr<UStaticMeshComponent>> WardOutline;
+     UPROPERTY(VisibleAnywhere, Category = "Campfire|Presentation")
+     TObjectPtr<UAudioComponent> WarningAudio;
++    UPROPERTY(Transient)
++    TObjectPtr<UPointLightComponent> HearthFill;
+     float FullLightIntensity = 0.f;
+     FVector FullFlameScale = FVector::OneVector;
+     EGirlSaviorCampfirePhase Phase = EGirlSaviorCampfirePhase::Unlit;
+diff --git a/GirlSavior/Source/GirlSavior/Expeditions/Rooms/RoomConnectionPackageProbe.cpp b/GirlSavior/Source/GirlSavior/Expeditions/Rooms/RoomConnectionPackageProbe.cpp
+index 5578c14..d9953fa 100644
+--- a/GirlSavior/Source/GirlSavior/Expeditions/Rooms/RoomConnectionPackageProbe.cpp
++++ b/GirlSavior/Source/GirlSavior/Expeditions/Rooms/RoomConnectionPackageProbe.cpp
+@@ -29,6 +29,7 @@
+ #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
+ #include "GameFramework/CharacterMovementComponent.h"
+ #include "HAL/FileManager.h"
++#include "HAL/IConsoleManager.h"
+ #include "HAL/PlatformMisc.h"
+ #include "InputAction.h"
+ #include "InputKeyEventArgs.h"
+@@ -43,6 +44,7 @@
+ #include "NavigationPath.h"
+ #include "NavigationSystem.h"
+ #include "NavMesh/RecastNavMesh.h"
++#include "ProfilingDebugging/CsvProfiler.h"
+ #include "SceneView.h"
+ #include "Slate/SceneViewport.h"
+ #include "UObject/Package.h"
+@@ -59,6 +61,11 @@ const FVector GateThreshold(1400, 400, 0);
+ const FVector GateApproach(1400, 130, 0);
+ const FVector TurnedApproach(1400, 800, 0);
+ constexpr double FixtureOpeningHalfWidthCm = 170.0;
++#if CSV_PROFILER
++constexpr TCHAR DoorTimingFilename[] = TEXT("DoorFrameTimes.csv");
++constexpr double DoorTimingWarmupSeconds = 2.0;
++constexpr double DoorTimingCaptureSeconds = 60.5;
++#endif
+ 
+ enum class ERoomProbeStep : uint8
+ {
+@@ -499,13 +506,23 @@ bool CheckCaps(const FRoomProbeActors& Actors, FString& Detail)
+ class FRoomConnectionPackageProbe
+ {
+ public:
+-    FRoomConnectionPackageProbe(FIntPoint InResolution, FString InCaptureDir)
+-        : ExpectedResolution(InResolution), CaptureDir(MoveTemp(InCaptureDir))
++    FRoomConnectionPackageProbe(FIntPoint InResolution, FString InCaptureDir, bool bInLightingTiming)
++        : ExpectedResolution(InResolution), CaptureDir(MoveTemp(InCaptureDir)), bLightingTiming(bInLightingTiming)
+     {
+     }
+ 
+     bool Tick(float)
+     {
++#if CSV_PROFILER
++        if (!PendingTimingFailure.IsEmpty())
++        {
++            if (TimingCompletion.IsReady() || FPlatformTime::Seconds() >= TimingFailureDeadline)
++            {
++                return FinishRoomProbe(false, PendingTimingFailure);
++            }
++            return true;
++        }
++#endif
+         if (FPlatformTime::Seconds() > Deadline || FPlatformTime::Seconds() - StepStarted > StepTimeout)
+         {
+             return Fail(TEXT("TIMEOUT ") + LastObservation);
+@@ -550,10 +567,24 @@ public:
+     }
+ 
+ private:
+-    bool Fail(const FString& Detail) const
++    bool Fail(const FString& Detail)
+     {
+-        return FinishRoomProbe(false, FString::Printf(TEXT("step=%d case_index=%d hero=%s enemy=%s %s"),
+-            static_cast<int32>(Step), CaseIndex, *LastHero.ToCompactString(), *LastEnemy.ToCompactString(), *Detail));
++        FString Failure = FString::Printf(TEXT("step=%d case_index=%d hero=%s enemy=%s %s"),
++            static_cast<int32>(Step), CaseIndex, *LastHero.ToCompactString(), *LastEnemy.ToCompactString(), *Detail);
++#if CSV_PROFILER
++        if (bRequestedTimingCapture && !TimingCompletion.IsValid() && FCsvProfiler::IsCapturing()
++            && IFileManager::Get().FileExists(*TimingPath))
++        {
++            TimingCompletion = FCsvProfiler::Get()->EndCapture();
++        }
++        if (TimingCompletion.IsValid() && !TimingCompletion.IsReady())
++        {
++            PendingTimingFailure = MoveTemp(Failure);
++            TimingFailureDeadline = FPlatformTime::Seconds() + 10.0;
++            return true;
++        }
++#endif
++        return FinishRoomProbe(false, Failure);
+     }
+ 
+     void Advance(ERoomProbeStep Next, double Timeout = 10.0)
+@@ -617,6 +648,110 @@ private:
+         return true;
+     }
+ 
++#if CSV_PROFILER
++    bool CaptureClosedGateTiming(const FRoomProbeActors& Actors)
++    {
++        const double Now = FPlatformTime::Seconds();
++        if (TimingCompletion.IsValid())
++        {
++            if (!TimingCompletion.IsReady())
++            {
++                return true;
++            }
++            const FString& WrittenPath = TimingCompletion.Get();
++            if (WrittenPath.IsEmpty() || !FPaths::IsSamePath(TimingPath, WrittenPath) || IFileManager::Get().FileSize(*TimingPath) <= 0)
++            {
++                return Fail(FString::Printf(TEXT("25 TIMING missing or unexpected CSV expected=%s actual=%s"), *TimingPath, *WrittenPath));
++            }
++            return FinishRoomProbe(true, FString::Printf(TEXT("25 TIMING closed_gate sample_s=%.3f %s csv=%s"),
++                TimingSampleSeconds, *TimingProjection, *TimingPath));
++        }
++
++        if (Actors.Gate.IsOpen() || FScreenshotRequest::IsScreenshotRequested())
++        {
++            return Fail(TEXT("25 TIMING requires a closed gate and no pending screenshot"));
++        }
++        if (TimingWarmupStarted == 0.0)
++        {
++            if (Elapsed() < 0.4)
++            {
++                return true;
++            }
++            FVector2D Center;
++            if (!ReadHeroProjection(Actors, Center, TimingProjection))
++            {
++                return Fail(TEXT("25 TIMING hero projection failed ") + TimingProjection);
++            }
++            IFileManager& Files = IFileManager::Get();
++            TimingPath = CaptureDir / DoorTimingFilename;
++            if (CaptureDir.IsEmpty() || Files.FileExists(*TimingPath) || Files.DirectoryExists(*TimingPath))
++            {
++                return Fail(TEXT("25 TIMING capture directory missing or output already exists ") + TimingPath);
++            }
++            TimingHeroLocation = LastHero;
++            TimingWarmupStarted = FPlatformTime::Seconds();
++            LastObservation = TEXT("25 TIMING warming up at the closed gate");
++            return true;
++        }
++
++        if (!LastHero.Equals(TimingHeroLocation, 1.0))
++        {
++            return Fail(TEXT("25 TIMING hero moved during the stationary window"));
++        }
++        FCsvProfiler* Profiler = FCsvProfiler::Get();
++        if (!bRequestedTimingCapture)
++        {
++            if (Now - TimingWarmupStarted < DoorTimingWarmupSeconds)
++            {
++                return true;
++            }
++            if (Profiler->IsCapturing() || Profiler->IsWritingFile() || Profiler->IsEndCapturePending())
++            {
++                return Fail(TEXT("25 TIMING CSV profiler already has a capture"));
++            }
++            if (IFileManager::Get().FileExists(*TimingPath) || IFileManager::Get().DirectoryExists(*TimingPath))
++            {
++                return Fail(TEXT("25 TIMING output appeared during warmup ") + TimingPath);
++            }
++            Profiler->BeginCapture(-1, CaptureDir, DoorTimingFilename);
++            bRequestedTimingCapture = true;
++            LastObservation = TEXT("25 TIMING waiting for CSV capture start");
++            return true;
++        }
++        if (!Profiler->IsCapturing() || Profiler->IsEndCapturePending())
++        {
++            return Fail(TEXT("25 TIMING CSV capture did not start or ended early"));
++        }
++        if (TimingCaptureStarted == 0.0)
++        {
++            if (!IFileManager::Get().FileExists(*TimingPath))
++            {
++                return Fail(TEXT("25 TIMING active capture has no expected output ") + TimingPath);
++            }
++            // BeginCapture queues work for the next frame boundary.
++            TimingCaptureStarted = Now;
++            LastObservation = TEXT("25 TIMING recording at the closed gate");
++        }
++        if (Now - TimingCaptureStarted < DoorTimingCaptureSeconds)
++        {
++            return true;
++        }
++        FVector2D Center;
++        if (!ReadHeroProjection(Actors, Center, TimingProjection))
++        {
++            return Fail(TEXT("25 TIMING hero projection changed during the capture ") + TimingProjection);
++        }
++        TimingSampleSeconds = Now - TimingCaptureStarted;
++        TimingCompletion = Profiler->EndCapture();
++        if (!TimingCompletion.IsValid())
++        {
++            return Fail(TEXT("25 TIMING CSV stop request returned no completion"));
++        }
++        LastObservation = TEXT("25 TIMING waiting for CSV completion");
++        return true;
++    }
++#endif
++
+     bool CaptureGate(const FRoomProbeActors& Actors, bool bOpen, ERoomProbeStep Next)
+     {
+         if (Elapsed() < 0.4)
+@@ -929,7 +1064,7 @@ private:
+         {
+             Camera->RequestFollowSnap();
+         }
+-        Advance(ERoomProbeStep::CaptureClosed);
++        Advance(ERoomProbeStep::CaptureClosed, bLightingTiming ? 95.0 : 10.0);
+         return true;
+     }
+ 
+@@ -1040,9 +1175,9 @@ private:
+         const auto* Attack = Actors.Enemy.GetAttackComponent();
+         const auto* Presenter = FindOnlyRoomProbeActor<AGirlSaviorCombatFeedbackPresenter>(Actors.World);
+         const auto* Vitals = Actors.Hero.GetDamageReceiver();
+-        if (!Movement || !Attack || !Presenter)
++        if (!Movement || !Attack || !Presenter || !Vitals)
+         {
+-            return Fail(TEXT("warning case is missing its movement, live attack or feedback presenter"));
++            return Fail(TEXT("warning case is missing its movement, live attack, feedback presenter or vitals"));
+         }
+         const auto Cue = Attack->GetAttackCue();
+         const double Cooldown = Movement->GetDashCooldownRemaining();
+@@ -1086,11 +1221,7 @@ private:
+             {
+                 return Fail(TEXT("the authored A2 stimulus did not leave the capsule inside a live warning on cooldown"));
+             }
+-            FString Detail;
+-            if (!RequestCapture(TEXT("A2LockedPursuerWarning.png"), Detail))
+-            {
+-                return Fail(Detail);
+-            }
++            // Readback and PNG encoding can span the whole locked warning. Keep capture work outside this input window.
+             WarningCue = Cue;
+             WarningHealth = Vitals->GetHealth();
+             WarningBarrier = Vitals->GetBarrier();
+@@ -1098,13 +1229,24 @@ private:
+             Advance(ERoomProbeStep::SidestepWarning, 2.5);
+             // Start the step on the frame where the locked cue is first observed.
+         }
+-        if (Cooldown <= 0.0 || Movement->IsDashing() || Movement->IsDashProtected() || !Movement->IsMovingOnGround())
++        const bool bOverlapsLockedWarning = WarningCue.DoesFloorPolygonOverlapDisc(LastHero, CapsuleRadius);
++        const bool bGrounded = Movement->IsMovingOnGround();
++        const bool bDashProtected = Movement->IsDashProtected();
++        LastObservation += FString::Printf(
++            TEXT(" locked_attack=%lld now_s=%.6f warning_end_s=%.6f frame_s=%.6f overlaps=%d cleared_while_preparing=%d grounded=%d dash_protected=%d health=%.3f/%.3f barrier=%.3f/%.3f hero=%s velocity=%s warning_origin=%s warning_direction=%s"),
++            WarningCue.AttackId, Actors.World.GetTimeSeconds(), WarningCue.PhaseEnd, Actors.World.GetDeltaSeconds(),
++            bOverlapsLockedWarning, bClearedWarning, bGrounded, bDashProtected,
++            Vitals->GetHealth(), WarningHealth, Vitals->GetBarrier(), WarningBarrier, *LastHero.ToCompactString(),
++            *Movement->Velocity.ToCompactString(), *WarningCue.Origin.ToCompactString(), *WarningCue.Direction.ToCompactString());
++        UE_LOG(LogGirlSaviorRoomConnectionProbe, Verbose, TEXT("12D A2 WARNING SAMPLE %s"), *LastObservation);
++
++        if (Cooldown <= 0.0 || Movement->IsDashing() || bDashProtected || !bGrounded)
+         {
+             return Fail(TEXT("warning dodge used unavailable protection or left walkable support ") + LastObservation);
+         }
+         if (Cue.Phase == EGirlSaviorEnemyAttackPhase::Preparation && Cue.AttackId == WarningCue.AttackId)
+         {
+-            if (!WarningCue.DoesFloorPolygonOverlapDisc(LastHero, CapsuleRadius))
++            if (!bOverlapsLockedWarning)
+             {
+                 bClearedWarning = true;
+             }
+@@ -1112,19 +1254,14 @@ private:
+             return WalkTo(Actors.Controller, LastHero + 100.0 * Side) || Fail(TEXT("warning sidestep movement input rejected"));
+         }
+         if (Cue.Phase != EGirlSaviorEnemyAttackPhase::Recovery || Cue.AttackId != 0
+-            || !bClearedWarning || WarningCue.DoesFloorPolygonOverlapDisc(LastHero, CapsuleRadius)
++            || !bClearedWarning || bOverlapsLockedWarning
+             || Vitals->GetHealth() != WarningHealth || Vitals->GetBarrier() != WarningBarrier)
+         {
+             return Fail(TEXT("A2 warning sidestep did not clear the preparation in time without damage ") + LastObservation);
+         }
+-        const FString CapturePath = CaptureDir / TEXT("A2LockedPursuerWarning.png");
+-        if (!CaptureDir.IsEmpty() && IFileManager::Get().FileSize(*CapturePath) <= 0)
+-        {
+-            return Fail(TEXT("A2 locked warning screenshot was not written"));
+-        }
+         RoomCasePassed(TEXT("A2LockedPursuerWarningWalk"),
+-            FString::Printf(TEXT("attack=%lld dash_cooldown_at_lock_s=%.3f dash_cooldown_at_recovery_s=%.3f health_and_barrier_unchanged=1 %s"),
+-                WarningCue.AttackId, WarningCooldownAtLock, Cooldown, CaptureDir.IsEmpty() ? TEXT("") : *CapturePath));
++            FString::Printf(TEXT("attack=%lld dash_cooldown_at_lock_s=%.3f dash_cooldown_at_recovery_s=%.3f health_and_barrier_unchanged=1"),
++                WarningCue.AttackId, WarningCooldownAtLock, Cooldown));
+         PreviousWorld = &Actors.World;
+         UGameplayStatics::OpenLevel(&Actors.World, FName(FixtureMap));
+         Advance(ERoomProbeStep::Reload, 25.0);
+@@ -1144,6 +1281,12 @@ private:
+         case ERoomProbeStep::BlockedWalk:
+             return WalkIntoBlocker(Actors);
+         case ERoomProbeStep::CaptureClosed:
++#if CSV_PROFILER
++            if (bLightingTiming)
++            {
++                return CaptureClosedGateTiming(Actors);
++            }
++#endif
+             return CaptureGate(Actors, false, ERoomProbeStep::OpenKey);
+         case ERoomProbeStep::OpenKey:
+             return CheckGateKey(Actors, true, TEXT("OpenWithG"), ERoomProbeStep::OpenNav);
+@@ -1214,7 +1357,20 @@ private:
+ 
+     const FIntPoint ExpectedResolution;
+     const FString CaptureDir;
+-    const double Deadline = FPlatformTime::Seconds() + 110.0;
++    const bool bLightingTiming;
++    const double Deadline = FPlatformTime::Seconds() + (bLightingTiming ? 200.0 : 110.0);
++#if CSV_PROFILER
++    TSharedFuture<FString> TimingCompletion;
++    FString PendingTimingFailure;
++    FString TimingPath;
++    FString TimingProjection;
++    FVector TimingHeroLocation = FVector::ZeroVector;
++    double TimingWarmupStarted = 0.0;
++    double TimingCaptureStarted = 0.0;
++    double TimingSampleSeconds = 0.0;
++    double TimingFailureDeadline = 0.0;
++    bool bRequestedTimingCapture = false;
++#endif
+     ERoomProbeStep Step = ERoomProbeStep::Startup;
+     double StepStarted = FPlatformTime::Seconds();
+     double StepTimeout = 25.0;
+@@ -1286,9 +1442,32 @@ const FDelegateHandle StartRoomConnectionProbe = FCoreDelegates::OnFEngineLoopIn
+         FinishRoomProbe(false, FString::Printf(TEXT("UserDir mismatch requested=%s resolved=%s"), *RequestedUserDir, *ResolvedUserDir));
+         return;
+     }
++    const bool bLightingTiming = FParse::Param(CommandLine, TEXT("GirlSaviorLightingTiming"));
++    if (bLightingTiming)
++    {
++#if CSV_PROFILER
++        IConsoleVariable* BlockOnCaptureEnd = IConsoleManager::Get().FindConsoleVariable(TEXT("csv.BlockOnCaptureEnd"));
++        const IConsoleVariable* CompressionMode = IConsoleManager::Get().FindConsoleVariable(TEXT("csv.CompressionMode"));
++        if (CaptureDir.IsEmpty() || !BlockOnCaptureEnd || !CompressionMode || CompressionMode->GetInt() == 1)
++        {
++            FinishRoomProbe(false, TEXT("25 TIMING requires an absolute capture directory and an uncompressed CSV profiler"));
++            return;
++        }
++        // The profiler blocks the game thread by default even though EndCapture returns a future.
++        BlockOnCaptureEnd->Set(0, ECVF_SetByCode);
++        if (BlockOnCaptureEnd->GetInt() != 0)
++        {
++            FinishRoomProbe(false, TEXT("25 TIMING could not enable asynchronous CSV writing"));
++            return;
++        }
++#else
++        FinishRoomProbe(false, TEXT("25 TIMING requires CSV_PROFILER support"));
++        return;
++#endif
++    }
+     UE_LOG(LogGirlSaviorRoomConnectionProbe, Display, TEXT("12D ROOMS START engine=%s expected_map=%s profile=%s saved=%s"),
+         *FEngineVersion::Current().ToString(), FixtureMap, *Profile.ToString(EGuidFormats::Digits), *FPaths::ProjectSavedDir());
+-    const auto Probe = MakeShared<FRoomConnectionPackageProbe>(ExpectedResolution, MoveTemp(CaptureDir));
++    const auto Probe = MakeShared<FRoomConnectionPackageProbe>(ExpectedResolution, MoveTemp(CaptureDir), bLightingTiming);
+     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float DeltaSeconds)
+     {
+         return Probe->Tick(DeltaSeconds);
+diff --git a/GirlSavior/Source/GirlSavior/Tests/ExpeditionTorchTests.cpp b/GirlSavior/Source/GirlSavior/Tests/ExpeditionTorchTests.cpp
+index 365505c..a6864da 100644
+--- a/GirlSavior/Source/GirlSavior/Tests/ExpeditionTorchTests.cpp
++++ b/GirlSavior/Source/GirlSavior/Tests/ExpeditionTorchTests.cpp
+@@ -101,8 +101,88 @@ float SelectExpectedTorchRadius(float BaseRadiusCm, float ExtendedRadiusCm)
+ #endif
+     return BaseRadiusCm;
+ }
++
++TInlineComponentArray<UPointLightComponent*> FindTorchKeyLights(AGirlSaviorCharacter& Hero)
++{
++    TInlineComponentArray<UPointLightComponent*> Lights(&Hero);
++    Lights.RemoveAll([](const UPointLightComponent* Light)
++    {
++        return Cast<UPointLightComponent>(Light->GetAttachParent()) != nullptr;
++    });
++    return Lights;
++}
+ }
+ 
++#if UE_BUILD_DEVELOPMENT
++IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorTorchFillLifecycleTest,
++    "GirlSavior.Expeditions.Lighting.TorchFillLifecycle",
++    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
++
++bool FGirlSaviorTorchFillLifecycleTest::RunTest(const FString& Parameters)
++{
++    const FString OriginalCommandLine(FCommandLine::Get());
++    ON_SCOPE_EXIT { FCommandLine::Set(*OriginalCommandLine); };
++    FCommandLine::Append(TEXT(" -GirlSaviorLightingLocalFill"));
++
++    FTorchCombatFixture Fixture;
++    if (!TestTrue(TEXT("A local combat hero is available"), Fixture.SpawnAndPossessCombatHero()))
++    {
++        return false;
++    }
++    auto* Receiver = Fixture.Hero->GetDamageReceiver();
++    if (!TestTrue(TEXT("Fixture vitals"), Receiver->InitializeVitals(
++        FGirlSaviorVitals{100.f, 0.f, 0.1f, 0.f}, EGirlSaviorFaction::Hero)))
++    {
++        return false;
++    }
++    auto* Encounter = Fixture.SpawnEncounter();
++    auto* Enemy = Fixture.World->SpawnActor<AGirlSaviorEnemyCharacter>(FVector(800, 0, 100), FRotator::ZeroRotator);
++    Enemy->Definition = NewObject<UGirlSaviorEnemyDefinition>(Enemy);
++    Encounter->PlacedEnemies = {Enemy};
++    Encounter->Tick(0.0f);
++    if (!TestEqual(TEXT("The encounter publishes the hero"), Encounter->GetHero(), Fixture.Hero))
++    {
++        return false;
++    }
++
++    UPointLightComponent* KeyLight = nullptr;
++    UPointLightComponent* FillLight = nullptr;
++    TInlineComponentArray<UPointLightComponent*> Lights(Fixture.Hero);
++    for (UPointLightComponent* Light : Lights)
++    {
++        if (auto* ParentLight = Cast<UPointLightComponent>(Light->GetAttachParent()))
++        {
++            KeyLight = ParentLight;
++            FillLight = Light;
++        }
++    }
++    if (!TestNotNull(TEXT("The flagged Torch owns a co-located projected fill"), FillLight))
++    {
++        return false;
++    }
++    TestTrue(TEXT("The fill casts shadows"), FillLight->CastShadows != 0);
++    TestEqual(TEXT("The fill stays inside the key radius"), FillLight->AttenuationRadius, KeyLight->AttenuationRadius);
++    TestEqual(TEXT("The fill follows one fifth of the key intensity"), FillLight->Intensity, KeyLight->Intensity * 0.2f);
++    TestNotNull(TEXT("The fill uses a projection material"), FillLight->LightFunctionMaterial.Get());
++
++    Fixture.Controller->UnPossess();
++    Encounter->Tick(0.0f);
++    TestFalse(TEXT("The old fill unregisters with the Torch"), FillLight->IsRegistered());
++    FCommandLine::Set(*OriginalCommandLine);
++    Fixture.Controller->Possess(Fixture.Hero);
++    Encounter->Tick(0.0f);
++    if (!FParse::Param(*OriginalCommandLine, TEXT("GirlSaviorLightingLocalFill")))
++    {
++        TInlineComponentArray<UPointLightComponent*> NormalLights(Fixture.Hero);
++        for (const UPointLightComponent* Light : NormalLights)
++        {
++            TestNull(TEXT("Normal play creates no projected fill"), Cast<UPointLightComponent>(Light->GetAttachParent()));
++        }
++    }
++    return true;
++}
++#endif
++
+ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorUpgradeStatsAndRebindTest,
+     "GirlSavior.Expeditions.Upgrades.StatsAndRebind",
+     EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+@@ -214,6 +294,14 @@ bool FGirlSaviorUpgradeStatsAndRebindTest::RunTest(const FString& Parameters)
+     TestEqual(TEXT("The active light is the same component"), Encounter->ExpeditionTorch.Get(), Torch);
+     TestTrue(TEXT("Clear Light applies eight percent to the selected preset"),
+         FMath::IsNearlyEqual(Torch->AttenuationRadius, BaseTorchRadius * 1.08f, 0.01f));
++#if UE_BUILD_DEVELOPMENT
++    if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLightingLocalFill"))
++        && TestNotNull(TEXT("Clear Light has a projected fill to update"), Encounter->ExpeditionTorchFill.Get()))
++    {
++        TestEqual(TEXT("Clear Light updates both lights"),
++            Encounter->ExpeditionTorchFill->AttenuationRadius, Torch->AttenuationRadius);
++    }
++#endif
+     FGirlSaviorExpeditionUpgradeCardDefinition HardSkin;
+     HardSkin.Effect = EGirlSaviorUpgradeEffect::PhysicalResistanceBonus;
+     HardSkin.Magnitude = 0.03;
+@@ -342,7 +430,7 @@ bool FGirlSaviorExpeditionTorchLifecycleTest::RunTest(const FString& Parameters)
+     TestEqual(TEXT("The unbound hero has no point light"), TInlineComponentArray<UPointLightComponent*>(Hero).Num(), 0);
+     Encounter->Tick(0.0f);
+     TestEqual(TEXT("The normal encounter tick binds the possessed hero"), Encounter->GetHero(), Hero);
+-    TInlineComponentArray<UPointLightComponent*> Lights(Hero);
++    auto Lights = FindTorchKeyLights(*Hero);
+     if (!TestEqual(TEXT("The combat hero has exactly one Torch"), Lights.Num(), 1))
+     {
+         return false;
+@@ -365,7 +453,7 @@ bool FGirlSaviorExpeditionTorchLifecycleTest::RunTest(const FString& Parameters)
+         FLinearColor(FLinearColor(1.f, 0.78f, 0.50f).ToFColor(true))));
+ 
+     Encounter->Tick(0.0f);
+-    Lights = TInlineComponentArray<UPointLightComponent*>(Hero);
++    Lights = FindTorchKeyLights(*Hero);
+     TestTrue(TEXT("Another tick keeps the same single light"), Lights.Num() == 1 && Lights[0] == Torch);
+ 
+     Fixture.Controller->UnPossess();
+@@ -382,7 +470,7 @@ bool FGirlSaviorExpeditionTorchLifecycleTest::RunTest(const FString& Parameters)
+         EAutomationExpectedMessageFlags::Contains, 1);
+     Fixture.Controller->Possess(Hero);
+     Encounter->Tick(0.0f);
+-    Lights = TInlineComponentArray<UPointLightComponent*>(Hero);
++    Lights = FindTorchKeyLights(*Hero);
+     if (!TestEqual(TEXT("Rebinding the same pawn installs one fresh light"), Lights.Num(), 1))
+     {
+         return false;
+@@ -403,7 +491,7 @@ bool FGirlSaviorExpeditionTorchLifecycleTest::RunTest(const FString& Parameters)
+     Encounter->Tick(0.0f);
+     TestEqual(TEXT("Replacing the hero cleans up the old pawn"), TInlineComponentArray<UPointLightComponent*>(Hero).Num(), 0);
+     TestEqual(TEXT("The encounter binds the replacement pawn"), Encounter->GetHero(), Replacement);
+-    Lights = TInlineComponentArray<UPointLightComponent*>(Replacement);
++    Lights = FindTorchKeyLights(*Replacement);
+     if (!TestEqual(TEXT("The replacement has precisely one Torch"), Lights.Num(), 1))
+     {
+         return false;
+@@ -419,7 +507,7 @@ bool FGirlSaviorExpeditionTorchLifecycleTest::RunTest(const FString& Parameters)
+     TestTrue(TEXT("The replacement hero receives a lethal hit"), Replacement->GetDamageReceiver()->ResolveDamage(LethalHit).bKilled);
+     TestEqual(TEXT("The encounter enters defeat"), Encounter->GetRunState(), EGirlSaviorRunState::Defeated);
+     Encounter->Tick(0.0f);
+-    Lights = TInlineComponentArray<UPointLightComponent*>(Replacement);
++    Lights = FindTorchKeyLights(*Replacement);
+     TestTrue(TEXT("Defeat presentation retains the same light"), Lights.Num() == 1 && Lights[0] == Torch && Torch->IsRegistered());
+     TestTrue(TEXT("Destroy the bound encounter"), Encounter->Destroy());
+     TestEqual(TEXT("Encounter teardown removes the current light"), TInlineComponentArray<UPointLightComponent*>(Replacement).Num(), 0);
+@@ -444,7 +532,7 @@ bool FGirlSaviorExpeditionTorchFailedBindTest::RunTest(const FString& Parameters
+     {
+         if (Pawn)
+         {
+-            const TInlineComponentArray<UPointLightComponent*> PawnLights(Pawn);
++            const auto PawnLights = FindTorchKeyLights(*Pawn);
+             bRegisteredTorchAtPublication = PawnLights.Num() == 1
+                 && PawnLights[0]->GetOwner() == Pawn && PawnLights[0]->IsRegistered();
+         }

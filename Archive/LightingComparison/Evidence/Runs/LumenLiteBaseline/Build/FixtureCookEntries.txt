@@ -1,0 +1,2 @@
+"E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Content\Maps\MainMenu.umap" "GirlSavior/Content/Maps/MainMenu.umap"
+"E:\Projects\VibeCoding\GirlSaviorProject\GirlSavior\Saved\LightingBaselineVerification\Final\Cooked\Windows\GirlSavior\Content\Maps\TestMaps\ExpeditionRoomConnections.umap" "GirlSavior/Content/Maps/TestMaps/ExpeditionRoomConnections.umap"

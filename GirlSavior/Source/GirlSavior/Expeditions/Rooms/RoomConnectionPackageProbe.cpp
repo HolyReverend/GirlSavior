@@ -1040,9 +1040,9 @@ private:
         const auto* Attack = Actors.Enemy.GetAttackComponent();
         const auto* Presenter = FindOnlyRoomProbeActor<AGirlSaviorCombatFeedbackPresenter>(Actors.World);
         const auto* Vitals = Actors.Hero.GetDamageReceiver();
-        if (!Movement || !Attack || !Presenter)
+        if (!Movement || !Attack || !Presenter || !Vitals)
         {
-            return Fail(TEXT("warning case is missing its movement, live attack or feedback presenter"));
+            return Fail(TEXT("warning case is missing its movement, live attack, feedback presenter or vitals"));
         }
         const auto Cue = Attack->GetAttackCue();
         const double Cooldown = Movement->GetDashCooldownRemaining();
@@ -1086,11 +1086,7 @@ private:
             {
                 return Fail(TEXT("the authored A2 stimulus did not leave the capsule inside a live warning on cooldown"));
             }
-            FString Detail;
-            if (!RequestCapture(TEXT("A2LockedPursuerWarning.png"), Detail))
-            {
-                return Fail(Detail);
-            }
+            // Screen readback and PNG encoding can span the whole locked warning.
             WarningCue = Cue;
             WarningHealth = Vitals->GetHealth();
             WarningBarrier = Vitals->GetBarrier();
@@ -1117,14 +1113,9 @@ private:
         {
             return Fail(TEXT("A2 warning sidestep did not clear the preparation in time without damage ") + LastObservation);
         }
-        const FString CapturePath = CaptureDir / TEXT("A2LockedPursuerWarning.png");
-        if (!CaptureDir.IsEmpty() && IFileManager::Get().FileSize(*CapturePath) <= 0)
-        {
-            return Fail(TEXT("A2 locked warning screenshot was not written"));
-        }
         RoomCasePassed(TEXT("A2LockedPursuerWarningWalk"),
-            FString::Printf(TEXT("attack=%lld dash_cooldown_at_lock_s=%.3f dash_cooldown_at_recovery_s=%.3f health_and_barrier_unchanged=1 %s"),
-                WarningCue.AttackId, WarningCooldownAtLock, Cooldown, CaptureDir.IsEmpty() ? TEXT("") : *CapturePath));
+            FString::Printf(TEXT("attack=%lld dash_cooldown_at_lock_s=%.3f dash_cooldown_at_recovery_s=%.3f health_and_barrier_unchanged=1"),
+                WarningCue.AttackId, WarningCooldownAtLock, Cooldown));
         PreviousWorld = &Actors.World;
         UGameplayStatics::OpenLevel(&Actors.World, FName(FixtureMap));
         Advance(ERoomProbeStep::Reload, 25.0);

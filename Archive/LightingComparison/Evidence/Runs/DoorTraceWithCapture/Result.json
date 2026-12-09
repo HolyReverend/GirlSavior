@@ -1,0 +1,27 @@
+{
+  "ExitCode": 0,
+  "TimedOut": false,
+  "MarkerSeen": false,
+  "ObservedCvars": {
+    "r.ScreenPercentage": 100.0,
+    "r.DynamicRes.OperationMode": 0.0,
+    "r.VSync": 0.0,
+    "t.MaxFPS": 0.0,
+    "sg.ShadowQuality": 3.0,
+    "r.ShadowQuality": 5.0,
+    "r.LightFunctionQuality": 1.0,
+    "sg.GlobalIlluminationQuality": 1.0,
+    "sg.ReflectionQuality": 1.0,
+    "r.DynamicGlobalIlluminationMethod": 0.0,
+    "r.Lumen.DiffuseIndirect.Allow": 0.0,
+    "r.Lumen.FinalGatherMethod": 0.0,
+    "r.Lumen.HardwareRayTracing": 0.0,
+    "r.Lumen.Reflections.Allow": 0.0,
+    "r.ReflectionMethod": 2.0,
+    "r.RayTracing.Shadows": 0.0,
+    "r.EyeAdaptationQuality": 0.0
+  },
+  "MismatchedCvars": [],
+  "MissingCaptures": [],
+  "Log": "E:\\Projects\\VibeCoding\\GirlSaviorProject\\GirlSavior\\Saved\\LightingComparison\\DoorTraceWithCapture\\Run.log"
+}
