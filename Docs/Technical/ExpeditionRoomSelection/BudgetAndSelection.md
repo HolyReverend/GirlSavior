@@ -20,6 +20,8 @@ Map generated requests to the explicit [mission profiles and multipliers](../../
 
 ## Length, draws and content limits
 
+This document records the Step 14 implementation and its original profile checks. The denser room-fill policy, larger spawn approaches, bounded room recipes and workload calculation are planned in [Step 37](../Roadmap/ExpeditionGeneration.md#step-37). Retain the original cases as controls for legacy layouts and checkpoint resume.
+
 1. Apply the [path and branch length rules](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md#сколько-комнат-собираем). Reject a generated shape whose minimum exceeds the supported range. Draw length and pocket once. Record the requested and placed pocket separately as 0 or 1.
 2. Reserve mandatory roles and find candidates using the [fit contract](LayoutAndValidation.md#fitting-and-validation). Use the [design weight table](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md#как-распределяем-типы-комнат) in its listed order. Normalize over types that admit at least one pair. If none remain, return slot failure to the bounded solver.
 3. Give each eligible module one ticket regardless of its number of eligible variants. Use default weight 1, the [design repeat factor](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md#как-выбрать-модуль-и-вариант), and stable order for module and variant draws. Restore repeat history and cap counters when undoing an assignment.

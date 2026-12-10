@@ -51,7 +51,7 @@ Test a later checkpoint from the first of two new rooms after solving and a seco
 | Resource replay and admitted Combat Clear | Capture the false-to-true transition when the final required opposition is cleared. Include the consumed mandatory source, opened progression gate, drop and XP. Preserve the resource-only reward policy. |
 | Stonebreaker Hunt | Capture the marked kill after applying its existing ordered kill/loot/XP effects. Preserve target identity, objective status, awards, final availability and the queued or exact pending elite choice. A terminal defeat takes precedence over a checkpoint, with the existing result depending on whether the elite or hero died first. [Hunt event ordering](../EliteHunt/Acceptance.md) |
 
-Use a single accepted completion transition per run. An ordinary kill, cache claim or puzzle interaction creates no checkpoint. Current route helpers admit opening, pickup and objective state independently. Capture all consequences at the coordinated boundary after feedback listeners are separated from state publication. In Stage 17 rescue, use the actual portal prerequisites present in the admitted route. Step 40 adds the freed-heroine and cleared-guard facts where applicable.
+Use a single accepted completion transition per run. An ordinary kill, cache claim or puzzle interaction creates no checkpoint. Current route helpers admit opening, pickup and objective state independently. Capture all consequences at the coordinated boundary after feedback listeners are separated from state publication. In Stage 17 rescue, use the actual portal prerequisites present in the admitted route. Step 41 adds the freed-heroine and cleared-guard facts where applicable.
 
 ## Required skills
 
