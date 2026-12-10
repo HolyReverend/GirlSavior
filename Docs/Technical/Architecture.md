@@ -1,6 +1,6 @@
 # Current project architecture
 
-GirlSavior targets Unreal Engine 5.9 Preview (Epic Games Launcher, verified build 5.9.0 CL 60738873). The single Runtime module is `GirlSavior`. `Config/DefaultEngine.ini` opens `/Game/Maps/MainMenu` for play and `/Game/Maps/Demo` for editor startup.
+GirlSavior targets Unreal Engine 5.9 Release (Epic Games Launcher, build 5.9.0 CL 61469031). The single Runtime module is `GirlSavior`. `Config/DefaultEngine.ini` opens `/Game/Maps/MainMenu` for play and `/Game/Maps/Demo` for editor startup. [Release verification](Unreal59ReleaseVerification.md)
 
 | Need | Read |
 | --- | --- |
@@ -11,7 +11,7 @@ GirlSavior targets Unreal Engine 5.9 Preview (Epic Games Launcher, verified buil
 
 ## Working requirements
 
-- Use MSVC 14.50.35723 or later in the 14.50 series for the Win64 build. UE 5.9 Preview rejects MSVC 14.51. Visual Studio 2026 lists the compatible compiler under **Individual components** as **MSVC Build Tools v14.50 for x64/x86**.
+- Use MSVC 14.50 for the Win64 build. The Release Editor build selected 14.50.35739 and Windows SDK 10.0.26100.0. Visual Studio 2026 lists the compiler under **Individual components** as **MSVC Build Tools v14.50 for x64/x86**.
 - The Game and Editor targets both use build settings V8. The installed engine checks the Editor target receipt during interactive startup. After an engine update, rebuild the Editor target so the project module build ID matches the installed editor. The Editor target includes the project automation tests.
 - The descriptor enables GeometryProcessing for runtime room geometry. The editor uses Epic's ModelContextProtocol with the Editor toolset, which includes built-in editor Python, plus Blueprint, Automation Test, and Console toolsets. Read the [Unreal MCP guide](../../Codex/UnrealMCP.md) for live editor work and confirm project identity first.
 

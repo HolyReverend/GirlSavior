@@ -59,11 +59,6 @@
 			"TargetAllowList": ["Editor"]
 		},
 		{
-			"Name": "ConsoleToolset",
-			"Enabled": true,
-			"TargetAllowList": ["Editor"]
-		},
-		{
 			"Name": "GeometryProcessing",
 			"Enabled": true
 		}

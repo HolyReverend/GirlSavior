@@ -56,6 +56,7 @@ $commonOptions = @(
     '-platform=Win64'
     '-installed'
     '-nocompileuat'
+    '-WaitForUATMutex'
     "-clientconfig=$Configuration"
     "-cookoutputdir=$cookDirectory"
     '-unattended'

@@ -1,5 +1,6 @@
 #if UE_BUILD_DEVELOPMENT && !WITH_EDITOR
 
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
 #include "Camp/GirlSaviorCampWidgets.h"
@@ -65,8 +66,18 @@ struct FMenuProbe
     {
         const auto* ViewportClient = World.GetGameViewport();
         FViewport* Viewport = ViewportClient ? ViewportClient->Viewport : nullptr;
-        if (Step == 1 && Camp && Camp->CanUseGameplayInput())
+        if (Step <= 1)
         {
+            if (Step == 0 || !Camp || !Viewport || Camp->GetCurrentPage() != EGirlSaviorCampPage::Walking)
+            {
+                return true;
+            }
+            Camp->SetAllowBackgroundViewportInputForTest(true);
+            UWidgetBlueprintLibrary::SetFocusToGameViewport();
+            if (!Camp->CanUseGameplayInput())
+            {
+                return true;
+            }
             Step = 2;
             const bool bOpened = Camp->InputKey(
                 FInputKeyEventArgs(Viewport, INPUTDEVICEID_NONE, EKeys::Escape, IE_Pressed, FPlatformTime::Cycles64()));
