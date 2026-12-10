@@ -1,5 +1,6 @@
 """Publish the separate puzzle catalog and reopen it with the generated rescue shell."""
 
+import os
 import traceback
 
 import unreal
@@ -33,15 +34,34 @@ def anchor(x, y, z, yaw=0):
     return unreal.Transform(location=unreal.Vector(x, y, z), rotation=unreal.Rotator(yaw=yaw))
 
 
-def variant(name, family, role, tier, template, yaw, definition, puzzle_id, anchors):
+def variant(name, family, role, tier, template, allowed_yaws, definition, puzzle_id, anchors):
     return unreal.GirlSaviorExpeditionAssemblyVariant(
         variant_id=f"Rescue.Liora.Variant.{name}", family_id=f"Rescue.Liora.Family.{family}",
         type=unreal.GirlSaviorExpeditionRoomContentType.PUZZLE, tier=tier,
         template_ids=[f"Rescue.Room.{template}"], allowed_slot_roles=["Variable" if role == "BLOCKING" else "Pocket"],
-        allowed_yaw_quarter_turns=[yaw], wave_mode=unreal.GirlSaviorExpeditionWaveMode.AUTHORED,
+        allowed_yaw_quarter_turns=allowed_yaws, wave_mode=unreal.GirlSaviorExpeditionWaveMode.AUTHORED,
         room_capacity=0, approach_capacity=0, puzzle_role=getattr(unreal.GirlSaviorExpeditionPuzzleRole, role),
         puzzle_definition=ASSETS.load_asset(f"{PUZZLES}/{definition}"), puzzle_id=puzzle_id,
         puzzle_cache_id=f"{puzzle_id.removesuffix('.Vase.I')}.Cache", puzzle_anchors=anchors)
+
+
+def with_east_quiet_branch(shape):
+    approach_x = 0 if shape.path_length == 12 else -1
+    centers = {
+        "Rescue.Liora.QuietShooter": (-1, 0), "Rescue.Liora.QuietCharger": (-1, 1),
+        "Rescue.Liora.RiskShooter": (-2, 1), "Rescue.Liora.RiskCharger": (-2, 2),
+        "Rescue.Liora.Pocket": (0, 0), "Rescue.Liora.SharedVariable": (-1, 2),
+        "Rescue.Liora.Approach": (approach_x, 2),
+        "Supply.Storage": (approach_x + 1, 2), "Supply.Cache": (approach_x + 2, 2),
+    }
+    alternate = shape.copy()
+    slots = list(alternate.slots)
+    for slot in slots:
+        center = centers.get(str(slot.slot_id))
+        if center is not None:
+            props(slot, grid_center=unreal.IntPoint(center[0] * 12, center[1] * 12))
+    props(alternate, shape_id=f"{shape.shape_id}.EastQuiet", slots=slots)
+    return alternate
 
 
 def configure_catalog(catalog, baseline):
@@ -57,7 +77,7 @@ def configure_catalog(catalog, baseline):
             props(variable, allows_blocking_puzzle=True, requires_blocking_puzzle=True,
                   puzzle_gate_connection_id=opening.connection_id)
         props(shape, slots=rows)
-    # The long junction takes its three connected ports at yaw 180. The short pocket opens south at yaw 270.
+    # The long junction keeps yaw 180 in both shapes. The pockets face west or south.
     gate_anchors = unreal.GirlSaviorExpeditionPuzzleAnchors(
         primary_action=anchor(-930, 0, 90, 180), secondary_action=anchor(-460, -390, 90, -105),
         cache=anchor(-795, 420, 0, 180))
@@ -66,18 +86,48 @@ def configure_catalog(catalog, baseline):
         display=anchor(485, 0, 0, 225), cache=anchor(-510, 720, 0, 90),
         plates=[anchor(-y, x, 0, 225) for x, y in ((-225, -125), (225, -125), (-225, 225), (225, 225))])
     puzzle_variants = [
-        variant("CapriciousDoorI", "CapriciousDoor", "BLOCKING", 1, "Junction", 2, "DA_Puzzle_CapriciousDoor_Vase_I",
+        variant("CapriciousDoorI", "CapriciousDoor", "BLOCKING", 1, "Junction", [2], "DA_Puzzle_CapriciousDoor_Vase_I",
                 "Rescue.Liora.CapriciousDoor.Vase.I", gate_anchors),
-        variant("MusicalPlatesI", "MusicalPlates", "SIDE", 1, "End", 3, "DA_Puzzle_MusicalPlates_I",
+        variant("MusicalPlatesI", "MusicalPlates", "SIDE", 1, "End", [2, 3], "DA_Puzzle_MusicalPlates_I",
                 "Rescue.Liora.MusicalPlates", plates_anchors),
-        variant("MusicalPlatesIII", "MusicalPlates", "SIDE", 3, "End", 3, "DA_Puzzle_MusicalPlates_III",
+        variant("MusicalPlatesIII", "MusicalPlates", "SIDE", 3, "End", [2, 3], "DA_Puzzle_MusicalPlates_III",
                 "Rescue.Liora.MusicalPlates", plates_anchors),
     ]
-    props(catalog, revision=2, shapes=shapes, variants=[*baseline.variants, *puzzle_variants],
+    alternate_shapes = [with_east_quiet_branch(shape) for shape in shapes]
+    props(catalog, revision=2, shapes=[*shapes, *alternate_shapes], variants=[*baseline.variants, *puzzle_variants],
           blocking_puzzle_fallback_definition=ASSETS.load_asset(f"{PUZZLES}/DA_Expedition_RescueLioraPuzzleGate"),
           blocking_puzzle_fallback_variant_id=GATE_VARIANT)
     errors = list(catalog.get_assembly_validation_errors())
     assert not errors, errors
+
+
+def verify_saved_shapes(catalog, baseline):
+    expected_names = {str(shape.shape_id) for shape in baseline.shapes}
+    saved_shapes = {str(shape.shape_id): shape for shape in catalog.shapes}
+    assert set(saved_shapes) == expected_names | {f"{name}.EastQuiet" for name in expected_names}
+    assert catalog.revision == 2
+    for original in baseline.shapes:
+        saved = saved_shapes[str(original.shape_id)]
+        alternate = saved_shapes[f"{original.shape_id}.EastQuiet"]
+        centers = lambda shape: {str(slot.slot_id): (slot.grid_center.x, slot.grid_center.y) for slot in shape.slots}
+        assert centers(original) == centers(saved)
+        assert centers(with_east_quiet_branch(saved)) == centers(alternate)
+        assert list(saved.primary_path) == list(alternate.primary_path)
+        assert list(saved.alternate_path) == list(alternate.alternate_path)
+    assert not list(catalog.get_assembly_validation_errors())
+    unreal.log("GIRLSAVIOR_28_RESCUE_SHAPES_VERIFIED revision=2 shapes=4")
+
+
+def run_catalog_only(mode):
+    baseline = ASSETS.load_asset(BASELINE)
+    catalog = ASSETS.load_asset(PUZZLE_CATALOG)
+    assert baseline and catalog and baseline.revision == 1
+    if mode == "Save":
+        configure_catalog(catalog, baseline)
+        assert ASSETS.save_loaded_asset(catalog)
+    else:
+        assert mode == "Verify"
+    verify_saved_shapes(catalog, baseline)
 
 
 def run():
@@ -103,7 +153,8 @@ def run():
     assert route.get_editor_property("generated_puzzle_assembly_catalog") == catalog
     assert not catalog.get_assembly_validation_errors() and not baseline.get_assembly_validation_errors()
     assert not list(one(unreal.GirlSaviorCombatEncounter).get_editor_property("rooms"))
-    unreal.log("GIRLSAVIOR_15D_CATALOG_OK revisions=1,2 shapes=11,12 variants=3 fallback=GateI")
+    verify_saved_shapes(catalog, baseline)
+    unreal.log("GIRLSAVIOR_15D_CATALOG_OK revisions=1,2 lengths=11,12 shapes=4 variants=3 fallback=GateI")
 
 
 def tick(_):
@@ -116,5 +167,9 @@ def tick(_):
     unreal.SystemLibrary.quit_editor()
 
 
-handle = unreal.register_slate_post_tick_callback(tick)
+catalog_mode = os.environ.get("GS_28_ROUTE_VARIETY")
+if catalog_mode:
+    run_catalog_only(catalog_mode)
+else:
+    handle = unreal.register_slate_post_tick_callback(tick)
 unreal.EditorPythonScripting.set_keep_python_script_alive(True)

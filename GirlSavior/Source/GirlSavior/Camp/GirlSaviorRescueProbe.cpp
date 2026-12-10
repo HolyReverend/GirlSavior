@@ -1772,7 +1772,7 @@ private:
         FString Json;
         FString Error;
         const auto* Catalog = bGeneratedPuzzleCatalog ? Route.GeneratedPuzzleAssemblyCatalog.Get() : Route.GeneratedAssemblyCatalog.Get();
-        if (!RunId.IsValid() || !Route.GeneratedRescueLayout || !Catalog || !Route.GetRescueRoom()
+        if (!RunId.IsValid() || !Route.GeneratedRoomLayout || !Catalog || !Route.GetRescueRoom()
             || !FFileHelper::LoadFileToString(Json, *GirlSavior::ExpeditionAssembly::GetDevelopmentLayoutRecordPath(RunId))
             || !GirlSavior::ExpeditionAssembly::TryDeserializeLayoutRecord(Json, GeneratedRecord, Error)
             || GeneratedRecord.RunId != RunId || GeneratedRecord.bAuthoredFallback

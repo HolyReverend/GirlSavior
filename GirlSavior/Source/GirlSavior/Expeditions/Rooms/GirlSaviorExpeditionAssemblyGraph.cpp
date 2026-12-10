@@ -413,6 +413,59 @@ bool ValidateAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Shape, EGir
     return true;
 }
 
+bool HasGatheringRouteBindings(const FGirlSaviorExpeditionAssemblyShape& Shape, FName EarlyCacheId, FName SharedCacheId)
+{
+    if (Shape.PrimaryPath.Num() < 3 || Shape.PrimaryPath.Num() != Shape.AlternatePath.Num()
+        || !Shape.PocketSlotId.IsNone() || Shape.Slots.ContainsByPredicate([](const auto& Slot)
+        {
+            return Slot.bAllowsBlockingPuzzle || Slot.bRequiresBlockingPuzzle || Slot.bAllowsSidePuzzle;
+        }))
+    {
+        return false;
+    }
+
+    const auto* Early = Shape.Slots.FindByPredicate([](const auto& Slot) { return Slot.RoleId == EarlyExitRole; });
+    const auto* Shared = Shape.Slots.FindByPredicate([](const auto& Slot) { return Slot.RoleId == ResourceCacheRole; });
+    const auto* Gate = Shape.Links.FindByPredicate([](const auto& Link)
+    {
+        return Link.GetGatePurpose() == EGirlSaviorExpeditionGatePurpose::Objective;
+    });
+    const auto& Primary = Shape.PrimaryPath;
+    const auto& Alternate = Shape.AlternatePath;
+    if (!Early || !Shared || !Gate || Early->ObjectiveId != EarlyCacheId || Shared->ObjectiveId != SharedCacheId
+        || Shared->SlotId != Primary[Primary.Num() - 2]
+        || !((Gate->FirstSlotId == Shared->SlotId && Gate->SecondSlotId == Primary.Last())
+            || (Gate->SecondSlotId == Shared->SlotId && Gate->FirstSlotId == Primary.Last())))
+    {
+        return false;
+    }
+
+    int32 FirstBranch = 0;
+    while (FirstBranch < Primary.Num() && Primary[FirstBranch] == Alternate[FirstBranch])
+    {
+        ++FirstBranch;
+    }
+    const int32 BranchLength = Shape.PathLength <= 10 ? 1 : 2;
+    const int32 EarlyExitIndex = Primary.IndexOfByKey(Early->SlotId);
+    if (FirstBranch <= 1 || FirstBranch + BranchLength >= Primary.Num() - 2
+        || EarlyExitIndex == INDEX_NONE || EarlyExitIndex >= FirstBranch - 1)
+    {
+        return false;
+    }
+    for (int32 BranchOffset = 0; BranchOffset < BranchLength; ++BranchOffset)
+    {
+        const auto* Quiet = Shape.Slots.FindByPredicate([&Primary, Index = FirstBranch + BranchOffset](const auto& Slot)
+            { return Slot.SlotId == Primary[Index]; });
+        const auto* Risk = Shape.Slots.FindByPredicate([&Alternate, Index = FirstBranch + BranchOffset](const auto& Slot)
+            { return Slot.SlotId == Alternate[Index]; });
+        if (!Quiet || !Risk || Quiet->bRiskBranch || !Risk->bRiskBranch)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool CanOpenAssemblyFinalGate(const FGirlSaviorExpeditionAssemblyShape& Shape, EGirlSaviorExpeditionSelectionProfile Profile,
     FName ObjectiveId, const TSet<FName>& CompletedObjectiveIds, TConstArrayView<FName> RequiredWeaponEncounters)
 {

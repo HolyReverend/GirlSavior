@@ -199,6 +199,9 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
     UPROPERTY()
     FGirlSaviorCampaignStoryState Story;
 
+    UPROPERTY()
+    TSet<FName> CompletedExpeditionTeachingMissionIds;
+
     const FGirlSaviorExpeditionCheckpoint* GetActiveExpeditionCheckpoint() const
     {
         return bHasActiveExpeditionCheckpoint ? &ActiveExpeditionCheckpoint : nullptr;
@@ -211,7 +214,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 17;
+    static constexpr int32 CurrentSchemaVersion = 18;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

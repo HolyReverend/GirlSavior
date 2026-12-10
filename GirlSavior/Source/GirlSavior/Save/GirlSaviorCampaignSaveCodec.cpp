@@ -1,5 +1,6 @@
 #include "Save/GirlSaviorCampaignSaveCodec.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
+#include "Expeditions/GirlSaviorFixedTestExpedition.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 
 #include "Kismet/GameplayStatics.h"
@@ -30,7 +31,9 @@ constexpr uint32 StoryCheckpointSchemaVersion = 14;
 constexpr uint32 RelationshipsSchemaVersion = 15;
 constexpr uint32 PersonalRequestsSchemaVersion = 16;
 constexpr uint32 GameMenusSchemaVersion = 17;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == GameMenusSchemaVersion,
+constexpr uint32 ExpeditionTeachingSchemaVersion = 18;
+constexpr int32 MaximumExpeditionTeachingMissions = 64;
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == ExpeditionTeachingSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -323,7 +326,11 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
         // An older Camp bank can contain its own version of the empty record.
         EmptyCheckpoint.RecordVersion = State.ActiveExpeditionCheckpoint.RecordVersion;
     }
+    const auto& CompletedLessons = State.CompletedExpeditionTeachingMissionIds;
     if (!HasPositiveCounts(State.Warehouse) || !HasValidCampConstruction(State, CampaignId, SchemaVersion)
+        || CompletedLessons.Num() > MaximumExpeditionTeachingMissions || CompletedLessons.Contains(NAME_None)
+        || CompletedLessons.Contains(GirlSavior::FixedTestExpedition::MissionId)
+        || (SchemaVersion < ExpeditionTeachingSchemaVersion && !CompletedLessons.IsEmpty())
         || (SchemaVersion < ReconnaissanceSchemaVersion && !State.UnlockedRegionIds.IsEmpty())
         || (SchemaVersion < StoryCheckpointSchemaVersion ? !State.Story.IsEmpty() : !State.Story.IsStructurallyValid())
         || (SchemaVersion < RelationshipsSchemaVersion && State.Story.HasRelationshipProgress())
@@ -955,6 +962,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case RelationshipsSchemaVersion:
     case PersonalRequestsSchemaVersion:
     case GameMenusSchemaVersion:
+    case ExpeditionTeachingSchemaVersion:
         break;
     default:
         return Bank;

@@ -112,8 +112,10 @@ void AGirlSaviorExpeditionRoute::ActivateNavigationCues()
     if (const auto& Gathering = FixedResourceGatheringRoute; IsValid(Gathering.Layout) && ResourceGatheringSharedCache.IsValid())
     {
         InitializeNavigationCues(*Gathering.Layout, NavigationEarlyRoomId, NavigationFinalRoomId,
-            {Gathering.ForkRoomId, Gathering.QuietBranchRoomId, Gathering.RiskBranchRoomId},
-            {Gathering.MergeRoomId, Gathering.QuietBranchRoomId, Gathering.RiskBranchRoomId});
+            GeneratedRoomLayout ? GeneratedNavigationFork
+                : FGirlSaviorNavigationJunction{Gathering.ForkRoomId, Gathering.QuietBranchRoomId, Gathering.RiskBranchRoomId},
+            GeneratedRoomLayout ? GeneratedNavigationMerge
+                : FGirlSaviorNavigationJunction{Gathering.MergeRoomId, Gathering.QuietBranchRoomId, Gathering.RiskBranchRoomId});
         return;
     }
     if (IsValid(FixedReconnaissanceRoute.Layout) && ReconnaissanceFinalGate.IsValid())
@@ -125,10 +127,10 @@ void AGirlSaviorExpeditionRoute::ActivateNavigationCues()
         FixedRescueRoute.QuietBranchRoomId, FixedRescueRoute.RiskBranchRoomId};
     const FGirlSaviorNavigationJunction AuthoredMerge{FixedRescueRoute.ApproachRoomId,
         FixedRescueRoute.QuietBranchRoomId, FixedRescueRoute.RiskBranchRoomId};
-    InitializeNavigationCues(GeneratedRescueLayout ? *GeneratedRescueLayout : *FixedRescueRoute.Layout,
+    InitializeNavigationCues(GeneratedRoomLayout ? *GeneratedRoomLayout : *FixedRescueRoute.Layout,
         NavigationEarlyRoomId, NavigationFinalRoomId,
-        GeneratedRescueLayout ? GeneratedNavigationFork : AuthoredFork,
-        GeneratedRescueLayout ? GeneratedNavigationMerge : AuthoredMerge);
+        GeneratedRoomLayout ? GeneratedNavigationFork : AuthoredFork,
+        GeneratedRoomLayout ? GeneratedNavigationMerge : AuthoredMerge);
 }
 
 void AGirlSaviorExpeditionRoute::InitializeNavigationCues(const AGirlSaviorRoomConnectionLayout& Layout, FName EarlyRoomId,

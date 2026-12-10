@@ -1,19 +1,216 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Encounters/GirlSaviorWaveSettings.h"
 #include "Engine/GameInstance.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
+#include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Progression/GirlSaviorProgressionRules.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Save/GirlSaviorWeaponProfileSubsystem.h"
+#include "Weapons/GirlSaviorWeaponLoadout.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGeneratedExpeditionLaunchTest, "GirlSavior.ExpeditionRoomSelection.Launch",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGatheringLaunchPolicyTest, "GirlSavior.ExpeditionRoomSelection.GatheringLaunchPolicy",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorGatheringLaunchPolicyTest::RunTest(const FString& Parameters)
+{
+    const auto* Definition = LoadObject<UGirlSaviorExpeditionDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_Expedition_ResourceGathering.DA_Expedition_ResourceGathering"));
+    if (!TestNotNull(TEXT("Saved Gathering card"), Definition))
+    {
+        return false;
+    }
+
+    const TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> StartingCatalog(FSoftObjectPath(
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ResourceGathering.DA_ExpeditionAssembly_ResourceGathering")));
+    const TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> BorderlandCatalog(FSoftObjectPath(
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ResourceGatheringBorderland.DA_ExpeditionAssembly_ResourceGatheringBorderland")));
+    auto Spec = Definition->MakeSpec();
+    Spec.LaunchPolicy.Policy = EGirlSaviorExpeditionLaunchPolicy::Generated;
+    Spec.LaunchPolicy.AssemblyCatalog = StartingCatalog;
+    FText Error;
+    TestTrue(TEXT("Starting Gathering accepts its own generation catalog"), Spec.ValidateLaunchPolicy(Error));
+    Spec.LaunchPolicy.AssemblyCatalog = BorderlandCatalog;
+    TestFalse(TEXT("The starting card cannot use the Borderland catalog"), Spec.ValidateLaunchPolicy(Error));
+    Spec.MissionId = TEXT("ResourceGathering.Borderland");
+    Spec.RegionId = TEXT("Abyss.Borderland");
+    TestTrue(TEXT("The Borderland card accepts its own catalog"), Spec.ValidateLaunchPolicy(Error));
+    Spec.LaunchPolicy.Policy = EGirlSaviorExpeditionLaunchPolicy::AuthoredTeachingThenGenerated;
+    TestFalse(TEXT("Gathering cannot enroll in a rescue teaching lesson"), Spec.ValidateLaunchPolicy(Error));
+    return true;
+}
+
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FGirlSaviorGatheringSavedCatalogTest, "GirlSavior.ExpeditionRoomSelection.GatheringSavedCatalog",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+void FGirlSaviorGatheringSavedCatalogTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
+{
+    OutBeautifiedNames = {TEXT("Starting"), TEXT("Borderland")};
+    OutTestCommands = {TEXT("ResourceGathering.Weapon"), TEXT("ResourceGathering.Borderland")};
+}
+
+bool FGirlSaviorGatheringSavedCatalogTest::RunTest(const FString& Parameters)
+{
+    const auto* Camp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+    FText Error;
+    const auto* Definition = Camp && Camp->ExpeditionCatalog
+        ? Camp->ExpeditionCatalog->FindUniqueExpedition(FName(*Parameters), Error) : nullptr;
+    auto* Catalog = Definition ? Definition->LaunchPolicy.AssemblyCatalog.LoadSynchronous() : nullptr;
+    if (!TestNotNull(TEXT("Saved normal Table Gathering catalog"), Catalog)
+        || !TestTrue(TEXT("Normal departure policy is Generated"), Definition->LaunchPolicy.Policy == EGirlSaviorExpeditionLaunchPolicy::Generated))
+    {
+        return false;
+    }
+    if (!TestEqual(TEXT("The regional catalog keeps the selected region"), Catalog->RegionId, Definition->MakeSpec().RegionId)
+        || !TestTrue(TEXT("The authored fallback is the same regional card"), Catalog->FallbackDefinition.LoadSynchronous() == Definition))
+    {
+        return false;
+    }
+
+    const auto* Shell = Catalog->DestinationMap.LoadSynchronous();
+    const AGirlSaviorCombatEncounter* ShellEncounter = nullptr;
+    if (Shell && Shell->PersistentLevel)
+    {
+        for (const AActor* Actor : Shell->PersistentLevel->Actors)
+        {
+            if (const auto* Encounter = Cast<AGirlSaviorCombatEncounter>(Actor))
+            {
+                ShellEncounter = Encounter;
+                break;
+            }
+        }
+    }
+    if (!TestTrue(TEXT("The saved shell can apply departure wave tuning before placing rooms"),
+        ShellEncounter && ShellEncounter->WaveSettings && ShellEncounter->WaveSettings->IsConfigurationValid()))
+    {
+        return false;
+    }
+
+    FGirlSaviorCampaignState Campaign;
+    Campaign.UnlockedWeaponIds.Add(GirlSavior::Weapons::GetStarterWeaponId());
+    FGirlSaviorExpeditionLaunch CardLaunch;
+    CardLaunch.MissionId = Definition->MissionId;
+    CardLaunch.MissionDefinition = FSoftObjectPath(Definition);
+    CardLaunch.MissionSpec = Definition->MakeSpec();
+    CardLaunch.ExpeditionMap = CardLaunch.MissionSpec.DestinationMap;
+    CardLaunch.CampMap = Camp->CampMap;
+    CardLaunch.WeaponTable = Camp->WeaponTable;
+    CardLaunch.PermanentBuild.ExperienceRules = Camp->ProgressionRules->ExperienceRules;
+    if (!TestTrue(TEXT("The departure uses the saved Gathering type"), Camp->ExpeditionCatalog->TryResolveDepartureType(
+            CardLaunch.MissionSpec.Mode, CardLaunch.TypeSnapshot, Error)))
+    {
+        return false;
+    }
+
+    TSet<FIntPoint> MergeCenters;
+    for (int32 Seed = 0; Seed < 16; ++Seed)
+    {
+        auto Launch = CardLaunch;
+        Launch.RunId = FGuid::NewGuid();
+        if (!TestTrue(FString::Printf(TEXT("Starter seed %d fits the generated shell"), Seed),
+                GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(Definition->LaunchPolicy.AssemblyCatalog,
+                    Campaign, Seed, Launch, Error) && Launch.IsGeneratedLayout() && Launch.ValidateMission(Error)))
+        {
+            AddInfo(Error.ToString());
+            return false;
+        }
+        const auto& Layout = Launch.AssemblyRecord->Layout;
+        const auto* Merge = Layout.Rooms.FindByPredicate([](const auto& Room) { return Room.RoleId == TEXT("Merge"); });
+        if (!TestNotNull(TEXT("The merge has a separate room role"), Merge))
+        {
+            return false;
+        }
+        MergeCenters.Add(Merge->GridCenter);
+    }
+    TestTrue(TEXT("Same-progress seeds produce physically different merge positions"), MergeCenters.Num() > 1);
+
+    const auto* ApproachVariant = Catalog->Variants.FindByPredicate([](const auto& Variant)
+        { return Variant.AllowedSlotRoles.Contains(TEXT("Approach")); });
+    if (!TestNotNull(TEXT("The approach supplies an ordinary wave fixture"), ApproachVariant))
+    {
+        return false;
+    }
+    {
+        auto SavedVariants = Catalog->Variants;
+        ON_SCOPE_EXIT { Catalog->Variants = MoveTemp(SavedVariants); };
+        for (auto& Variant : Catalog->Variants)
+        {
+            if (Variant.AllowedSlotRoles.Contains(TEXT("Merge")))
+            {
+                Variant.WaveProfile = ApproachVariant->WaveProfile;
+                Variant.WaveMode = ApproachVariant->WaveMode;
+                Variant.Type = ApproachVariant->Type;
+                Variant.UsableApproaches = ApproachVariant->UsableApproaches;
+                Variant.MinimumUsableApproaches = ApproachVariant->MinimumUsableApproaches;
+                Variant.RoomCapacity = ApproachVariant->RoomCapacity;
+                Variant.ApproachCapacity = ApproachVariant->ApproachCapacity;
+            }
+        }
+        auto UnsafeMerge = CardLaunch;
+        UnsafeMerge.RunId = FGuid::NewGuid();
+        TestTrue(TEXT("A wave in the reserved quiet merge uses the authored fallback"),
+            GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(Definition->LaunchPolicy.AssemblyCatalog,
+                Campaign, 0, UnsafeMerge, Error) && UnsafeMerge.ExpeditionMap == Definition->DestinationMap);
+    }
+
+    auto SavedShapes = MoveTemp(Catalog->Shapes);
+    const auto SavedFallback = Catalog->FallbackDefinition;
+    ON_SCOPE_EXIT
+    {
+        Catalog->Shapes = MoveTemp(SavedShapes);
+        Catalog->FallbackDefinition = SavedFallback;
+    };
+    auto FallbackLaunch = CardLaunch;
+    FallbackLaunch.RunId = FGuid::NewGuid();
+    TestTrue(TEXT("Unavailable generation selects the validated authored map of the same card"),
+        GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(Definition->LaunchPolicy.AssemblyCatalog,
+            Campaign, 0, FallbackLaunch, Error) && !FallbackLaunch.IsGeneratedLayout()
+        && FallbackLaunch.ExpeditionMap == Definition->DestinationMap && FallbackLaunch.ValidateMission(Error));
+    const auto* FallbackWorld = Definition->DestinationMap.LoadSynchronous();
+    AGirlSaviorLootCache* EarlyCache = nullptr;
+    if (FallbackWorld && FallbackWorld->PersistentLevel)
+    {
+        for (AActor* Actor : FallbackWorld->PersistentLevel->Actors)
+        {
+            auto* Cache = Cast<AGirlSaviorLootCache>(Actor);
+            if (Cache && Cache->CacheId == CardLaunch.MissionSpec.ResourceGathering.EarlyTargetCacheId)
+            {
+                EarlyCache = Cache;
+                break;
+            }
+        }
+    }
+    if (TestNotNull(TEXT("The authored fallback has the expected first cache"), EarlyCache))
+    {
+        const auto SavedCacheDefinition = EarlyCache->CacheDefinition;
+        ON_SCOPE_EXIT { EarlyCache->CacheDefinition = SavedCacheDefinition; };
+        EarlyCache->CacheDefinition = nullptr;
+        TestFalse(TEXT("Preflight rejects an authored cache lacking its loot definition"),
+            GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(Definition->LaunchPolicy.AssemblyCatalog,
+                Campaign, 0, FallbackLaunch, Error));
+    }
+    Catalog->FallbackDefinition.Reset();
+    TestFalse(TEXT("Generation failure without an authored fallback rejects the departure"),
+        GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(Definition->LaunchPolicy.AssemblyCatalog,
+            Campaign, 0, FallbackLaunch, Error));
+    return true;
+}
 
 bool FGirlSaviorGeneratedExpeditionLaunchTest::RunTest(const FString& Parameters)
 {
@@ -80,6 +277,21 @@ bool FGirlSaviorGeneratedExpeditionLaunchTest::RunTest(const FString& Parameters
     {
         return Session->RequestLaunch(*Camp, *CampDefinition, ResolveRescue, Error);
     };
+    auto* FreshSession = NewObject<UGirlSaviorExpeditionSessionSubsystem>(Instance);
+    FreshSession->SetWeaponProfileForTest(Profile);
+    FreshSession->SetNextDispatchForTest(Capture);
+    if (!TestTrue(TEXT("A fresh ordinary Table departure uses the authored lesson without route flags"),
+            FreshSession->RequestLaunch(*Camp, *CampDefinition, ResolveRescue, Error) && Destination == Rescue->DestinationMap))
+    {
+        AddInfo(Error.ToString());
+        return false;
+    }
+    FGirlSaviorExpeditionLaunch AuthoredLesson;
+    TestTrue(TEXT("The lesson claims as an intentional authored launch without a fallback record"),
+        FreshSession->ClaimLaunch(*Fixed, Options, AuthoredLesson, Error) == EGirlSaviorExpeditionClaim::Claimed
+        && !AuthoredLesson.AssemblyRecord.IsValid());
+    DispatchCount = 0;
+
     Session->SetNextDispatchForTest(Capture);
     Session->SetGeneratedLaunchForTest(17, EGirlSaviorGeneratedLaunchFault::RejectPreflight);
     TestFalse(TEXT("Failure of generation and its fallback returns an error before travel"), Launch());
@@ -143,6 +355,12 @@ bool FGirlSaviorGeneratedExpeditionLaunchTest::RunTest(const FString& Parameters
     FallbackCandidate.MissionSpec = Rescue->MakeSpec();
     FallbackCandidate.ExpeditionMap = FallbackCandidate.MissionSpec.DestinationMap;
     FallbackCandidate.PermanentBuild.ExperienceRules = CampDefinition->ProgressionRules->ExperienceRules;
+    auto StandardCandidate = FallbackCandidate;
+    TestTrue(TEXT("The saved policy can prepare the puzzle catalog through the runtime planner without test overrides"),
+        GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(Rescue->LaunchPolicy.AssemblyCatalog,
+            *VerifiedState, 17, StandardCandidate, Error) && StandardCandidate.ExpeditionMap == Shell
+        && StandardCandidate.AssemblyRecord.IsValid() && !StandardCandidate.AssemblyRecord->bAuthoredFallback
+        && StandardCandidate.AssemblyRecord->Catalog == Rescue->LaunchPolicy.AssemblyCatalog.ToSoftObjectPath());
     auto MatchingFallback = FallbackCandidate;
     TestTrue(TEXT("The fallback owner accepts the same fixture with the authored objective timing"),
         GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedState, 17, {},

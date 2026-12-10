@@ -9,6 +9,7 @@
 class UTexture2D;
 class UWorld;
 class UGirlSaviorCombatLootProfile;
+class UGirlSaviorExpeditionAssemblyCatalog;
 class UGirlSaviorMusicalPlatesDefinition;
 
 UENUM(BlueprintType)
@@ -53,6 +54,32 @@ enum class EGirlSaviorExpeditionRouteTopology : uint8
     Linear,
     FixedTwoBranchRescue,
     FixedTwoBranchResourceGathering
+};
+
+UENUM(BlueprintType)
+enum class EGirlSaviorExpeditionLaunchPolicy : uint8
+{
+    Authored,
+    Generated,
+    AuthoredTeachingThenGenerated
+};
+
+USTRUCT(BlueprintType)
+struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunchPolicySpec
+{
+    GENERATED_BODY()
+
+    // Определяет маршрут новой вылазки: авторский, собранный или авторский до прохождения вводных боёв.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Launch")
+    EGirlSaviorExpeditionLaunchPolicy Policy = EGirlSaviorExpeditionLaunchPolicy::Authored;
+
+    // Каталог комнат, собранная карта и проверенные запасные маршруты для этой миссии.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Launch")
+    TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> AssemblyCatalog;
+
+    // Комнаты авторского урока в порядке прохождения. В каждой должна появиться вводная волна.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Launch")
+    TArray<FName> TeachingRoomIds;
 };
 
 USTRUCT(BlueprintType)
@@ -172,6 +199,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
     TSoftObjectPtr<UWorld> DestinationMap;
 
     UPROPERTY()
+    FGirlSaviorExpeditionLaunchPolicySpec LaunchPolicy;
+
+    UPROPERTY()
     FName RewardWeaponId;
 
     // Ключ героини, открываемой при успешной эвакуации.
@@ -212,6 +242,7 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
     FGirlSaviorReconnaissanceSpec Reconnaissance;
 
     bool ValidateRescueObjectiveAwards(FText& OutError) const;
+    bool ValidateLaunchPolicy(FText& OutError) const;
     bool ValidateHunt(FText& OutError) const;
     bool ValidateResourceGathering(FText& OutError) const;
     bool ValidateReconnaissance(FText& OutError) const;
@@ -263,6 +294,10 @@ public:
     // Сохранённая карта, которую откроет запуск вылазки.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
     TSoftObjectPtr<UWorld> DestinationMap;
+
+    // Правила выбора маршрута для нового выхода из Лагеря.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Launch")
+    FGirlSaviorExpeditionLaunchPolicySpec LaunchPolicy;
 
     // Ключ строки в общей таблице оружия. Определяет находку и награду на карточке.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")

@@ -203,6 +203,28 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyValidationError
             Errors.Add(TEXT("Fallback must be an available authored definition for the same mission and objective."));
         }
     }
+    if (Profile == EGirlSaviorExpeditionSelectionProfile::ResourceGathering)
+    {
+        const auto* Definition = FallbackDefinition.LoadSynchronous();
+        const auto Spec = Definition ? Definition->MakeSpec() : FGirlSaviorExpeditionSpec{};
+        if (Spec.Mode != EGirlSaviorExpeditionMode::ResourceGathering || Spec.RegionId != RegionId
+            || Spec.MissionId != MissionId || Spec.ResourceGathering.ObjectiveId != ObjectiveId)
+        {
+            Errors.Add(TEXT("Gathering needs its own regional authored definition as a fallback."));
+        }
+        else
+        {
+            for (const auto& Shape : Shapes)
+            {
+                if (!GirlSavior::ExpeditionAssembly::HasGatheringRouteBindings(Shape,
+                    Spec.ResourceGathering.EarlyTargetCacheId, Spec.ResourceGathering.SharedTargetCacheId))
+                {
+                    Errors.Add(FString::Printf(TEXT("Invalid Gathering objective, branches or final gate in shape %s."),
+                        *Shape.ShapeId.ToString()));
+                }
+            }
+        }
+    }
     for (const auto& Entry : Templates)
     {
         const auto* Class = Entry.ModuleClass.LoadSynchronous();

@@ -1,11 +1,11 @@
 # Technical development roadmap
 
-Updated 2026-12-10. The playable baseline covers steps 1–27. The player accepted the fixed test expedition after checking both Development profiles and Shipping. Step 28 is next and covers standard expedition launch and teaching routes. The asset production pilots can start from the current baseline. [Step 27 acceptance](FixedTestExpedition/Execution.md#player-verdict) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-10. The playable baseline covers steps 1–29. The player accepted generated Resource Gathering in the starting region and Borderland. Step 30 covers generated shotgun and rifle searches. The asset production pilots can start from the current baseline. [Step 29 acceptance](GeneratedResourceGathering/Execution.md#borderland-player-acceptance) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–27, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
-| Steps 28–32, teaching routes and generation rollout | [Generation for all expeditions](Roadmap/ExpeditionGeneration.md) |
+| Steps 1–29, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
+| Steps 30–32, generation rollout | [Generation for all expeditions](Roadmap/ExpeditionGeneration.md) |
 | Steps 33–34, procedural interiors and representative environments | [First-session environments](Roadmap/FirstSession.md#steps-33-and-34) |
 | Steps 35–38, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
 | Steps 39–40, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |

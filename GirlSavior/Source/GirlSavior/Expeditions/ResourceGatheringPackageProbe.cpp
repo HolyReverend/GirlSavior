@@ -42,7 +42,11 @@ namespace
 {
 namespace ResourceGatheringPackageVerification
 {
-const FName Mission(TEXT("ResourceGathering.Weapon"));
+const FName StartingMission(TEXT("ResourceGathering.Weapon"));
+const FName BorderlandMission(TEXT("ResourceGathering.Borderland"));
+const FName BorderlandRegion(TEXT("Abyss.Borderland"));
+const FName BorderlandSurvey(TEXT("Reconnaissance.Borderland"));
+// The regional catalog retains the same cache IDs and rewards in a separate mission and map.
 const FName Objective(TEXT("ResourceGathering.OpenMarkedCaches"));
 const FName EarlyCache(TEXT("ResourceGathering.Cache.Early"));
 const FName SharedCache(TEXT("ResourceGathering.Cache.Shared"));
@@ -50,11 +54,15 @@ const FName FinalCache(TEXT("ResourceGathering.Cache.Final"));
 const FName Shard(TEXT("TwilightAlloyShard"));
 const FName Building(TEXT("BuildingMaterials"));
 const FName Core(TEXT("HardenedCore"));
-const FName Assembly(TEXT("MountingAssembly"));
+const FName MountingAssembly(TEXT("MountingAssembly"));
 const FName SupportThread(TEXT("EchoThread"));
 const FName SupportPrism(TEXT("ResonancePrism"));
 const TCHAR* CampMap = TEXT("/Game/Maps/TestMaps/CampPrototype");
 const TCHAR* GatheringMap = TEXT("/Game/Maps/TestMaps/ResourceGathering");
+const TCHAR* GeneratedGatheringMap = TEXT("/Game/Maps/TestMaps/ResourceGatheringGenerated");
+const TCHAR* GeneratedBorderlandMap = TEXT("/Game/Maps/TestMaps/ResourceGatheringBorderlandGenerated");
+const TCHAR* StartingCatalog = TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ResourceGathering");
+const TCHAR* BorderlandCatalog = TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ResourceGatheringBorderland");
 
 using FMaterials = TMap<FName, int32>;
 
@@ -65,7 +73,7 @@ FMaterials EarlyMaterials()
 
 FMaterials CompleteMaterials()
 {
-    return {{Shard, 6}, {Building, 10}, {Core, 2}, {Assembly, 1}};
+    return {{Shard, 6}, {Building, 10}, {Core, 2}, {MountingAssembly, 1}};
 }
 
 FMaterials FullMaterials(FName Unique)
@@ -161,20 +169,29 @@ bool LeaveEntryShelter(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorCharact
     return false;
 }
 
-bool GetSeamLocations(const AGirlSaviorExpeditionRoute& Route, FName ConnectionId, FVector (&Locations)[2])
+const FGirlSaviorRoomConnection* FindConnection(const AGirlSaviorRoomConnectionLayout& Layout, FName From, FName To)
 {
-    const auto* Layout = Route.FixedResourceGatheringRoute.Layout.Get();
-    const auto* Seam = Layout ? Layout->Connections.FindByPredicate([ConnectionId](const auto& Connection)
-        { return Connection.ConnectionId == ConnectionId; }) : nullptr;
-    if (!Seam)
+    return Layout.Connections.FindByPredicate([From, To](const auto& Connection)
+    {
+        return (Connection.First.RoomInstanceId == From && Connection.Second.RoomInstanceId == To)
+            || (Connection.First.RoomInstanceId == To && Connection.Second.RoomInstanceId == From);
+    });
+}
+
+bool GetSeamLocations(const AGirlSaviorRoomConnectionLayout& Layout, const FGirlSaviorRoomConnection& Seam,
+    FName From, FVector (&Locations)[2])
+{
+    if (Seam.First.RoomInstanceId != From && Seam.Second.RoomInstanceId != From)
     {
         return false;
     }
-    const FGirlSaviorRoomOpeningRef Endpoints[] = {Seam->First, Seam->Second};
+    const bool bFirstIsSource = Seam.First.RoomInstanceId == From;
+    const FGirlSaviorRoomOpeningRef Endpoints[] = {bFirstIsSource ? Seam.First : Seam.Second,
+        bFirstIsSource ? Seam.Second : Seam.First};
     for (int32 Index = 0; Index < 2; ++Index)
     {
         const auto& Endpoint = Endpoints[Index];
-        const auto* Module = Layout->Rooms.FindByPredicate([&Endpoint](const auto& Room)
+        const auto* Module = Layout.Rooms.FindByPredicate([&Endpoint](const auto& Room)
             { return Room && Room->RoomInstanceId == Endpoint.RoomInstanceId; });
         if (!Module)
         {
@@ -188,6 +205,42 @@ bool GetSeamLocations(const AGirlSaviorExpeditionRoute& Route, FName ConnectionI
         }
         Locations[Index] = (*Module)->GetActorTransform().TransformPosition(Opening->EntryTransformLocal.GetLocation());
     }
+    return true;
+}
+
+bool BuildBranchPath(const AGirlSaviorRoomConnectionLayout& Layout,
+    const FGirlSaviorFixedResourceGatheringRouteBindings& Bindings, bool bRiskBranch, TArray<FName>& OutRooms)
+{
+    OutRooms = {Bindings.ForkRoomId, bRiskBranch ? Bindings.RiskBranchRoomId : Bindings.QuietBranchRoomId};
+    while (OutRooms.Last() != Bindings.MergeRoomId && OutRooms.Num() < Layout.Rooms.Num())
+    {
+        const FName Current = OutRooms.Last();
+        const FName Previous = OutRooms[OutRooms.Num() - 2];
+        FName Next;
+        for (const auto& Seam : Layout.Connections)
+        {
+            const FName Candidate = Seam.First.RoomInstanceId == Current ? Seam.Second.RoomInstanceId
+                : Seam.Second.RoomInstanceId == Current ? Seam.First.RoomInstanceId : NAME_None;
+            if (!Candidate.IsNone() && Candidate != Previous)
+            {
+                if (!Next.IsNone() || OutRooms.Contains(Candidate) || Seam.InsertKind != EGirlSaviorRoomInsert::Arch)
+                {
+                    return false;
+                }
+                Next = Candidate;
+            }
+        }
+        if (Next.IsNone())
+        {
+            return false;
+        }
+        OutRooms.Add(Next);
+    }
+    if (OutRooms.Last() != Bindings.MergeRoomId || OutRooms.Contains(Bindings.SharedCacheRoomId))
+    {
+        return false;
+    }
+    OutRooms.Add(Bindings.SharedCacheRoomId);
     return true;
 }
 
@@ -217,11 +270,11 @@ bool CheckSeamSweeps(const AGirlSaviorCharacter& Hero, const FVector (&Sides)[2]
     return true;
 }
 
-bool CheckGate(const AGirlSaviorExpeditionRoute& Route, const AGirlSaviorCombatDoor& Gate,
-    const AGirlSaviorCharacter& Hero, bool bExpectedOpen)
+bool CheckGate(const AGirlSaviorRoomConnectionLayout& Layout, const FGirlSaviorRoomConnection& Seam,
+    const AGirlSaviorCombatDoor& Gate, const AGirlSaviorCharacter& Hero, bool bExpectedOpen)
 {
     FVector Sides[2];
-    return Gate.IsOpen() == bExpectedOpen && GetSeamLocations(Route, TEXT("ResourceGathering.Gate.Final"), Sides)
+    return Gate.IsOpen() == bExpectedOpen && GetSeamLocations(Layout, Seam, Seam.First.RoomInstanceId, Sides)
         && CheckSeamSweeps(Hero, Sides, bExpectedOpen ? nullptr : &Gate);
 }
 
@@ -234,8 +287,9 @@ enum class EGatheringStep
 class FResourceGatheringPackageProbe
 {
 public:
-    FResourceGatheringPackageProbe(FString InPhase, FString InPath, bool bInRiskBranch)
+    FResourceGatheringPackageProbe(FString InPhase, FString InPath, bool bInRiskBranch, bool bInGenerated, bool bInBorderland)
         : Phase(MoveTemp(InPhase)), WitnessPath(MoveTemp(InPath)), bRiskBranch(bInRiskBranch),
+          bGenerated(bInGenerated), bBorderland(bInBorderland), Mission(bBorderland ? BorderlandMission : StartingMission),
           bCampRun(Phase == TEXT("CampEarly") || Phase == TEXT("CampFull"))
     {
     }
@@ -250,7 +304,7 @@ public:
         }
         Line.TrimStartAndEndInline();
         Line.ParseIntoArray(Fields, TEXT("|"), false);
-        if (Fields.Num() != 7 || Fields[0] != (Phase == TEXT("Complete") ? TEXT("Seed")
+        if (Fields.Num() != (bBorderland ? 8 : 7) || Fields[0] != (Phase == TEXT("Complete") ? TEXT("Seed")
             : Phase == TEXT("Extract") ? TEXT("Complete") : TEXT("Extract"))
             || !FGuid::Parse(Fields[1], CampaignId) || !FGuid::Parse(Fields[2], RunId)
             || !FGuid::Parse(Fields[3], OperationId) || !LexTryParseString(Generation, *Fields[4])
@@ -259,6 +313,27 @@ public:
             return false;
         }
         Draw = FName(*Fields[5]);
+        if (bBorderland)
+        {
+            TArray<FString> Entries;
+            Fields[7].ParseIntoArray(Entries, TEXT(","), true);
+            for (const FString& Entry : Entries)
+            {
+                FString Material;
+                FString Quantity;
+                int32 Count = 0;
+                if (!Entry.Split(TEXT("="), &Material, &Quantity) || Material.IsEmpty()
+                    || !LexTryParseString(Count, *Quantity) || Count <= 0 || WarehouseBefore.Contains(FName(*Material)))
+                {
+                    return false;
+                }
+                WarehouseBefore.Add(FName(*Material), Count);
+            }
+        }
+        else
+        {
+            WarehouseBefore = EarlyMaterials();
+        }
         return CampaignId.IsValid() && RunId.IsValid() && OperationId.IsValid() && Generation > 0 && !Draw.IsNone();
     }
 
@@ -290,7 +365,8 @@ public:
                 return World->GetPackage()->GetName() == CampMap
                     ? TickCamp(*World, *Camp, *Campaign, *Session) : Fail(TEXT("UNEXPECTED_CAMP_MAP"));
             }
-            if (World->GetPackage()->GetName() != GatheringMap)
+            const TCHAR* ExpectedMap = bBorderland ? GeneratedBorderlandMap : (bGenerated ? GeneratedGatheringMap : GatheringMap);
+            if (World->GetPackage()->GetName() != ExpectedMap)
             {
                 return Fail(FString::Printf(TEXT("UNEXPECTED_MAP %s"), *World->GetPackage()->GetName()));
             }
@@ -315,11 +391,81 @@ private:
         UE_LOG(LogGatheringPackageProbe, Display, TEXT("18D GATHERING STEP phase=%s %s"), *Phase, *Detail);
     }
 
+    bool MatchesExpectedRoute(const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+        const AGirlSaviorRoomConnectionLayout& Layout) const
+    {
+        const auto& Route = Checkpoint.Route;
+        if (!bGenerated)
+        {
+            return Route.Assembly.Catalog.IsNull();
+        }
+        const auto& Assembly = Route.Assembly;
+        if (Assembly.Catalog.GetLongPackageName() != (bBorderland ? BorderlandCatalog : StartingCatalog)
+            || Assembly.Profile != EGirlSaviorExpeditionSelectionProfile::ResourceGathering || Assembly.bAuthoredFallback
+            || Assembly.ShapeId.IsNone() || Assembly.GridStepCm <= 0.0 || Route.Rooms.Num() != Layout.Rooms.Num()
+            || Route.Connections.Num() != Layout.Connections.Num())
+        {
+            return false;
+        }
+        for (const auto& Room : Route.Rooms)
+        {
+            const auto* Module = Layout.Rooms.FindByPredicate([&Room](const auto& Entry)
+                { return Entry && Entry->RoomInstanceId == Room.RoomId; });
+            const FVector ExpectedCenter(Room.GridCenter.X * Assembly.GridStepCm, Room.GridCenter.Y * Assembly.GridStepCm, 0.0);
+            if (!Module || (*Module)->TemplateId != Room.TemplateId || !(*Module)->GetActorLocation().Equals(ExpectedCenter, 0.1)
+                || !FMath::IsNearlyZero(FMath::FindDeltaAngleDegrees((*Module)->GetActorRotation().Yaw,
+                    Room.YawQuarterTurns * 90.0), 0.1))
+            {
+                return false;
+            }
+        }
+        return !Route.Connections.ContainsByPredicate([&Layout](const auto& Connection)
+        {
+            const auto* Live = FindConnection(Layout, Connection.First.RoomInstanceId, Connection.Second.RoomInstanceId);
+            return !Live || Live->ConnectionId != Connection.ConnectionId || Live->InsertKind != Connection.InsertKind
+                || Live->First != Connection.First || Live->Second != Connection.Second;
+        });
+    }
+
+    void LogLayout(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const AGirlSaviorRoomConnectionLayout& Layout) const
+    {
+        const auto& Assembly = Checkpoint.Route.Assembly;
+        Log(FString::Printf(TEXT("ADMITTED_LAYOUT kind=%s run=%s seed=%d shape=%s requested=%d actual=%d rooms=%d marker=%s room=%s connection=%s"),
+            bGenerated ? TEXT("generated") : TEXT("authored"), *Checkpoint.RunId.ToString(), Assembly.Seed,
+            *Assembly.ShapeId.ToString(), Assembly.RequestedPathLength, Assembly.PathLength, Layout.Rooms.Num(),
+            *Checkpoint.Marker.MarkerId.ToString(), *Checkpoint.Marker.RoomId.ToString(), *Checkpoint.Marker.ConnectionId.ToString()));
+        for (const AGirlSaviorExpeditionRoomModule* Module : Layout.Rooms)
+        {
+            const auto* Record = Checkpoint.Route.Rooms.FindByPredicate([Module](const auto& Room)
+                { return Module->RoomInstanceId == Room.RoomId; });
+            Log(FString::Printf(TEXT("LAYOUT_ROOM room=%s center=%s yaw=%.0f wave=%s"), *Module->RoomInstanceId.ToString(),
+                *Module->GetActorLocation().ToString(), Module->GetActorRotation().Yaw,
+                Record ? *Record->WaveProfile.ToString() : TEXT("None")));
+        }
+        for (const auto& Seam : Layout.Connections)
+        {
+            Log(FString::Printf(TEXT("LAYOUT_SEAM seam=%s from=%s/%s to=%s/%s"),
+                *Seam.ConnectionId.ToString(), *Seam.First.RoomInstanceId.ToString(), *Seam.First.OpeningId.ToString(),
+                *Seam.Second.RoomInstanceId.ToString(), *Seam.Second.OpeningId.ToString()));
+        }
+    }
+
     bool SaveHandoff(UGirlSaviorCampaignSaveSubsystem& Campaign, FGuid Operation, int32 Receipts)
     {
-        const FString Line = FString::Printf(TEXT("%s|%s|%s|%s|%lld|%s|%d"),
+        FString Line = FString::Printf(TEXT("%s|%s|%s|%s|%lld|%s|%d"),
             *Phase, *Campaign.GetCampaignId().ToString(), *RunId.ToString(), *Operation.ToString(),
             Campaign.GetGeneration(), *Draw.ToString(), Receipts);
+        if (bBorderland)
+        {
+            TArray<FString> Entries;
+            for (const auto& Entry : WarehouseBefore)
+            {
+                Entries.Add(FString::Printf(TEXT("%s=%d"), *Entry.Key.ToString(), Entry.Value));
+            }
+            Entries.Sort();
+            Line += TEXT("|");
+            Line += FString::Join(Entries, TEXT(","));
+        }
         if (!FFileHelper::SaveStringToFile(Line, *WitnessPath))
         {
             return Fail(TEXT("HANDOFF_WRITE_FAILED"));
@@ -349,6 +495,14 @@ private:
         const auto Page = Camp.GetCurrentPage();
         const auto& State = *Campaign.GetCommittedCampaignState();
         const auto* Pending = Campaign.GetPendingExpeditionResult();
+        if (bBorderland && (!Campaign.UsesIsolatedCampaignStorage() || !State.UnlockedRegionIds.Contains(BorderlandRegion)
+            || !State.ExpeditionReceipts.ContainsByPredicate([](const auto& Receipt)
+                { return Receipt.MissionId == BorderlandSurvey && Receipt.bHasFullReport
+                    && Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance
+                    && Receipt.Report.NewlyUnlockedRegionId == BorderlandRegion; })))
+        {
+            return Fail(TEXT("BORDERLAND_REQUIRES_VERIFIED_SURVEY_DELIVERY"));
+        }
         if (Page == EGirlSaviorCampPage::CampEntryStatus)
         {
             return SendEnter() || Fail(TEXT("CAMP_ENTRY_STATUS_KEY_FAILED"));
@@ -362,9 +516,10 @@ private:
             }
             const auto* Widget = Cast<UGirlSaviorExpeditionResultsWidget>(Camp.GetModalWidget());
             const bool bFull = Step != EGatheringStep::EarlyReport;
+            const int32 ExpectedReceipts = bReadingColdReport ? ReportCount : ReportCount + 1;
             if (!Pending || !Widget || !Widget->IsInViewport() || !Widget->HasRequiredControls()
                 || !VerifyReceipt(*Pending, bFull) || State.GetActiveExpeditionCheckpoint()
-                || State.ExpeditionReceipts.Num() != (bCampRun ? ReportCount + 1 : (bFull ? 2 : 1)))
+                || State.ExpeditionReceipts.Num() != ExpectedReceipts)
             {
                 return Fail(TEXT("PENDING_REPORT_MISMATCH"));
             }
@@ -389,7 +544,7 @@ private:
             {
                 if (Campaign.GetCampaignId() != CampaignId || Campaign.GetGeneration() != Generation
                     || ReportCount != State.ExpeditionReceipts.Num()
-                    || !State.Warehouse.OrderIndependentCompareEqual(CreditWarehouse(EarlyMaterials(), FullMaterials(Draw))))
+                    || !State.Warehouse.OrderIndependentCompareEqual(CreditWarehouse(WarehouseBefore, FullMaterials(Draw))))
                 {
                     return Fail(TEXT("COLD_REPORT_IDENTITY_OR_WAREHOUSE_MISMATCH"));
                 }
@@ -439,8 +594,8 @@ private:
                 const FString Summary = FString::Printf(
                     TEXT("campaign=%s run=%s generation=%lld materials_before=%d assembly_before=%d materials_after=%d assembly_after=%d objective=%d/2 ending=%s first_cache_s=%.3f return_s=%.3f hp_lost=%.2f"),
                     *CampaignId.ToString(), *RunId.ToString(), Campaign.GetGeneration(),
-                    WarehouseBefore.FindRef(Building), WarehouseBefore.FindRef(Assembly),
-                    State.Warehouse.FindRef(Building), State.Warehouse.FindRef(Assembly), bFull ? 2 : 1,
+                    WarehouseBefore.FindRef(Building), WarehouseBefore.FindRef(MountingAssembly),
+                    State.Warehouse.FindRef(Building), State.Warehouse.FindRef(MountingAssembly), bFull ? 2 : 1,
                     bFull ? TEXT("FinalExit") : TEXT("EarlyExit"), FirstCacheAt - DispatchedAt, ReturnedAt - DispatchedAt,
                     FMath::Max(0.0, StartingHealth - ExtractedHealth));
                 if (!FFileHelper::SaveStringToFile(Summary, *WitnessPath, FFileHelper::EEncodingOptions::AutoDetect,
@@ -474,7 +629,6 @@ private:
             return true;
         }
         const auto* Checkpoint = State.GetActiveExpeditionCheckpoint();
-        WarehouseBefore = State.Warehouse;
         Table->Interact(Camp);
         if (Phase == TEXT("Complete") || Phase == TEXT("Extract"))
         {
@@ -482,7 +636,7 @@ private:
                 || Checkpoint->RunId != RunId || Checkpoint->OperationId != OperationId || SavedDraw(*Checkpoint) != Draw
                 || Campaign.GetGeneration() != Generation || Campaign.GetCampaignId() != CampaignId
                 || ReportCount != State.ExpeditionReceipts.Num()
-                || !State.Warehouse.OrderIndependentCompareEqual(EarlyMaterials())
+                || !State.Warehouse.OrderIndependentCompareEqual(WarehouseBefore)
                 || Camp.GetCurrentPage() != EGirlSaviorCampPage::ContinueExpedition || !Camp.GetModalWidget())
             {
                 return Fail(TEXT("COLD_CHECKPOINT_OR_TABLE_CONTINUE_MISMATCH"));
@@ -493,11 +647,13 @@ private:
         else
         {
             FText Error;
-            if (Checkpoint || Pending || (!bCampRun && !bRepeat && !bReopenAfterFinal &&
+            if (Checkpoint || Pending || (!bBorderland && !bCampRun && !bRepeat && !bReopenAfterFinal &&
                 (!State.ExpeditionReceipts.IsEmpty() || !State.Warehouse.IsEmpty() || !Camp.GetRescuedHeroineIds().IsEmpty()))
                 || (bCampRun && (!Campaign.UsesIsolatedCampaignStorage()
                     || !Campaign.HasCommittedHeroineRescue(Campaign.GetCampaignId(), TEXT("Liora"))))
-                || Camp.GetCurrentPage() != EGirlSaviorCampPage::Missions || !Camp.TrySelectExpeditionMission(Mission, Error))
+                || Camp.GetCurrentPage() != EGirlSaviorCampPage::Missions
+                || (bBorderland && !Camp.TrySelectExpeditionRegion(BorderlandRegion))
+                || !Camp.TrySelectExpeditionMission(Mission, Error))
             {
                 return Fail(FString::Printf(TEXT("FRESH_OR_REPEAT_TABLE_CONTRACT %s"), *Error.ToString()));
             }
@@ -512,8 +668,8 @@ private:
             {
                 const auto* Receipt = State.ExpeditionReceipts.FindByPredicate([this](const auto& Entry)
                     { return Entry.RunId == RunId; });
-                return Result(Phase, Receipt && VerifyReceipt(*Receipt, true) && State.ExpeditionReceipts.Num() == 2
-                    && State.Warehouse.OrderIndependentCompareEqual(CreditWarehouse(EarlyMaterials(), FullMaterials(Draw))),
+                return Result(Phase, Receipt && VerifyReceipt(*Receipt, true) && State.ExpeditionReceipts.Num() == ReportCount
+                    && State.Warehouse.OrderIndependentCompareEqual(CreditWarehouse(WarehouseBefore, FullMaterials(Draw))),
                     TEXT("REPORT_ACKNOWLEDGED_AND_CARD_AVAILABLE"));
             }
             Camp.OpenPreparationPage();
@@ -524,9 +680,10 @@ private:
                 return Fail(TEXT("GATHERING_PREPARATION_MISMATCH"));
             }
             CampaignId = Campaign.GetCampaignId();
+            ReportCount = State.ExpeditionReceipts.Num();
+            WarehouseBefore = State.Warehouse;
             if (bCampRun)
             {
-                ReportCount = State.ExpeditionReceipts.Num();
                 CampLevelsBefore = State.CampBuildings;
                 ConstructionReceiptsBefore = State.CampConstructionPurchaseReceipts.Num();
                 DispatchedAt = FPlatformTime::Seconds();
@@ -538,7 +695,8 @@ private:
             return Fail(TEXT("TABLE_TRAVEL_DID_NOT_START"));
         }
         Step = EGatheringStep::Arrival;
-        Log(FString::Printf(TEXT("SAVED_TABLE_DISPATCH campaign=%s repeat=%d"), *CampaignId.ToString(), bRepeat));
+        Log(FString::Printf(TEXT("SAVED_TABLE_DISPATCH campaign=%s repeat=%d mission=%s"),
+            *CampaignId.ToString(), bRepeat, *Mission.ToString()));
         return true;
     }
     bool Interact(AGirlSaviorCharacter& Hero, AGirlSaviorExpeditionRoute& Route,
@@ -565,7 +723,10 @@ private:
         {
             return true;
         }
-        TActorIterator<AGirlSaviorCombatDoor> Gate(&World);
+        const auto& Bindings = Route.FixedResourceGatheringRoute;
+        const auto* Layout = Bindings.Layout.Get();
+        const auto* GateSeam = Layout ? FindConnection(*Layout, Bindings.SharedCacheRoomId, Bindings.FinalRoomId) : nullptr;
+        const auto* Gate = GateSeam ? Cast<AGirlSaviorCombatDoor>(GateSeam->InsertActor.Get()) : nullptr;
         const auto FindCache = [&Route](FName Id) -> AGirlSaviorLootCache*
         {
             const auto* Cache = Route.LootCaches.FindByPredicate([Id](const auto& Entry)
@@ -575,9 +736,10 @@ private:
         auto* Early = FindCache(EarlyCache);
         auto* Shared = FindCache(SharedCache);
         auto* Final = FindCache(FinalCache);
-        if (!Gate || !Early || !Shared || !Final || !Route.EarlyExtraction || !Route.FinalExtraction)
+        if (!Gate || GateSeam->ConnectionId != Bindings.FinalGateConnectionId
+            || !Early || !Shared || !Final || !Route.EarlyExtraction || !Route.FinalExtraction)
         {
-            return Fail(TEXT("AUTHORED_INTERACTION_OR_GATE_MISSING"));
+            return Fail(TEXT("GATHERING_INTERACTION_OR_GATE_MISSING"));
         }
         const auto Goal = Route.DescribeObjective();
         const auto& Loot = Encounter.GetExpeditionLoot();
@@ -587,6 +749,7 @@ private:
             const int32 Count = Phase == TEXT("Seed") || bCampRun ? 0 : (Phase == TEXT("Complete") ? 1 : 2);
             if (!Checkpoint || Session.GetVerifiedCheckpoint(World) != Checkpoint || Campaign.GetCampaignId() != CampaignId
                 || Checkpoint->RunId != ActiveRun || Checkpoint->MissionId != Mission || !Checkpoint->IsStructurallyValid()
+                || !MatchesExpectedRoute(*Checkpoint, *Layout)
                 || Goal.Kind != EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches || Goal.CurrentCount != Count
                 || Goal.TargetCount != 2 || Goal.bCompleted != (Count == 2) || Gate->IsOpen() != (Count == 2))
             {
@@ -611,12 +774,21 @@ private:
                 if (!RestoreHoldStarted.IsSet())
                 {
                     FVector Sides[2];
-                    const FName Seam = Count == 2 ? Route.FixedResourceGatheringRoute.FinalGateConnectionId : Checkpoint->Marker.ConnectionId;
-                    const int32 ReceivingSide = Count == 2 ? 0 : 1;
-                    if (!GetSeamLocations(Route, Seam, Sides) || !Hero.GetActorLocation().Equals(Sides[ReceivingSide], 3.0))
+                    const auto* Seam = Count == 2 ? GateSeam : Layout->Connections.FindByPredicate([Checkpoint](const auto& Entry)
+                        { return Entry.ConnectionId == Checkpoint->Marker.ConnectionId; });
+                    const FName MarkerRoom = Checkpoint->Marker.RoomId;
+                    const bool bSharedGoalMarker = Count == 2 && MarkerRoom == Bindings.SharedCacheRoomId
+                        && Checkpoint->Marker.MarkerId == TEXT("ObjectiveComplete")
+                        && Checkpoint->Marker.ConnectionId.IsNone() && Checkpoint->Marker.OpeningId.IsNone();
+                    const bool bReceivingOpening = Seam && ((Seam->First.RoomInstanceId == MarkerRoom
+                        && Seam->First.OpeningId == Checkpoint->Marker.OpeningId) || (Seam->Second.RoomInstanceId == MarkerRoom
+                        && Seam->Second.OpeningId == Checkpoint->Marker.OpeningId));
+                    if (!Seam || !(Count == 2 ? bSharedGoalMarker : bReceivingOpening)
+                        || !GetSeamLocations(*Layout, *Seam, MarkerRoom, Sides)
+                        || !Hero.GetActorLocation().Equals(Sides[0], 3.0))
                     {
                         return Fail(FString::Printf(TEXT("RESTORE_MARKER_LOCATION_MISMATCH actual=%s seam=%s"),
-                            *Hero.GetActorLocation().ToString(), *Seam.ToString()));
+                            *Hero.GetActorLocation().ToString(), Seam ? *Seam->ConnectionId.ToString() : TEXT("missing")));
                     }
                     RestoreHoldStarted = FPlatformTime::Seconds();
                     RestoreWorldSeconds = World.GetTimeSeconds();
@@ -656,6 +828,8 @@ private:
                 Log(FString::Printf(TEXT("FRESH_RUN run=%s generation=%lld progress=0/2 repeat=%d"),
                     *RunId.ToString(), Campaign.GetGeneration(), bRepeat));
             }
+            LogLayout(*Checkpoint, *Layout);
+            BranchIndex = 0;
             Step = Count == 0 ? EGatheringStep::Early : (Count == 1 ? EGatheringStep::Branch : EGatheringStep::FinalCache);
             return true;
         }
@@ -705,11 +879,13 @@ private:
         case EGatheringStep::BeforeFork:
         {
             FVector Sides[2];
-            if (!GetSeamLocations(Route, TEXT("ResourceGathering.Join.EarlyHub.Fork"), Sides)
+            const auto* Seam = FindConnection(*Layout, Bindings.EarlyHubRoomId, Bindings.ForkRoomId);
+            if (!Seam || !GetSeamLocations(*Layout, *Seam, Bindings.EarlyHubRoomId, Sides)
                 || !StagePawn(Hero, Sides[0]))
             {
                 return Fail(TEXT("EARLY_HUB_SEAM_MISSING"));
             }
+            ForkArrivalConnectionId = Seam->ConnectionId;
             Route.ResetCheckpointArrival(Hero.GetActorLocation());
             if (!StagePawn(Hero, Sides[1]))
             {
@@ -721,7 +897,8 @@ private:
         case EGatheringStep::SavedFirst:
             if (Checkpoint && Checkpoint->Objective.CurrentCount == 1)
             {
-                if (Checkpoint->Marker.ConnectionId != TEXT("ResourceGathering.Join.EarlyHub.Fork")
+                if (Checkpoint->Marker.ConnectionId != ForkArrivalConnectionId
+                    || Checkpoint->Marker.RoomId != Bindings.ForkRoomId
                     || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry
                     || Checkpoint->Experience.EarnedExperience.ObjectiveExperience != 0
                     || !Checkpoint->Loot.Bag.MaterialCounts.OrderIndependentCompareEqual(EarlyMaterials())
@@ -730,7 +907,8 @@ private:
                 {
                     return Fail(TEXT("FIRST_CHECKPOINT_PAYLOAD_MISMATCH"));
                 }
-                Log(TEXT("FIXTURE staged authored EarlyHub/Fork seam; room checkpoint accepted at 1/2"));
+                Log(FString::Printf(TEXT("FIXTURE crossed early hub/fork seam=%s; room checkpoint accepted at 1/2"),
+                    *ForkArrivalConnectionId.ToString()));
                 if (bCampRun)
                 {
                     Step = EGatheringStep::Branch;
@@ -741,15 +919,16 @@ private:
             return true;
         case EGatheringStep::Branch:
         {
-            static const FName QuietSeams[] = {
-                TEXT("ResourceGathering.Join.Fork.Quiet"), TEXT("ResourceGathering.Join.Quiet.Merge"),
-                TEXT("ResourceGathering.Join.Merge.SharedCache")};
-            static const FName RiskSeams[] = {
-                TEXT("ResourceGathering.Join.Fork.Risk"), TEXT("ResourceGathering.Join.Risk.Merge"),
-                TEXT("ResourceGathering.Join.Merge.SharedCache")};
-            const FName Seam = bRiskBranch ? RiskSeams[BranchIndex] : QuietSeams[BranchIndex];
+            TArray<FName> Rooms;
+            if (!BuildBranchPath(*Layout, Bindings, bRiskBranch, Rooms) || !Rooms.IsValidIndex(BranchIndex + 1))
+            {
+                return Fail(TEXT("LIVE_BRANCH_PATH_MISSING"));
+            }
+            const FName From = Rooms[BranchIndex];
+            const auto* Seam = FindConnection(*Layout, From, Rooms[BranchIndex + 1]);
             FVector Sides[2];
-            if (!GetSeamLocations(Route, Seam, Sides) || !CheckSeamSweeps(Hero, Sides, nullptr) || !StagePawn(Hero, Sides[0]))
+            if (!Seam || !GetSeamLocations(*Layout, *Seam, From, Sides)
+                || !CheckSeamSweeps(Hero, Sides, nullptr) || !StagePawn(Hero, Sides[0]))
             {
                 return Fail(TEXT("BRANCH_SEAM_MISSING"));
             }
@@ -758,15 +937,15 @@ private:
             {
                 return Fail(TEXT("BRANCH_STAGING_FAILED"));
             }
-            Log(FString::Printf(TEXT("Capsule sweep clear both ways; fixture crossed authored seam=%s"), *Seam.ToString()));
-            if (++BranchIndex == UE_ARRAY_COUNT(QuietSeams))
+            Log(FString::Printf(TEXT("Capsule sweep clear both ways; fixture crossed seam=%s"), *Seam->ConnectionId.ToString()));
+            if (++BranchIndex == Rooms.Num() - 1)
             {
                 Step = EGatheringStep::Shared;
             }
             return true;
         }
         case EGatheringStep::Shared:
-            if (!CheckGate(Route, **Gate, Hero, false))
+            if (!CheckGate(*Layout, *GateSeam, *Gate, Hero, false))
             {
                 return Fail(TEXT("FINAL_GATE_CLOSED_SWEEPS_MISMATCH"));
             }
@@ -779,7 +958,7 @@ private:
                     || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted
                     || Campaign.GetGeneration() != BeforeClaimGeneration + 1
                     || Checkpoint->Experience.EarnedExperience.ObjectiveExperience != 30
-                    || !Bag.OrderIndependentCompareEqual(CompleteMaterials()) || !CheckGate(Route, **Gate, Hero, true)
+                    || !Bag.OrderIndependentCompareEqual(CompleteMaterials()) || !CheckGate(*Layout, *GateSeam, *Gate, Hero, true)
                     || SavedDraw(*Checkpoint) != Draw || !State.Warehouse.OrderIndependentCompareEqual(WarehouseBefore))
                 {
                     return Fail(TEXT("COMPLETED_CHECKPOINT_MISMATCH"));
@@ -796,7 +975,7 @@ private:
         case EGatheringStep::FinalCache:
         {
             FText Error;
-            if (!CheckGate(Route, **Gate, Hero, true) || !StageInteraction(Hero, *Shared)
+            if (!CheckGate(*Layout, *GateSeam, *Gate, Hero, true) || !StageInteraction(Hero, *Shared)
                 || Route.TryInteract(Hero, Error) || Campaign.GetGeneration() != Generation
                 || !Bag.OrderIndependentCompareEqual(CompleteMaterials()))
             {
@@ -818,6 +997,9 @@ private:
     const FString Phase;
     const FString WitnessPath;
     const bool bRiskBranch;
+    const bool bGenerated;
+    const bool bBorderland;
+    const FName Mission;
     const bool bCampRun;
     const double Deadline = FPlatformTime::Seconds() + 85.0;
     EGatheringStep Step = EGatheringStep::Camp;
@@ -829,6 +1011,7 @@ private:
     int64 BeforeClaimGeneration = 0;
     int32 ReportCount = 0;
     int32 BranchIndex = 0;
+    FName ForkArrivalConnectionId;
     FName Draw;
     FMaterials WarehouseBefore;
     FGirlSaviorCampBuildingLevels CampLevelsBefore;
@@ -857,11 +1040,22 @@ const FDelegateHandle StartGatheringPackageProbe = FCoreDelegates::OnFEngineLoop
     }
     const TSet<FString> Phases = {TEXT("Seed"), TEXT("Complete"), TEXT("Extract"), TEXT("Report"),
         TEXT("CampEarly"), TEXT("CampFull")};
+    const bool bBorderland = FParse::Param(CommandLine, TEXT("GirlSaviorGatheringBorderland"));
+    const bool bGenerated = bBorderland || FParse::Param(CommandLine, TEXT("GirlSaviorGatheringGenerated"));
+    FString GenerationOverride;
+    if (bGenerated && (FParse::Value(CommandLine, TEXT("GirlSaviorExpeditionSeed="), GenerationOverride)
+        || FParse::Value(CommandLine, TEXT("GirlSaviorExpeditionReplay="), GenerationOverride)
+        || FParse::Value(CommandLine, TEXT("GirlSaviorExpeditionFault="), GenerationOverride)))
+    {
+        Result(Phase, false, TEXT("GENERATED_PROBE_REQUIRES_ORDINARY_TABLE_POLICY"));
+        return;
+    }
     FString ProfileText;
     FGuid Profile;
     FString UserDir;
     FString WitnessPath;
-    if (!Phases.Contains(Phase) || FParse::Param(CommandLine, TEXT("GirlSaviorWeaponPlaytest"))
+    if (!Phases.Contains(Phase) || (bBorderland && (Phase == TEXT("CampEarly") || Phase == TEXT("CampFull")))
+        || FParse::Param(CommandLine, TEXT("GirlSaviorWeaponPlaytest"))
         || !FParse::Value(CommandLine, TEXT("GirlSaviorWeaponTestProfile="), ProfileText)
         || !FGuid::ParseExact(ProfileText, EGuidFormats::Digits, Profile) || !Profile.IsValid()
         || !FParse::Value(CommandLine, TEXT("UserDir="), UserDir) || UserDir.IsEmpty() || FPaths::IsRelative(UserDir)
@@ -895,7 +1089,7 @@ const FDelegateHandle StartGatheringPackageProbe = FCoreDelegates::OnFEngineLoop
     UE_LOG(LogGatheringPackageProbe, Display, TEXT("18D GATHERING START phase=%s profile=%s saved=%s"),
         *Phase, *Profile.ToString(EGuidFormats::Digits), *FPaths::ProjectSavedDir());
     const auto Probe = MakeShared<FResourceGatheringPackageProbe>(Phase, WitnessPath,
-        FParse::Param(CommandLine, TEXT("GirlSaviorGatheringRiskBranch")));
+        FParse::Param(CommandLine, TEXT("GirlSaviorGatheringRiskBranch")), bGenerated, bBorderland);
     if (Phase != TEXT("Seed") && Phase != TEXT("CampEarly") && Phase != TEXT("CampFull") && !Probe->ReadHandoff())
     {
         Result(Phase, false, TEXT("HANDOFF_READ_FAILED"));

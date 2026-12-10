@@ -28,10 +28,12 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Launch budget, room selection, layout reproduction | [Expedition room selection](ExpeditionRoomSelection/ImplementationPlan.md) |
 | Expedition type profiles, new departures and versioned tuning | [Step 26 implementation](ExpeditionTypeProfiles/ImplementationPlan.md) |
 | Fixed test card, separate campaign state, and cook policy | [Step 27 implementation](FixedTestExpedition/ImplementationPlan.md) |
+| Card launch policies, authored teaching, and standard generation | [Step 28 implementation](StandardExpeditionLaunch/ImplementationPlan.md) |
 | Return signs, puzzle runtime and selector integration | [Expedition puzzles](ExpeditionPuzzles/ImplementationPlan.md) |
 | Experience, Camp purchases, permanent combat stats | [Hero and weapon progression](HeroWeaponProgression/ImplementationPlan.md) |
 | Active expedition checkpoint capture and restart | [Expedition checkpoints](ExpeditionCheckpoints/ImplementationPlan.md) |
 | Repeatable two-cache mission, retreat and construction loot | [Resource Gathering](ResourceGathering/ImplementationPlan.md) |
+| Generated Gathering, request pickup and regional rollout | [Step 29 implementation](GeneratedResourceGathering/ImplementationPlan.md) |
 | First Camp construction purchases and verified warehouse spending | [Camp construction](CampConstruction/ImplementationPlan.md) |
 | Table II, Reconnaissance landmarks and region access | [Regions and Reconnaissance](RegionsAndReconnaissance/ImplementationPlan.md) |
 | Liora's Campfire introduction, dialogue and scene resume | [Visual novel mode](VisualNovel/ImplementationPlan.md) |

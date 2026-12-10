@@ -473,6 +473,27 @@ bool FGirlSaviorCheckpointRoundTripTest::RunTest(const FString& Parameters)
         Reopened->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Retuned, Error), ECommit::Rejected);
     TestEqual(TEXT("Rejected writes and exact retries leave the same generation"), Reopened->GetGeneration(), int64{1});
     TestEqual(TEXT("Rejected writes and exact retries do not write"), Fixture.Banks->WriteAttempts, WritesBeforeOpen);
+    TestTrue(TEXT("Resuming the initial checkpoint leaves the teaching record empty"),
+        Reopened->GetCommittedCampaignState()->CompletedExpeditionTeachingMissionIds.IsEmpty());
+    TestEqual(TEXT("An initial checkpoint cannot complete the lesson"),
+        Reopened->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Launch, Error, true), ECommit::Rejected);
+    TestEqual(TEXT("A stale lesson checkpoint cannot advance the campaign"),
+        Reopened->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 0, Advance, Error, true), ECommit::Rejected);
+    TestTrue(TEXT("The rejected attempts never exposed a lesson record"),
+        Reopened->GetCommittedCampaignState()->CompletedExpeditionTeachingMissionIds.IsEmpty());
+    TestEqual(TEXT("The lesson commits with the verified checkpoint"),
+        Reopened->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Advance, Error, true), ECommit::Applied);
+    TestEqual(TEXT("Repeating the exact lesson checkpoint is idempotent"),
+        Reopened->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, 1, Advance, Error, true), ECommit::AlreadyApplied);
+    auto* LessonReopened = Fixture.NewCampaign();
+    if (TestEqual(TEXT("The lesson campaign cold-loads"), LessonReopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        const auto* LessonCheckpoint = GetCommittedCheckpoint(*LessonReopened);
+        TestTrue(TEXT("The same campaign and checkpoint carry the completed lesson after restart"),
+            LessonReopened->GetCampaignId() == CampaignId && LessonReopened->GetGeneration() == 2
+            && LessonReopened->GetCommittedCampaignState()->CompletedExpeditionTeachingMissionIds.Contains(Launch.MissionId)
+            && LessonCheckpoint && LessonCheckpoint->RunId == Launch.RunId);
+    }
     return true;
 }
 

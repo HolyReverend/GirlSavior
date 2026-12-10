@@ -5,6 +5,8 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
+#include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Misc/PackageName.h"
@@ -300,6 +302,7 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
     Spec.LocationIcon = LocationIcon;
     Spec.EnemyRoles = EnemyRoles;
     Spec.DestinationMap = DestinationMap;
+    Spec.LaunchPolicy = LaunchPolicy;
     Spec.RewardWeaponId = RewardWeaponId;
     Spec.Rooms = Rooms;
     Spec.RescuedHeroineId = RescuedHeroineId;
@@ -321,6 +324,42 @@ FGirlSaviorExpeditionSpec UGirlSaviorExpeditionDefinition::MakeSpec() const
     Spec.Hunt.ObjectiveAwards.Sort(SortByMaterialId);
     Spec.ResourceGathering.ObjectiveAwards.Sort(SortByMaterialId);
     return Spec;
+}
+
+bool FGirlSaviorExpeditionSpec::ValidateLaunchPolicy(FText& OutError) const
+{
+    using EPolicy = EGirlSaviorExpeditionLaunchPolicy;
+    if (LaunchPolicy.Policy == EPolicy::Authored)
+    {
+        return true;
+    }
+    if ((LaunchPolicy.Policy != EPolicy::Generated && LaunchPolicy.Policy != EPolicy::AuthoredTeachingThenGenerated)
+        || (LaunchPolicy.Policy == EPolicy::AuthoredTeachingThenGenerated && Mode != EGirlSaviorExpeditionMode::HeroineRescue)
+        || !GirlSavior::ExpeditionAssembly::IsSupportedGeneratedCatalogPath(*this, LaunchPolicy.AssemblyCatalog.ToSoftObjectPath()))
+    {
+        OutError = LOCTEXT("InvalidLaunchPolicy", "Для этой вылазки не настроен подбор маршрута.");
+        return false;
+    }
+    if (LaunchPolicy.Policy == EPolicy::AuthoredTeachingThenGenerated)
+    {
+        TSet<FName> LessonRooms;
+        for (const FName RoomId : LaunchPolicy.TeachingRoomIds)
+        {
+            if (RoomId.IsNone() || LessonRooms.Contains(RoomId)
+                || !Rooms.ContainsByPredicate([RoomId](const auto& Room) { return Room.RoomId == RoomId; }))
+            {
+                OutError = LOCTEXT("InvalidTeachingRooms", "Проверьте список учебных комнат этой вылазки.");
+                return false;
+            }
+            LessonRooms.Add(RoomId);
+        }
+        if (LessonRooms.IsEmpty())
+        {
+            OutError = LOCTEXT("MissingTeachingRooms", "Для этой вылазки не заданы учебные комнаты.");
+            return false;
+        }
+    }
+    return true;
 }
 
 FGirlSaviorRunFind FGirlSaviorReconnaissanceSpec::MakeRegionMapFind(FGuid RunId) const
@@ -547,10 +586,33 @@ bool FGirlSaviorExpeditionSpec::ValidateRescueObjectiveAwards(FText& OutError) c
 EDataValidationResult UGirlSaviorExpeditionDefinition::IsDataValid(FDataValidationContext& Context) const
 {
     FText Error;
-    if (!ValidateDefinition(Error))
+    const auto Spec = MakeSpec();
+    if (!ValidateDefinition(Error) || !Spec.ValidateLaunchPolicy(Error))
     {
         Context.AddError(Error);
         return EDataValidationResult::Invalid;
+    }
+    if (LaunchPolicy.Policy != EGirlSaviorExpeditionLaunchPolicy::Authored)
+    {
+        const auto* Catalog = LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+        const auto ExpectedProfile = UGirlSaviorExpeditionCatalog::GetExpeditionType(Mode);
+        if (!IsValid(Catalog) || !ExpectedProfile.IsSet() || Catalog->Profile != *ExpectedProfile
+            || Catalog->MissionId != MissionId
+            || Catalog->ObjectiveId != GirlSavior::ExpeditionAssembly::GetGeneratedExpeditionObjectiveId(Spec)
+            || (Mode == EGirlSaviorExpeditionMode::ResourceGathering && Catalog->RegionId != Spec.RegionId))
+        {
+            Context.AddError(LOCTEXT("InvalidLaunchCatalog", "Каталог сборки не соответствует цели этой вылазки."));
+            return EDataValidationResult::Invalid;
+        }
+        const auto CatalogErrors = Catalog->GetAssemblyValidationErrors();
+        if (!CatalogErrors.IsEmpty())
+        {
+            for (const FString& CatalogError : CatalogErrors)
+            {
+                Context.AddError(FText::FromString(CatalogError));
+            }
+            return EDataValidationResult::Invalid;
+        }
     }
     const UWorld* World = DestinationMap.LoadSynchronous();
     const auto* Settings = World ? World->GetWorldSettings(/*bCheckStreamingPersistent=*/false, /*bChecked=*/false) : nullptr;

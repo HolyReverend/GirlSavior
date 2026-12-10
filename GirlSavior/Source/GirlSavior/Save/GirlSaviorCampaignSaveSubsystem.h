@@ -118,7 +118,7 @@ public:
 #endif
     EGirlSaviorCampaignCommitResult TryCommitExpeditionCheckpoint(const UDataTable& WeaponTable,
         FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-        FText& OutError);
+        FText& OutError, bool bCompletesAuthoredTeaching = false);
     EGirlSaviorCampaignCommitResult TryCommitRescueObjective(const UDataTable& WeaponTable, FGuid CampaignId,
         const FGirlSaviorRescueObjectiveReceipt& Expected, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitRescueObjective(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
@@ -167,7 +167,7 @@ private:
         const UGirlSaviorVisualNovelCatalog* Catalog, FGuid CampaignId, FGirlSaviorStoryWriteIntent Intent, FText& OutError);
     EGirlSaviorCampaignCommitResult CommitExpeditionCheckpoint(const UDataTable& WeaponTable,
         FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-        const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError);
+        const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError, bool bCompletesAuthoredTeaching = false);
 
 #if WITH_DEV_AUTOMATION_TESTS
     FGuid SupportFixtureCampaignId;

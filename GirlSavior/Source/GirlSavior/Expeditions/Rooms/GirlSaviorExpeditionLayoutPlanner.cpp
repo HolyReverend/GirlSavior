@@ -870,12 +870,14 @@ bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Reques
         return false;
     }
     Shapes.Sort([](const auto& A, const auto& B) { return A.ShapeId.LexicalLess(B.ShapeId); });
+    const auto ShapeRandom = MakeExpeditionSelectionStream(Request.Seed, EGirlSaviorExpeditionRandomPurpose::Shape);
+    const int32 FirstShapeIndex = ShapeRandom.RandHelper(Shapes.Num());
     const auto PocketRandom = MakeExpeditionSelectionStream(Request.Seed, EGirlSaviorExpeditionRandomPurpose::Pocket);
     const bool bPocketRequested = Shapes.ContainsByPredicate([](const auto* Shape) { return !Shape->PocketSlotId.IsNone(); })
         && PocketRandom.GetFraction() < ResolveExpeditionPocketChance(Request.Budget);
     for (int32 Attempt = 0; Attempt < MaxAttempts; ++Attempt)
     {
-        const auto& Shape = *Shapes[Attempt % Shapes.Num()];
+        const auto& Shape = *Shapes[(FirstShapeIndex + Attempt) % Shapes.Num()];
         const bool bHasPocket = bPocketRequested && !Shape.PocketSlotId.IsNone() && Attempt < MaxAttempts / 2;
         ++OutDiagnostics.Attempts;
         OutDiagnostics.ShapeId = Shape.ShapeId;

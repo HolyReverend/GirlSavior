@@ -55,6 +55,7 @@ constexpr double WaveSpawnFloorGapCm = 2.0;
 const FName StartRole(TEXT("Start"));
 const FName EarlyRole(TEXT("EarlyExit"));
 const FName ArenaRole(TEXT("RescueArena"));
+const FName SharedCacheRole(TEXT("ResourceCache"));
 const FName FinalRole(TEXT("FinalExit"));
 const FName RepeatChargerRole(TEXT("RepeatCharger"));
 const FName TeachShooterRole(TEXT("TeachShooter"));
@@ -246,20 +247,22 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     }
     UWorld* World = Encounter.GetWorld();
     ULevel* Level = Encounter.GetLevel();
+    const bool bGathering = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::ResourceGathering;
     if (!World || !Level || Route.GetLevel() != Level || Encounter.ExpeditionRoute != &Route
         || Route.MissionId != Layout.Request.MissionId || !Encounter.Rooms.IsEmpty() || Encounter.bWavesEnabled
         || Route.FixedPuzzle || Route.FixedSidePuzzle || Route.SidePuzzleEntrancePreview
-        || Route.GeneratedRescueLayout || Route.GeneratedRescueGate || Route.GeneratedPuzzleGate
+        || Route.GeneratedRoomLayout || Route.GeneratedObjectiveGate || Route.GeneratedPuzzleGate
+        || (bGathering && (Route.FixedResourceGatheringRoute.Layout || Layout.Puzzle.IsSet() || !Encounter.PlacedEnemies.IsEmpty()))
         || !IsValid(Encounter.WaveSettings) || !IsValid(Encounter.FirstRoomVolume) || !IsValid(Encounter.ExitVolume))
     {
-        return Fail(OutError, TEXT("Invalid generated rescue shell bindings."));
+        return Fail(OutError, TEXT("Invalid generated expedition shell bindings."));
     }
     auto* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
     const auto* Recast = Navigation
         ? Cast<ARecastNavMesh>(Navigation->GetDefaultNavDataInstance(FNavigationSystem::DontCreate)) : nullptr;
     if (!Recast || Recast->GetRuntimeGenerationMode() != ERuntimeGenerationType::Dynamic)
     {
-        return Fail(OutError, TEXT("Generated rescue shell requires dynamic Recast navigation."));
+        return Fail(OutError, TEXT("The generated shell requires dynamic Recast navigation."));
     }
     double TallestWaveHalfHeightCm = 0.0;
     for (const EGirlSaviorEnemyRole Role : WaveRoles)
@@ -295,6 +298,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     AGirlSaviorCombatRoom* Arena = nullptr;
     AGirlSaviorCombatRoom* Final = nullptr;
     AGirlSaviorCombatRoom* Risk = nullptr;
+    const FGirlSaviorResolvedExpeditionRoom* EarlyPlacement = nullptr;
+    const FGirlSaviorResolvedExpeditionRoom* SharedPlacement = nullptr;
     FVector EntryInward = FVector::ZeroVector;
 
     for (const auto& Placement : Layout.Rooms)
@@ -387,6 +392,11 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         else if (Placement.RoleId == EarlyRole)
         {
             Early = Combat;
+            EarlyPlacement = &Placement;
+        }
+        else if (Placement.RoleId == SharedCacheRole)
+        {
+            SharedPlacement = &Placement;
         }
         else if (Placement.RoleId == ArenaRole)
         {
@@ -500,9 +510,10 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     }
 
     const TArray<FString> LiveErrors = Manifest->GetLayoutValidationErrors();
-    if (!LiveErrors.IsEmpty() || !Start || !Early || !Arena || !Final || !Risk || !FinalGate)
+    if (!LiveErrors.IsEmpty() || !Start || !Early || !Final || !FinalGate
+        || (bGathering ? !SharedPlacement || !EntryInward.Equals(FVector::ForwardVector) : !Arena || !Risk))
     {
-        return Fail(OutError, FString::Printf(TEXT("Invalid generated rescue manifest: %s"), *FString::Join(LiveErrors, TEXT("; "))));
+        return Fail(OutError, FString::Printf(TEXT("Invalid generated expedition manifest: %s"), *FString::Join(LiveErrors, TEXT("; "))));
     }
     // Two floor envelopes can touch without the record linking their rooms.
     for (int32 FirstIndex = 0; FirstIndex < Rooms.Num(); ++FirstIndex)
@@ -539,7 +550,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             }
         }
     }
-    if (!PlaceRescuePayloads(Encounter, Route, *Start, *Early, *Arena, *Final, *Risk, OutError))
+    if (!bGathering && !PlaceRescuePayloads(Encounter, Route, *Start, *Early, *Arena, *Final, *Risk, OutError))
     {
         return false;
     }
@@ -589,15 +600,61 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     {
         return Fail(OutError, TEXT("Generated branch cues have no fork or merge room."));
     }
+    if (bGathering)
+    {
+        const auto* FinalConnection = Layout.Connections.FindByPredicate([](const auto& Connection)
+        {
+            return Connection.GatePurpose == EGirlSaviorExpeditionGatePurpose::Objective
+                && Connection.InsertKind == EGirlSaviorRoomInsert::Gate;
+        });
+        const auto* Shared = Modules.FindChecked(SharedPlacement->SlotId)->CombatRoom.Get();
+        if (!FinalConnection || EarlyPlacement->ObjectiveId.IsNone() || SharedPlacement->ObjectiveId.IsNone()
+            || Route.GeneratedNavigationFork.QuietNeighborId.IsNone() || Route.GeneratedNavigationFork.RiskNeighborId.IsNone()
+            || Route.GeneratedNavigationMerge.QuietNeighborId.IsNone() || Route.GeneratedNavigationMerge.RiskNeighborId.IsNone())
+        {
+            return Fail(OutError, TEXT("Generated Gathering must have both marked caches, both branches and one objective gate."));
+        }
+        if (!PlaceGatheringPayloads(Encounter, Route, *Start, *Early, *Shared, *Final,
+            EarlyPlacement->ObjectiveId, SharedPlacement->ObjectiveId, OutError))
+        {
+            return false;
+        }
+        auto& Binding = Route.FixedResourceGatheringRoute;
+        Binding.Layout = Manifest;
+        Binding.EntryRoomId = Start->RoomId;
+        Binding.EarlyHubRoomId = Early->RoomId;
+        Binding.ForkRoomId = Fork->RoomInstanceId;
+        Binding.QuietBranchRoomId = Route.GeneratedNavigationFork.QuietNeighborId;
+        Binding.RiskBranchRoomId = Route.GeneratedNavigationFork.RiskNeighborId;
+        Binding.MergeRoomId = Merge->RoomInstanceId;
+        Binding.SharedCacheRoomId = Shared->RoomId;
+        Binding.FinalRoomId = Final->RoomId;
+        Binding.FinalGateConnectionId = FinalConnection->ConnectionId;
+    }
     int32 ForkCues = 0;
+    TSet<FName> GatheringForkCueRooms;
     for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
     {
         auto* Cue = *It;
-        const bool bFork = Cue->ActorHasTag(TEXT("GeneratedRescue.Cue.Fork"));
-        const bool bMerge = Cue->ActorHasTag(TEXT("GeneratedRescue.Cue.Merge"));
+        const bool bFork = Cue->ActorHasTag(bGathering ? TEXT("GeneratedGathering.Cue.Fork") : TEXT("GeneratedRescue.Cue.Fork"));
+        const bool bMerge = Cue->ActorHasTag(bGathering ? TEXT("GeneratedGathering.Cue.Merge") : TEXT("GeneratedRescue.Cue.Merge"));
         if (Cue->GetLevel() == Level && (bFork || bMerge))
         {
-            const FVector Offset = Cue->GetActorLocation() + FVector(0.0, 0.0, 14000.0);
+            FVector Offset = Cue->GetActorLocation() + FVector(0.0, 0.0, 14000.0);
+            if (bGathering && bFork)
+            {
+                const bool bQuiet = Cue->ActorHasTag(TEXT("GeneratedGathering.Cue.Quiet"));
+                const bool bRisk = Cue->ActorHasTag(TEXT("GeneratedGathering.Cue.Risk"));
+                const FName Neighbor = bQuiet ? Route.GeneratedNavigationFork.QuietNeighborId : Route.GeneratedNavigationFork.RiskNeighborId;
+                const auto* NeighborModule = Modules.FindRef(Neighbor);
+                if (bQuiet == bRisk || !NeighborModule || GatheringForkCueRooms.Contains(Neighbor))
+                {
+                    return Fail(OutError, TEXT("The Gathering shell needs one cue for each fork direction."));
+                }
+                GatheringForkCueRooms.Add(Neighbor);
+                const FVector Direction = (NeighborModule->GetActorLocation() - Fork->GetActorLocation()).GetSafeNormal2D();
+                Offset = Direction * Offset.Size2D() + FVector(0.0, 0.0, Offset.Z);
+            }
             if (bFork == bMerge || !MoveGroup(*Cue, {}, (bFork ? Fork : Merge)->GetActorLocation() + Offset))
             {
                 return Fail(OutError, TEXT("Unable to place generated branch cues."));
@@ -605,7 +662,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             ForkCues += bFork;
         }
     }
-    if (ForkCues == 0)
+    if (ForkCues == 0 || (bGathering && GatheringForkCueRooms.Num() != 2))
     {
         return Fail(OutError, TEXT("The generated shell is missing saved branch cues."));
     }
@@ -619,8 +676,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         }
     }
     Encounter.bWavesEnabled = true;
-    Route.GeneratedRescueLayout = Manifest;
-    Route.GeneratedRescueGate = FinalGate;
+    Route.GeneratedRoomLayout = Manifest;
+    Route.GeneratedObjectiveGate = FinalGate;
     return true;
 }
 
@@ -863,6 +920,93 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceRescuePayloads(AGirlSaviorCom
     return true;
 }
 
+bool FGirlSaviorExpeditionLayoutMaterializer::PlaceGatheringPayloads(AGirlSaviorCombatEncounter& Encounter,
+    AGirlSaviorExpeditionRoute& Route, const AGirlSaviorCombatRoom& Start, const AGirlSaviorCombatRoom& Early,
+    const AGirlSaviorCombatRoom& Shared, const AGirlSaviorCombatRoom& Final, FName EarlyCacheId, FName SharedCacheId, FText& OutError)
+{
+    if (!IsValid(Encounter.SafeArea) || !IsValid(Route.EarlyExtraction) || !IsValid(Route.FinalExtraction)
+        || Route.LootCaches.Num() != 3 || EarlyCacheId == SharedCacheId)
+    {
+        return Fail(OutError, TEXT("Generated Gathering shell needs the start ward, both exits and three caches."));
+    }
+
+    UWorld& World = *Encounter.GetWorld();
+    const ULevel& Level = *Encounter.GetLevel();
+    const auto NearWard = [Center = Encounter.SafeArea->GetActorLocation()](const AActor& Actor)
+    {
+        return FVector::DistSquared(Actor.GetActorLocation(), Center) < FMath::Square(900.0);
+    };
+    auto* PlayerStart = FindUniqueLevelActor<APlayerStart>(World, Level, NearWard);
+    AActor* WardCompanions[] = {FindUniqueLevelActor<ANavModifierVolume>(World, Level, NearWard),
+        FindUniqueLevelActor<ATriggerBox>(World, Level, NearWard)};
+    const FVector WardLocation = Start.GetActorLocation() + FVector(-805, 0, 100);
+    if (!PlayerStart)
+    {
+        return Fail(OutError, TEXT("Generated Gathering shell needs one staged PlayerStart near the ward."));
+    }
+    const FVector EntryLocation = PlayerStart->GetActorLocation() + WardLocation - Encounter.SafeArea->GetActorLocation();
+    if (!MoveGroup(*Encounter.SafeArea, WardCompanions, WardLocation))
+    {
+        return Fail(OutError, TEXT("Unable to move the staged Gathering ward and its companion actors."));
+    }
+
+    const auto PlaceExit = [&](AGirlSaviorExpeditionInteractionPoint& Point, const AGirlSaviorCombatRoom& Room, FName Tag)
+    {
+        const auto Matches = [Tag](const AActor& Actor) { return Actor.ActorHasTag(Tag); };
+        AActor* Companions[] = {FindUniqueLevelActor<AStaticMeshActor>(World, Level, Matches),
+            FindUniqueLevelActor<APointLight>(World, Level, Matches)};
+        return MoveGroup(Point, Companions, Room.GetActorLocation() + FVector(270, 320, 90));
+    };
+    if (!PlaceExit(*Route.EarlyExtraction, Early, TEXT("GeneratedGathering.Exit.Early"))
+        || !PlaceExit(*Route.FinalExtraction, Final, TEXT("GeneratedGathering.Exit.Final")))
+    {
+        return Fail(OutError, TEXT("Unable to move the staged Gathering exits and their tagged markers and lights."));
+    }
+
+    TSet<FName> BoundCacheRooms;
+    for (const auto& CacheActor : Route.LootCaches)
+    {
+        auto* Cache = CacheActor.Get();
+        if (!IsValid(Cache) || Cache->GetLevel() != &Level || Cache->CacheId.IsNone() || !Cache->CacheDefinition)
+        {
+            return Fail(OutError, TEXT("The staged Gathering cache has no valid identity or loot definition."));
+        }
+        const bool bEarly = Cache->CacheId == EarlyCacheId;
+        const bool bShared = Cache->CacheId == SharedCacheId;
+        const auto& Room = bEarly ? Early : bShared ? Shared : Final;
+        if (Cache->bRequiresObjective != (!bEarly && !bShared) || BoundCacheRooms.Contains(Room.RoomId))
+        {
+            return Fail(OutError, TEXT("The staged Gathering caches do not match the two marked and one optional role."));
+        }
+        BoundCacheRooms.Add(Room.RoomId);
+        const FName Tag = bEarly ? FName(TEXT("GeneratedGathering.Cue.Cache.Early"))
+            : bShared ? FName(TEXT("GeneratedGathering.Cue.Cache.Shared")) : FName(TEXT("GeneratedGathering.Cue.Cache.Final"));
+        TArray<AActor*, TInlineAllocator<2>> Marks;
+        for (TActorIterator<AStaticMeshActor> It(&World); It; ++It)
+        {
+            if (It->GetLevel() == &Level && It->ActorHasTag(Tag))
+            {
+                Marks.Add(*It);
+            }
+        }
+        OriginalCacheRoomIds.Add(Cache, Cache->RequiredRoomId);
+        Cache->RequiredRoomId = Room.RoomId;
+        if (Marks.Num() != (bShared ? 2 : 1)
+            || !MoveGroup(*Cache, Marks, Room.GetActorLocation() + FVector(-285, -375, 0)))
+        {
+            return Fail(OutError, TEXT("Unable to move a staged Gathering cache and its floor symbols."));
+        }
+    }
+
+    Encounter.FirstRoomVolume->SetWorldLocation(Start.GetActorLocation() + FVector(-405, 0, 100));
+    Encounter.ExitVolume->SetWorldLocation(Final.GetActorLocation() + FVector(920, 680, 100));
+    EntryTransform = PlayerStart->GetActorTransform();
+    EntryTransform.SetLocation(EntryLocation);
+    EntryTransform.SetScale3D(FVector::OneVector);
+    HoldingPlayerStart = PlayerStart;
+    return true;
+}
+
 bool FGirlSaviorExpeditionLayoutMaterializer::MovePlayerStartToEntry()
 {
     auto* Start = HoldingPlayerStart.Get();
@@ -889,13 +1033,14 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
     };
     auto* Encounter = BoundEncounter.Get();
     auto* Route = BoundRoute.Get();
+    const bool bGathering = Route && Route->FixedResourceGatheringRoute.Layout;
     UWorld* World = Pawn.GetWorld();
     const UCapsuleComponent* Capsule = Pawn.GetCapsuleComponent();
     if (!World || !Encounter || !Route || Encounter->GetWorld() != World || !Capsule
-        || !IsValid(Route->GeneratedRescueGate) || Route->GeneratedRescueGate->IsOpen()
-        || !IsValid(Route->GeneratedRescueLayout) || !IsValid(Encounter->SafeArea)
+        || !IsValid(Route->GeneratedObjectiveGate) || Route->GeneratedObjectiveGate->IsOpen()
+        || !IsValid(Route->GeneratedRoomLayout) || !IsValid(Encounter->SafeArea)
         || Encounter->Rooms.IsEmpty() || !IsValid(Encounter->Rooms[0])
-        || !IsValid(Route->EarlyExtraction) || !IsValid(Route->FinalExtraction) || !IsValid(Route->RescuePortal)
+        || !IsValid(Route->EarlyExtraction) || !IsValid(Route->FinalExtraction) || (!bGathering && !IsValid(Route->RescuePortal))
         || SpawnedActors.ContainsByPredicate([](const auto& Actor) { return !Actor.IsValid(); }))
     {
         return Failed(TEXT("The pending layout, pawn or closed gate is no longer available."));
@@ -911,7 +1056,7 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
     {
         FHitResult Hit;
         FCollisionQueryParams FloorParams = CollisionParams;
-        FloorParams.AddIgnoredActor(Route->GeneratedRescueGate.Get());
+        FloorParams.AddIgnoredActor(Route->GeneratedObjectiveGate.Get());
         if (Route->GeneratedPuzzleGate)
         {
             FloorParams.AddIgnoredActor(Route->GeneratedPuzzleGate.Get());
@@ -1040,16 +1185,53 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
         return FVector(Position.X, Position.Y, 0.0);
     };
     const FVector EarlyFloor = PayloadFloor(*Route->EarlyExtraction);
-    const FVector RescueFloor = PayloadFloor(*Route->RescuePortal);
     const FVector FinalFloor = PayloadFloor(*Route->FinalExtraction);
     FNavLocation FinalNav;
     if (!PathBothWays(EntryLandingFloor, EarlyFloor) || !Project(FinalFloor, FinalNav)
         || HasPath(EntryEgress, FinalNav) || HasPath(FinalNav, EntryEgress))
     {
-        return NavFailure(TEXT("Rescue.Liora"));
+        return NavFailure(TEXT("Extraction"));
     }
-    if (Route->GeneratedPuzzleGate)
+    if (bGathering)
     {
+        const auto& Binding = Route->FixedResourceGatheringRoute;
+        const auto* FinalSeam = Seams.FindByPredicate([&Binding](const FSeam& Seam) { return Seam.Id == Binding.FinalGateConnectionId; });
+        const auto* FinalRoom = Route->GeneratedRoomLayout->Rooms.FindByPredicate([&Binding](const auto& Module)
+        {
+            return Module->RoomInstanceId == Binding.FinalRoomId;
+        });
+        if (!FinalSeam || !FinalRoom || !(*FinalRoom)->CombatRoom)
+        {
+            return Failed(TEXT("The generated Gathering final gate or room is unavailable."));
+        }
+        const FVector FinalLanding = (*FinalRoom)->CombatRoom->ContainsPoint(FinalSeam->FirstFloor)
+            ? FinalSeam->FirstFloor : FinalSeam->SecondFloor;
+        if (!PathBothWays(FinalLanding, FinalFloor))
+        {
+            return NavFailure(TEXT("Gathering final exit"));
+        }
+        for (const auto& Cache : Route->LootCaches)
+        {
+            if (!IsValid(Cache) || !IsValid(Cache->InteractionVolume))
+            {
+                return Failed(TEXT("A generated Gathering cache lost its interaction volume."));
+            }
+            const FVector CacheLocation = Cache->InteractionVolume->GetComponentLocation();
+            const FVector CacheFloor(CacheLocation.X, CacheLocation.Y, 0.0);
+            if (!FloorSupported(CacheFloor) || !CapsuleClear(CacheFloor + CapsuleBaseOffset))
+            {
+                return Failed(TEXT("A generated Gathering cache is missing floor support or interaction clearance."));
+            }
+            const FVector Approach = Cache->RequiredRoomId == Binding.FinalRoomId ? FinalLanding : EarlyFloor;
+            if (!PathBothWays(Approach, CacheFloor))
+            {
+                return NavFailure(Cache->CacheId.ToString());
+            }
+        }
+    }
+    else if (Route->GeneratedPuzzleGate)
+    {
+        const FVector RescueFloor = PayloadFloor(*Route->RescuePortal);
         const auto* Puzzle = Route->FixedPuzzle.Get();
         const auto* Seam = Seams.FindByPredicate([Route](const FSeam& Row) { return Row.Gate.Get() == Route->GeneratedPuzzleGate.Get(); });
         if (!Puzzle || !Seam || !IsValid(Puzzle->RequestPoint) || !IsValid(Puzzle->VasePoint) || !IsValid(Puzzle->RewardCache))
@@ -1068,7 +1250,8 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
             return NavFailure(TEXT("Puzzle gate, approach or retreat"));
         }
     }
-    else if (!PathBothWays(EntryLandingFloor, RescueFloor) || !PathBothWays(RescueFloor, EarlyFloor))
+    else if (!PathBothWays(EntryLandingFloor, PayloadFloor(*Route->RescuePortal))
+        || !PathBothWays(PayloadFloor(*Route->RescuePortal), EarlyFloor))
     {
         return NavFailure(TEXT("Rescue.Liora"));
     }
@@ -1151,10 +1334,14 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
     }
     if (auto* Route = BoundRoute.Get())
     {
-        Route->GeneratedRescueLayout = nullptr;
+        if (SpawnedActors.Contains(Route->FixedResourceGatheringRoute.Layout.Get()))
+        {
+            Route->ClearGeneratedGatheringBinding();
+        }
+        Route->GeneratedRoomLayout = nullptr;
         Route->GeneratedNavigationFork = {};
         Route->GeneratedNavigationMerge = {};
-        Route->GeneratedRescueGate = nullptr;
+        Route->GeneratedObjectiveGate = nullptr;
         if (Route->FixedPuzzle || Route->FixedSidePuzzle)
         {
             Route->LootCaches.RemoveAll([&](const auto& Cache) { return SpawnedActors.Contains(Cache.Get()); });
@@ -1198,6 +1385,7 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
     BoundEncounter.Reset();
     BoundRoute.Reset();
     OriginalActiveRescueProfile.Reset();
+    HoldingPlayerStart.Reset();
     SpawnedActors.Reset();
     MovedActors.Reset();
     OriginalCacheRoomIds.Reset();

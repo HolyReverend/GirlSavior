@@ -137,9 +137,9 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
                 ? LOCTEXT("AssemblyShellBinding", "На карте не удалось подготовить сборку вылазки.") : Error);
             return false;
         }
-        if (Launch.AssemblyReadinessTest == EGirlSaviorAssemblyReadinessTest::RemoveGeneratedGate && ExpeditionRoute->GeneratedRescueGate)
+        if (Launch.AssemblyReadinessTest == EGirlSaviorAssemblyReadinessTest::RemoveGeneratedGate && ExpeditionRoute->GeneratedObjectiveGate)
         {
-            ExpeditionRoute->GeneratedRescueGate->Destroy();
+            ExpeditionRoute->GeneratedObjectiveGate->Destroy();
         }
         PendingGeneratedLaunch = MoveTemp(Launch);
         return false;

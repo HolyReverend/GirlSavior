@@ -1,6 +1,7 @@
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/GirlSaviorFixedTestExpedition.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Algo/AllOf.h"
 
 #include "Story/GirlSaviorRelationshipProgression.h"
 
@@ -374,10 +375,12 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         OutError = LOCTEXT("InvalidMissionSnapshot", "Данные выбранной вылазки недоступны.");
         return false;
     }
-    if (AssemblyRecord.IsValid() && (!IsValid(AssemblyCatalog) || MissionSpec.Mode != EGirlSaviorExpeditionMode::HeroineRescue
+    if (AssemblyRecord.IsValid() && (!IsValid(AssemblyCatalog)
+        || !GirlSavior::ExpeditionAssembly::IsSupportedGeneratedCatalogPath(MissionSpec, AssemblyRecord->Catalog)
+        || AssemblyRecord->Catalog != FSoftObjectPath(AssemblyCatalog)
         || AssemblyRecord->RunId != RunId || AssemblyRecord->Destination != ExpeditionMap.ToSoftObjectPath()
         || AssemblyRecord->Layout.Request.MissionId != MissionId
-        || AssemblyRecord->Layout.Request.ObjectiveId != MissionSpec.RescuedHeroineId
+        || AssemblyRecord->Layout.Request.ObjectiveId != GirlSavior::ExpeditionAssembly::GetGeneratedExpeditionObjectiveId(MissionSpec)
         || (!AssemblyRecord->bAuthoredFallback && ExpeditionMap != AssemblyCatalog->DestinationMap)))
     {
         OutError = LOCTEXT("InvalidAssemblySnapshot", "Данные сборки выбранной вылазки недоступны.");
@@ -698,6 +701,11 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     Launch.CampMap = CampMap;
     Launch.ExpeditionMap = SelectedExpedition.DestinationMap;
     Launch.MissionSpec = MoveTemp(SelectedExpedition);
+    if (!Launch.MissionSpec.ValidateLaunchPolicy(OutError))
+    {
+        ClearRun();
+        return false;
+    }
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     if (Launch.MissionId == TEXT("Rescue.Liora") && Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue)
     {
@@ -852,6 +860,26 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
         }
     }
 #endif
+    using ELaunchPolicy = EGirlSaviorExpeditionLaunchPolicy;
+    const auto& Policy = Launch.MissionSpec.LaunchPolicy;
+    const bool bUseStandardGeneration = Policy.Policy == ELaunchPolicy::Generated
+        || (Policy.Policy == ELaunchPolicy::AuthoredTeachingThenGenerated
+            && VerifiedCampaign->CompletedExpeditionTeachingMissionIds.Contains(Launch.MissionId));
+    if (!Launch.AssemblyRecord.IsValid() && bUseStandardGeneration)
+    {
+        const int32 Seed = static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
+        if (!GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(
+                Policy.AssemblyCatalog, *VerifiedCampaign, Seed, Launch, OutError)
+            || !CanOpenMap(Launch.ExpeditionMap))
+        {
+            ClearRun();
+            if (OutError.IsEmpty())
+            {
+                OutError = LOCTEXT("GeneratedMapUnavailable", "Карта собранного маршрута недоступна.");
+            }
+            return false;
+        }
+    }
     if ((bFixedTestExpedition || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt
             || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering
             || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Reconnaissance || Launch.AssemblyRecord.IsValid())
@@ -859,6 +887,12 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     {
         ClearRun();
         return false;
+    }
+    if (!Launch.AssemblyRecord.IsValid() && !bUseStandardGeneration)
+    {
+        UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Authored departure mission=%s run=%s map=%s teaching=%d"),
+            *Launch.MissionId.ToString(), *Launch.RunId.ToString(), *Launch.ExpeditionMap.ToString(),
+            Policy.Policy == ELaunchPolicy::AuthoredTeachingThenGenerated);
     }
     FixedTestCampaign = TestCampaign.Get();
     return DispatchLaunch(World, OutError);
@@ -1133,13 +1167,13 @@ bool UGirlSaviorExpeditionSessionSubsystem::AcknowledgeGeneratedLayout(const UWo
     const AGirlSaviorExpeditionRoute* Route, FText* OutError)
 {
     if (!IsGeneratedLayoutPending(World, RunId) || bGeneratedLayoutReady || !Route || Route->GetWorld() != &World
-        || !Route->GeneratedRescueLayout)
+        || !Route->GeneratedRoomLayout)
     {
         return false;
     }
     auto RecordedLayout = MakeShared<FGirlSaviorExpeditionLayoutRecord>(*Launch.AssemblyRecord);
     FString Reason;
-    if (!GirlSavior::ExpeditionAssembly::TryCaptureGeneratedLayoutSources(*Route, *Route->GeneratedRescueLayout, *RecordedLayout, Reason)
+    if (!GirlSavior::ExpeditionAssembly::TryCaptureGeneratedLayoutSources(*Route, *Route->GeneratedRoomLayout, *RecordedLayout, Reason)
         || !IsGeneratedLayoutPending(World, RunId))
     {
         UE_LOG(LogGirlSaviorExpeditionSession, Warning, TEXT("Generated source acknowledgement failed run=%s: %s"),
@@ -1276,8 +1310,19 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
         OutError = LOCTEXT("CheckpointStoreUnavailable", "Сохранение контрольной точки временно недоступно.");
         return FResult::Uncertain;
     }
+    const auto& Policy = Launch.MissionSpec.LaunchPolicy;
+    const auto& ServedIntroductions = Checkpoint.Combat.Wave.ServedIntroductionRoomIds;
+    // Keep lesson evidence eligible when the card's future departure policy is temporarily rolled back.
+    const bool bCompletesAuthoredTeaching = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
+        && !Policy.TeachingRoomIds.IsEmpty() && !Launch.AssemblyRecord.IsValid()
+        && !GirlSavior::FixedTestExpedition::IsMission(Launch.MissionId)
+        && Checkpoint.Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
+        && Algo::AllOf(Policy.TeachingRoomIds, [&ServedIntroductions](FName RoomId)
+        {
+            return ServedIntroductions.Contains(RoomId);
+        });
     const auto Result = Campaign->TryCommitExpeditionCheckpoint(*Launch.WeaponTable, LaunchCampaignId,
-        ExpeditionGeneration, Checkpoint, OutError);
+        ExpeditionGeneration, Checkpoint, OutError, bCompletesAuthoredTeaching);
     if (Result == FResult::Applied || Result == FResult::AlreadyApplied)
     {
         ExpeditionGeneration = Campaign->GetGeneration();

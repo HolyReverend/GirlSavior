@@ -30,6 +30,7 @@
 #include "Expeditions/GirlSaviorRescuePortal.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorFixedRescueRouteValidation.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
@@ -216,11 +217,40 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     const FName RescueMission(TEXT("Rescue.Liora"));
     const FName HuntMission(TEXT("Hunt.Stonebreaker"));
     const FName GatheringMission(TEXT("ResourceGathering.Weapon"));
+    const FName BorderlandGatheringMission(TEXT("ResourceGathering.Borderland"));
     const TArray<FName> ExpectedOrder = {ShotgunMission, RifleMission, RescueMission, HuntMission, GatheringMission,
-        TEXT("Reconnaissance.Borderland"), TEXT("ResourceGathering.Borderland")};
+        TEXT("Reconnaissance.Borderland"), BorderlandGatheringMission};
     TestTrue(TEXT("Camp retains the original order and appends the two Borderland entries"),
         SavedCamp->GetListedMissionIds() == ExpectedOrder);
     FText Error;
+    using EPolicy = EGirlSaviorExpeditionLaunchPolicy;
+    for (const FName MissionId : ExpectedOrder)
+    {
+        FGirlSaviorExpeditionSpec Spec;
+        if (TestTrue(TEXT("Saved card resolves its launch policy"), SavedCamp->ResolveExpedition(MissionId, Spec, Error)))
+        {
+            const bool bTeaching = MissionId == RescueMission;
+            const bool bGeneratedGathering = MissionId == GatheringMission || MissionId == BorderlandGatheringMission;
+            const auto ExpectedPolicy = bTeaching ? EPolicy::AuthoredTeachingThenGenerated
+                : bGeneratedGathering ? EPolicy::Generated : EPolicy::Authored;
+            TestEqual(FString::Printf(TEXT("Saved rollout policy for %s"), *MissionId.ToString()), Spec.LaunchPolicy.Policy, ExpectedPolicy);
+            if (bTeaching)
+            {
+                TestEqual(TEXT("The saved card uses the existing puzzle-capable catalog"),
+                    Spec.LaunchPolicy.AssemblyCatalog.ToSoftObjectPath().GetAssetFName(),
+                    FName(TEXT("DA_ExpeditionAssembly_RescueLioraPuzzles")));
+                TestTrue(TEXT("The saved teaching policy follows the three single-role introductions"),
+                    Spec.LaunchPolicy.TeachingRoomIds == TArray<FName>{TEXT("Rescue.Liora.IntroPursuer"),
+                        TEXT("Rescue.Liora.IntroShooter"), TEXT("Rescue.Liora.IntroCharger")});
+                Spec.LaunchPolicy.TeachingRoomIds.Add(TEXT("Rescue.Liora.IntroPursuer"));
+                TestFalse(TEXT("Duplicate teaching rooms cannot admit a new departure"), Spec.ValidateLaunchPolicy(Error));
+                Spec.LaunchPolicy.TeachingRoomIds.Pop();
+                Spec.LaunchPolicy.AssemblyCatalog = TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog>(FSoftObjectPath(
+                    TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraCopy.DA_ExpeditionAssembly_RescueLioraCopy")));
+                TestFalse(TEXT("The shell and checkpoint reader must both support the catalog path"), Spec.ValidateLaunchPolicy(Error));
+            }
+        }
+    }
     FDataValidationContext Validation;
     if (!TestTrue(TEXT("Camp and referenced expedition definitions pass Editor validation"),
         SavedCamp->IsDataValid(Validation) == EDataValidationResult::Valid))

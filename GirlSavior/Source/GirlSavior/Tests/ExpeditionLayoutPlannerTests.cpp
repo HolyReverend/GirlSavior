@@ -574,6 +574,101 @@ bool FGirlSaviorExpeditionSidePuzzleTierTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorStandardRescueBranchLayoutsTest, "GirlSavior.ExpeditionRoomSelection.Layout.StandardRescueBranchLayouts",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorStandardRescueBranchLayoutsTest::RunTest(const FString& Parameters)
+{
+    const auto* Catalog = LoadObject<UGirlSaviorExpeditionAssemblyCatalog>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraPuzzles.DA_ExpeditionAssembly_RescueLioraPuzzles"));
+    if (!TestNotNull(TEXT("Saved standard rescue catalog"), Catalog)) { return false; }
+
+    auto* Reordered = DuplicateObject(Catalog, GetTransientPackage());
+    Algo::Reverse(Reordered->Shapes);
+    auto Request = FreshRequest(*Catalog);
+    TMap<int32, TSet<FName>> ShapesByLength;
+    TMap<int32, TSet<FIntPoint>> QuietBranchDirectionsByLength;
+    for (int32 Seed = 0; Seed < 64; ++Seed)
+    {
+        Request.Seed = Seed;
+        FGirlSaviorResolvedExpeditionLayout Layout;
+        FGirlSaviorResolvedExpeditionLayout ReorderedLayout;
+        FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
+        if (!TryBuildExpeditionLayout(Request, *Catalog, Layout, Diagnostics))
+        {
+            AddError(FString::Printf(TEXT("Standard rescue seed %d: %s"), Seed, *Diagnostics.Reason));
+            return false;
+        }
+        if (!TestTrue(TEXT("A seed resolves the same shape after assets are reordered"),
+                TryBuildExpeditionLayout(Request, *Reordered, ReorderedLayout, Diagnostics) && ReorderedLayout.ShapeId == Layout.ShapeId))
+        {
+            return false;
+        }
+        const auto FindRoom = [&Layout](FName SlotId)
+        {
+            return Layout.Rooms.FindByPredicate([SlotId](const auto& Room) { return Room.SlotId == SlotId; });
+        };
+        const auto* Fork = FindRoom(TEXT("Rescue.Liora.Fork"));
+        const auto* QuietShooter = FindRoom(TEXT("Rescue.Liora.QuietShooter"));
+        const auto* RiskShooter = FindRoom(TEXT("Rescue.Liora.RiskShooter"));
+        const auto* Merge = FindRoom(Layout.PathLength == 11 ? TEXT("Rescue.Liora.Approach") : TEXT("Rescue.Liora.SharedVariable"));
+        if (!TestTrue(TEXT("Both complete branches and the merge are placed"), Fork && QuietShooter && RiskShooter && Merge))
+        {
+            return false;
+        }
+        const bool bEastQuiet = Layout.ShapeId.ToString().EndsWith(TEXT(".EastQuiet"));
+        const FIntPoint East(12, 0);
+        const FIntPoint North(0, 12);
+        const FIntPoint QuietDirection = QuietShooter->GridCenter - Fork->GridCenter;
+        TestEqual(TEXT("The authored quiet branch has the correct world direction"), QuietDirection, bEastQuiet ? East : North);
+        TestEqual(TEXT("The authored risk branch has the opposite choice at the fork"),
+            RiskShooter->GridCenter - Fork->GridCenter, bEastQuiet ? North : East);
+        TestEqual(TEXT("The actual merge moves with the two branches"), Merge->GridCenter,
+            bEastQuiet ? FIntPoint(-12, 24) : FIntPoint(0, 12));
+        ShapesByLength.FindOrAdd(Layout.PathLength).Add(Layout.ShapeId);
+        QuietBranchDirectionsByLength.FindOrAdd(Layout.PathLength).Add(QuietDirection);
+    }
+    for (const int32 Length : {11, 12})
+    {
+        TestEqual(FString::Printf(TEXT("Two authored shapes are selected for length %d"), Length),
+            ShapesByLength.FindRef(Length).Num(), 2);
+        TestEqual(FString::Printf(TEXT("The quiet branch has two actual directions from the fork for length %d"), Length),
+            QuietBranchDirectionsByLength.FindRef(Length).Num(), 2);
+    }
+    struct FSidePuzzleWitness
+    {
+        int32 Seed;
+        int32 HeroLevel;
+        FName ShapeId;
+        int32 PocketYawQuarterTurns;
+        int32 PuzzleTier;
+    };
+    const FSidePuzzleWitness SidePuzzleWitnesses[] = {
+        {0, 7, TEXT("Rescue.Liora.Path11"), 3, 3},
+        {8, 1, TEXT("Rescue.Liora.Path11.EastQuiet"), 2, 1},
+    };
+    for (const auto& Witness : SidePuzzleWitnesses)
+    {
+        FGirlSaviorExpeditionProgressInputs Progress;
+        Progress.HeroLevel = Witness.HeroLevel;
+        Request.Budget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Catalog->Profile, Progress);
+        Request.Seed = Witness.Seed;
+        FGirlSaviorResolvedExpeditionLayout Layout;
+        FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
+        if (!TestTrue(TEXT("Resolve the pinned side puzzle on the expected shape"),
+                TryBuildExpeditionLayout(Request, *Catalog, Layout, Diagnostics) && Layout.ShapeId == Witness.ShapeId
+                && Layout.Puzzle.IsSet()))
+        {
+            return false;
+        }
+        const auto* Pocket = Layout.Rooms.FindByPredicate([&Layout](const auto& Room) { return Room.SlotId == Layout.Puzzle->RoomId; });
+        TestTrue(TEXT("Musical Plates retain their authored tier and fit the selected pocket orientation"),
+            Layout.Puzzle->PuzzleId == TEXT("Rescue.Liora.MusicalPlates") && Layout.Puzzle->Tier == Witness.PuzzleTier
+            && Pocket && Pocket->YawQuarterTurns == Witness.PocketYawQuarterTurns);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionSavedAssemblyTest, "GirlSavior.ExpeditionRoomSelection.Layout.SavedCatalog",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

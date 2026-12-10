@@ -274,7 +274,7 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
 
     const auto* Manifest = bReconnaissance ? FixedReconnaissanceRoute.Layout.Get()
         : bGathering ? FixedResourceGatheringRoute.Layout.Get()
-        : (GeneratedRescueLayout ? GeneratedRescueLayout.Get() : FixedRescueRoute.Layout.Get());
+        : (GeneratedRoomLayout ? GeneratedRoomLayout.Get() : FixedRescueRoute.Layout.Get());
     if (Manifest)
     {
         if (!Manifest->Standard) { return false; }

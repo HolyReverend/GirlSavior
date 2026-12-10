@@ -22,6 +22,7 @@ class UGirlSaviorExpeditionAssemblyCatalog;
 struct FGirlSaviorResolvedExpeditionLayout;
 class UGirlSaviorExpeditionUpgradeCatalog;
 class AGirlSaviorLootCache;
+struct FGirlSaviorResolvedFixedResourceGatheringRoute;
 class UGirlSaviorExpeditionLootComponent;
 class UGirlSaviorWaveProfile;
 enum class EGirlSaviorEnemyRole : uint8;
@@ -236,16 +237,18 @@ public:
     TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedPuzzleAssemblyCatalog;
 
     UPROPERTY(Transient)
-    TObjectPtr<AGirlSaviorRoomConnectionLayout> GeneratedRescueLayout;
+    TObjectPtr<AGirlSaviorRoomConnectionLayout> GeneratedRoomLayout;
 
     UPROPERTY(Transient)
-    TObjectPtr<AGirlSaviorCombatDoor> GeneratedRescueGate;
+    TObjectPtr<AGirlSaviorCombatDoor> GeneratedObjectiveGate;
 
     UPROPERTY(Transient)
     TObjectPtr<AGirlSaviorCombatDoor> GeneratedPuzzleGate;
 
     FGirlSaviorNavigationJunction GeneratedNavigationFork;
     FGirlSaviorNavigationJunction GeneratedNavigationMerge;
+
+    void ClearGeneratedGatheringBinding();
 
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Navigation")
     TSubclassOf<AGirlSaviorExpeditionNavigationCue> NavigationCueClass;
@@ -293,6 +296,8 @@ public:
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
         const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError,
         const FGirlSaviorResolvedExpeditionLayout* GeneratedLayout = nullptr);
+    bool ValidateGatheringPayload(const FGirlSaviorExpeditionSpec& Spec, const AGirlSaviorCombatEncounter& SourceEncounter,
+        const FGirlSaviorResolvedFixedResourceGatheringRoute& Gathering, FText& OutError) const;
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
         const FGirlSaviorWeaponRow& RewardRow, bool bInResourceReplay, FText& OutError)
     {
