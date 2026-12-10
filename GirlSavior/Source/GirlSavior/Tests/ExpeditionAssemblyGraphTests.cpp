@@ -141,6 +141,24 @@ bool FGirlSaviorExpeditionAssemblyGraphProfilesTest::RunTest(const FString& Para
     SetPrimaryRole(Weapon, 8, TEXT("WeaponFind"), RequestTarget);
     ExpectGraph(*this, TEXT("Both weapon paths pass the required encounter and exact find"), Weapon, EProfile::WeaponSearch, true);
 
+    auto LinearWeapon = MakeShape(9, 2);
+    SetPrimaryRole(LinearWeapon, 1, TEXT("WeaponIntroduction"));
+    LinearWeapon.Links.Last().InsertKind = EGirlSaviorRoomInsert::Arch;
+    LinearWeapon.Links[5].InsertKind = EGirlSaviorRoomInsert::Gate;
+    SetPrimaryRole(LinearWeapon, 5, TEXT("RequiredEncounter"), TEXT("Fight.Corridor"));
+    SetPrimaryRole(LinearWeapon, 6, TEXT("WeaponFind"), RequestTarget);
+    ExpectGraph(*this, TEXT("Linear weapon gate leads from required clear directly to find"),
+        LinearWeapon, EProfile::WeaponSearch, true);
+    const TArray<FName> RequiredWeaponEncounters{TEXT("Fight.Corridor")};
+    TestFalse(TEXT("Picking up a weapon cannot substitute for the required clear"),
+        CanOpenAssemblyFinalGate(LinearWeapon, EProfile::WeaponSearch, RequestTarget, {RequestTarget}, RequiredWeaponEncounters));
+    TestTrue(TEXT("The required clear opens the gate before reaching the weapon"),
+        CanOpenAssemblyFinalGate(LinearWeapon, EProfile::WeaponSearch, RequestTarget, {TEXT("Fight.Corridor")}, RequiredWeaponEncounters));
+    SetPrimaryRole(LinearWeapon, 6, TEXT("Free"));
+    SetPrimaryRole(LinearWeapon, 7, TEXT("WeaponFind"), RequestTarget);
+    ExpectGraph(*this, TEXT("Linear weapon find must immediately follow the clear gate"),
+        LinearWeapon, EProfile::WeaponSearch, false);
+
     auto ShortRescue = MakeRescueShape(11);
     ExpectGraph(*this, TEXT("Short rescue merges at the quiet approach"), ShortRescue, EProfile::Rescue, true);
     auto LongRescue = MakeRescueShape(12);

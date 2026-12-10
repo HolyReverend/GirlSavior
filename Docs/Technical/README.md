@@ -34,6 +34,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Active expedition checkpoint capture and restart | [Expedition checkpoints](ExpeditionCheckpoints/ImplementationPlan.md) |
 | Repeatable two-cache mission, retreat and construction loot | [Resource Gathering](ResourceGathering/ImplementationPlan.md) |
 | Generated Gathering, request pickup and regional rollout | [Step 29 implementation](GeneratedResourceGathering/ImplementationPlan.md) |
+| Generated shotgun and rifle searches, authored resource replays | [Step 30 implementation](GeneratedWeaponSearches/ImplementationPlan.md) |
 | First Camp construction purchases and verified warehouse spending | [Camp construction](CampConstruction/ImplementationPlan.md) |
 | Table II, Reconnaissance landmarks and region access | [Regions and Reconnaissance](RegionsAndReconnaissance/ImplementationPlan.md) |
 | Liora's Campfire introduction, dialogue and scene resume | [Visual novel mode](VisualNovel/ImplementationPlan.md) |

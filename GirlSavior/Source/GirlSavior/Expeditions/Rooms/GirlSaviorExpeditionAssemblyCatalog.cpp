@@ -203,6 +203,17 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyValidationError
             Errors.Add(TEXT("Fallback must be an available authored definition for the same mission and objective."));
         }
     }
+    if (Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch)
+    {
+        const auto* Definition = FallbackDefinition.LoadSynchronous();
+        const auto Spec = Definition ? Definition->MakeSpec() : FGirlSaviorExpeditionSpec{};
+        if (Spec.Mode != EGirlSaviorExpeditionMode::WeaponSearch || Spec.RouteTopology != EGirlSaviorExpeditionRouteTopology::Linear
+            || (!Spec.RegionId.IsNone() && Spec.RegionId != RegionId) || Spec.MissionId != MissionId
+            || Spec.RewardWeaponId != ObjectiveId || !BlockingPuzzleFallbackDefinition.IsNull())
+        {
+            Errors.Add(TEXT("A weapon search needs its own authored fallback and exact weapon reward."));
+        }
+    }
     if (Profile == EGirlSaviorExpeditionSelectionProfile::ResourceGathering)
     {
         const auto* Definition = FallbackDefinition.LoadSynchronous();

@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Camp/GirlSaviorCampPreparation.h"
+#include "Camp/GirlSaviorCampWidgets.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "Camp/GirlSaviorWeaponLoadoutWidget.h"
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
@@ -104,6 +106,46 @@ bool FGirlSaviorCampDraftTest::RunTest(const FString& Parameters)
     ChangedCatalog->MissionId = TEXT("ChangedMission");
     TestFalse(TEXT("A mismatched mission cannot launch"),
         Draft.ResolveForLaunch(*ChangedCatalog, First, Second, Error));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampCheckpointRoomNumberTest, "GirlSavior.Camp.CheckpointRoomNumber",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampCheckpointRoomNumberTest::RunTest(const FString& Parameters)
+{
+    FGirlSaviorExpeditionCheckpoint Checkpoint;
+    Checkpoint.Trigger = EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry;
+    auto& Route = Checkpoint.Route;
+    for (const TCHAR* Id : {TEXT("FinalExit"), TEXT("Start"), TEXT("WeaponFind")})
+    {
+        Route.Rooms.AddDefaulted_GetRef().RoomId = Id;
+    }
+    auto AddLink = [&](FName First, FName Second, EGirlSaviorRoomInsert Kind)
+    {
+        auto& Link = Route.Connections.AddDefaulted_GetRef();
+        Link.First.RoomInstanceId = First;
+        Link.Second.RoomInstanceId = Second;
+        Link.InsertKind = Kind;
+    };
+    AddLink(TEXT("FinalExit"), TEXT("WeaponFind"), EGirlSaviorRoomInsert::Arch);
+    AddLink(TEXT("WeaponFind"), TEXT("Start"), EGirlSaviorRoomInsert::Gate);
+    AddLink(TEXT("Start"), TEXT("FinalExit"), EGirlSaviorRoomInsert::Wall);
+    Route.Assembly.EntryOpening.RoomInstanceId = TEXT("Start");
+    Route.Assembly.Profile = EGirlSaviorExpeditionSelectionProfile::WeaponSearch;
+    Route.Assembly.Catalog = FSoftObjectPath(TEXT("/Game/Test/Assembly.Assembly"));
+    auto CheckNumber = [&](const TCHAR* Description, FName Room, int32 Expected)
+    {
+        Checkpoint.Marker.RoomId = Room;
+        TestTrue(Description, GirlSavior::CampUI::GetCheckpointLabel(Checkpoint).ToString()
+            .EndsWith(FText::AsNumber(Expected).ToString()));
+    };
+    CheckNumber(TEXT("Weapon find follows the entry across the gate"), TEXT("WeaponFind"), 2);
+    CheckNumber(TEXT("Final exit is last despite being stored first"), TEXT("FinalExit"), 3);
+    Route.Assembly.bAuthoredFallback = true;
+    CheckNumber(TEXT("Authored fallback retains the stored room order"), TEXT("FinalExit"), 1);
+    Route.Assembly = {};
+    CheckNumber(TEXT("Fixed checkpoint retains the stored room order"), TEXT("WeaponFind"), 3);
     return true;
 }
 

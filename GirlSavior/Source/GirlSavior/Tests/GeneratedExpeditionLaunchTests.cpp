@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Components/BoxComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorWaveSettings.h"
 #include "Engine/GameInstance.h"
@@ -26,6 +27,110 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGeneratedExpeditionLaunchTest, "Girl
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGatheringLaunchPolicyTest, "GirlSavior.ExpeditionRoomSelection.GatheringLaunchPolicy",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorWeaponLaunchPolicyTest, "GirlSavior.ExpeditionRoomSelection.WeaponLaunchPolicy",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorWeaponAuthoredFallbackTest, "GirlSavior.ExpeditionRoomSelection.WeaponAuthoredFallback",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorWeaponLaunchPolicyTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionAssembly;
+    const FSoftObjectPath Supply(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_SupplyVault.DA_ExpeditionAssembly_SupplyVault"));
+    const FSoftObjectPath Guard(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_AbandonedGuardroom.DA_ExpeditionAssembly_AbandonedGuardroom"));
+    FGirlSaviorExpeditionSpec Spec;
+    Spec.Mode = EGirlSaviorExpeditionMode::WeaponSearch;
+    Spec.RegionId = TEXT("Abyss.Start");
+    Spec.MissionId = TEXT("WeaponSearch.Shotgun");
+    Spec.RewardWeaponId = TEXT("Shotgun");
+    TestTrue(TEXT("Shotgun admits its own catalog"), IsSupportedGeneratedCatalogPath(Spec, Supply));
+    TestFalse(TEXT("Shotgun cannot use the rifle catalog"), IsSupportedGeneratedCatalogPath(Spec, Guard));
+    TestEqual(TEXT("The layout objective is the exact weapon ID"), GetGeneratedExpeditionObjectiveId(Spec), Spec.RewardWeaponId);
+
+    Spec.RewardWeaponId = TEXT("AssaultRifle");
+    TestFalse(TEXT("A swapped weapon reward cannot use the shotgun catalog"), IsSupportedGeneratedCatalogPath(Spec, Supply));
+    Spec.MissionId = TEXT("WeaponSearch.AssaultRifle");
+    TestTrue(TEXT("Rifle admits its own catalog"), IsSupportedGeneratedCatalogPath(Spec, Guard));
+    TestFalse(TEXT("Rifle cannot use the shotgun catalog"), IsSupportedGeneratedCatalogPath(Spec, Supply));
+    Spec.RegionId = TEXT("Abyss.Borderland");
+    TestFalse(TEXT("The rifle catalog rejects a swapped region"), IsSupportedGeneratedCatalogPath(Spec, Guard));
+    return true;
+}
+
+bool FGirlSaviorWeaponAuthoredFallbackTest::RunTest(const FString& Parameters)
+{
+    const auto* Camp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
+    if (!TestTrue(TEXT("The saved Camp supplies the catalog and build rules"),
+        Camp && Camp->ExpeditionCatalog && Camp->ProgressionRules))
+    {
+        return false;
+    }
+
+    FGirlSaviorCampaignState Campaign;
+    Campaign.UnlockedWeaponIds.Add(GirlSavior::Weapons::GetStarterWeaponId());
+    for (const FName MissionId : {FName(TEXT("WeaponSearch.Shotgun")), FName(TEXT("WeaponSearch.AssaultRifle"))})
+    {
+        FText Error;
+        const auto* Definition = Camp->ExpeditionCatalog->FindUniqueExpedition(MissionId, Error);
+        auto* Catalog = Definition ? Definition->LaunchPolicy.AssemblyCatalog.LoadSynchronous() : nullptr;
+        if (!TestNotNull(TEXT("Load the card's generated catalog"), Catalog))
+        {
+            return false;
+        }
+
+        FGirlSaviorExpeditionLaunch CardLaunch;
+        CardLaunch.RunId = FGuid::NewGuid();
+        CardLaunch.MissionId = MissionId;
+        CardLaunch.MissionDefinition = FSoftObjectPath(Definition);
+        CardLaunch.MissionSpec = Definition->MakeSpec();
+        CardLaunch.ExpeditionMap = Definition->DestinationMap;
+        CardLaunch.CampMap = Camp->CampMap;
+        CardLaunch.WeaponTable = Camp->WeaponTable;
+        CardLaunch.PermanentBuild.ExperienceRules = Camp->ProgressionRules->ExperienceRules;
+        if (!TestTrue(TEXT("Load the saved weapon type"), Camp->ExpeditionCatalog->TryResolveDepartureType(
+                CardLaunch.MissionSpec.Mode, CardLaunch.TypeSnapshot, Error)))
+        {
+            return false;
+        }
+
+        auto SavedShapes = MoveTemp(Catalog->Shapes);
+        ON_SCOPE_EXIT { Catalog->Shapes = MoveTemp(SavedShapes); };
+        auto FallbackLaunch = CardLaunch;
+        TestTrue(FString::Printf(TEXT("%s falls back to its own fixed map"), *MissionId.ToString()),
+            GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(Definition->LaunchPolicy.AssemblyCatalog,
+                Campaign, 0, FallbackLaunch, Error) && !FallbackLaunch.IsGeneratedLayout()
+            && FallbackLaunch.ExpeditionMap == Definition->DestinationMap && FallbackLaunch.ValidateMission(Error));
+
+        const auto* Fallback = Definition->DestinationMap.LoadSynchronous();
+        AGirlSaviorExpeditionRoute* Route = nullptr;
+        if (Fallback && Fallback->PersistentLevel)
+        {
+            for (AActor* Actor : Fallback->PersistentLevel->Actors)
+            {
+                if ((Route = Cast<AGirlSaviorExpeditionRoute>(Actor)) != nullptr)
+                {
+                    break;
+                }
+            }
+        }
+        if (!TestTrue(TEXT("The fixed map has the early extraction volume"), Route && Route->EarlyExtraction
+            && Route->EarlyExtraction->InteractionVolume))
+        {
+            return false;
+        }
+        auto& Zone = *Route->EarlyExtraction->InteractionVolume;
+        const FVector OriginalLocation = Zone.GetRelativeLocation();
+        ON_SCOPE_EXIT { Zone.SetRelativeLocation(OriginalLocation); };
+        Zone.SetRelativeLocation(OriginalLocation + FVector(100000.0));
+        auto BrokenFallbackLaunch = CardLaunch;
+        TestFalse(TEXT("Preflight rejects fallback when its retreat is unreachable"),
+            GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(Definition->LaunchPolicy.AssemblyCatalog,
+                Campaign, 0, BrokenFallbackLaunch, Error));
+    }
+    return true;
+}
 
 bool FGirlSaviorGatheringLaunchPolicyTest::RunTest(const FString& Parameters)
 {

@@ -862,9 +862,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
 #endif
     using ELaunchPolicy = EGirlSaviorExpeditionLaunchPolicy;
     const auto& Policy = Launch.MissionSpec.LaunchPolicy;
-    const bool bUseStandardGeneration = Policy.Policy == ELaunchPolicy::Generated
+    const bool bUseStandardGeneration = !Launch.bReplayForResources && (Policy.Policy == ELaunchPolicy::Generated
         || (Policy.Policy == ELaunchPolicy::AuthoredTeachingThenGenerated
-            && VerifiedCampaign->CompletedExpeditionTeachingMissionIds.Contains(Launch.MissionId));
+            && VerifiedCampaign->CompletedExpeditionTeachingMissionIds.Contains(Launch.MissionId)));
     if (!Launch.AssemblyRecord.IsValid() && bUseStandardGeneration)
     {
         const int32 Seed = static_cast<int32>(GetTypeHash(FGuid::NewGuid()));

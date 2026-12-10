@@ -17,10 +17,17 @@ const FName RepeatChargerRole(TEXT("RepeatCharger"));
 const FName QuietApproachRole(TEXT("QuietApproach"));
 const FName RescueArenaRole(TEXT("RescueArena"));
 const FName WeaponFindRole(TEXT("WeaponFind"));
+const FName WeaponIntroductionRole(TEXT("WeaponIntroduction"));
 const FName RequiredEncounterRole(TEXT("RequiredEncounter"));
 const FName HuntTargetRole(TEXT("HuntTarget"));
 const FName ReconLandmarkRole(TEXT("ReconLandmark"));
 const FName ResourceCacheRole(TEXT("ResourceCache"));
+
+bool UsesWeaponEncounterGate(const FGirlSaviorExpeditionAssemblyShape& Shape, EGirlSaviorExpeditionSelectionProfile Profile)
+{
+    return Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch
+        && Shape.Slots.ContainsByPredicate([](const auto& Slot) { return Slot.RoleId == WeaponIntroductionRole; });
+}
 
 FIntPoint MakeUndirectedEdge(int32 FirstSlotIndex, int32 SecondSlotIndex)
 {
@@ -66,6 +73,16 @@ bool ValidateAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Shape, EGir
 
     const bool bHasAlternate = !Shape.AlternatePath.IsEmpty();
     const bool bHasPocket = !Shape.PocketSlotId.IsNone();
+    const bool bLinearWeapon = UsesWeaponEncounterGate(Shape, Profile);
+    if (bLinearWeapon && (bHasAlternate || bHasPocket || RequiredWeaponEncounters.Num() != 1
+        || Shape.Slots.ContainsByPredicate([](const auto& Slot)
+        {
+            return Slot.bAllowsSidePuzzle || Slot.bAllowsBlockingPuzzle || Slot.bRequiresBlockingPuzzle
+                || !Slot.PuzzleGateConnectionId.IsNone();
+        })))
+    {
+        return Fail(NAME_None, TEXT("A linear weapon search needs one required encounter and no pocket or puzzle."));
+    }
     const int32 PathLength = Shape.PathLength;
     if (Shape.ShapeId.IsNone() || PathLength < 9 || PathLength > 12 || Shape.PrimaryPath.Num() != PathLength
         || (bHasAlternate && Shape.AlternatePath.Num() != PathLength))
@@ -215,6 +232,11 @@ bool ValidateAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Shape, EGir
         const int32 PrimaryPathIndex = PrimaryPath.Find(SlotIndex);
         const int32 AlternatePathIndex = AlternatePath.Find(SlotIndex);
         const bool bOnSharedPath = PrimaryPathIndex != INDEX_NONE && (!bHasAlternate || AlternatePathIndex == PrimaryPathIndex);
+        if (bLinearWeapon && ((Slot.RoleId == WeaponFindRole && PrimaryPathIndex != GateEntryPathIndex)
+            || (Slot.RoleId == WeaponIntroductionRole && PrimaryPathIndex != 1)))
+        {
+            return Fail(Slot.SlotId, TEXT("The weapon introduction must follow the start, and the find must follow the gate."));
+        }
         if (PrimaryPathIndex == INDEX_NONE && AlternatePathIndex == INDEX_NONE && SlotIndex != PocketSlotIndex)
         {
             return Fail(Slot.SlotId, TEXT("A slot lies outside both paths and the declared pocket."));
@@ -235,7 +257,9 @@ bool ValidateAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Shape, EGir
         }
         if (!Slot.ObjectiveId.IsNone())
         {
-            if (!bOnSharedPath || PrimaryPathIndex >= GateEntryPathIndex || PrimaryPathIndex == 0
+            const bool bLinearWeaponFind = bLinearWeapon && Slot.RoleId == WeaponFindRole
+                && PrimaryPathIndex == GateEntryPathIndex;
+            if (!bOnSharedPath || (PrimaryPathIndex >= GateEntryPathIndex && !bLinearWeaponFind) || PrimaryPathIndex == 0
                 || ObjectiveIds.Contains(Slot.ObjectiveId))
             {
                 return Fail(Slot.SlotId, TEXT("Each distinct objective must be on both paths after the start and before the gate."));
@@ -260,7 +284,8 @@ bool ValidateAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Shape, EGir
     }
 
     TArray<int32> ObjectivePathIndices;
-    for (int32 PathIndex = 1; PathIndex < GateEntryPathIndex; ++PathIndex)
+    const int32 ObjectiveScanEnd = GateEntryPathIndex + int32(bLinearWeapon);
+    for (int32 PathIndex = 1; PathIndex < ObjectiveScanEnd; ++PathIndex)
     {
         const FGirlSaviorExpeditionAssemblySlot& Slot = PrimarySlotAt(PathIndex);
         if (!Slot.ObjectiveId.IsNone()
@@ -357,6 +382,12 @@ bool ValidateAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Shape, EGir
     }
     if (Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch)
     {
+        if (bLinearWeapon && (PrimarySlotAt(1).RoleId != WeaponIntroductionRole || EarlyExitPathIndex <= 1
+            || ObjectivePathIndex != GateEntryPathIndex || GateEntryPathIndex <= EarlyExitPathIndex + 1
+            || PrimarySlotAt(GateEntryPathIndex - 1).RoleId != RequiredEncounterRole))
+        {
+            return Fail(Objective.SlotId, TEXT("The linear weapon gate must lead from the clear room directly to the find."));
+        }
         int32 EncounterIndex = 0;
         for (int32 PathIndex = 1; PathIndex < GateEntryPathIndex; ++PathIndex)
         {
@@ -475,9 +506,11 @@ bool CanOpenAssemblyFinalGate(const FGirlSaviorExpeditionAssemblyShape& Shape, E
     {
         return false;
     }
-    return !Shape.Slots.ContainsByPredicate([&CompletedObjectiveIds](const auto& Slot)
+    const bool bWeaponEncounterGate = UsesWeaponEncounterGate(Shape, Profile);
+    return !Shape.Slots.ContainsByPredicate([&CompletedObjectiveIds, bWeaponEncounterGate](const auto& Slot)
     {
-        return !Slot.ObjectiveId.IsNone() && !CompletedObjectiveIds.Contains(Slot.ObjectiveId);
+        return !Slot.ObjectiveId.IsNone() && (!bWeaponEncounterGate || Slot.RoleId != WeaponFindRole)
+            && !CompletedObjectiveIds.Contains(Slot.ObjectiveId);
     });
 }
 }

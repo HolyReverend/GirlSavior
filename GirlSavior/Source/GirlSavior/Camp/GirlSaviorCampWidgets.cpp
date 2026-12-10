@@ -618,6 +618,35 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     return Super::RebuildWidget();
 }
 
+static int32 GetCheckpointRoomNumber(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    const auto& Route = Checkpoint.Route;
+    const auto& Assembly = Route.Assembly;
+    if (!Assembly.Catalog.IsNull() && !Assembly.bAuthoredFallback
+        && Assembly.Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch)
+    {
+        FName PreviousRoom;
+        FName CurrentRoom = Assembly.EntryOpening.RoomInstanceId;
+        for (int32 Number = 1; Number <= Route.Rooms.Num() && !CurrentRoom.IsNone(); ++Number)
+        {
+            if (CurrentRoom == Checkpoint.Marker.RoomId) return Number;
+            FName NextRoom;
+            for (const auto& Link : Route.Connections)
+            {
+                if (Link.InsertKind == EGirlSaviorRoomInsert::Wall) continue;
+                const FName First = Link.First.RoomInstanceId;
+                const FName Second = Link.Second.RoomInstanceId;
+                if (First == CurrentRoom && Second != PreviousRoom) NextRoom = Second;
+                else if (Second == CurrentRoom && First != PreviousRoom) NextRoom = First;
+            }
+            PreviousRoom = CurrentRoom;
+            CurrentRoom = NextRoom;
+        }
+    }
+    return Route.Rooms.IndexOfByPredicate([&](const auto& Room)
+    { return Room.RoomId == Checkpoint.Marker.RoomId; }) + 1;
+}
+
 FText GirlSavior::CampUI::GetCheckpointLabel(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
 {
     FText Name;
@@ -636,9 +665,7 @@ FText GirlSavior::CampUI::GetCheckpointLabel(const FGirlSaviorExpeditionCheckpoi
         Name = LOCTEXT("CheckpointRing", "Медное кольцо в сумке");
         break;
     case EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry:
-        const int32 RoomIndex = Checkpoint.Route.Rooms.IndexOfByPredicate([&](const auto& Room)
-        { return Room.RoomId == Checkpoint.Marker.RoomId; });
-        Name = FText::Format(LOCTEXT("CheckpointRoom", "Вход в комнату {0}"), RoomIndex + 1);
+        Name = FText::Format(LOCTEXT("CheckpointRoom", "Вход в комнату {0}"), GetCheckpointRoomNumber(Checkpoint));
         break;
     }
     return FText::Format(LOCTEXT("SavedPoint", "Контрольная точка: {0}"), Name);

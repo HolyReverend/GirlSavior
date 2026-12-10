@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 
 class AActor;
+class ATriggerBox;
+class AGirlSaviorEnemyCharacter;
 class AGirlSaviorCameraRoomBounds;
 class AGirlSaviorCharacter;
 class AGirlSaviorCombatDoor;
@@ -72,6 +74,10 @@ private:
     bool PlaceGatheringPayloads(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         const AGirlSaviorCombatRoom& Start, const AGirlSaviorCombatRoom& Early, const AGirlSaviorCombatRoom& Shared,
         const AGirlSaviorCombatRoom& Final, FName EarlyCacheId, FName SharedCacheId, FText& OutError);
+    bool PlaceWeaponSearchPayloads(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        const AGirlSaviorCombatRoom& Start, const AGirlSaviorCombatRoom& Introduction, const AGirlSaviorCombatRoom& Early,
+        const AGirlSaviorCombatRoom& Required, const AGirlSaviorCombatRoom& Find,
+        const AGirlSaviorCombatRoom& Final, FText& OutError);
     bool PlacePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
         const AGirlSaviorExpeditionRoomModule& Module, AGirlSaviorExpeditionRoute& Route, FText& OutError);
     bool MoveGroup(AActor& Anchor, TConstArrayView<AActor*> Companions, const FVector& Position);
@@ -82,6 +88,14 @@ private:
     TWeakObjectPtr<AActor> HoldingPlayerStart;
     TArray<TWeakObjectPtr<AActor>> SpawnedActors;
     TArray<FMovedActor> MovedActors;
+    struct FPlacedEnemyBinding
+    {
+        TWeakObjectPtr<AGirlSaviorEnemyCharacter> Enemy;
+        TWeakObjectPtr<ATriggerBox> OriginalFixtureRoomBounds;
+        TArray<FName> OriginalTags;
+        FVector SpawnFloor;
+    };
+    TArray<FPlacedEnemyBinding> PlacedEnemyBindings;
     TMap<TWeakObjectPtr<AGirlSaviorLootCache>, FName> OriginalCacheRoomIds;
     TArray<FSeam> Seams;
     TArray<FRoomReadiness> Rooms;
@@ -89,4 +103,5 @@ private:
     FVector EntryLandingFloor = FVector::ZeroVector;
     FVector OriginalFirstRoomVolumeLocation = FVector::ZeroVector;
     FVector OriginalExitVolumeLocation = FVector::ZeroVector;
+    bool bWeaponSearch = false;
 };

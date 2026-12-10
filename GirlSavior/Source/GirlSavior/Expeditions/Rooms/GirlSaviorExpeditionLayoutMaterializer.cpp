@@ -1,6 +1,7 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutMaterializer.h"
 
 #include "Algo/AllOf.h"
+#include "Algo/Count.h"
 #include "Camera/GirlSaviorCameraChannels.h"
 #include "Camera/GirlSaviorCameraRoomBounds.h"
 #include "Characters/GirlSaviorCharacter.h"
@@ -60,6 +61,9 @@ const FName FinalRole(TEXT("FinalExit"));
 const FName RepeatChargerRole(TEXT("RepeatCharger"));
 const FName TeachShooterRole(TEXT("TeachShooter"));
 const FName RepeatShooterRole(TEXT("RepeatShooter"));
+const FName WeaponIntroductionRole(TEXT("WeaponIntroduction"));
+const FName WeaponRequiredRole(TEXT("RequiredEncounter"));
+const FName WeaponFindRole(TEXT("WeaponFind"));
 
 bool Fail(FText& OutError, const FString& Detail)
 {
@@ -248,12 +252,15 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     UWorld* World = Encounter.GetWorld();
     ULevel* Level = Encounter.GetLevel();
     const bool bGathering = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::ResourceGathering;
+    bWeaponSearch = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch;
     if (!World || !Level || Route.GetLevel() != Level || Encounter.ExpeditionRoute != &Route
         || Route.MissionId != Layout.Request.MissionId || !Encounter.Rooms.IsEmpty() || Encounter.bWavesEnabled
         || Route.FixedPuzzle || Route.FixedSidePuzzle || Route.SidePuzzleEntrancePreview
         || Route.GeneratedRoomLayout || Route.GeneratedObjectiveGate || Route.GeneratedPuzzleGate
         || (bGathering && (Route.FixedResourceGatheringRoute.Layout || Layout.Puzzle.IsSet() || !Encounter.PlacedEnemies.IsEmpty()))
-        || !IsValid(Encounter.WaveSettings) || !IsValid(Encounter.FirstRoomVolume) || !IsValid(Encounter.ExitVolume))
+        || (bWeaponSearch && (Layout.Puzzle.IsSet() || Route.RescuePortal || Encounter.PlacedEnemies.Num() != 4))
+        || (!bWeaponSearch && !IsValid(Encounter.WaveSettings))
+        || !IsValid(Encounter.FirstRoomVolume) || !IsValid(Encounter.ExitVolume))
     {
         return Fail(OutError, TEXT("Invalid generated expedition shell bindings."));
     }
@@ -265,14 +272,17 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         return Fail(OutError, TEXT("The generated shell requires dynamic Recast navigation."));
     }
     double TallestWaveHalfHeightCm = 0.0;
-    for (const EGirlSaviorEnemyRole Role : WaveRoles)
+    if (!bWeaponSearch)
     {
-        const auto* Defaults = Encounter.GetEnemyDefaults(Role);
-        if (!Defaults || !Defaults->Definition || !Defaults->Definition->IsValidForSpawn())
+        for (const EGirlSaviorEnemyRole Role : WaveRoles)
         {
-            return Fail(OutError, FString::Printf(TEXT("Generated wave has no valid enemy class for role %d."), int32(Role)));
+            const auto* Defaults = Encounter.GetEnemyDefaults(Role);
+            if (!Defaults || !Defaults->Definition || !Defaults->Definition->IsValidForSpawn())
+            {
+                return Fail(OutError, FString::Printf(TEXT("Generated wave has no valid enemy class for role %d."), int32(Role)));
+            }
+            TallestWaveHalfHeightCm = FMath::Max(TallestWaveHalfHeightCm, double(Defaults->Definition->CapsuleHalfHeight));
         }
-        TallestWaveHalfHeightCm = FMath::Max(TallestWaveHalfHeightCm, double(Defaults->Definition->CapsuleHalfHeight));
     }
     const double SpawnCenterHeightCm = TallestWaveHalfHeightCm + WaveSpawnFloorGapCm;
 
@@ -298,6 +308,9 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     AGirlSaviorCombatRoom* Arena = nullptr;
     AGirlSaviorCombatRoom* Final = nullptr;
     AGirlSaviorCombatRoom* Risk = nullptr;
+    AGirlSaviorCombatRoom* WeaponIntroduction = nullptr;
+    AGirlSaviorCombatRoom* WeaponRequired = nullptr;
+    AGirlSaviorCombatRoom* WeaponFind = nullptr;
     const FGirlSaviorResolvedExpeditionRoom* EarlyPlacement = nullptr;
     const FGirlSaviorResolvedExpeditionRoom* SharedPlacement = nullptr;
     FVector EntryInward = FVector::ZeroVector;
@@ -411,11 +424,24 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         {
             Final = Combat;
         }
+        else if (Placement.RoleId == WeaponIntroductionRole)
+        {
+            WeaponIntroduction = Combat;
+        }
+        else if (Placement.RoleId == WeaponRequiredRole)
+        {
+            WeaponRequired = Combat;
+        }
+        else if (Placement.RoleId == WeaponFindRole)
+        {
+            WeaponFind = Combat;
+        }
         else if (Placement.RoleId == RepeatChargerRole && Placement.bRiskBranch)
         {
             Risk = Combat;
         }
-        if (Placement.RoleId == TeachShooterRole || Placement.RoleId == RepeatShooterRole || Placement.RoleId == ArenaRole)
+        if (Placement.RoleId == TeachShooterRole || Placement.RoleId == RepeatShooterRole || Placement.RoleId == ArenaRole
+            || Placement.RoleId == WeaponIntroductionRole || Placement.RoleId == WeaponRequiredRole)
         {
             // These are the two cover positions checked in the 14B witness.
             if (!SpawnBox(*World, *Level, SpawnedActors, *Cube, Center + FVector(-380, -360, 65),
@@ -511,7 +537,9 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
 
     const TArray<FString> LiveErrors = Manifest->GetLayoutValidationErrors();
     if (!LiveErrors.IsEmpty() || !Start || !Early || !Final || !FinalGate
-        || (bGathering ? !SharedPlacement || !EntryInward.Equals(FVector::ForwardVector) : !Arena || !Risk))
+        || (bWeaponSearch && (!WeaponIntroduction || !WeaponRequired || !WeaponFind || !EntryInward.Equals(FVector::ForwardVector)))
+        || (bGathering && (!SharedPlacement || !EntryInward.Equals(FVector::ForwardVector)))
+        || (!bWeaponSearch && !bGathering && (!Arena || !Risk)))
     {
         return Fail(OutError, FString::Printf(TEXT("Invalid generated expedition manifest: %s"), *FString::Join(LiveErrors, TEXT("; "))));
     }
@@ -549,6 +577,26 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
                 Seams.Add({ContactId, Threshold, Threshold - Offset, Threshold + Offset, {}, {}, false, true});
             }
         }
+    }
+    if (bWeaponSearch)
+    {
+        if (!PlaceWeaponSearchPayloads(Encounter, Route, *Start, *WeaponIntroduction, *Early, *WeaponRequired,
+                *WeaponFind, *Final, OutError))
+        {
+            return false;
+        }
+        EntryTransform.SetRotation(EntryInward.Rotation().Quaternion());
+        Encounter.Rooms.Add(Start);
+        for (const auto& Module : Manifest->Rooms)
+        {
+            if (Module->CombatRoom != Start)
+            {
+                Encounter.Rooms.Add(Module->CombatRoom);
+            }
+        }
+        Route.GeneratedRoomLayout = Manifest;
+        Route.GeneratedObjectiveGate = FinalGate;
+        return true;
     }
     if (!bGathering && !PlaceRescuePayloads(Encounter, Route, *Start, *Early, *Arena, *Final, *Risk, OutError))
     {
@@ -1007,14 +1055,182 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceGatheringPayloads(AGirlSavior
     return true;
 }
 
+bool FGirlSaviorExpeditionLayoutMaterializer::PlaceWeaponSearchPayloads(AGirlSaviorCombatEncounter& Encounter,
+    AGirlSaviorExpeditionRoute& Route, const AGirlSaviorCombatRoom& Start, const AGirlSaviorCombatRoom& Introduction,
+    const AGirlSaviorCombatRoom& Early, const AGirlSaviorCombatRoom& Required, const AGirlSaviorCombatRoom& Find,
+    const AGirlSaviorCombatRoom& Final, FText& OutError)
+{
+    auto& World = *Encounter.GetWorld();
+    auto& Level = *Encounter.GetLevel();
+    auto* PlayerStart = FindUniqueLevelActor<APlayerStart>(World, Level, [](const APlayerStart&) { return true; });
+    const bool bSupplyVault = Route.MissionId == TEXT("WeaponSearch.Shotgun");
+    const FName PickupId = bSupplyVault ? FName(TEXT("SupplyVault.ShotgunPickup"))
+        : FName(TEXT("AbandonedGuardroom.AssaultRiflePickup"));
+    if (!PlayerStart || !IsValid(Encounter.SafeArea) || !IsValid(Route.EarlyExtraction)
+        || !IsValid(Route.FinalExtraction) || !IsValid(Route.WeaponPickup) || Route.WeaponPickup->SourceId != PickupId)
+    {
+        return Fail(OutError, TEXT("The generated weapon shell is missing its start ward, exits or exact weapon pickup."));
+    }
+
+    const auto MovePayload = [&](AActor& Anchor, FName CompanionTag, const FVector& Position)
+    {
+        TArray<AActor*> Companions;
+        for (TActorIterator<AActor> It(&World); It; ++It)
+        {
+            if (*It != &Anchor && It->GetLevel() == &Level && It->ActorHasTag(CompanionTag))
+            {
+                Companions.Add(*It);
+            }
+        }
+        return MoveGroup(Anchor, Companions, Position);
+    };
+    const FVector WardLocation = Start.GetActorLocation() + FVector(-805, 0, 100);
+    EntryTransform = PlayerStart->GetActorTransform();
+    EntryTransform.AddToTranslation(WardLocation - Encounter.SafeArea->GetActorLocation());
+    EntryTransform.SetScale3D(FVector::OneVector);
+    HoldingPlayerStart = PlayerStart;
+    if (!MovePayload(*Encounter.SafeArea, TEXT("GeneratedWeapon.WardCompanion"), WardLocation)
+        || !MovePayload(*Route.EarlyExtraction, TEXT("GeneratedWeapon.EarlyCompanion"),
+            Early.GetActorLocation() + FVector(260, 335, 90))
+        || !MovePayload(*Route.WeaponPickup, TEXT("GeneratedWeapon.PickupCompanion"),
+            Find.GetActorLocation() + FVector(0, -340, 90))
+        || !MovePayload(*Route.FinalExtraction, TEXT("GeneratedWeapon.FinalCompanion"),
+            Final.GetActorLocation() + FVector(260, 335, 90)))
+    {
+        return Fail(OutError, TEXT("Unable to place the weapon search start ward, pickup or exits."));
+    }
+
+    if (auto* Campfire = Route.Campfire.Get())
+    {
+        TArray<AActor*> Companions = { Campfire->Boundary.Get() };
+        for (AActor* Egress : Campfire->EgressAnchors)
+        {
+            Companions.Add(Egress);
+        }
+        if (!MoveGroup(*Campfire, Companions, Early.GetActorLocation() + FVector(510, -510, 90)))
+        {
+            return Fail(OutError, TEXT("Unable to place the optional weapon search hearth."));
+        }
+    }
+
+    const FName FinalCacheId = bSupplyVault ? FName(TEXT("SupplyVault.FinalCache"))
+        : FName(TEXT("AbandonedGuardroom.FinalCache"));
+    const FName TrainingCacheId(TEXT("SupplyVault.TrainingCache"));
+    TSet<FName> BoundCacheIds;
+    for (AGirlSaviorLootCache* Cache : Route.LootCaches)
+    {
+        if (!IsValid(Cache) || BoundCacheIds.Contains(Cache->CacheId)
+            || (Cache->CacheId != FinalCacheId && (!bSupplyVault || Cache->CacheId != TrainingCacheId)))
+        {
+            return Fail(OutError, TEXT("Unexpected cache in the generated weapon shell."));
+        }
+        BoundCacheIds.Add(Cache->CacheId);
+        const auto& CacheRoom = Cache->CacheId == FinalCacheId ? Final : Find;
+        OriginalCacheRoomIds.Add(Cache, Cache->RequiredRoomId);
+        Cache->RequiredRoomId = CacheRoom.RoomId;
+        if (!MoveGroup(*Cache, {}, CacheRoom.GetActorLocation() + FVector(-300, 410, 0)))
+        {
+            return Fail(OutError, TEXT("Unable to place a generated weapon search cache."));
+        }
+    }
+    if (!BoundCacheIds.Contains(FinalCacheId) || (bSupplyVault && !BoundCacheIds.Contains(TrainingCacheId)))
+    {
+        return Fail(OutError, TEXT("The generated weapon shell is missing a required cache."));
+    }
+
+    const auto MakeFixtureBounds = [&](const AGirlSaviorCombatRoom& Room) -> ATriggerBox*
+    {
+        auto* Bounds = SpawnOwned<ATriggerBox>(World, Level, SpawnedActors, Room.GetActorTransform());
+        auto* Box = Bounds ? Cast<UBoxComponent>(Bounds->GetCollisionComponent()) : nullptr;
+        if (Box)
+        {
+            Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Box->SetBoxExtent(Room.Volume->GetUnscaledBoxExtent());
+        }
+        return Box ? Bounds : nullptr;
+    };
+    auto* IntroductionBounds = MakeFixtureBounds(Introduction);
+    auto* RequiredBounds = MakeFixtureBounds(Required);
+    if (!IntroductionBounds || !RequiredBounds)
+    {
+        return Fail(OutError, TEXT("Unable to create the weapon search enemy bounds."));
+    }
+
+    const FVector RequiredOffsets[] = { FVector(-380, 240, 0), FVector(190, -270, 0), FVector(380, 0, 0) };
+    int32 IntroductionCount = 0;
+    int32 RequiredCount = 0;
+    TArray<EGirlSaviorEnemyRole> RequiredRoles;
+    TSet<FName> RequiredSourceIds;
+    for (AGirlSaviorEnemyCharacter* Enemy : Encounter.PlacedEnemies)
+    {
+        const bool bIntroduction = IsValid(Enemy) && Enemy->ActorHasTag(TEXT("GeneratedWeapon.Introduction"));
+        const bool bRequired = IsValid(Enemy) && Enemy->ActorHasTag(TEXT("GeneratedWeapon.Required"));
+        if (bIntroduction == bRequired || !IsValid(Enemy->Definition) || !Enemy->Definition->IsValidForSpawn()
+            || (bIntroduction && ++IntroductionCount != 1)
+            || (bRequired && RequiredCount == UE_ARRAY_COUNT(RequiredOffsets)))
+        {
+            return Fail(OutError, TEXT("The weapon shell does not contain one introduction and one three-enemy clear."));
+        }
+        const auto& Room = bIntroduction ? Introduction : Required;
+        const FVector Offset = bIntroduction ? FVector(240, 0, 0) : RequiredOffsets[RequiredCount++];
+        const FVector SpawnFloor = Room.GetActorLocation() + Offset;
+        PlacedEnemyBindings.Add({Enemy, Enemy->FixtureRoomBounds.Get(), Enemy->Tags, SpawnFloor});
+        Enemy->FixtureRoomBounds = bIntroduction ? IntroductionBounds : RequiredBounds;
+        const auto EnemyRole = Enemy->Definition->Role;
+        if (bIntroduction && EnemyRole != (bSupplyVault ? EGirlSaviorEnemyRole::Pursuer : EGirlSaviorEnemyRole::Shooter))
+        {
+            return Fail(OutError, TEXT("The generated weapon introduction has the wrong enemy role."));
+        }
+        if (bRequired)
+        {
+            const auto IsCheckpointTag = [](FName Tag) { return Tag.ToString().StartsWith(TEXT("CheckpointEnemy.")); };
+            const FName* SourceTag = Enemy->Tags.FindByPredicate(IsCheckpointTag);
+            FString Suffix;
+            if (!SourceTag || !SourceTag->ToString().Split(TEXT("."), nullptr, &Suffix, ESearchCase::CaseSensitive,
+                    ESearchDir::FromEnd) || Suffix.IsEmpty())
+            {
+                return Fail(OutError, TEXT("A required weapon enemy lacks its saved source tag."));
+            }
+            const FName SourceId(*FString::Printf(TEXT("CheckpointEnemy.%s.%s"), *Room.RoomId.ToString(), *Suffix));
+            if (RequiredSourceIds.Contains(SourceId) || Enemy->Tags.RemoveAll(IsCheckpointTag) != 1)
+            {
+                return Fail(OutError, TEXT("Required weapon enemy sources must be unique."));
+            }
+            RequiredSourceIds.Add(SourceId);
+            Enemy->Tags.Add(SourceId);
+            RequiredRoles.Add(EnemyRole);
+        }
+        const auto* Capsule = Enemy->GetCapsuleComponent();
+        if (!Capsule || !MoveGroup(*Enemy, {}, SpawnFloor
+                + FVector(0, 0, Enemy->Definition->CapsuleHalfHeight * Capsule->GetShapeScale() + WaveSpawnFloorGapCm)))
+        {
+            return Fail(OutError, TEXT("Unable to place a weapon search enemy on the room floor."));
+        }
+    }
+    if (IntroductionCount != 1 || RequiredRoles.Num() != 3 || !RequiredRoles.Contains(EGirlSaviorEnemyRole::Pursuer)
+        || !RequiredRoles.Contains(EGirlSaviorEnemyRole::Shooter)
+        || RequiredRoles.Contains(EGirlSaviorEnemyRole::Charger) == bSupplyVault
+        || (bSupplyVault && Algo::Count(RequiredRoles, EGirlSaviorEnemyRole::Pursuer) != 2))
+    {
+        return Fail(OutError, TEXT("The generated required clear differs from its authored enemy roster."));
+    }
+    Encounter.FirstRoomVolume->SetWorldLocation(Start.GetActorLocation() + FVector(-405, 0, 100));
+    Encounter.ExitVolume->SetWorldLocation(Final.GetActorLocation() + FVector(920, 680, 100));
+    return true;
+}
+
 bool FGirlSaviorExpeditionLayoutMaterializer::MovePlayerStartToEntry()
 {
     auto* Start = HoldingPlayerStart.Get();
-    if (!Start || !MoveGroup(*Start, {}, EntryTransform.GetLocation()))
+    if (!Start)
     {
         return false;
     }
-    return Start->SetActorRotation(EntryTransform.Rotator(), ETeleportType::TeleportPhysics);
+    FTransform Target = Start->GetActorTransform();
+    MovedActors.Add({Start, Target});
+    Target.SetLocation(EntryTransform.GetLocation());
+    Target.SetRotation(EntryTransform.GetRotation());
+    return MoveWorldTransform(*Start, Target);
 }
 
 EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Poll(
@@ -1040,7 +1256,9 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
         || !IsValid(Route->GeneratedObjectiveGate) || Route->GeneratedObjectiveGate->IsOpen()
         || !IsValid(Route->GeneratedRoomLayout) || !IsValid(Encounter->SafeArea)
         || Encounter->Rooms.IsEmpty() || !IsValid(Encounter->Rooms[0])
-        || !IsValid(Route->EarlyExtraction) || !IsValid(Route->FinalExtraction) || (!bGathering && !IsValid(Route->RescuePortal))
+        || !IsValid(Route->EarlyExtraction) || !IsValid(Route->FinalExtraction)
+        || (bWeaponSearch && !IsValid(Route->WeaponPickup))
+        || (!bWeaponSearch && !bGathering && !IsValid(Route->RescuePortal))
         || SpawnedActors.ContainsByPredicate([](const auto& Actor) { return !Actor.IsValid(); }))
     {
         return Failed(TEXT("The pending layout, pawn or closed gate is no longer available."));
@@ -1052,10 +1270,14 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
     const FVector CapsuleBaseOffset(0, 0, HalfHeight + 2.5);
     const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius, HalfHeight);
     FCollisionQueryParams CollisionParams(SCENE_QUERY_STAT(ExpeditionLayoutAdmission), false, &Pawn);
-    const auto FloorSupported = [&](const FVector& Floor)
+    const auto FloorSupported = [&](const FVector& Floor, const AActor* Occupant = nullptr)
     {
         FHitResult Hit;
         FCollisionQueryParams FloorParams = CollisionParams;
+        if (Occupant)
+        {
+            FloorParams.AddIgnoredActor(Occupant);
+        }
         FloorParams.AddIgnoredActor(Route->GeneratedObjectiveGate.Get());
         if (Route->GeneratedPuzzleGate)
         {
@@ -1192,7 +1414,70 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
     {
         return NavFailure(TEXT("Extraction"));
     }
-    if (bGathering)
+    if (bWeaponSearch)
+    {
+        const FVector PickupFloor = PayloadFloor(*Route->WeaponPickup);
+        const auto* Seam = Seams.FindByPredicate([Route](const FSeam& Row) { return Row.Gate.Get() == Route->GeneratedObjectiveGate; });
+        if (!Seam || !FloorSupported(PickupFloor) || !CapsuleClear(PickupFloor + CapsuleBaseOffset))
+        {
+            return Failed(TEXT("The generated weapon pickup or combat gate lacks physical clearance."));
+        }
+        const bool bFirstBeforeGate = PathBothWays(EarlyFloor, Seam->FirstFloor);
+        const FVector NearGate = bFirstBeforeGate ? Seam->FirstFloor : Seam->SecondFloor;
+        const FVector BeyondGate = bFirstBeforeGate ? Seam->SecondFloor : Seam->FirstFloor;
+        if (!PathBothWays(EarlyFloor, NearGate) || !PathBothWays(BeyondGate, PickupFloor)
+            || !PathBothWays(PickupFloor, FinalFloor) || PathBothWays(EarlyFloor, PickupFloor))
+        {
+            return NavFailure(TEXT("Weapon search pickup, gate and retreat"));
+        }
+        for (const auto& Cache : Route->LootCaches)
+        {
+            if (!IsValid(Cache) || !IsValid(Cache->InteractionVolume))
+            {
+                return Failed(TEXT("A generated weapon search cache lost its interaction volume."));
+            }
+            const FVector CacheLocation = Cache->InteractionVolume->GetComponentLocation();
+            const FVector CacheFloor(CacheLocation.X, CacheLocation.Y, 0.0);
+            if (!FloorSupported(CacheFloor) || !CapsuleClear(CacheFloor + CapsuleBaseOffset))
+            {
+                return Failed(TEXT("A generated weapon search cache lacks physical clearance."));
+            }
+            if (!PathBothWays(PickupFloor, CacheFloor))
+            {
+                return NavFailure(Cache->CacheId.ToString());
+            }
+        }
+        for (const auto& Binding : PlacedEnemyBindings)
+        {
+            const auto* Enemy = Binding.Enemy.Get();
+            const auto* EnemyCapsule = Enemy ? Enemy->GetCapsuleComponent() : nullptr;
+            if (!EnemyCapsule || !Enemy->Definition)
+            {
+                return Failed(TEXT("A generated weapon search enemy is missing."));
+            }
+            auto EnemyCollisionParams = CollisionParams;
+            EnemyCollisionParams.AddIgnoredActor(Enemy);
+            const double EnemyCapsuleScale = EnemyCapsule->GetShapeScale();
+            const double EnemyCapsuleHalfHeight = Enemy->Definition->CapsuleHalfHeight * EnemyCapsuleScale;
+            const FVector SpawnCenter = Binding.SpawnFloor + FVector(0, 0, EnemyCapsuleHalfHeight + WaveSpawnFloorGapCm);
+            const bool bFloorSupported = FloorSupported(Binding.SpawnFloor, Enemy);
+            const bool bBlocked = World->OverlapBlockingTestByChannel(SpawnCenter, FQuat::Identity,
+                EnemyCapsule->GetCollisionObjectType(),
+                FCollisionShape::MakeCapsule(Enemy->Definition->CapsuleRadius * EnemyCapsuleScale, EnemyCapsuleHalfHeight),
+                EnemyCollisionParams,
+                FCollisionResponseParams(EnemyCapsule->GetCollisionResponseToChannels()));
+            if (!bFloorSupported || bBlocked)
+            {
+                return Failed(FString::Printf(TEXT("Weapon search enemy %s at %s failed readiness: floor=%d blocked=%d."),
+                    *Enemy->GetName(), *Binding.SpawnFloor.ToCompactString(), bFloorSupported, bBlocked));
+            }
+            if (!PathBothWays(EarlyFloor, Binding.SpawnFloor))
+            {
+                return NavFailure(Enemy->GetName());
+            }
+        }
+    }
+    else if (bGathering)
     {
         const auto& Binding = Route->FixedResourceGatheringRoute;
         const auto* FinalSeam = Seams.FindByPredicate([&Binding](const FSeam& Seam) { return Seam.Id == Binding.FinalGateConnectionId; });
@@ -1304,7 +1589,8 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
             ClearBanks += ClearSlots >= RequiredSlots ? 1 : 0;
             UsableBanks += UsableSlots >= RequiredSlots ? 1 : 0;
         }
-        const int32 RequiredBanks = FMath::Max(Room.RequiredClosedGateApproaches, Combat.bAllowsReinforcements ? 1 : 0);
+        const int32 RequiredBanks = bWeaponSearch ? 0
+            : FMath::Max(Room.RequiredClosedGateApproaches, Combat.bAllowsReinforcements ? 1 : 0);
         if (ClearBanks < RequiredBanks)
         {
             return Failed(FString::Printf(TEXT("Enemy capsules lack spawn clearance or floor support in %s."), *Combat.RoomId.ToString()));
@@ -1359,6 +1645,14 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
             Cache->RequiredRoomId = RoomId;
         }
     }
+    for (const auto& Binding : PlacedEnemyBindings)
+    {
+        if (auto* Enemy = Binding.Enemy.Get())
+        {
+            Enemy->FixtureRoomBounds = Binding.OriginalFixtureRoomBounds.Get();
+            Enemy->Tags = Binding.OriginalTags;
+        }
+    }
     // Restore parent transforms first. Attached companions then return to their exact world transform.
     for (const FMovedActor& Move : MovedActors)
     {
@@ -1388,11 +1682,13 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
     HoldingPlayerStart.Reset();
     SpawnedActors.Reset();
     MovedActors.Reset();
+    PlacedEnemyBindings.Reset();
     OriginalCacheRoomIds.Reset();
     Seams.Reset();
     Rooms.Reset();
     EntryTransform = FTransform::Identity;
     EntryLandingFloor = FVector::ZeroVector;
+    bWeaponSearch = false;
 }
 
 #undef LOCTEXT_NAMESPACE

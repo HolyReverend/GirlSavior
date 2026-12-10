@@ -26,6 +26,8 @@ The saved mission definition selects the policy for new Table departures. Liora 
 
 The starting-region and Borderland Gathering cards each request a catalog and generated shell for their region. Each shell binds the existing early and shared cache rules and the final gate. The starting-region shell also binds the ring pickup at the merge when Liora's request is selected. A preflight fallback runs the selected card's verified authored map and uses its fixed checkpoint format. Generated checkpoints store the assembly and use the Gathering objective and cache identities on Continue. [Step 29 rollout and verification](../GeneratedResourceGathering/Execution.md)
 
+Each pre-unlock weapon search requests its own linear generated shell. The encounter keeps the saved one-enemy introduction and three-enemy required clear. The clear opens the gate to the pickup room, followed by the final cache and exit. Continue rebuilds the exact layout, then restores the required enemy identities, gate and carried weapon. After unlock, the same card launches the original authored route with the Gathering objective. [Step 30 launch and checkpoints](../GeneratedWeaponSearches/LaunchAndCheckpoint.md)
+
 In non-Shipping builds the starting-region Table lists `Test.FixedExpedition`.
 The card resolves a dedicated editable definition and authored world. The
 session admits the route with starter equipment and a fresh memory-backed

@@ -5,12 +5,12 @@
 | Mission | Route policy | Authored destination |
 | --- | --- | --- |
 | `Rescue.Liora` | Authored teaching, then generated on eligible departures. Uses `DA_ExpeditionAssembly_RescueLioraPuzzles` and its verified fallback definitions. | `RescueLiora` |
-| `WeaponSearch.Shotgun` | Authored, including the resource replay | `SupplyVault` |
-| `WeaponSearch.AssaultRifle` | Authored, including the resource replay | `AbandonedGuardroom` |
+| `WeaponSearch.Shotgun` | Generated while the shotgun is locked. The authored map serves fallback and resource replay. | `SupplyVault` |
+| `WeaponSearch.AssaultRifle` | Generated while the rifle is locked. The authored map serves fallback and resource replay. | `AbandonedGuardroom` |
 | `Hunt.Stonebreaker` | Authored | `HuntStonebreaker` |
-| `ResourceGathering.Weapon` | Authored | Destination on `DA_Expedition_ResourceGathering` |
+| `ResourceGathering.Weapon` | Generated with an authored fallback | Destination on `DA_Expedition_ResourceGathering` |
 | `Reconnaissance.Borderland` | Authored | `ReconnaissanceBorderland` |
-| `ResourceGathering.Borderland` | Authored | Destination on `DA_Expedition_ResourceGatheringBorderland` |
+| `ResourceGathering.Borderland` | Generated with an authored fallback | Destination on `DA_Expedition_ResourceGatheringBorderland` |
 | Development fixed test | Authored, with Step 27 temporary campaign ownership | `DeveloperExpeditions/FixedTestExpedition` |
 | Development settlement trial | Authored, available through the existing optional test switch | Destination on `DA_Expedition_SettlementTrial` |
 

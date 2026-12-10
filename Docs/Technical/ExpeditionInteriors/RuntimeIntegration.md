@@ -1,6 +1,6 @@
 # Expedition interior runtime integration
 
-Proposed pilot. Start with approved variants from [asset production](AssetProduction.md). Use the [design rules for composition, retries and fallback](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriors.md#как-выбирается-и-собирается-оформление) and the [Step 33 roadmap](../Roadmap/FirstSession.md#lighting-and-interior-checks).
+Proposed pilot. Start with approved variants from [asset production](AssetProduction.md). Use the [design rules for composition, retries and fallback](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriors.md#как-выбирается-и-собирается-оформление) and the [Step 37 roadmap](../Roadmap/FirstSession.md#lighting-and-interior-checks).
 
 ## Launch and placement
 

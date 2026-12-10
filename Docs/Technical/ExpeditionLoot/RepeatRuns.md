@@ -2,6 +2,8 @@
 
 The Camp table keeps Supply Vault and Abandoned Guardroom available after the campaign unlocks their weapons. Each launch uses a new run ID and starts with fresh combat, an empty bag and a closed chest.
 
+This document records the authored-route baseline. [Step 33](../Roadmap/ExpeditionGeneration.md#step-33) adds varied routes for ordinary Gathering replays at both locations. The replay still uses the required clears, optional final chest, exit conditions and resource settlement described here.
+
 ## Required skills
 
 Use `ue-data-assets-tables`, `ue-gameplay-framework`, `ue-actor-component-architecture`, `ue-serialization-savegames` and `save-systems` for the runtime and settlement path. Use `gamedev-ui-designer` and `ue-ui-umg-slate` for the Camp and outcome readouts. Use `unreal-engine-skills-for-codex:unreal-mcp` for map or Data Asset edits and `ue-testing-debugging` and `ue-run-tests` for verification. Add other relevant skills as needed. [Skill routing](../../../Codex/UnrealSkills.md)

@@ -146,7 +146,8 @@ const AGirlSaviorEnemyCharacter* AGirlSaviorCombatEncounter::GetEnemyDefaults(ER
 
 bool AGirlSaviorCombatEncounter::ApplyLaunchWavePolicy(const FGirlSaviorExpeditionLaunch& Launch)
 {
-    if (!Launch.TypeSnapshot.IsSet() || (!bWavesEnabled && !Launch.IsGeneratedLayout()))
+    if (!Launch.TypeSnapshot.IsSet() || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
+        || (!bWavesEnabled && !Launch.IsGeneratedLayout()))
     {
         return true;
     }

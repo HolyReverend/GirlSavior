@@ -35,6 +35,7 @@
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
@@ -76,7 +77,7 @@ enum class EProbeMode : uint8 { Write, Read, Edges, LegacyWrite, LegacyRead };
 enum class EScenario : uint8 { Final, EarlyEmpty, DefeatWithWeapon, EarlyWithWeapon };
 enum class EStep : uint8
 {
-    CampArrival, TablePrompt, Cards, Loadout, Preparation, PendingLaunch, Entry, CheckBagInput, ClearRoom,
+    CampArrival, TablePrompt, Cards, Loadout, Preparation, PendingLaunch, Entry, BypassIntroduction, CheckBagInput, ClearRoom,
     CheckLockedCache, LockedCachePressed, Pickup, PickupPressed, OpenCache, CachePressed, RetryCache, CacheRepeated,
     CheckLockedTrainingCache, LockedTrainingCachePressed, OpenTrainingCache, TrainingCachePressed,
     RetryTrainingCache, TrainingCacheRepeated,
@@ -106,6 +107,7 @@ struct FSearch
     const TCHAR* MapPackage;
     EScenario Scenario;
     bool bReplayForResources = false;
+    bool bGenerated = false;
 };
 
 bool IsCampWorld(const UWorld& World)
@@ -161,14 +163,16 @@ public:
         bExpectUnreadResult = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExpectUnreadResult"));
         FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorResultsCaptureDir="), ResultsCaptureDir);
         bVerifyFeed = Mode == EProbeMode::Write && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestLootFeed"));
+        bVerifyGeneratedSearches = !bTrial && (Mode == EProbeMode::Write || Mode == EProbeMode::Read || Mode == EProbeMode::Edges)
+            && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestGeneratedWeaponSearches"));
         bVerifyResourceReplay = (Mode == EProbeMode::Write || Mode == EProbeMode::Read)
-            && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestResourceReplay"));
+            && (bVerifyGeneratedSearches || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestResourceReplay")));
         bVerifyCombatLoot = Mode == EProbeMode::Write
             && (bVerifyFeed || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestCombatLoot")));
         bVerifyCaches = (Mode == EProbeMode::Write || Mode == EProbeMode::Edges)
             && (bVerifyFeed || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestLootCache")));
         bVerifyTrainingCache = Mode == EProbeMode::Write
-            && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestTrainingCache"));
+            && (bVerifyGeneratedSearches || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestTrainingCache")));
         bVerifyBag = Mode == EProbeMode::Write
             && (bVerifyFeed || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorTestExpeditionBag")));
         if (bVerifyBag)
@@ -229,6 +233,19 @@ public:
                     : FSearch{RifleMission, RifleId, TEXT("/Game/Maps/TestMaps/AbandonedGuardroom"), EScenario::DefeatWithWeapon},
                 {RifleMission, RifleId, TEXT("/Game/Maps/TestMaps/AbandonedGuardroom"), EScenario::EarlyWithWeapon}
             };
+        }
+        if (bVerifyGeneratedSearches)
+        {
+            for (auto& Search : Searches)
+            {
+                if (!Search.bReplayForResources)
+                {
+                    Search.bGenerated = true;
+                    Search.MapPackage = Search.MissionId == ShotgunMission
+                        ? TEXT("/Game/Maps/TestMaps/SupplyVaultGenerated")
+                        : TEXT("/Game/Maps/TestMaps/AbandonedGuardroomGenerated");
+                }
+            }
         }
         Advance(EStep::CampArrival);
         TickHandle = FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FPlaythrough::Tick);
@@ -432,9 +449,15 @@ private:
     void Advance(EStep Next)
     {
         Step = Next;
-        Deadline = FPlatformTime::Seconds() + (Next == EStep::ClearRoom ? 65.0 : 25.0);
+        const bool bGeneratedTravel = Searches.IsValidIndex(SearchIndex) && Searches[SearchIndex].bGenerated
+            && Next >= EStep::PendingLaunch;
+        const double TimeoutSeconds = Next == EStep::ClearRoom ? (bGeneratedTravel ? 120.0 : 65.0)
+            : (bGeneratedTravel ? 75.0 : 25.0);
+        Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
         NextPathQueryAt = 0.0;
+        PathDestination = FVector::ZeroVector;
         PathPoints.Reset();
+        bLastPathComplete = false;
     }
 
     bool Check(bool bPass, const TCHAR* Label)
@@ -499,6 +522,15 @@ private:
                 TEXT("E3 timeout map=%s pawn=%s focus=%d foreground=%d gameplay=%d moveKeys=%d"), *World->GetMapName(),
                 Hero ? *Hero->GetActorLocation().ToString() : TEXT("none"), Viewport && Viewport->HasFocus(),
                 Viewport && Viewport->IsForegroundWindow(), Player && Player->CanUseGameplayInput(), HeldMoveKeys.Num());
+            if (bVerifyGeneratedSearches && Searches.IsValidIndex(SearchIndex))
+            {
+                const auto& Search = Searches[SearchIndex];
+                UE_LOG(LogWeaponExpeditionPlaythrough, Error,
+                    TEXT("Step30 timeout mission=%s expectedMap=%s generated=%d replay=%d destination=%s nextWaypoint=%s remainingWaypoints=%d completePath=%d"),
+                    *Search.MissionId.ToString(), Search.MapPackage, Search.bGenerated, Search.bReplayForResources,
+                    *PathDestination.ToString(), PathPoints.IsEmpty() ? TEXT("none") : *PathPoints[0].ToString(),
+                    PathPoints.Num(), bLastPathComplete);
+            }
             Check(false, TEXT("The expected action completes before the step deadline"));
             return;
         }
@@ -703,6 +735,22 @@ private:
     bool VerifyCards(const UGirlSaviorCampPreparationWidget& Modal, const UGirlSaviorWeaponProfileSubsystem& Profile)
     {
         const auto& Cards = Modal.GetExpeditionCardViews();
+        if (bVerifyGeneratedSearches)
+        {
+            for (const auto& Search : {FSearch{ShotgunMission, ShotgunId, nullptr, EScenario::Final},
+                FSearch{RifleMission, RifleId, nullptr, EScenario::Final}})
+            {
+                const auto* Card = Cards.FindByPredicate([&Search](const auto& Entry) { return Entry.MissionId == Search.MissionId; });
+                const auto ExpectedStatus = Profile.GetUnlockedWeaponIds().Contains(Search.RewardId)
+                    ? EGirlSaviorExpeditionCardStatus::Completed : EGirlSaviorExpeditionCardStatus::Available;
+                if (!Check(Card && Card->LocationIcon && !Card->RewardName.IsEmpty() && Card->Status == ExpectedStatus,
+                    TEXT("The ordinary Table shows the weapon card and actual ownership")))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
         const int32 FirstRegularCard = bTrial ? 1 : 0;
         if (!Check(Cards.Num() == FirstRegularCard + 4
             && Cards[FirstRegularCard].MissionId == ShotgunMission
@@ -764,21 +812,40 @@ private:
             SetMovementKeys(Hero, FVector::ZeroVector);
             return true;
         }
+        const bool bGenerated = Searches.IsValidIndex(SearchIndex) && Searches[SearchIndex].bGenerated;
         const double Now = World.GetTimeSeconds();
-        if (Now >= NextPathQueryAt || !Destination.Equals(PathDestination, 90.0))
+        if (Now >= NextPathQueryAt || !Destination.Equals(PathDestination, bGenerated ? 50.0 : 90.0))
         {
-            NextPathQueryAt = Now + 0.75;
+            NextPathQueryAt = Now + (bGenerated ? 0.45 : 0.75);
             PathDestination = Destination;
             PathPoints.Reset();
-            if (const auto* Path = UNavigationSystemV1::FindPathToLocationSynchronously(&World, Position, Destination, &Hero);
-                Path && Path->IsValid() && !Path->IsPartial())
+            FVector PathGoal = Destination;
+            if (bGenerated)
+            {
+                const auto* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(&World);
+                FNavLocation NavGoal;
+                if (Navigation && Navigation->ProjectPointToNavigation(Destination, NavGoal, FVector(100.0, 100.0, 250.0)))
+                {
+                    PathGoal = NavGoal.Location;
+                }
+            }
+            const auto* Path = UNavigationSystemV1::FindPathToLocationSynchronously(&World, Position, PathGoal, &Hero);
+            bLastPathComplete = Path && Path->IsValid() && !Path->IsPartial();
+            if (bLastPathComplete)
             {
                 PathPoints = Path->PathPoints;
             }
         }
-        while (!PathPoints.IsEmpty() && FVector::DistSquared2D(Position, PathPoints[0]) < FMath::Square(100.0))
+        const double WaypointReachCm = bGenerated ? 70.0 : 100.0;
+        while (!PathPoints.IsEmpty() && FVector::DistSquared2D(Position, PathPoints[0]) < FMath::Square(WaypointReachCm))
         {
             PathPoints.RemoveAt(0);
+        }
+        // The ward may start off the navmesh. Use direct movement for nearby targets until a path becomes available.
+        if (bGenerated && PathPoints.IsEmpty() && FVector::DistSquared2D(Position, Destination) > FMath::Square(1250.0))
+        {
+            SetMovementKeys(Hero, FVector::ZeroVector);
+            return false;
         }
         const FVector NextPosition = PathPoints.IsEmpty() ? Destination : PathPoints[0];
         SetMovementKeys(Hero, (NextPosition - Position).GetSafeNormal2D());
@@ -824,7 +891,9 @@ private:
         auto* Encounter = EncounterIt ? *EncounterIt : nullptr;
         auto* Route = Encounter ? Encounter->GetBoundExpeditionRoute() : nullptr;
         const FSearch& Search = Searches[SearchIndex];
-        if (Encounter && Encounter->GetRunState() == EGirlSaviorRunState::Defeated && Step < EStep::PickupPressed)
+        const bool bExpectedDefeat = Search.Scenario == EScenario::DefeatWithWeapon && Step == EStep::Outcome;
+        if (Encounter && Encounter->GetRunState() == EGirlSaviorRunState::Defeated
+            && (Step < EStep::PickupPressed || (bVerifyGeneratedSearches && !bExpectedDefeat)))
         {
             UE_LOG(LogWeaponExpeditionPlaythrough, Error, TEXT("E3 defeat pawn=%s lastShotTime=%.2f remainingEnemies=%d"),
                 *Hero.GetActorLocation().ToString(), Hero.GetFireComponent()->GetNextShotGameTime(), Encounter->GetLivingEnemies().Num());
@@ -848,9 +917,7 @@ private:
         switch (Step)
         {
         case EStep::PendingLaunch:
-            if (Check(Encounter->IsCampOrigin() && Encounter->GetCampRunId().IsValid() && Route->MissionId == Search.MissionId
-                && UWorld::RemovePIEPrefix(World.GetPackage()->GetName()) == Search.MapPackage && Encounter->Rooms.Num() == 3,
-                TEXT("Camp opens the selected saved map, binds its run token and three rooms")))
+            if (CheckRouteLaunch(World, *Encounter, *Route, Search))
             {
                 const auto& Loot = Encounter->GetExpeditionLoot();
                 if (bVerifyFeed)
@@ -916,6 +983,7 @@ private:
             }
             break;
         case EStep::Entry:
+        {
             if (bSelectingExtractedShotgun)
             {
                 SendViewportKey(Player, EKeys::Two, IE_Released);
@@ -926,13 +994,47 @@ private:
                     return;
                 }
             }
-            if (MoveTo(World, Hero, Route->GetEntryRoom()->GetActorLocation(), 100.0)
+            const FVector EntryCenter = Route->GetEntryRoom()->GetActorLocation();
+            const FVector EntryApproach = Search.bGenerated ? EntryCenter + FVector(600.0, 0.0, 0.0) : EntryCenter;
+            if (Search.bGenerated && Encounter->GetRunState() == EGirlSaviorRunState::Waiting)
+            {
+                // The protected spawn is outside the navmesh. Its straight egress was already admitted by the materializer.
+                SetMovementKeys(Hero, (EntryApproach - Hero.GetActorLocation()).GetSafeNormal2D());
+                break;
+            }
+            if (MoveTo(World, Hero, EntryApproach, 100.0)
                 && Encounter->GetRunState() == EGirlSaviorRunState::Active)
             {
-                Advance(bVerifyBag && SearchIndex == 0 && Search.Scenario == EScenario::Final ? EStep::CheckBagInput
-                    : (Search.Scenario == EScenario::EarlyEmpty ? EStep::WalkToExit : EStep::ClearRoom));
+                if (Search.bGenerated && (Search.Scenario == EScenario::EarlyEmpty || Search.Scenario == EScenario::DefeatWithWeapon))
+                {
+                    Advance(EStep::BypassIntroduction);
+                }
+                else
+                {
+                    Advance(bVerifyBag && SearchIndex == 0 && Search.Scenario == EScenario::Final ? EStep::CheckBagInput
+                        : (Search.Scenario == EScenario::EarlyEmpty ? EStep::WalkToExit : EStep::ClearRoom));
+                }
             }
             break;
+        }
+        case EStep::BypassIntroduction:
+        {
+            const auto* EntryRoom = Route->GetEntryRoom();
+            const auto* Introduction = EntryRoom && EntryRoom->Neighbors.Num() == 1
+                ? EntryRoom->Neighbors[0].Room.Get() : nullptr;
+            if (!Introduction)
+            {
+                Check(false, TEXT("The generated entry leads to its separate introduction"));
+                return;
+            }
+            const FVector Lane[] = { FVector(-850, 0, 0), FVector(-850, 525, 0), FVector(850, 525, 0), FVector(850, 0, 0) };
+            const FVector Target = Introduction->GetActorLocation() + Lane[CombatPassageWaypoint];
+            if (MoveTo(World, Hero, Target, 65.0) && ++CombatPassageWaypoint == UE_ARRAY_COUNT(Lane))
+            {
+                Advance(Search.Scenario == EScenario::EarlyEmpty ? EStep::WalkToExit : EStep::ClearRoom);
+            }
+            break;
+        }
         case EStep::CheckBagInput:
             TickBagInputProbe(World, Player, Hero);
             break;
@@ -1132,6 +1234,61 @@ private:
     }
 #endif
 
+    bool CheckRouteLaunch(const UWorld& World, const AGirlSaviorCombatEncounter& Encounter,
+        const AGirlSaviorExpeditionRoute& Route, const FSearch& Search)
+    {
+        const auto RunId = Encounter.GetCampRunId();
+        const FString MapPackage = UWorld::RemovePIEPrefix(World.GetPackage()->GetName());
+        if (!Check(Encounter.IsCampOrigin() && RunId.IsValid() && Route.MissionId == Search.MissionId
+            && MapPackage == Search.MapPackage, TEXT("The Table opens the expected weapon map and binds its run token")))
+        {
+            return false;
+        }
+        RequiredCombatRoomId = Search.MissionId == ShotgunMission ? FName(TEXT("Supply.Storage")) : NAME_None;
+        if (!bVerifyGeneratedSearches)
+        {
+            return Check(Encounter.Rooms.Num() == 3, TEXT("The original test route binds three rooms"));
+        }
+        const auto* Session = Instance->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
+        const auto* Launch = Session ? Session->GetAdmittedLaunch(World, RunId) : nullptr;
+        const auto* Record = Launch ? Launch->AssemblyRecord.Get() : nullptr;
+        if (!Check(Launch && Launch->bReplayForResources == Search.bReplayForResources
+            && Launch->MissionSpec.RewardWeaponId == Search.RewardId
+            && (Search.bGenerated ? (Record && Launch->IsGeneratedLayout() && Record->RunId == RunId
+                && Record->Layout.Rooms.Num() == Encounter.Rooms.Num() && Encounter.Rooms.Num() > 3)
+                : (!Record && Encounter.Rooms.Num() == 3)),
+            TEXT("The new search uses its admitted layout and the owned-weapon replay uses the original rooms")))
+        {
+            return false;
+        }
+        UE_LOG(LogWeaponExpeditionPlaythrough, Display,
+            TEXT("Step30 route mission=%s map=%s run=%s generated=%d replay=%d seed=%d shape=%s rooms=%d"),
+            *Search.MissionId.ToString(), *MapPackage, *RunId.ToString(), Search.bGenerated, Search.bReplayForResources,
+            Record ? Record->Layout.Request.Seed : 0, Record ? *Record->Layout.ShapeId.ToString() : TEXT("none"),
+            Encounter.Rooms.Num());
+
+        const auto FindPlanRoom = [Record](FName RoleId) -> FName
+        {
+            const auto* Room = Record ? Record->Layout.Rooms.FindByPredicate([RoleId](const auto& Entry)
+                { return Entry.RoleId == RoleId; }) : nullptr;
+            return Room ? Room->SlotId : NAME_None;
+        };
+        if (Search.bGenerated)
+        {
+            RequiredCombatRoomId = FindPlanRoom(TEXT("RequiredEncounter"));
+        }
+        const bool bShotgun = Search.MissionId == ShotgunMission;
+        const FName FixedCacheRoom = bShotgun ? FName(TEXT("Supply.Cache")) : FName(TEXT("Guard.Armory"));
+        const auto* FinalCache = FindRouteCache(Route, GetFinalCacheId(Search));
+        const auto* TrainingCache = FindRouteCache(Route, TrainingCacheId);
+        return Check(Route.GetRequiredEnemyCount() == 3 && (!Search.bGenerated || !RequiredCombatRoomId.IsNone())
+            && Route.LootCaches.Num() == (bShotgun ? 2 : 1)
+            && FinalCache && FinalCache->RequiredRoomId == (Search.bGenerated ? FindPlanRoom(TEXT("FinalExit")) : FixedCacheRoom)
+            && (bShotgun ? (TrainingCache && TrainingCache->RequiredRoomId ==
+                (Search.bGenerated ? FindPlanRoom(TEXT("WeaponFind")) : FixedCacheRoom)) : !TrainingCache),
+            TEXT("The clear group and cache bindings match this map and card"));
+    }
+
     void ClearRequiredEnemies(UWorld& World, AGirlSaviorPlayerController& Player, AGirlSaviorCharacter& Hero,
         AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route)
     {
@@ -1178,7 +1335,7 @@ private:
                 && Check(Loot.GetBagState().MaterialCounts.FindRef(Loot.GetOrdinaryMaterialId()) > 0,
                     TEXT("Credited combat kills award ordinary material on the active route"))
                 && (!bVerifyCombatLoot || Search.MissionId != ShotgunMission
-                    || CheckSupplyVaultLoot(Encounter, TEXT("Two pursuers and one shooter in Supply.Storage award two shards"))))
+                    || CheckSupplyVaultLoot(Encounter, TEXT("Three required Supply Vault kills award two shards"))))
             {
                 if (bVerifyBag && SearchIndex == 0)
                 {
@@ -1200,7 +1357,7 @@ private:
         {
             Target = NearbyOptionalEnemy;
         }
-        else if (CombatPassageWaypoint < 2)
+        else if (!Search.bGenerated && CombatPassageWaypoint < 2)
         {
             const FVector DirectionToHall = (Encounter.Rooms[1]->GetActorLocation()
                 - Route.GetEntryRoom()->GetActorLocation()).GetSafeNormal2D();
@@ -1284,7 +1441,7 @@ private:
         const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorExpeditionRoute& Route, const FSearch& Search)
     {
         const auto* Cache = FindRouteCache(Route, TrainingCacheId);
-        if (!Cache || !Cache->bRequiresObjective || Cache->RequiredRoomId != TEXT("Supply.Cache"))
+        if (!Cache || !Cache->bRequiresObjective || (!bVerifyGeneratedSearches && Cache->RequiredRoomId != TEXT("Supply.Cache")))
         {
             Check(false, TEXT("The mapped route must bind the objective-gated training cache"));
             return;
@@ -1528,7 +1685,7 @@ private:
     bool CheckSupplyVaultLoot(const AGirlSaviorCombatEncounter& Encounter, const TCHAR* Label)
     {
         const FGirlSaviorRunLootSnapshot Loot = Encounter.GetExpeditionLoot().CaptureRunLoot();
-        const FGirlSaviorRoomLootState Storage = Loot.CombatByRoom.FindRef(TEXT("Supply.Storage"));
+        const FGirlSaviorRoomLootState Storage = Loot.CombatByRoom.FindRef(RequiredCombatRoomId);
         return Check(Loot.RunId == Encounter.GetCampRunId() && Storage.CreditedOrdinaryKills == 3
             && Storage.OrdinaryUnitsAwarded == 2 && Loot.Bag.MaterialCounts.FindRef(TEXT("TwilightAlloyShard")) == 2, Label);
     }
@@ -2118,6 +2275,8 @@ private:
     FString ResultsCaptureDir;
     bool bVerifyCombatLoot = false;
     bool bVerifyResourceReplay = false;
+    bool bVerifyGeneratedSearches = false;
+    FName RequiredCombatRoomId;
     bool bVerifyCaches = false;
     bool bVerifyTrainingCache = false;
     bool bVerifyBag = false;
@@ -2143,6 +2302,7 @@ private:
     double NextFireInputAt = 0.0;
     double NextPathQueryAt = 0.0;
     FVector PathDestination = FVector::ZeroVector;
+    bool bLastPathComplete = false;
     TArray<FVector> PathPoints;
     TSet<FKey> HeldMoveKeys;
     FGirlSaviorWeaponLoadout RunLoadout;
@@ -2201,7 +2361,8 @@ void StartWhenCampIsLoaded(UWorld* World, EProbeMode Mode, FGuid ProfileId, FGui
 }
 
 FAutoConsoleCommandWithWorldAndArgs RunWeaponExpeditionPlaythrough(TEXT("GirlSavior.TestWeaponExpeditions"),
-    TEXT("Exercise weapon expeditions using an isolated profile. Modes: Write, Read, Edges, LegacyWrite, LegacyRead."),
+    TEXT("Exercise weapon expeditions using an isolated profile. Modes: Write, Read, Edges, LegacyWrite, LegacyRead. "
+        "-GirlSaviorTestGeneratedWeaponSearches checks generated searches and authored replays."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         FString ProfileNamespace;

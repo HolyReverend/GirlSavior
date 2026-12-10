@@ -1,0 +1,89 @@
+# Step 30 · Execution and evidence
+
+[Implementation plan](ImplementationPlan.md) · [Verification matrix](Verification.md)
+
+## 2026-12-10 baseline
+
+- Baseline revision `491e3f1`. Existing working-tree changes included roadmap, game-design and technical documentation plus local art work. The separate Git worktree could not be created because the sandbox denied writes in `.git`. Step 30 edits are scoped in the current checkout.
+- Step 30 changes the two pre-unlock weapon searches. Each card keeps its authored route for fallback, previously saved runs and Gathering after unlock. The generated start preserves each existing introduction and required clear with waves disabled. The generated weapon and final extraction occupy separate rooms.
+- Verification lives under `GirlSavior/Saved/GeneratedWeaponSearches/30/`. Production saves and the original fixed maps are the controls for this change. Player acceptance is tracked separately for each card.
+
+## Editor and saved content
+
+`Build.bat` remained on its file lock before launching the build. The UE 5.9 bundled .NET host invoked UnrealBuildTool directly. The first compilation identified a missing `ATriggerBox` include in fallback verification, and the next Editor build passed. [Editor build](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/EditorBuild03/Build.log)
+
+Before activation, the saved-catalog Automation check failed on both policies and catalogs as expected. The sandboxed attempt stopped during Turnkey initialization. The fresh Editor process with an isolated user directory and permission to run outside the sandbox returned the expected assertion failures. [Before-activation report](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/RedCatalog02/index.json)
+
+The shotgun and rifle authoring runs saved their candidate catalogs and shell maps with the existing card policies still set to Authored. Each catalog has straight and turning candidates for 9, 10, 11 and 12 rooms. [Shotgun authoring](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/Assets/ShotgunAuthor01/Result.json) · [Rifle authoring](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/Assets/RifleAuthor01/Result.json)
+
+Fresh processes reopened both staged shells and catalogs. Activation saved and independently reopened each card's Generated policy. The authored map bytes match the two Git LFS hashes in `491e3f1`. The two card assets and four new packages carry the rollout. [Shotgun readback](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/Assets/ShotgunGeneratedRead01/Result.json) · [Rifle readback](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/Assets/RifleGeneratedRead01/Result.json)
+
+Review caught a mismatch between portable layout sources and the required enemy identities added by the route checkpoint, and a graph restriction that would have affected earlier generic weapon catalogs. The applied fixes retain the route's separate enemy identity check, scope the new graph rules to shapes with the placed weapon introduction, and reuse the authored retreat-access validation during fallback. EditorBuild04 and the full runtime Automation suite passed with 246 successes, including 12 with warnings, and zero failures or unfinished tests. The Development gameplay probe then built in EditorBuild05. [Editor build](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/EditorBuild04/Build.log) · [Automation](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/Automation01/index.json) · [Probe build](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/EditorBuild05/Build.log)
+
+## Win64 Development admission
+
+The archive uses `Win64Development/Archive` directly. UAT returned success for cook and archive in all three attempts. The first wrapper's output check expected an extra `Windows` directory under the archive and returned an error despite the successful archive. The IoStore inventory confirmed both fixed maps, both generated shells, both catalogs and both card assets in that build. [First inventory](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Inventory/Packages.csv)
+
+The first archive reached the generated shotgun shell and stopped at placed enemy clearance. The revised check excluded the occupant from the floor test and verified the intended spawn center using the capsule dimensions that combat binding applies. The second archive passed readiness and reached PlayerStart placement. The saved start component was static. Translation used the mobility-safe path, while rotation ran after the original mobility was restored. Applying both changes in one transform allowed the third archive to commit the initial shotgun checkpoint through the Table. [First readiness attempt](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Write01/Run.log) · [PlayerStart warning](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Write02/Run.log) · [Committed launch](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Write03/Run.log)
+
+The full suite ran again after the two placement corrections and passed all 246 tests, including 12 with warnings. The Win64 witness then walked out of protection through the admitted egress, reached the required rooms and exercised the authored chest and pickup contract through gameplay input. Earlier witness attempts stopped on the protected-start movement or a fixed-room assumption in the test. [Full suite after readiness fixes](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/AutomationFinal/index.json) · [Current package witness](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Write06/Run.log)
+
+### Cold Continue in Win64 Development
+
+Four fresh `Packages08` processes consumed independently copied, hash-verified checkpoint banks from rendered PIE. The existing Main Menu `Expedition` witness restored each exact run and marker, checked the generation, returned to Main Menu and restored it again. Each process reached its original generated package and exited successfully.
+
+| Card | Before pickup | After pickup |
+| --- | --- | --- |
+| Shotgun | [Continue at WeaponFind](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/ColdShotgunBefore08/Run.log) | [Continue at FinalExit](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/ColdShotgunAfter08/Run.log) |
+| Assault rifle | [Continue at WeaponFind](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/ColdRifleBefore08/Run.log) | [Continue at FinalExit](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/ColdRifleAfter08/Run.log) |
+
+The final archive passed the three-route edge witness with 61 checks. It recorded one empty early exit, loss of a carried shotgun on defeat, and early rifle extraction with exactly one rifle unlock. The final archive also read the two prior weapon unlocks and four earlier terminal receipts. The IoStore inventory contained all nine named weapon rooms, cards, catalogs and training cache packages. [Win64 edge checks](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Edges08/Run.log) · [Final cold receipt read](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Read08/Run.log) · [Final archive inventory](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Inventory08/RequiredPackages.json)
+
+## Rendered PIE
+
+Both routes committed a starter checkpoint through the normal Table and preserved their distinct introduction and clear rosters. Both runs verified a mapped-input retreat with no weapon credit, a fresh retry, a physical stop at the closed gate, a confirmed three-enemy clear, and one pickup while the weapon stayed locked in Camp. Test damage was controlled for these PIE clears. The prepared runs supplied separate before- and after-pickup banks. [Shotgun preparation](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/ShotgunPrepare03/Result.json) · [Rifle preparation](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/RiflePrepare01/Result.json)
+
+On cold shotgun Continue, the restored route held the same layout, marker, open gate and single find. The final exit settled one shotgun. The same Table card then launched the authored resource replay. Its fresh chest credited the preselected material once and the old pickup granted no weapon. [Shotgun cold restore, extract and replay](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/ShotgunAfter02/Result.json)
+
+Cold rifle Continue restored the weapon room before pickup and the final room after pickup in separate processes. The former blocked final extraction until pickup and then credited the rifle through early extraction. The latter credited the rifle through the final exit. Its authored Gathering replay credited one Targeting Rune and no rifle. A temporary Authored policy in the disposable Editor also restored the shotgun's generated checkpoint without modifying the disk assets. The saved schema-13 shotgun run continued on its original Supply Vault map with both banks matching their input bytes. [Rifle before pickup](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/RifleBefore01/Result.json) · [Rifle after pickup and replay](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/RifleAfter01/Result.json) · [Shotgun policy rollback](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/ShotgunBeforeRollback01/Result.json) · [Original authored checkpoint](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/LegacyShotgun01/Result.json)
+
+Each defeat witness continued from a carried weapon, submitted one defeat receipt without granting the weapon, and returned to the ordinary Table. A new search with a new run ID made the same weapon available to collect again. [Shotgun loss and retry](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/ShotgunDefeat01/Result.json) · [Rifle loss and retry](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/RifleDefeat01/Result.json)
+
+In `Packages06` the mapped-input witness used real weapon shots to clear both generated routes. It checked the locked pickup and chest, the shotgun's separate training cache with three stones, both weapon settlements and both authored resource replays. The run passed 122 checks across four Camp returns. A separate process passed six checks on the two unlocks, confirmed slots and four retained receipts. [Four-route Win64 witness](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Write06/Run.log) · [Cold receipt read](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Read06/Run.log) · [Final weapon content inventory for this build](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Inventory06/RequiredPackages.json)
+
+## Checkpoint caption
+
+The route stored rooms in canonical record order. The pause caption initially treated that order as the walking order, showing the final room as room 2. The display now follows the saved path from the entry for a generated weapon route, including gates in the path. Existing checkpoint bytes, marker identity and restore logic continue to use their existing contracts.
+
+EditorBuild09 and the final full Automation suite passed. The report lists 248 successes, including 13 with warnings, and zero failures or unfinished tests. The new fallback test forces each catalog to lack usable shapes and verifies its original route. Moving the original early extraction volume beyond both rooms then causes preflight refusal. The caption regression verifies a shuffled saved room list, gates and fixed-route labels. [Final Editor build](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/EditorBuild09/Build.log) · [Final Automation](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/AutomationFinal02/index.json)
+
+Rendered Continue on EditorBuild09 showed room 11 at the shotgun's final exit and room 11 at the rifle's weapon room. Each process restored its retained marker and exited with code 0. [Shotgun caption](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/ShotgunCaptionBuild09/Result.json) · [Rifle caption](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/QA/RifleBeforeCaptionBuild09/Result.json)
+
+## Player verdict
+
+On 2026-12-10 the player accepted both weapon search cards with the expectation that Step 33 improves path generation for both maps. The Step 33 checks cover visible differences between fresh searches at comparable progress, the gameplay between required encounters, and generated Gathering departures after unlock. [Step 33 weapon route follow-up](../Roadmap/ExpeditionGeneration.md#weapon-route-playtest-follow-up)
+
+| Card | Technical verification | Player verdict |
+| --- | --- | --- |
+| Shotgun | Passed in Automation, rendered PIE and Win64 Development | Accepted with a Step 33 route follow-up |
+| Assault rifle | Passed in Automation, rendered PIE and Win64 Development | Accepted with a Step 33 route follow-up |
+
+The playtest launched the ordinary Main Menu in isolated profiles. The test instructions covered a new campaign, departure from the Table, early retreat, Continue with the weapon carried, extraction and a second departure for resources. [Build fingerprint and profiles](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PlayerAcceptance/Manifest.json)
+
+### Player feedback on 2026-12-10
+
+The player reported that the first searches read as a long route toward the north or west, with empty rooms, very few enemies and no noticeable traps, puzzles or upgrade opportunities. The resource replays returned to the old test rooms. In the retained session, both first searches generated 11-room layouts and admitted four placed enemies. The shotgun spent about 46 seconds between the early-exit entry and required-hall entry. The rifle spent about 25 seconds between those markers. The subsequent departures deliberately used the authored rifle and shotgun maps. [Shotgun launch and checkpoints](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PlayerFeedback/2026-12-10/ObservedBuild.log#L1178) · [Rifle launch and checkpoints](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PlayerFeedback/2026-12-10/ObservedBuild.log#L1380) · [Authored replay launches](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PlayerFeedback/2026-12-10/ObservedBuild.log#L1576)
+
+The two layouts at each length share the opening rooms and offer a straight course or one turn. Intermediate passage variants carry no assigned combat or optional gameplay payload. The technical report covers gates, settlement and continuation. The manual run adds evidence about the length and content of the stretches between them. [Catalog authoring](../../../GirlSavior/Tests/AuthorGeneratedWeaponSearches30.py#L25) · [Content variants](../../../GirlSavior/Tests/AuthorGeneratedWeaponSearches30.py#L277)
+
+The player initially deferred acceptance and chose to keep the roadmap sequence. Step 33 owns the weapon-card route, gameplay-content and replay checks raised by this session. Step 37 owns procedural interior dressing. [Weapon-route playtest follow-up](../Roadmap/ExpeditionGeneration.md#weapon-route-playtest-follow-up) · [Procedural interiors](../Roadmap/FirstSession.md#steps-37-and-38)
+
+### Identical new-route follow-up on 2026-12-10
+
+The player reported that new weapon searches still looked identical. The newer player log confirms a fresh, generated 11-room shotgun run with seed `1360434857` and fallback disabled. Both active checkpoint banks pass CRC validation and contain `SupplyVault.Generated.Path11.Turn` for that run. Recomputing the first shape draw from the previous player shotgun seed `1610202035` also selects the 11-room turning shape. The earlier player log records the seed and length. The newer log records a new shotgun run only. [New shotgun launch](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PlayerFeedback/2026-12-10/NewCampaignAt2050.log#L1178) · [Previous shotgun launch](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PlayerFeedback/2026-12-10/ObservedBuild.log#L1178) · [Checkpoint inspection](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PlayerFeedback/2026-12-10/NewCampaignLayouts.json)
+
+Two pre-unlock shotgun starts in the same Win64 archive give a direct control. Seeds `1790898755` and `-1022295198` both admitted `SupplyVault.Generated.Path11.Straight`. Other Win64 tests admitted turning layouts, including the rifle's 12-room turn. The catalog offers two courses per length and uses the same geometry recipe for both cards. Independent seed draws can select the same course on successive starts. Step 33 compares the actual walkable course across comparable pre-unlock starts of each card, with a separate check for resource replays after unlock. [Repeated 11-room shape and rifle turn](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/PackageWitness/Edges08/Run.log#L1145) · [Shape selection](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.cpp#L872)
+
+## Accepted build cleanup
+
+Removed eight Win64 Development test archives, their cook and staging copies, 37 test-profile `Intermediate` directories, local build and test caches, and the two temporary launchers. The deleted files total 21.37 GB. Verified three fingerprints against the accepted build before removal. All 1,375 retained evidence files matched their recorded SHA-256 hashes after cleanup, including 78 save files and 184 copied packaging logs and manifests. The working project `GirlSavior/Intermediate` is present. Use a fresh package to replay the isolated save fixtures. [Cleanup record](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/AcceptedCleanup/Cleanup.json) · [Retained evidence hashes](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/AcceptedCleanup/PreservedSha256.json) · [Packaging logs and manifests](../../../GirlSavior/Saved/GeneratedWeaponSearches/30/AcceptedCleanup/Evidence)

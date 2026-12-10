@@ -1,6 +1,6 @@
 # 9C · Combat cues under the base Torch
 
-Use the [Step 5 cue and asset map](../HeroineSupport/VisualEffects.md) as the starting point. Eight saved Niagara systems, including the turret shot and depleted barrier, already exist under `/Game/Art/VFX/Support`. The two Ida props below are functional mock-ups for this pass. Step 34 uses the accepted shapes, attachment points and recordings for final art.
+Use the [Step 5 cue and asset map](../HeroineSupport/VisualEffects.md) as the starting point. Eight saved Niagara systems, including the turret shot and depleted barrier, already exist under `/Game/Art/VFX/Support`. The two Ida props below are functional mock-ups for this pass. Step 38 uses the accepted shapes, attachment points and recordings for final art.
 
 ## Required skills
 
@@ -21,7 +21,7 @@ The [feedback presenter](../../../GirlSavior/Source/GirlSavior/Feedback/GirlSavi
 
 - [x] Confirm the Niagara and sound references and save the mesh defaults in the presenter Blueprint. Read back the saved asset in a fresh Editor process and inspect it with the real combat camera. Check gameplay and the HUD with cosmetic meshes missing.
 - [x] Exercise late presenter binding, enemy removal, pawn detach and replacement, extraction pause and retry, defeat, return and relaunch. Reconstruct persistent state, drop expired transients, and verify one accelerator per visible equipped weapon and one deployed turret.
-- [x] Capture the cue phases under the 950 cm Torch. Repeat warning overlaps with muted audio and reduced scene saturation. Verify the Shooter in the saved rescue profile and capture the Charger stripe on the combat fixture. The retreat-path judgment and handoff to Step 34 are in [acceptance](Acceptance.md).
+- [x] Capture the cue phases under the 950 cm Torch. Repeat warning overlaps with muted audio and reduced scene saturation. Verify the Shooter in the saved rescue profile and capture the Charger stripe on the combat fixture. The retreat-path judgment and handoff to Step 38 are in [acceptance](Acceptance.md).
 
 ## 9C execution record · 2026-12-01
 
@@ -37,4 +37,4 @@ Fresh Editor readback confirmed engine cube, cylinder and sphere meshes, the exi
 | Extraction retry | The stock weapon-expedition probe verified a failed write, a pending write that paused combat, and successful verification through the outcome panel. It passed 60 checks and two Camp returns with isolated memory storage. Enemy attacks were disabled only for this retry replay so that it reached both exits. Retry log (`GirlSavior/Saved/MixedCombatSupport/9C/ExtractionRetryControlled/Run.log`) |
 | Rescue and Camp | The saved `DA_WaveProfile_RescueActive` admitted a Shooter in the introduction and another in a later group. The Camp-to-rescue-to-Camp probe verified rescue, unlock and the normal support assignment on return. The rescue observer recorded no visible Shooter preparation on that run. Its warning overlap was captured separately on the combat fixture. The Camp probe passed 78 checks across three Table round trips, including absence of the combat HUD and presenter after return. Rescue log (`GirlSavior/Saved/MixedCombatSupport/9C/RescueShooter/Run.log`) · Camp results (`GirlSavior/Saved/MixedCombatSupport/9C/CampRoundTrip/Results.json`) |
 
-The rendered 1280 × 720 replay completed five lanes and checked 45 samples. Captures record sampled frames from that replay. Audio was muted, and the turret's confirmed sound events were checked in the trace. The packaged run, full mixed-composition matrix, player judgment on threat and escape paths, and Step 34 art handoff remain in 9D. PIE trace (`GirlSavior/Saved/MixedCombatSupport/9C/PIE1280/Acceptance.log`) · Cue checks (`GirlSavior/Saved/MixedCombatSupport/9C/PIE1280/Checked.json`)
+The rendered 1280 × 720 replay completed five lanes and checked 45 samples. Captures record sampled frames from that replay. Audio was muted, and the turret's confirmed sound events were checked in the trace. The packaged run, full mixed-composition matrix, player judgment on threat and escape paths, and art handoff for [Step 38](../Roadmap/FirstSession.md#steps-37-and-38) remain in 9D. PIE trace (`GirlSavior/Saved/MixedCombatSupport/9C/PIE1280/Acceptance.log`) · Cue checks (`GirlSavior/Saved/MixedCombatSupport/9C/PIE1280/Checked.json`)

@@ -122,10 +122,15 @@ FVector GetFacingRoomNormal(const UBoxComponent& Room, const FVector& Point)
     return Transform.TransformVectorNoScale(bOutsideX ? FVector(FMath::Sign(Local.X), 0, 0)
         : FVector(0, FMath::Sign(Local.Y), 0));
 }
+}
 
-bool IsWeaponExitOnOpenApproach(const TArray<AGirlSaviorCombatRoom*>& Rooms, int32 FirstClosedLink,
+bool GirlSavior::ExpeditionValidation::IsWeaponExitOnOpenApproach(TConstArrayView<AGirlSaviorCombatRoom*> Rooms, int32 FirstClosedLink,
     const AGirlSaviorCombatDoor& Gate, const FVector& Point)
 {
+    if (FirstClosedLink < 0 || FirstClosedLink + 1 >= Rooms.Num() || !IsValid(Gate.Bounds))
+    {
+        return false;
+    }
     for (int32 Index = FirstClosedLink + 1; Index < Rooms.Num(); ++Index)
     {
         if (Rooms[Index]->ContainsPoint(Point))
@@ -155,7 +160,6 @@ bool IsWeaponExitOnOpenApproach(const TArray<AGirlSaviorCombatRoom*>& Rooms, int
     }
     return false;
 }
-}
 
 AGirlSaviorExpeditionRoute::AGirlSaviorExpeditionRoute()
 {
@@ -174,6 +178,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     const bool bInReconnaissance = Spec.Mode == EGirlSaviorExpeditionMode::Reconnaissance;
     const bool bInCombatClear = Spec.Mode == EGirlSaviorExpeditionMode::CombatClear;
     const bool bInWeaponSearch = Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
+    const bool bGeneratedWeaponSearch = bInWeaponSearch && GeneratedLayout;
     const bool bInHunt = Spec.Mode == EGirlSaviorExpeditionMode::Hunt;
     if (Encounter.IsValid() || InEncounter.GetWorld() != World
         || (InEncounter.bWavesEnabled && !bInRescue && !bInReconnaissance && !bGeneratedGathering)
@@ -188,7 +193,9 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             && (RescuePortal || ActiveRescueWaveProfile || Campfire || (GeneratedAssemblyCatalog && !bGeneratedGathering)))
         || (!bInReconnaissance && (FixedReconnaissanceRoute.Layout || FixedReconnaissanceRoute.FirstLandmark
             || FixedReconnaissanceRoute.SecondLandmark))
-        || (GeneratedLayout && !bGeneratedGathering && (!bInFixedRescue || !bInRescue))
+        || (GeneratedLayout && !bGeneratedGathering && !bGeneratedWeaponSearch && (!bInFixedRescue || !bInRescue))
+        || (bGeneratedWeaponSearch && (!GeneratedRoomLayout || !GeneratedObjectiveGate || GeneratedLayout->Puzzle.IsSet()
+            || bInResourceReplay || GeneratedLayout->Request.ObjectiveId != Spec.RewardWeaponId))
         || (bGeneratedGathering && (!GeneratedRoomLayout || !GeneratedObjectiveGate || GeneratedLayout->Puzzle.IsSet()
             || FixedResourceGatheringRoute.Layout != GeneratedRoomLayout))
         || (bInRescue && (Spec.RescuedHeroineId.IsNone() || !FMath::IsFinite(Spec.RescueChargeDurationSeconds)
@@ -397,14 +404,39 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         : (bInRescue ? RoomsInSpecOrder[RescueRoomIndex] : nullptr);
     const AGirlSaviorCombatRoom* RewardRoom = bInResourceGathering ? GatheringRoute.FinalRoom
         : (bInFixedRescue ? FixedRoute.FinalRoom : RoomsInSpecOrder.Last());
+    const AGirlSaviorCombatRoom* WeaponPickupRoom = RewardRoom;
+    if (bGeneratedWeaponSearch)
+    {
+        const auto ResolveGeneratedRoleRoom = [GeneratedLayout, &RoomsInSpecOrder](FName RoleId) -> const AGirlSaviorCombatRoom*
+        {
+            const auto* Placement = GeneratedLayout->Rooms.FindByPredicate([RoleId](const auto& Row) { return Row.RoleId == RoleId; });
+            auto* const* Room = Placement ? RoomsInSpecOrder.FindByPredicate([Placement](const auto* Candidate)
+                { return Candidate->RoomId == Placement->SlotId; }) : nullptr;
+            return Room ? *Room : nullptr;
+        };
+        WeaponPickupRoom = ResolveGeneratedRoleRoom(TEXT("WeaponFind"));
+        const auto* EarlyRoom = ResolveGeneratedRoleRoom(TEXT("EarlyExit"));
+        const auto* RequiredRoom = ResolveGeneratedRoleRoom(TEXT("RequiredEncounter"));
+        if (!WeaponPickupRoom || WeaponPickupRoom == RewardRoom || !EarlyRoom
+            || !IsAuthoredPoint(EarlyExtraction, World, EGirlSaviorExpeditionInteractionKind::EarlyExtraction)
+            || !ContainsZone(*EarlyRoom, *EarlyExtraction->InteractionVolume)
+            || BoundGates.Num() != 1 || BoundGates[0].Door.Get() != GeneratedObjectiveGate
+            || BoundGates[0].CombatRoom.Get() != RequiredRoom)
+        {
+            OutError = LOCTEXT("InvalidGeneratedWeaponRoute", "Проверьте зал боя, оружейную комнату, ворота и досрочный выход.");
+            return false;
+        }
+    }
     if (!IsValid(InEncounter.SafeArea) || !IsValid(InEncounter.SafeArea->SafeVolume)
         || InEncounter.SafeArea->GetWorld() != World
         || (bInWeaponSearch && (!IsAuthoredPoint(WeaponPickup, World, EGirlSaviorExpeditionInteractionKind::WeaponPickup)
-            || !RewardRoom->ContainsPoint(WeaponPickup->GetActorLocation())))
+            || !WeaponPickupRoom->ContainsPoint(WeaponPickup->GetActorLocation())
+            || (bGeneratedWeaponSearch && !ContainsZone(*WeaponPickupRoom, *WeaponPickup->InteractionVolume))))
         || !IsAuthoredPoint(EarlyExtraction, World, EGirlSaviorExpeditionInteractionKind::EarlyExtraction)
         || !IsAuthoredPoint(FinalExtraction, World, EGirlSaviorExpeditionInteractionKind::FinalExtraction)
         || !RewardRoom->ContainsPoint(FinalExtraction->GetActorLocation())
-        || ((bInFixedRescue || bInResourceGathering || bInReconnaissance) && !ContainsZone(*RewardRoom, *FinalExtraction->InteractionVolume))
+        || ((bInFixedRescue || bInResourceGathering || bInReconnaissance || bGeneratedWeaponSearch)
+            && !ContainsZone(*RewardRoom, *FinalExtraction->InteractionVolume))
         || (bInResourceGathering && (!GatheringRoute.EarlyHub->ContainsPoint(EarlyExtraction->GetActorLocation())
             || !ContainsZone(*GatheringRoute.EarlyHub, *EarlyExtraction->InteractionVolume)))
         || RewardRoom->ContainsPoint(EarlyExtraction->GetActorLocation()))
@@ -470,7 +502,8 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     }
     if (bInWeaponSearch)
     {
-        if (!IsWeaponExitOnOpenApproach(RoomsInSpecOrder, FirstClearanceRoomIndex, *BoundGates[0].Door,
+        if (!GirlSavior::ExpeditionValidation::IsWeaponExitOnOpenApproach(
+            RoomsInSpecOrder, FirstClearanceRoomIndex, *BoundGates[0].Door,
             EarlyExtraction->InteractionVolume->GetComponentLocation()))
         {
             OutError = LOCTEXT("UnreachableWeaponExit", "Разместите досрочный выход на доступном участке маршрута до закрытых ворот.");

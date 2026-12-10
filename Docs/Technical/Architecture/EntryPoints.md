@@ -56,6 +56,8 @@ The ordinary Table launches `/Game/Maps/TestMaps/RescueLiora` from `DA_Expeditio
 
 `DA_ExpeditionCatalog` references `DA_Expedition_SupplyVault` and `DA_Expedition_AbandonedGuardroom`. Each entry owns its card content, destination, three ordered room rules and reward weapon ID. `SupplyVault` rewards `Shotgun` and `AbandonedGuardroom` rewards `AssaultRifle`. Both `TestMaps` worlds use the shared combat GameMode, HUD and enemies, and bind a local route, gate, pickup and two exits. Both maps are listed in `DefaultGame.ini` for cooking. [Weapon expedition stages](../WeaponExpeditions/ImplementationPlan.md)
 
+For new searches, `DA_ExpeditionAssembly_SupplyVault` and `DA_ExpeditionAssembly_AbandonedGuardroom` point to `SupplyVaultGenerated` and `AbandonedGuardroomGenerated`. Each shell has persistent card-specific encounter and interaction actors staged outside the assembly area until the runtime places them in the admitted route. All four weapon maps remain on the cook list. [Generated weapon content](../GeneratedWeaponSearches/RoomsAndContent.md)
+
 Both weapon searches use `DA_CombatLoot_Weapon`. Liora uses `DA_CombatLoot_Support` and a fixed objective award. Both profiles use `DT_UpgradeMaterials`, including the two construction resources. [Combat material catalog](../ExpeditionLoot/Stage01-CombatMaterials.md) · [Rescue reward batch](../HeroineRescue/PersistenceAndLoot.md#configure-and-apply-the-bag-award)
 
 `DA_LootCache_Final` supplies the weapon routes’ shared pool. The cache and pickup use distinct interaction volumes. [Cache placement, IDs and replay setup](../ExpeditionLoot/RepeatRuns.md#unreal-setup)

@@ -231,8 +231,9 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         {
             const bool bTeaching = MissionId == RescueMission;
             const bool bGeneratedGathering = MissionId == GatheringMission || MissionId == BorderlandGatheringMission;
+            const bool bGeneratedWeaponSearch = MissionId == ShotgunMission || MissionId == RifleMission;
             const auto ExpectedPolicy = bTeaching ? EPolicy::AuthoredTeachingThenGenerated
-                : bGeneratedGathering ? EPolicy::Generated : EPolicy::Authored;
+                : (bGeneratedGathering || bGeneratedWeaponSearch) ? EPolicy::Generated : EPolicy::Authored;
             TestEqual(FString::Printf(TEXT("Saved rollout policy for %s"), *MissionId.ToString()), Spec.LaunchPolicy.Policy, ExpectedPolicy);
             if (bTeaching)
             {
@@ -314,6 +315,39 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     };
     for (const auto* Search : {&Shotgun, &Rifle})
     {
+        const auto* Catalog = Search->LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+        if (TestNotNull(TEXT("Load the card's saved weapon assembly catalog"), Catalog))
+        {
+            TestEqual(TEXT("The saved catalog belongs to the exact card"), Catalog->MissionId, Search->MissionId);
+            TestEqual(TEXT("The saved catalog targets the card's weapon row"), Catalog->ObjectiveId, Search->RewardWeaponId);
+            TestEqual(TEXT("The fallback targets the original weapon map"),
+                Catalog->FallbackDefinition.IsNull() ? FSoftObjectPath() : Catalog->FallbackDefinition.LoadSynchronous()
+                    ? Catalog->FallbackDefinition.Get()->DestinationMap.ToSoftObjectPath() : FSoftObjectPath(),
+                Search->DestinationMap.ToSoftObjectPath());
+            TestTrue(TEXT("Saved weapon catalog passes assembly validation"), Catalog->GetAssemblyValidationErrors().IsEmpty());
+            const auto* Shell = Catalog->DestinationMap.LoadSynchronous();
+            if (TestNotNull(TEXT("Load the generated weapon shell"), Shell) && Shell->PersistentLevel)
+            {
+                const AGirlSaviorExpeditionRoute* ShellRoute = nullptr;
+                const AGirlSaviorCombatEncounter* ShellEncounter = nullptr;
+                for (const AActor* Actor : Shell->PersistentLevel->Actors)
+                {
+                    if (const auto* RouteActor = Cast<AGirlSaviorExpeditionRoute>(Actor))
+                    {
+                        ShellRoute = RouteActor;
+                    }
+                    if (const auto* EncounterActor = Cast<AGirlSaviorCombatEncounter>(Actor))
+                    {
+                        ShellEncounter = EncounterActor;
+                    }
+                }
+                TestTrue(TEXT("The weapon shell references its exact catalog and the saved placed payload"),
+                    ShellRoute && ShellRoute->GeneratedAssemblyCatalog == Catalog && ShellRoute->WeaponPickup
+                    && ShellRoute->EarlyExtraction && ShellRoute->FinalExtraction && ShellEncounter
+                    && ShellEncounter->ExpeditionRoute == ShellRoute && ShellEncounter->Rooms.IsEmpty()
+                    && ShellEncounter->PlacedEnemies.Num() == 4 && !ShellEncounter->bWavesEnabled);
+            }
+        }
         const auto* SearchWorld = Search->DestinationMap.LoadSynchronous();
         if (!TestNotNull(TEXT("Load the saved weapon route"), SearchWorld) || !SearchWorld->PersistentLevel)
         {

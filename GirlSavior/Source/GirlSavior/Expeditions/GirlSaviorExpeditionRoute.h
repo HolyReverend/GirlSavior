@@ -38,6 +38,12 @@ struct FGirlSaviorRouteCheckpointBindings;
 enum class EGirlSaviorExpeditionCheckpointTrigger : uint8;
 enum class EGirlSaviorExpeditionEnding : uint8;
 
+namespace GirlSavior::ExpeditionValidation
+{
+bool IsWeaponExitOnOpenApproach(TConstArrayView<AGirlSaviorCombatRoom*> Rooms, int32 FirstClosedLink,
+    const AGirlSaviorCombatDoor& Gate, const FVector& Point);
+}
+
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorCampfireIgnited, FGuid, FName);
 
 struct FGirlSaviorNavigationJunction
