@@ -11,6 +11,7 @@ class UGirlSaviorHeroineDefinition;
 class UGirlSaviorCampDefinition;
 class UDataTable;
 class UGirlSaviorWeaponProfileSubsystem;
+class UGirlSaviorCampaignSaveSubsystem;
 class AGirlSaviorExpeditionRoute;
 enum class EGirlSaviorCampaignCommitResult : uint8;
 struct FGirlSaviorExpeditionSettlementRequest;
@@ -92,7 +93,10 @@ public:
     bool CanReturn(const UWorld& World) const;
     bool RequestReturn(UWorld& World, FText& OutError);
     bool RequestLeaveToCamp(UWorld& World, FText& OutError);
+    bool VerifyCheckpointBeforeLeaving(const UWorld& World, FText& OutError);
     void NotifyCampReady(UWorld& World);
+    UGirlSaviorCampaignSaveSubsystem* GetFixedTestResultCampaign(const UWorld& World) const;
+    void ReleaseAcknowledgedFixedTestResult(const UWorld& World);
 
     TConstArrayView<FName> GetLastConfirmedAbilityIds() const { return LastConfirmedAbilityIds; }
     TConstArrayView<FName> GetLastConfirmedAbilityIds(FGuid CampaignId) const
@@ -139,6 +143,7 @@ private:
         FText& OutError) const;
     bool TryDescribeActiveRescue(const UWorld& World, FGuid RunId, FGirlSaviorRescueObjectiveReceipt& OutExpected) const;
     UGirlSaviorWeaponProfileSubsystem* GetWeaponProfile() const;
+    UGirlSaviorCampaignSaveSubsystem* GetRunCampaignSave() const;
     bool Dispatch(UWorld& World, const TSoftObjectPtr<UWorld>& Map, const FString& Options);
     bool DispatchLaunch(UWorld& World, FText& OutError);
     bool DispatchReturn(UWorld& World, FText& OutError);
@@ -153,6 +158,14 @@ private:
 
     UPROPERTY(Transient)
     FGirlSaviorExpeditionLaunch Launch;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorCampaignSaveSubsystem> FixedTestCampaign;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UGirlSaviorCampaignSaveSubsystem> FixedTestResultCampaign;
+
+    TWeakObjectPtr<UWorld> FixedTestResultWorld;
 
     TSharedPtr<const FGirlSaviorExpeditionCheckpoint> ResumeSourceCheckpoint;
     FGuid LaunchCampaignId;

@@ -13,7 +13,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorSavedExpeditionTypeProfiles,
 bool FGirlSaviorSavedExpeditionTypeProfiles::RunTest(const FString& Parameters)
 {
     using namespace GirlSavior::ExpeditionSelection;
-    using EType = EGirlSaviorExpeditionSelectionProfile;
     const auto* Catalog = LoadObject<UGirlSaviorExpeditionCatalog>(nullptr,
         TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionCatalog.DA_ExpeditionCatalog"));
     if (!TestNotNull(TEXT("Saved Camp expedition catalog"), Catalog)
@@ -26,7 +25,7 @@ bool FGirlSaviorSavedExpeditionTypeProfiles::RunTest(const FString& Parameters)
         {}, {5, 2, 1, 6, 4, 4}, {10, 3, 3, 18, 18, 12},
     };
     int32 TypedCards = 0;
-    TSet<EType> ResolvedTypes;
+    TSet<EGirlSaviorExpeditionSelectionProfile> ResolvedTypes;
     for (const UGirlSaviorExpeditionDefinition* Card : Catalog->Expeditions)
     {
         const auto Type = UGirlSaviorExpeditionCatalog::GetExpeditionType(Card->Mode);

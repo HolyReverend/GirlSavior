@@ -24,6 +24,15 @@ Liora's permanent ranks belong to campaign progression. A new launch freezes the
 
 The Table defaults to the fixed Liora route. Opt-in generated launch prepares a layout from the campaign budget or fixture inputs. The destination admits the live room geometry, paths and scheduler-ready entrances before releasing input. Layout replay restores the recorded content and budget against the current campaign build. [Selection](../ExpeditionRoomSelection/BudgetAndSelection.md) · [Admission, fallback and replay](../ExpeditionRoomSelection/LaunchAndReplay.md)
 
+In non-Shipping builds the starting-region Table lists `Test.FixedExpedition`.
+The card resolves a dedicated editable definition and authored world. The
+session admits the route with starter equipment and a fresh memory-backed
+campaign. Checkpoints, objectives, loot and the terminal result use that
+campaign through acknowledgement. Main Menu Continue reads the ordinary
+campaign. The default cook excludes the dedicated packages. The non-Shipping
+Win64 packaging command selects the cook profile that includes them.
+[Step 27](../FixedTestExpedition/ImplementationPlan.md)
+
 The layout planner owns the seeded requested length used by planning, generated launch preflight and replay. Checkpoint restore and generated Development replay use the same recorded-layout preparation after their respective identity and fallback checks. [Codebase audit](../CodebaseAudit20261206.md)
 
 The Camp expedition catalog references one Data Asset for each of the five expedition types. The departure copies the selected type's ID, revision and tuning into the trusted launch. The planner uses that copy with campaign inputs. The encounter uses it for wave eligibility, group limits and timing with the existing authored room and phase bindings. Checkpoint record 8 stores the copy for fixed, generated and fallback routes. Continue uses the saved copy, while records 1–7 retain their legacy behavior. A Development layout with a type snapshot uses JSON schema 3. [Type profiles](../ExpeditionTypeProfiles/ImplementationPlan.md) · [Persistence and replay](../ExpeditionTypeProfiles/CheckpointAndVerification.md)

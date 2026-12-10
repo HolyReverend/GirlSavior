@@ -511,6 +511,51 @@ bool FGirlSaviorCheckpointMissingContentTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorFixedTestCampaignRejectsCheckpoint,
+    "GirlSavior.Expeditions.FixedTest.OrdinaryCampaignRejectsTestCheckpoint",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorFixedTestCampaignRejectsCheckpoint::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    FCampaignSaveFixture Fixture;
+    auto Checkpoint = MakeRescueCheckpoint();
+    Checkpoint.MissionId = TEXT("Test.FixedExpedition");
+    Checkpoint.Loot.MissionId = Checkpoint.MissionId;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("Load the ordinary campaign"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error),
+        EGirlSaviorCampaignLoadStatus::Ready))
+    {
+        return false;
+    }
+
+    TestEqual(TEXT("Reject a test checkpoint even when the map is an existing campaign map"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, Campaign->GetCampaignId(),
+            Campaign->GetGeneration(), Checkpoint, Error), EGirlSaviorCampaignCommitResult::Rejected);
+    TestEqual(TEXT("Reject a legacy test weapon credit in the ordinary campaign"),
+        Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table, Campaign->GetCampaignId(),
+            Checkpoint.RunId, Checkpoint.MissionId, CampaignTestShotgun, Error), EGirlSaviorCampaignCommitResult::Rejected);
+    TestEqual(TEXT("No ordinary campaign write"), Fixture.Banks->WriteAttempts, 0);
+
+    FBank Bank;
+    Bank.CampaignId = Campaign->GetCampaignId();
+    Bank.Generation = 2;
+    Bank.State.ResumeDestination = EGirlSaviorResumeDestination::Expedition;
+    Bank.State.bHasActiveExpeditionCheckpoint = true;
+    Bank.State.ActiveExpeditionCheckpoint = Checkpoint;
+    if (!TestTrue(TEXT("Encode a structurally valid foreign checkpoint"), EncodeCampaignBank(Bank)))
+    {
+        return false;
+    }
+    Fixture.Banks->BytesBySlot.Add(Fixture.SlotName(false, TEXT('A')), Bank.Bytes);
+    const auto BeforeLoad = Fixture.Banks->BytesBySlot;
+    TestEqual(TEXT("Cold load rejects the reserved mission"), Fixture.NewCampaign()->EnsureCampaignLoaded(*Fixture.Table, Error),
+        EGirlSaviorCampaignLoadStatus::ContentError);
+    TestTrue(TEXT("Cold rejection preserves the bank bytes"), Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeLoad));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointDiskReadbackTest,
     "GirlSavior.Save.Campaign.Checkpoints.Win64DiskReadback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

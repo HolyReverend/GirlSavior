@@ -12,7 +12,6 @@
 
 namespace
 {
-using EType = EGirlSaviorExpeditionSelectionProfile;
 using EContent = EGirlSaviorExpeditionRoomContentType;
 using ERole = EGirlSaviorEnemyRole;
 
@@ -91,7 +90,7 @@ bool FGirlSaviorExpeditionTypeSnapshot::IsValid() const
         && ProfileId == GirlSavior::ExpeditionSelection::GetExpeditionTypeProfileId(Tuning.Type) && Tuning.IsValid();
 }
 
-void UGirlSaviorExpeditionTypeProfile::InitializeBaseline(EType Type)
+void UGirlSaviorExpeditionTypeProfile::InitializeBaseline(EGirlSaviorExpeditionSelectionProfile Type)
 {
     Settings = {GirlSavior::ExpeditionSelection::GetExpeditionTypeProfileId(Type), 1,
         GirlSavior::ExpeditionSelection::MakeLegacyExpeditionTypeTuning(Type)};
@@ -112,20 +111,20 @@ EDataValidationResult UGirlSaviorExpeditionTypeProfile::IsDataValid(FDataValidat
 
 namespace GirlSavior::ExpeditionSelection
 {
-FName GetExpeditionTypeProfileId(EType Type)
+FName GetExpeditionTypeProfileId(EGirlSaviorExpeditionSelectionProfile Type)
 {
     switch (Type)
     {
-    case EType::ResourceGathering: return TEXT("ResourceGathering");
-    case EType::Reconnaissance: return TEXT("Reconnaissance");
-    case EType::Hunt: return TEXT("Hunt");
-    case EType::WeaponSearch: return TEXT("WeaponSearch");
-    case EType::Rescue: return TEXT("Rescue");
+    case EGirlSaviorExpeditionSelectionProfile::ResourceGathering: return TEXT("ResourceGathering");
+    case EGirlSaviorExpeditionSelectionProfile::Reconnaissance: return TEXT("Reconnaissance");
+    case EGirlSaviorExpeditionSelectionProfile::Hunt: return TEXT("Hunt");
+    case EGirlSaviorExpeditionSelectionProfile::WeaponSearch: return TEXT("WeaponSearch");
+    case EGirlSaviorExpeditionSelectionProfile::Rescue: return TEXT("Rescue");
     }
     return NAME_None;
 }
 
-FGirlSaviorExpeditionTypeTuning MakeLegacyExpeditionTypeTuning(EType Type)
+FGirlSaviorExpeditionTypeTuning MakeLegacyExpeditionTypeTuning(EGirlSaviorExpeditionSelectionProfile Type)
 {
     FGirlSaviorExpeditionTypeTuning Tuning;
     Tuning.Type = Type;

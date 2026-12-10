@@ -296,7 +296,8 @@ public:
         const FText& SelectedMissionDescription, const FGirlSaviorRescueCardView& Rescue, TConstArrayView<FName> SelectedIds,
         bool bShowPreparation, bool bValidSelection, const FText& Status,
         TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare,
-        bool bCanSearch = false, bool bSearchSelected = false, int32 LioraActiveRank = 0, int32 LioraPassiveRank = 0);
+        bool bCanSearch = false, bool bSearchSelected = false, int32 LioraActiveRank = 0, int32 LioraPassiveRank = 0,
+        bool bAllowSupportSelection = true);
     void RefreshRegionSelector(const FText& RegionName, FName NextOpenRegionId);
     void RefreshExpeditionCards(TConstArrayView<FGirlSaviorExpeditionCardView> Views, FName SelectedMissionId);
     void ShowCheckpoint(const FText& Marker, const FText& Status, bool bCanResume);

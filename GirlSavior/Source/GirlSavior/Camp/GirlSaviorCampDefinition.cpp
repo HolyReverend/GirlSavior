@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorFixedTestExpedition.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "Support/GirlSaviorSupportAbilityDefinition.h"
@@ -218,6 +219,10 @@ bool UGirlSaviorCampDefinition::ResolveExpedition(FName RequestedMissionId, FGir
     FGirlSaviorExpeditionSpec ResolvedSpec;
     if (!ExpeditionCatalog)
     {
+        if (GirlSavior::FixedTestExpedition::IsMission(RequestedMissionId))
+        {
+            return Fail(*this, TEXT("MissionId"), LOCTEXT("UnavailableMission", "Вылазка недоступна."), OutError);
+        }
         if (!ValidateLegacyMissionText(OutError))
         {
             return false;

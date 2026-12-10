@@ -1,11 +1,11 @@
 # Technical development roadmap
 
-Updated 2026-12-09. The playable baseline covers steps 1–26, including the five editable expedition type profiles. Step 27 adds the separate fixed test expedition before step 28 rolls out normal generation. The asset production pilots can start from the current baseline. [Step 26 acceptance](ExpeditionTypeProfiles/Execution.md#player-verdict) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-10. The playable baseline covers steps 1–27. The player accepted the fixed test expedition after checking both Development profiles and Shipping. Step 28 is next and covers standard expedition launch and teaching routes. The asset production pilots can start from the current baseline. [Step 27 acceptance](FixedTestExpedition/Execution.md#player-verdict) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–26, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
-| Steps 27–32, fixed test expedition, teaching routes and generation rollout | [Generation for all expeditions](Roadmap/ExpeditionGeneration.md) |
+| Steps 1–27, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
+| Steps 28–32, teaching routes and generation rollout | [Generation for all expeditions](Roadmap/ExpeditionGeneration.md) |
 | Steps 33–34, procedural interiors and representative environments | [First-session environments](Roadmap/FirstSession.md#steps-33-and-34) |
 | Steps 35–38, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
 | Steps 39–40, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |

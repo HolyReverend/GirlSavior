@@ -22,6 +22,7 @@
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/GirlSaviorFixedTestExpedition.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
@@ -960,9 +961,12 @@ void AGirlSaviorCombatHUD::RefreshCheckpointPause()
             break;
         }
     }
-    const FText Status = bConfirm
-        ? FText::Format(LOCTEXT("ExitDetail", "{0}\nПри продолжении вы вернётесь к этой точке. Более поздние изменения будут потеряны."), CheckpointMarkerText)
-        : CheckpointError.IsEmpty() ? CheckpointMarkerText
+    const auto* ActiveEncounter = Encounter.Get();
+    const auto* Route = ActiveEncounter ? ActiveEncounter->GetBoundExpeditionRoute() : nullptr;
+    const FText ExitDetail = Route && GirlSavior::FixedTestExpedition::IsMission(Route->MissionId)
+        ? LOCTEXT("FixedTestExitDetail", "Выход завершит тестовую вылазку.")
+        : FText::Format(LOCTEXT("ExitDetail", "{0}\nПри продолжении вы вернётесь к этой точке. Более поздние изменения будут потеряны."), CheckpointMarkerText);
+    const FText Status = bConfirm ? ExitDetail : CheckpointError.IsEmpty() ? CheckpointMarkerText
         : FText::Format(LOCTEXT("CheckpointProblem", "{0}\n{1}"), CheckpointMarkerText, CheckpointError);
     CheckpointPauseWidget->SetActions(Title, Status, bConfirm ? LOCTEXT("CancelExit", "Отмена")
         : bCheckpointRetry ? LOCTEXT("RetryWrite", "Повторить") : LOCTEXT("ContinueRun", "Продолжить"));

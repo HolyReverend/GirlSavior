@@ -19,6 +19,7 @@
 #include "EnhancedInputComponent.h"
 #include "Expeditions/GirlSaviorExpeditionAccess.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorFixedTestExpedition.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
@@ -176,7 +177,8 @@ const FGirlSaviorCampaignState* FindTableCampaignState(const UGirlSaviorWeaponPr
 
 FName GetMissionRegionId(const UGirlSaviorExpeditionDefinition& Definition)
 {
-    return Definition.RegionId.IsNone() ? UGirlSaviorExpeditionCatalog::GetStartingRegionId() : Definition.RegionId;
+    return Definition.RegionId.IsNone() || GirlSavior::FixedTestExpedition::IsMission(Definition.MissionId)
+        ? UGirlSaviorExpeditionCatalog::GetStartingRegionId() : Definition.RegionId;
 }
 
 TArray<FName> GetOpenTableRegionIds(const UGirlSaviorExpeditionCatalog& Catalog, const FGirlSaviorCampaignState* Campaign)
@@ -211,7 +213,14 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
         Campaign->GetRescuedHeroineIds(LoadedProfile->GetCampaignId(), RescuedIds);
     }
 
-    for (const FName MissionId : Camp.GetListedMissionIds())
+    auto MissionIds = Camp.GetListedMissionIds();
+#if !UE_BUILD_SHIPPING
+    if (SelectedRegionId == UGirlSaviorExpeditionCatalog::GetStartingRegionId())
+    {
+        MissionIds.AddUnique(GirlSavior::FixedTestExpedition::MissionId);
+    }
+#endif
+    for (const FName MissionId : MissionIds)
     {
         FText Error;
         const auto* Definition = Camp.ExpeditionCatalog->FindUniqueExpedition(MissionId, Error);
@@ -239,6 +248,20 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
         {
             View.StatusText = LOCTEXT("InvalidExpeditionCard", "Вылазка недоступна");
             UE_LOG(LogGirlSaviorCamp, Warning, TEXT("%s"), *Error.ToString());
+            continue;
+        }
+        if (GirlSavior::FixedTestExpedition::IsMission(MissionId))
+        {
+            View.Rescue = BuildRescueCardView(Camp, Spec);
+            if (LoadedProfile && CampaignState && bTablePrerequisitesMet)
+            {
+                View.Status = EGirlSaviorExpeditionCardStatus::Available;
+                View.StatusText = LOCTEXT("RepeatableTest", "Повторяемая тестовая вылазка");
+            }
+            else
+            {
+                View.StatusText = LOCTEXT("UnavailableExpeditionCard", "Вылазка недоступна");
+            }
             continue;
         }
         if (Spec.Mode == EGirlSaviorExpeditionMode::Reconnaissance)
@@ -898,7 +921,7 @@ void AGirlSaviorCampPlayerController::OpenWeaponLoadout()
         return;
     }
     if ((Page != EGirlSaviorCampPage::Missions && Page != EGirlSaviorCampPage::Preparation)
-        || !Catalog || !TableWidget || IsLaunchInProgress())
+        || GirlSavior::FixedTestExpedition::IsMission(InspectedMissionId) || !Catalog || !TableWidget || IsLaunchInProgress())
     {
         return;
     }
@@ -1270,7 +1293,8 @@ bool AGirlSaviorCampPlayerController::ResolvePreparableExpedition(FGirlSaviorExp
     {
         return false;
     }
-    if (Catalog->ExpeditionCatalog && OutSpec.RegionId != SelectedRegionId)
+    if (Catalog->ExpeditionCatalog && !GirlSavior::FixedTestExpedition::IsMission(OutSpec.MissionId)
+        && OutSpec.RegionId != SelectedRegionId)
     {
         OutError = LOCTEXT("MissionOutsideSelectedRegion", "Выберите вылазку в этом регионе.");
         return false;
@@ -1290,6 +1314,10 @@ bool AGirlSaviorCampPlayerController::ResolvePreparableExpedition(FGirlSaviorExp
     {
         OutError = LOCTEXT("MissionCampaignUnavailable", "Не удалось подтвердить данные кампании.");
         return false;
+    }
+    if (GirlSavior::FixedTestExpedition::IsMission(OutSpec.MissionId))
+    {
+        return true;
     }
     if (!GirlSavior::ExpeditionAccess::ValidateExpeditionCampaignAccess(OutSpec, *CampaignState, OutError))
     {
@@ -1376,6 +1404,7 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     FGirlSaviorSupportOffer First;
     FGirlSaviorSupportOffer Second;
     FText Error;
+    const bool bFixedTest = GirlSavior::FixedTestExpedition::IsMission(InspectedMissionId);
     const bool bOnPreparation = Page == EGirlSaviorCampPage::Preparation;
     const bool bLaunchInProgress = IsLaunchInProgress();
     const bool bValidCatalog = bOnPreparation || Catalog->ValidateTablePrerequisites(Error);
@@ -1429,6 +1458,10 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     {
         VisibleStatus = MissionError;
     }
+    if (VisibleStatus.IsEmpty() && bOnPreparation && bCanPrepare && bFixedTest)
+    {
+        VisibleStatus = LOCTEXT("FixedTestLoadout", "Тестовый набор: стартовый пистолет, без поддержки.");
+    }
     if (VisibleStatus.IsEmpty() && bOnPreparation && bCanPrepare && bProfileAvailable
         && SelectedExpedition.CanReplayForResources()
         && Profile->GetUnlockedWeaponIds().Contains(SelectedExpedition.RewardWeaponId))
@@ -1443,8 +1476,9 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     {
         VisibleStatus = GatheringObjectiveText();
     }
-    const auto Labels = BuildWeaponSlotLabels(Catalog->WeaponTable.Get(),
-        bProfileAvailable ? &Profile->GetConfirmedLoadout() : nullptr);
+    const FGirlSaviorWeaponLoadout StarterLoadout;
+    const auto* DisplayLoadout = bProfileAvailable ? &Profile->GetConfirmedLoadout() : nullptr;
+    const auto Labels = BuildWeaponSlotLabels(Catalog->WeaponTable.Get(), bFixedTest ? &StarterLoadout : DisplayLoadout);
     if (!bOnPreparation)
     {
         FText RegionName;
@@ -1489,16 +1523,16 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     const bool bRingRequested = PreparationState && GirlSavior::Story::CanSearchForLioraCopperRing(*PreparationState);
     const bool bCanSearch = bRingRequested && bOnPreparation && bCanPrepare
         && Draft.GetMissionId() == GirlSavior::ExpeditionRequests::GatheringMissionId;
-    if (bRingRequested && !bOnPreparation && VisibleStatus.IsEmpty())
+    if (bRingRequested && !bFixedTest && !bOnPreparation && VisibleStatus.IsEmpty())
     {
         VisibleStatus = LOCTEXT("BoardRingSearch", "Просьба Лиоры: выберите «Сбор ресурсов», нажмите «Настроить вылазку» и включите поиск медного кольца.");
     }
     Widget->Refresh(*Catalog, SelectedExpedition.DisplayName, SelectedExpedition.Description,
-        BuildRescueCardView(*Catalog, SelectedExpedition), Draft.GetAbilityIds(),
+        BuildRescueCardView(*Catalog, SelectedExpedition), bFixedTest ? TConstArrayView<FName>{} : Draft.GetAbilityIds(),
         bOnPreparation, bCanLaunch, VisibleStatus, Labels, WeaponActionLabel,
-        Catalog->WeaponTable && Profile && !bLaunchInProgress && (!PendingConstruction || !bProfileAvailable), bCanPrepare && bProfileAvailable && !bLaunchInProgress,
+        !bFixedTest && Catalog->WeaponTable && Profile && !bLaunchInProgress && (!PendingConstruction || !bProfileAvailable), bCanPrepare && bProfileAvailable && !bLaunchInProgress,
         bCanSearch, Draft.bSearchForLioraRing, PreparationState ? PreparationState->Progression.LioraChainLightningRank : 0,
-        PreparationState ? PreparationState->Progression.LioraStaticTraceRank : 0);
+        PreparationState ? PreparationState->Progression.LioraStaticTraceRank : 0, !bFixedTest);
 }
 
 // The session validates and snapshots the draft before scheduling absolute map travel.

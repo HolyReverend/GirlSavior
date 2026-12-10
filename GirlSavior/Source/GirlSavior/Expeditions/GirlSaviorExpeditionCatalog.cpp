@@ -1,6 +1,7 @@
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorFixedTestExpedition.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Support/GirlSaviorSupportValidation.h"
 
@@ -81,6 +82,11 @@ bool UGirlSaviorExpeditionCatalog::ValidateMissionRegions(const UGirlSaviorExped
             return Fail(Mission, TEXT("Reconnaissance.TargetRegionId"),
                 LOCTEXT("InvalidTargetRegion", "Choose a neighboring region other than the starting region."), OutError);
         }
+        if (GirlSavior::FixedTestExpedition::IsMission(Mission.MissionId))
+        {
+            OutError = FText::GetEmpty();
+            return true;
+        }
         for (const UGirlSaviorExpeditionDefinition* Other : Expeditions)
         {
             if (!IsValid(Other) || Other == &Mission || Other->Mode != EGirlSaviorExpeditionMode::Reconnaissance)
@@ -155,6 +161,22 @@ void UGirlSaviorExpeditionCatalog::InspectMissionIds(TArray<FName>& OutListedMis
 
 const UGirlSaviorExpeditionDefinition* UGirlSaviorExpeditionCatalog::FindUniqueExpedition(FName MissionId, FText& OutError) const
 {
+    if (GirlSavior::FixedTestExpedition::IsMission(MissionId))
+    {
+#if !UE_BUILD_SHIPPING
+        const auto* Definition = LoadObject<UGirlSaviorExpeditionDefinition>(nullptr,
+            TEXT("/Game/DeveloperExpeditions/DA_Expedition_FixedTest.DA_Expedition_FixedTest"),
+            nullptr, LOAD_NoWarn | LOAD_Quiet);
+        if (Definition && Definition->MissionId == MissionId)
+        {
+            OutError = FText::GetEmpty();
+            return Definition;
+        }
+#endif
+        Fail(*this, TEXT("Expeditions"), LOCTEXT("FixedTestUnavailable", "Тестовая вылазка недоступна."), OutError);
+        return nullptr;
+    }
+
     const UGirlSaviorExpeditionDefinition* Match = nullptr;
     if (!MissionId.IsNone())
     {

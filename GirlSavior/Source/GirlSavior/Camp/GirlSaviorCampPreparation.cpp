@@ -6,6 +6,7 @@
 
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorFixedTestExpedition.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
 
@@ -47,7 +48,7 @@ bool FGirlSaviorCampPreparation::SelectMission(FName RequestedMissionId, const U
 EGirlSaviorCampSelectionChange FGirlSaviorCampPreparation::ToggleAbility(
     const UGirlSaviorCampDefinition& Catalog, FName AbilityId)
 {
-    if (AbilityId.IsNone())
+    if (GirlSavior::FixedTestExpedition::IsMission(MissionId) || AbilityId.IsNone())
     {
         return EGirlSaviorCampSelectionChange::Unavailable;
     }
@@ -71,7 +72,7 @@ EGirlSaviorCampSelectionChange FGirlSaviorCampPreparation::ToggleAbility(
 bool FGirlSaviorCampPreparation::TryAssignSupportSlot(const UGirlSaviorCampDefinition& Catalog,
     int32 SlotIndex, FName AbilityId)
 {
-    if (SlotIndex < 0 || SlotIndex >= SlotCount || (!AbilityId.IsNone() && !Catalog.FindOffer(AbilityId).Heroine))
+    if (GirlSavior::FixedTestExpedition::IsMission(MissionId) || SlotIndex < 0 || SlotIndex >= SlotCount || (!AbilityId.IsNone() && !Catalog.FindOffer(AbilityId).Heroine))
     {
         return false;
     }
@@ -122,7 +123,8 @@ bool FGirlSaviorCampPreparation::ResolveForLaunch(const UGirlSaviorCampDefinitio
         return false;
     }
     FGirlSaviorSupportOffer* Offers[] = { &OutFirst, &OutSecond };
-    for (int32 Index = 0; Index < AbilityIds.Num(); ++Index)
+    const int32 SupportSlotCount = GirlSavior::FixedTestExpedition::IsMission(MissionId) ? 0 : AbilityIds.Num();
+    for (int32 Index = 0; Index < SupportSlotCount; ++Index)
     {
         if (AbilityIds[Index].IsNone())
         {

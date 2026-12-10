@@ -2,6 +2,7 @@
 
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorFixedTestExpedition.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionAccess"
@@ -12,6 +13,12 @@ EGirlSaviorExpeditionCampaignAccess GetExpeditionCampaignAccess(const FGirlSavio
     const FGirlSaviorCampaignState& CampaignState)
 {
     using EAccess = EGirlSaviorExpeditionCampaignAccess;
+#if !UE_BUILD_SHIPPING
+    if (FixedTestExpedition::IsMission(Mission.MissionId))
+    {
+        return EAccess::Available;
+    }
+#endif
     if (!Mission.RegionId.IsNone() && Mission.RegionId != UGirlSaviorExpeditionCatalog::GetStartingRegionId()
         && !CampaignState.UnlockedRegionIds.Contains(Mission.RegionId))
     {

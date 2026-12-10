@@ -113,6 +113,9 @@ public:
     EGirlSaviorCampaignCommitResult TryCommitProgressionPurchase(const UDataTable& WeaponTable,
         const UGirlSaviorProgressionRules& Rules, const FGirlSaviorProgressionPurchaseRequest& Request, FText& OutError);
     bool UsesIsolatedCampaignStorage() const;
+#if !UE_BUILD_SHIPPING
+    bool InitializeFixedTestCampaign(const UDataTable& WeaponTable, FText& OutError);
+#endif
     EGirlSaviorCampaignCommitResult TryCommitExpeditionCheckpoint(const UDataTable& WeaponTable,
         FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
         FText& OutError);

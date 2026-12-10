@@ -670,7 +670,7 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     const FText& SelectedMissionName, const FText& SelectedMissionDescription, const FGirlSaviorRescueCardView& Rescue,
     TConstArrayView<FName> SelectedIds, bool bShowPreparation, bool bValidSelection, const FText& Status,
     TConstArrayView<FText> WeaponSlotLabels, const FText& WeaponActionLabel, bool bEnableWeaponAction, bool bCanPrepare,
-    bool bCanSearch, bool bSearchSelected, int32 LioraActiveRank, int32 LioraPassiveRank)
+    bool bCanSearch, bool bSearchSelected, int32 LioraActiveRank, int32 LioraPassiveRank, bool bAllowSupportSelection)
 {
     using namespace GirlSavior::CampUI;
     CurrentMissionName = SelectedMissionName;
@@ -680,7 +680,7 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     CurrentWeaponSlots.Reset(WeaponSlotLabels.Num());
     CurrentWeaponSlots.Append(WeaponSlotLabels.GetData(), WeaponSlotLabels.Num());
     const auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>();
-    const auto RescuedHeroineIds = Controller ? Controller->GetRescuedHeroineIds() : TSet<FName>();
+    const auto RescuedHeroineIds = bAllowSupportSelection && Controller ? Controller->GetRescuedHeroineIds() : TSet<FName>();
     CurrentOffers.Reset(Catalog.AvailableAbilityIds.Num());
     for (const FName AbilityId : Catalog.AvailableAbilityIds)
     {
@@ -712,7 +712,7 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
         return;
     }
 
-    if (!bShowPreparation)
+    if (!bShowPreparation || !bAllowSupportSelection)
     {
         InspectedSupportAbilityId = NAME_None;
     }

@@ -539,11 +539,9 @@ void AGirlSaviorCombatEncounter::ExitCheckpointToCamp()
 void AGirlSaviorCombatEncounter::LeaveCheckpointSession(bool bQuitGame)
 {
     if (!bOwnsCheckpointPause || bCheckpointLeaving) return;
-    const auto* Session = GetExpeditionSession();
-    auto* Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>() : nullptr;
+    auto* Session = GetExpeditionSession();
     FText Error;
-    if (PendingCheckpointTrigger || !Session || !Save || (Save->HasUncertainWrite() && !Save->VerifyPendingWrite(Error))
-        || !Session->GetVerifiedCheckpoint(*GetWorld()))
+    if (PendingCheckpointTrigger || !Session || !Session->VerifyCheckpointBeforeLeaving(*GetWorld(), Error))
     {
         RefreshCheckpointPause(Error.IsEmpty() ? LOCTEXT("FinishWriteFirst","Перед выходом завершите запись контрольной точки.") : Error);
         return;

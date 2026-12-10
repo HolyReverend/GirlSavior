@@ -1,4 +1,5 @@
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#include "Expeditions/GirlSaviorFixedTestExpedition.h"
 
 #include "Algo/Unique.h"
 #include "Camp/GirlSaviorCampDefinition.h"
@@ -489,6 +490,7 @@ struct FGirlSaviorCampaignStorageState
     FString LegacyPrefix = TEXT("WeaponProfile");
     bool bPlaytestProfile = false;
     bool bIsolatedNamespace = false;
+    bool bFixedTestExpedition = false;
     FGuid SupportCommandCampaignId;
     bool bAllowLegacyImport = true;
     int32 ActiveSlotIndex = INDEX_NONE;
@@ -497,6 +499,11 @@ struct FGirlSaviorCampaignStorageState
     TOptional<FGirlSaviorCampaignState> PreparedLegacyCommitState;
     GirlSavior::CampaignStorage::FPreparedPages PreparedLegacyPages;
     TMap<FGuid, GirlSavior::CampaignStorage::FHistoryValue> PreparedLegacyIndex;
+
+    bool AllowsExpeditionMission(FName MissionId) const
+    {
+        return GirlSavior::FixedTestExpedition::IsMission(MissionId) == bFixedTestExpedition;
+    }
 
     TOptional<GirlSavior::CampaignStorage::FHistoryValue> FindArchivedIntent(FGuid RunId) const
     {
@@ -910,6 +917,16 @@ FLoadStatus FGirlSaviorCampaignStorageState::ApplySelection(const UDataTable& Ta
     {
         NormalizeLegacyWeapons(Table, Bank.State);
     }
+    const auto* Checkpoint = Bank.State.GetActiveExpeditionCheckpoint();
+    const auto* PendingResult = Bank.State.PendingExpeditionResultRunId.IsValid()
+        ? FindExpeditionReceipt(Bank.State, Bank.State.PendingExpeditionResultRunId) : nullptr;
+    if ((Checkpoint && !AllowsExpeditionMission(Checkpoint->MissionId))
+        || (PendingResult && !AllowsExpeditionMission(PendingResult->MissionId)))
+    {
+        Recovery.Reset();
+        OutError = LOCTEXT("ExpeditionCampaignMismatch", "Сохранённая вылазка принадлежит другой кампании.");
+        return FLoadStatus::ContentError;
+    }
     if (!ValidateCampaignContent(Table, Bank.State, OutError))
     {
         Recovery.Reset();
@@ -1244,6 +1261,23 @@ bool UGirlSaviorCampaignSaveSubsystem::UsesIsolatedCampaignStorage() const
 {
     return StorageState && StorageState->bIsolatedNamespace;
 }
+
+#if !UE_BUILD_SHIPPING
+bool UGirlSaviorCampaignSaveSubsystem::InitializeFixedTestCampaign(const UDataTable& WeaponTable, FText& OutError)
+{
+    check(IsInGameThread());
+    if (StorageState || this == UGameInstance::GetSubsystem<UGirlSaviorCampaignSaveSubsystem>(GetGameInstance()))
+    {
+        OutError = LOCTEXT("FixedTestStorageInUse", "Не удалось открыть отдельное сохранение тестовой вылазки.");
+        return false;
+    }
+    StorageState.Reset(new FGirlSaviorCampaignStorageState);
+    StorageState->Storage = MakeGirlSaviorMemoryCampaignSlotStorage();
+    StorageState->bAllowLegacyImport = false;
+    StorageState->bFixedTestExpedition = true;
+    return EnsureCampaignLoaded(WeaponTable, OutError) == FLoadStatus::Ready;
+}
+#endif
 
 const FGirlSaviorCampaignState* UGirlSaviorCampaignSaveSubsystem::GetCommittedCampaignState() const
 {
@@ -1864,7 +1898,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
 {
     check(IsInGameThread());
     const auto* Committed = GetCommittedCampaignState();
-    if (!Committed || ExpectedCampaignId != GetCampaignId())
+    if (!Committed || ExpectedCampaignId != GetCampaignId() || !StorageState->AllowsExpeditionMission(Checkpoint.MissionId))
     {
         OutError = LOCTEXT("CampaignChanged", "Кампания не загружена или успела измениться.");
         return FCommitResult::Rejected;
@@ -1903,7 +1937,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
         && !StorageState->FindArchivedIntent(Checkpoint.RunId).IsSet() && !FindRescueObjective(*Committed, Checkpoint.RunId)
         && (!bRescue || !Committed->RescuedHeroineIds.Contains(Checkpoint.Objective.ObjectiveId))
         && (!bSearchingForRing || (!bHasRing && GirlSavior::Story::CanSearchForLioraCopperRing(*Committed)))
-        && (!bReconnaissance || (Committed->CampBuildings.ExpeditionTableLevel == 2
+        && (!bReconnaissance || ((StorageState->bFixedTestExpedition || Committed->CampBuildings.ExpeditionTableLevel == 2)
             && !Committed->UnlockedRegionIds.Contains(Checkpoint.Reconnaissance.TargetRegionId)));
     FGirlSaviorExpeditionCheckpointLaunch CurrentLaunch = Current ? Current->Launch : FGirlSaviorExpeditionCheckpointLaunch{};
     if (Current && Current->RecordVersion < 4 && Checkpoint.RecordVersion >= 4)
@@ -1979,7 +2013,8 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryResolveRescueObjective(FGuid 
     OutError = FText::GetEmpty();
     const auto* Committed = GetCommittedCampaignState();
     if (!Committed || CampaignId != GetCampaignId() || !Expected.RunId.IsValid()
-        || Expected.MissionId.IsNone() || Expected.HeroineId.IsNone() || !Expected.HasCanonicalAwards())
+        || Expected.MissionId.IsNone() || !StorageState->AllowsExpeditionMission(Expected.MissionId)
+        || Expected.HeroineId.IsNone() || !Expected.HasCanonicalAwards())
     {
         OutError = LOCTEXT("InvalidRescueObjective", "Не удалось определить сохранение спасения героини.");
         return FCommitResult::Rejected;
@@ -2180,6 +2215,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitLegacyExpeditionCredits
         return FCommitResult::Rejected;
     }
     if (Settlement.bHasFullReport || !Settlement.RunId.IsValid() || Settlement.MissionId.IsNone()
+        || !StorageState->AllowsExpeditionMission(Settlement.MissionId)
         || (Settlement.Outcome != EGirlSaviorExpeditionOutcome::Extracted
             && Settlement.Outcome != EGirlSaviorExpeditionOutcome::Defeated))
     {
@@ -2274,7 +2310,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionResult(const 
 {
     check(IsInGameThread());
     const auto* CommittedState = GetCommittedCampaignState();
-    if (!CommittedState || ExpectedCampaignId != GetCampaignId())
+    if (!CommittedState || ExpectedCampaignId != GetCampaignId() || !StorageState->AllowsExpeditionMission(Request.MissionId))
     {
         OutError = LOCTEXT("CampaignChanged", "Кампания не загружена или успела измениться.");
         return FCommitResult::Rejected;

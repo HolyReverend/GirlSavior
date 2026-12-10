@@ -68,12 +68,14 @@
 #include "UnrealClient.h"
 #include "Save/GirlSaviorWeaponProfileSubsystem.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
+#include "Weapons/GirlSaviorWeaponLoadout.h"
 
 namespace
 {
 DEFINE_LOG_CATEGORY_STATIC(LogRescueProbe, Log, All);
 const FName LioraId(TEXT("Liora"));
 const FName RescueMissionId(TEXT("Rescue.Liora"));
+const FName FixedTestMissionId(TEXT("Test.FixedExpedition"));
 const FName FixedEarlyExitRoom(TEXT("Rescue.Liora.EarlyExit"));
 const FName FixedForkRoom(TEXT("Rescue.Liora.Fork"));
 const FName FixedQuietRoom(TEXT("Rescue.Liora.QuietBranch"));
@@ -142,6 +144,21 @@ public:
     }
 
 private:
+    FName GetProbeMissionId() const
+    {
+        return bFixedTestExpedition ? FixedTestMissionId : RescueMissionId;
+    }
+
+    bool CheckOrdinaryCampaign(const UGirlSaviorCampaignSaveSubsystem& Campaign) const
+    {
+        const auto* State = Campaign.GetCommittedCampaignState();
+        return State && Campaign.GetCampaignId() == OrdinaryCampaignId && Campaign.GetGeneration() == OrdinaryGeneration
+            && State->RescuedHeroineIds.Num() == (bExpectPreRescuedLiora ? 1 : 0)
+            && State->RescuedHeroineIds.Contains(LioraId) == bExpectPreRescuedLiora
+            && Campaign.HasCommittedHeroineRescue(OrdinaryCampaignId, LioraId) == bExpectPreRescuedLiora
+            && !State->GetActiveExpeditionCheckpoint() && !Campaign.GetPendingExpeditionResult();
+    }
+
     bool IsLivePuzzleRun() const
     {
         return bLiveAttacks && (Mode == ERescueProbeMode::PuzzleGate || Mode == ERescueProbeMode::MusicalPlates);
@@ -230,6 +247,12 @@ private:
                 bPassed ? TEXT("PASS") : TEXT("FAIL"), Role, GeneratedRecord.Layout.PathLength,
                 Puzzle.IsSet() ? Puzzle->Tier : 0, bVerifiedMusicalPlatesSkip, Description);
         }
+        if (bFixedTestExpedition)
+        {
+            UE_LOG(LogRescueProbe, Display, TEXT("27 FIXED TEST RESULT %s mode=%d branch=%d prior_rescue=%d run=%s %s"),
+                bPassed ? TEXT("PASS") : TEXT("FAIL"), int32(Mode), int32(FixedBranch), bExpectPreRescuedLiora,
+                *FixedTestRunId.ToString(), Description);
+        }
         UE_LOG(LogRescueProbe, Display, TEXT("LIORA RESCUE RESULT %s mode=%d %s"),
             bPassed ? TEXT("PASS") : TEXT("FAIL"), int32(Mode), Description);
         FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 1);
@@ -306,6 +329,31 @@ private:
             return;
         }
         const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+        if (bFixedTestExpedition)
+        {
+            if (!Campaign)
+            {
+                Finish(false, TEXT("27 ordinary campaign is unavailable"));
+                return;
+            }
+            if (!OrdinaryCampaignId.IsValid() && State)
+            {
+                OrdinaryCampaignId = Campaign->GetCampaignId();
+                OrdinaryGeneration = Campaign->GetGeneration();
+            }
+            if (!OrdinaryCampaignId.IsValid() || !CheckOrdinaryCampaign(*Campaign))
+            {
+                Finish(false, TEXT("27 ordinary campaign differs from the requested fixture or changed during the test"));
+                return;
+            }
+            if (bRanRescue && CompletedRescueRunId.IsValid() && Controller.GetCurrentPage() == EGirlSaviorCampPage::Walking)
+            {
+                const auto* Session = World.GetGameInstance()->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
+                Finish(Session && !Session->GetFixedTestResultCampaign(World),
+                    TEXT("27 test result acknowledged and ordinary campaign preserved"));
+                return;
+            }
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueCheckRestart")) && State)
         {
             const bool bInterrupted = Mode == ERescueProbeMode::InterruptAfter;
@@ -320,7 +368,11 @@ private:
         }
         if (Controller.GetCurrentPage() == EGirlSaviorCampPage::Results && (bRescueLaunched || bReusePendingReport))
         {
-            const auto* Result = Campaign ? Campaign->GetPendingExpeditionResult() : nullptr;
+            const auto* Session = World.GetGameInstance()->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
+            const auto* ResultCampaign = bFixedTestExpedition
+                ? (Session ? Session->GetFixedTestResultCampaign(World) : nullptr) : Campaign;
+            const auto* Result = ResultCampaign ? ResultCampaign->GetPendingExpeditionResult() : nullptr;
+            const auto* ResultState = ResultCampaign ? ResultCampaign->GetCommittedCampaignState() : nullptr;
             if (bComparePriorStock && !bCapturedResults)
             {
                 if (!Result || !State || !CheckProgressionReceipt(*State, *Result))
@@ -330,13 +382,15 @@ private:
                 }
                 LogProgressionReceipt(*Result);
             }
-            if (bLiveAttacks && Result && Result->MissionId == RescueMissionId
+            if (bLiveAttacks && Result && Result->MissionId == GetProbeMissionId()
                 && Result->Report.Request.Ending == EGirlSaviorExpeditionEnding::Defeated)
             {
                 Finish(false, TEXT("live combat attempt ended in defeat and a Camp result"));
                 return;
             }
-            if (!Result || !CheckRescueResult(*Campaign, *Result))
+            if (!Result || !CheckRescueResult(*ResultCampaign, *Result)
+                || (bFixedTestExpedition && (Result->RunId != FixedTestRunId
+                    || !ResultCampaign->GetCampaignId().IsValid() || ResultCampaign->GetCampaignId() == OrdinaryCampaignId)))
             {
                 Finish(false, TEXT("terminal report or warehouse differs from the verified rescue award"));
                 return;
@@ -347,7 +401,7 @@ private:
                 {
                     if (bVerifyRoomConnections || FixedBranch != EFixedRescueBranch::None)
                     {
-                        if (!State || (!bComparePriorStock && State->ExpeditionReceipts.Num() != 1))
+                        if (!ResultState || (!bComparePriorStock && ResultState->ExpeditionReceipts.Num() != 1))
                         {
                             Finish(false, TEXT("Camp must publish one terminal result for the rescue"));
                             return;
@@ -431,8 +485,8 @@ private:
         FText Error;
         if (!bRescueLaunched && !bReusePendingReport)
         {
-            if (!Controller.GetRescuedHeroineIds().IsEmpty() || !CheckCampVisuals(World, false)
-                || !Controller.TrySelectExpeditionMission(RescueMissionId, Error))
+            if ((!bFixedTestExpedition && (!Controller.GetRescuedHeroineIds().IsEmpty() || !CheckCampVisuals(World, false)))
+                || !Controller.TrySelectExpeditionMission(GetProbeMissionId(), Error))
             {
                 Finish(false, TEXT("clean Camp must show the Rescue mission with heroines unavailable"));
                 return;
@@ -620,7 +674,7 @@ private:
         const auto Ending = Mode == ERescueProbeMode::Success || IsLivePuzzleRun() ? EGirlSaviorExpeditionEnding::FinalExit
             : ExpectsDefeat() ? EGirlSaviorExpeditionEnding::Defeated : EGirlSaviorExpeditionEnding::EarlyExit;
         const auto& Request = Result.Report.Request;
-        if (!State || !Result.bHasFullReport || Result.MissionId != RescueMissionId || Request.Ending != Ending
+        if (!State || !Result.bHasFullReport || Result.MissionId != GetProbeMissionId() || Request.Ending != Ending
             || Request.Objective.bCompleted != bCompleted || Request.Objective.ObjectiveId != LioraId
             || State->RescueObjectiveReceipts.Num() != (bCompleted ? 1 : 0)
             || (!bComparePriorStock && !State->Warehouse.OrderIndependentCompareEqual(Result.ResourceCredits)))
@@ -643,7 +697,7 @@ private:
                 && Result.ResourceCredits.FindRef(TEXT("BuildingMaterials")) == (ExpectsDefeat() ? 2 : 4 + RiskAward);
         }
         const auto& Objective = State->RescueObjectiveReceipts[0];
-        if (Objective.RunId != Result.RunId || Objective.MissionId != RescueMissionId || Objective.HeroineId != LioraId
+        if (Objective.RunId != Result.RunId || Objective.MissionId != GetProbeMissionId() || Objective.HeroineId != LioraId
             || Objective.Awards.Num() != 4)
         {
             return false;
@@ -3437,10 +3491,17 @@ private:
         {
             const auto* Campaign = Hero.GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
             const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+            const auto* Session = Hero.GetGameInstance()->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
+            const auto* TestRescue = bFixedTestExpedition && Session
+                ? Session->GetVerifiedRescueReceipt(*Hero.GetWorld(), Encounter.GetCampRunId()) : nullptr;
+            const bool bVerifiedRescue = bFixedTestExpedition
+                ? TestRescue && TestRescue->RunId == FixedTestRunId && TestRescue->MissionId == FixedTestMissionId
+                    && TestRescue->HeroineId == LioraId
+                : State && State->RescueObjectiveReceipts.Num() == 1
+                    && State->RescueObjectiveReceipts[0].RunId == Encounter.GetCampRunId();
             if ((!MeasuresLivePacing() && (!bObservedClosedGateReinforcement || !bFixedChargeFrozen || !bVerifiedPause
                     || Encounter.GetLivingEnemies().IsEmpty()))
-                || !State || State->RescueObjectiveReceipts.Num() != 1
-                || State->RescueObjectiveReceipts[0].RunId != Encounter.GetCampRunId() || !Gate.IsOpen()
+                || !bVerifiedRescue || !Gate.IsOpen()
                 || Route.GetActiveRescueWaveProfile(*Route.GetRescueRoom()))
             {
                 Finish(false, TEXT("verified rescue must publish one receipt, open the gate and return to quiet waves with an enemy alive"));
@@ -4201,8 +4262,45 @@ private:
         if (It && It->GetHero())
         {
             auto* Route = It->GetBoundExpeditionRoute();
-            if (Route && Route->MissionId == RescueMissionId)
+            if (Route && Route->MissionId == GetProbeMissionId())
             {
+                if (bFixedTestExpedition)
+                {
+                    const auto* Session = World->GetGameInstance()->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
+                    if (!FixedTestRunId.IsValid() && It->GetRunState() == EGirlSaviorRunState::Active)
+                    {
+                        const auto* Checkpoint = Session ? Session->GetVerifiedCheckpoint(*World) : nullptr;
+                        if (!Checkpoint || !World->GetPackage()->GetName().EndsWith(TEXT("FixedTestExpedition"))
+                            || Checkpoint->MissionId != FixedTestMissionId || Checkpoint->RunId != It->GetCampRunId()
+                            || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
+                            || !Checkpoint->DestinationMap.GetLongPackageName().EndsWith(TEXT("/FixedTestExpedition"))
+                            || Checkpoint->Route.Rooms.Num() != 13 || Checkpoint->Route.Connections.Num() != 13
+                            || !Checkpoint->Route.Assembly.Catalog.IsNull()
+                            || !Algo::AllOf(Checkpoint->SupportSlots, [](const auto& Slot) { return Slot.HeroineId.IsNone(); })
+                            || Checkpoint->Launch.MaximumHealthMultiplier != 1.0
+                            || Checkpoint->Hero.ActiveWeaponSlot != 0 || Checkpoint->Hero.WeaponSlots.Num() != 3
+                            || Checkpoint->Hero.WeaponSlots[0].WeaponId != GirlSavior::Weapons::GetStarterWeaponId()
+                            || !Checkpoint->Hero.WeaponSlots[1].WeaponId.IsNone() || !Checkpoint->Hero.WeaponSlots[2].WeaponId.IsNone())
+                        {
+                            Finish(false, TEXT("27 initial test checkpoint differs from the fixed starter route"));
+                            return;
+                        }
+                        FixedTestRunId = Checkpoint->RunId;
+                        UE_LOG(LogRescueProbe, Display, TEXT("27 FIXED TEST admitted run=%s baseline_campaign=%s generation=%lld prior_rescue=%d"),
+                            *FixedTestRunId.ToString(), *OrdinaryCampaignId.ToString(), OrdinaryGeneration, bExpectPreRescuedLiora);
+                    }
+                    if (bExitRequested && Session)
+                    {
+                        if (const auto* Receipt = Session->GetVerifiedExpeditionReceipt(*World, FixedTestRunId))
+                        {
+                            if (Receipt->MissionId != FixedTestMissionId || Receipt->RunId != FixedTestRunId)
+                            {
+                                Finish(false, TEXT("27 verified expedition receipt belongs to a different mission or run"));
+                                return;
+                            }
+                        }
+                    }
+                }
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
                 if (bObserveCampfirePresentation)
                 {
@@ -4401,6 +4499,11 @@ private:
 
     ERescueProbeMode Mode;
     const EFixedRescueBranch FixedBranch;
+    const bool bFixedTestExpedition = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorFixedTestExpeditionProbe"));
+    const bool bExpectPreRescuedLiora = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorFixedTestExpectRescuedLiora"));
+    FGuid OrdinaryCampaignId;
+    int64 OrdinaryGeneration = 0;
+    FGuid FixedTestRunId;
     const int32 ExpectedGeneratedPathLength;
     const bool bGeneratedPuzzleCatalog;
     int32 MusicalPlatesTier;
@@ -4659,6 +4762,15 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
         const bool bGeneratedCatalog = bGeneratedPuzzleCatalog || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"));
         int32 GeneratedPathLength = 0;
         const bool bHasGeneratedPath = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRescueGeneratedPath="), GeneratedPathLength);
+        if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorFixedTestExpeditionProbe"))
+            && (Branch == EFixedRescueBranch::None || bGeneratedCatalog || !PuzzleFixture.IsEmpty()
+                || (*RunMode != ERescueProbeMode::Success && *RunMode != ERescueProbeMode::EarlyExit
+                    && *RunMode != ERescueProbeMode::BranchAbort && *RunMode != ERescueProbeMode::Abort)))
+        {
+            UE_LOG(LogRescueProbe, Error, TEXT("27 FIXED TEST FAIL use Success, EarlyExit, BranchAbort or Abort on the fixed route"));
+            FPlatformMisc::RequestExitWithStatus(false, 1);
+            return;
+        }
         if (bGeneratedPuzzleCatalog && (!PuzzleFixture.IsEmpty() || !bHasGeneratedPath
             || (*RunMode == ERescueProbeMode::PuzzleGate && GeneratedPathLength != 12)
             || (*RunMode == ERescueProbeMode::MusicalPlates && (GeneratedPathLength != 11 || Branch != EFixedRescueBranch::Quiet))))

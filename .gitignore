@@ -65,6 +65,7 @@
 
 # Builds
 /GirlSavior/Build/*
+!/GirlSavior/Build/PackageGirlSaviorWin64.ps1
 
 # Whitelist PakBlacklist-<BuildConfiguration>.txt files
 !/GirlSavior/Build/*/

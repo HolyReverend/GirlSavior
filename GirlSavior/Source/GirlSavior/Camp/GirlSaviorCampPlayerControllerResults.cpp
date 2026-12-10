@@ -9,6 +9,8 @@
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Save/GirlSaviorWeaponProfileSubsystem.h"
 #include "Engine/GameViewportClient.h"
+#include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/GirlSaviorFixedTestExpedition.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
@@ -87,10 +89,13 @@ void AGirlSaviorCampPlayerController::ResolveCampArrival()
         return;
     }
     RefreshCampConstructionPresentation();
-    if (const auto* Pending = Save->GetPendingExpeditionResult())
+    const auto* Session = GetExpeditionSession();
+    const auto* TestSave = Session ? Session->GetFixedTestResultCampaign(*World) : nullptr;
+    const auto* ResultSave = TestSave ? TestSave : Save;
+    if (const auto* Pending = ResultSave->GetPendingExpeditionResult())
     {
         const FGirlSaviorExpeditionReceipt Receipt = *Pending;
-        if (!PresentExpeditionResult(Receipt, *Catalog, Save->GetCampaignId()))
+        if (!PresentExpeditionResult(Receipt, *Catalog, ResultSave->GetCampaignId()))
         {
             PresentCampEntryStatus(LOCTEXT("ResultsWidgetMissing", "Не удалось открыть итоги вылазки."));
         }
@@ -140,6 +145,15 @@ bool AGirlSaviorCampPlayerController::PresentExpeditionResult(const FGirlSaviorE
     UUserWidget* Previous = ModalWidget;
     const EGirlSaviorCampPage PreviousPage = Page;
     auto View = MakeExpeditionResultView(Receipt, Catalog);
+    if (GirlSavior::FixedTestExpedition::IsMission(Receipt.MissionId))
+    {
+        View.WarehouseStatus = LOCTEXT("FixedTestWarehouse", "Награды и опыт остались в тестовой вылазке.");
+        if (Receipt.Report.Request.Objective.Kind == EGirlSaviorExpeditionObjectiveKind::HeroineRescue
+            && View.bObjectiveComplete)
+        {
+            View.ObjectiveDescription = LOCTEXT("FixedTestHeroineRescued", "Героиня эвакуирована в тестовой вылазке.");
+        }
+    }
     const auto* Save = GetCampaignSave();
     const auto* State = Save && Save->GetCampaignId() == CampaignId ? Save->GetCommittedCampaignState() : nullptr;
     if (View.PersonalRequestResult.IsEmpty() && State && GirlSavior::Story::CanSearchForLioraCopperRing(*State)
@@ -201,7 +215,10 @@ void AGirlSaviorCampPlayerController::AcknowledgeExpeditionResult()
         return;
     }
     const auto* Catalog = ResolveAuthoredCampCatalog();
-    auto* Save = GetCampaignSave();
+    auto* World = GetWorld();
+    auto* Session = GetExpeditionSession();
+    auto* TestSave = Session && World ? Session->GetFixedTestResultCampaign(*World) : nullptr;
+    auto* Save = TestSave ? TestSave : GetCampaignSave();
     if (!Catalog || !Catalog->WeaponTable || !Save)
     {
         ResultsWidget->SetAcknowledgementState(LOCTEXT("DismissUnavailable", "Не удалось подтвердить итоги."), true, true);
@@ -215,6 +232,12 @@ void AGirlSaviorCampPlayerController::AcknowledgeExpeditionResult()
     if ((Result == EGirlSaviorCampaignCommitResult::Applied || Result == EGirlSaviorCampaignCommitResult::AlreadyApplied)
         && Save->GetCampaignId() == ResultCampaignId && !Save->GetPendingExpeditionResult())
     {
+        if (TestSave)
+        {
+            Session->ReleaseAcknowledgedFixedTestResult(*World);
+            ResolveCampArrival();
+            return;
+        }
         RefreshCampConstructionPresentation();
         ResumeCampWalking();
         return;
