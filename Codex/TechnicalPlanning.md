@@ -9,6 +9,12 @@ Use this guide when writing or revising implementation documentation for a mecha
 - When creating or updating the development roadmap or any plan that integrates Blender assets, review the [Blender asset register](../Assets/Blender/AssetRegister.md). Apply the [roadmap integration rule](../Docs/Technical/DevelopmentRoadmap.md#blender-asset-integration) before scheduling asset-specific integration work.
 - Keep each numbered roadmap step in one section. After player acceptance, move the step to the [playable baseline](../Docs/Technical/Roadmap/PlayableBaseline.md) with its evidence link. Update the roadmap's next step and any links that pointed to the old section. Leave remaining checks with their open items.
 
+## Carry the step's intent into implementation
+
+- In the roadmap row or its linked scope, state why the step exists in one sentence and link to the exact GDD section or recorded decision that established it. Carry that purpose into the detailed plan and give each material requirement an observable acceptance check.
+- When a step brings existing behavior into line with an updated GDD, record the design date or revision checked, the current behavior, the target change and the rules that still apply. Use the same representative scenario before and after the change where practical. Update the affected acceptance checks when the design changes. Record the owning step and check for any requirement deferred from the current scope.
+- Recheck the governing GDD when implementation begins or resumes. Reconcile relevant changes with the detailed plan before acting on them. Surface conflicting requirements and unverified checks in the owning open item.
+
 ## Build the plan package
 
 For a new mechanic or a full roadmap step, put `ImplementationPlan.md` and three to five companion Markdown files in one feature folder under `Docs/Technical/`. Give each companion one coherent topic. Use the existing package structure for a targeted revision.
