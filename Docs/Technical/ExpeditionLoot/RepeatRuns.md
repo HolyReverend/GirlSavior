@@ -2,7 +2,7 @@
 
 The Camp table keeps Supply Vault and Abandoned Guardroom available after the campaign unlocks their weapons. Each launch uses a new run ID and starts with fresh combat, an empty bag and a closed chest.
 
-This document records the authored-route baseline. [Step 33](../Roadmap/ExpeditionGeneration.md#step-33) adds varied routes for ordinary Gathering replays at both locations. The replay still uses the required clears, optional final chest, exit conditions and resource settlement described here.
+This document records the authored-route baseline. [Step 33](../Roadmap/PlayableBaseline.md#step-33) adds varied routes for ordinary Gathering replays at both locations. The replay still uses the required clears, optional final chest, exit conditions and resource settlement described here.
 
 ## Required skills
 

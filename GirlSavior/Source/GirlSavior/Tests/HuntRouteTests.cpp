@@ -176,6 +176,12 @@ bool FGirlSaviorAuthoredHuntRouteTest::RunTest(const FString& Parameters)
         return false;
     }
     TestTrue(TEXT("Only the tagged Stonebreaker is required"), Route->IsRequiredEnemy(*Target));
+    const auto* Decoy = DuplicateObject(Target, Target->GetOuter());
+    TestTrue(TEXT("The decoy has the same elite role and tag"),
+        Decoy->Definition->Role == Target->Definition->Role && Decoy->ActorHasTag(Spec.Hunt.TargetInstanceId));
+    TestTrue(TEXT("The route recognizes the bound target actor"), Route->IsMarkedHuntTarget(*Target));
+    TestFalse(TEXT("Even a same-role, same-tag elite does not count as the bound target"), Route->IsMarkedHuntTarget(*Decoy));
+    TestFalse(TEXT("A separate elite cannot satisfy marked kill credit"), Route->CanCompleteHuntTargetKill(*Decoy));
     TestFalse(TEXT("The Hunt starts with an incomplete objective"), Route->IsObjectiveComplete());
     return true;
 }

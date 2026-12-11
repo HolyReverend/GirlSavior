@@ -391,6 +391,123 @@ const FGirlSaviorExpeditionCheckpoint* GetCommittedCheckpoint(const UGirlSaviorC
 }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGeneratedDepartureCommitTest, "GirlSavior.ExpeditionRouteVariety.AtomicHistory",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorGeneratedDepartureCommitTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+    FCampaignSaveFixture Fixture;
+    FBank Legacy;
+    Legacy.CampaignId = FGuid::NewGuid();
+    Legacy.Generation = 1;
+    if (!TestTrue(TEXT("Encode a campaign with no route history"), EncodeCampaignBank(Legacy)))
+    {
+        return false;
+    }
+    SetEnvelopeSchema(Legacy.Bytes, 18);
+    Fixture.Banks->BytesBySlot.Add(Fixture.SlotName(false, TEXT('A')), MoveTemp(Legacy.Bytes));
+    FText Error;
+    auto* Campaign = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Schema 18 campaign opens"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Schema 18 campaign has empty history"), Campaign->GetCommittedCampaignState()->LatestGeneratedDepartures.IsEmpty());
+
+    auto Launch = MakeRescueCheckpoint();
+    auto& Assembly = Launch.Route.Assembly;
+    Assembly.Catalog = FSoftObjectPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraPuzzles.DA_ExpeditionAssembly_RescueLioraPuzzles"));
+    Assembly.CatalogRevision = Assembly.AlgorithmRevision = 1;
+    Assembly.ShapeId = TEXT("Fixture.Shape");
+    Assembly.GridStepCm = 200.0;
+    Assembly.RequestedPathLength = Assembly.PathLength = 1;
+    Assembly.EntryOpening = {Launch.Marker.RoomId, TEXT("Entry")};
+    auto& Room = Launch.Route.Rooms[0];
+    Room.TemplateId = TEXT("Fixture.Template");
+    Room.VariantId = TEXT("Fixture.Variant");
+    Room.RoleId = TEXT("Start");
+    Room.ActiveOpeningIds = {Assembly.EntryOpening.OpeningId};
+    const FGirlSaviorGeneratedDepartureGeometry Departure{Launch.MissionId, TEXT("Abyss.Start"), Launch.RunId,
+        {TEXT("0,0,6,0,1,0|12,0,|"), TEXT("0,0,6,0,1,0|12,0,|")}};
+    const int64 BeforeLaunch = Campaign->GetGeneration();
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const auto Commit = [&](const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+        const FGirlSaviorGeneratedDepartureGeometry* History)
+    {
+        return Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, BeforeLaunch, Checkpoint,
+            Error, false, History);
+    };
+    auto Fallback = Launch;
+    Fallback.Route.Assembly.bAuthoredFallback = true;
+    TestEqual(TEXT("An authored fallback cannot publish new geometry"), Commit(Fallback, &Departure), ECommit::Rejected);
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("Unchanged write does not admit a route"), Commit(Launch, &Departure), ECommit::FailedUnchanged);
+    TestTrue(TEXT("Unchanged write leaves history empty"), Campaign->GetCommittedCampaignState()->LatestGeneratedDepartures.IsEmpty());
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    TestEqual(TEXT("The complete write awaiting readback is uncertain"), Commit(Launch, &Departure), ECommit::Uncertain);
+    TestTrue(TEXT("Unverified write has not published the checkpoint or history"),
+        !GetCommittedCheckpoint(*Campaign) && Campaign->GetCommittedCampaignState()->LatestGeneratedDepartures.IsEmpty());
+    auto Conflict = Departure;
+    Conflict.Geometry.Course = TEXT("0,0,6,0,1,0|12,6,|");
+    TestEqual(TEXT("Retry cannot substitute different route geometry"), Commit(Launch, &Conflict), ECommit::Rejected);
+    TestEqual(TEXT("Retry cannot discard the pending history"), Commit(Launch, nullptr), ECommit::Rejected);
+    Fixture.Banks->UnavailableSlots.Reset();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+
+    auto* Reopened = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("A cold campaign load reads the verified bank"), Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const auto* ReopenedState = Reopened->GetCommittedCampaignState();
+    const auto* Stored = ReopenedState->FindLatestGeneratedDeparture(Departure.MissionId, Departure.RegionId);
+    TestTrue(TEXT("The same generation contains the checkpoint and canonical geometry"),
+        GetCommittedCheckpoint(*Reopened) && GetCommittedCheckpoint(*Reopened)->RunId == Launch.RunId
+        && Stored && *Stored == Departure && Reopened->GetGeneration() == BeforeLaunch + 1);
+    TestNull(TEXT("Other region history is independent"),
+        ReopenedState->FindLatestGeneratedDeparture(Departure.MissionId, TEXT("Abyss.Borderland")));
+    TestNull(TEXT("Other card history is independent"),
+        ReopenedState->FindLatestGeneratedDeparture(TEXT("Hunt.Stonebreaker"), Departure.RegionId));
+    TestEqual(TEXT("Exact retry verifies the same write"), Commit(Launch, &Departure), ECommit::Applied);
+    TestEqual(TEXT("The same checkpoint and history are idempotent"), Commit(Launch, &Departure), ECommit::AlreadyApplied);
+    TestEqual(TEXT("Conflicting history remains rejected after publication"), Commit(Launch, &Conflict), ECommit::Rejected);
+
+    FCampaignSaveFixture MultiHistoryFixture;
+    FBank Previous;
+    Previous.CampaignId = FGuid::NewGuid();
+    Previous.Generation = 7;
+    auto PriorInRegion = Departure;
+    PriorInRegion.RunId = FGuid::NewGuid();
+    auto PriorOtherRegion = Departure;
+    PriorOtherRegion.RegionId = TEXT("Abyss.Borderland");
+    PriorOtherRegion.RunId = FGuid::NewGuid();
+    Previous.State.LatestGeneratedDepartures = {PriorInRegion, PriorOtherRegion};
+    if (!TestTrue(TEXT("Encode two populated region histories"), EncodeCampaignBank(Previous)))
+    {
+        return false;
+    }
+    MultiHistoryFixture.Banks->BytesBySlot.Add(MultiHistoryFixture.SlotName(false, TEXT('A')), MoveTemp(Previous.Bytes));
+    auto* MultiHistoryCampaign = MultiHistoryFixture.NewCampaign();
+    if (!TestEqual(TEXT("Open the campaign with two histories"),
+        MultiHistoryCampaign->EnsureCampaignLoaded(*MultiHistoryFixture.Table, Error), ELoad::Ready)
+        || !TestEqual(TEXT("New departure updates the selected region history"),
+            MultiHistoryCampaign->TryCommitExpeditionCheckpoint(*MultiHistoryFixture.Table, Previous.CampaignId,
+                MultiHistoryCampaign->GetGeneration(), Launch, Error, false, &Conflict), ECommit::Applied))
+    {
+        return false;
+    }
+    const auto* UpdatedState = MultiHistoryCampaign->GetCommittedCampaignState();
+    const auto* UpdatedMatch = UpdatedState->FindLatestGeneratedDeparture(Conflict.MissionId, Conflict.RegionId);
+    const auto* UpdatedOther = UpdatedState->FindLatestGeneratedDeparture(PriorOtherRegion.MissionId, PriorOtherRegion.RegionId);
+    TestTrue(TEXT("The new entry replaces the selected history and preserves the other region"),
+        UpdatedState->LatestGeneratedDepartures.Num() == 2 && UpdatedMatch && *UpdatedMatch == Conflict
+        && UpdatedOther && *UpdatedOther == PriorOtherRegion);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCheckpointRoundTripTest, "GirlSavior.Save.Campaign.Checkpoints.RoundTrip",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

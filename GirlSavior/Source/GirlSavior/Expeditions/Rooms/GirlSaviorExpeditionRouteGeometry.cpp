@@ -1,0 +1,158 @@
+#include "Expeditions/Rooms/GirlSaviorExpeditionRouteGeometry.h"
+
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
+
+namespace
+{
+using FOpeningGeometry = FGirlSaviorRoomOpeningGeometry;
+
+bool IsGeometryTextValid(const FString& Value, int32 MaximumLength)
+{
+    if (Value.IsEmpty() || Value.Len() > MaximumLength)
+    {
+        return false;
+    }
+    for (const TCHAR Character : Value)
+    {
+        if ((Character < TEXT('0') || Character > TEXT('9'))
+            && Character != TEXT('-') && Character != TEXT(',') && Character != TEXT('|') && Character != TEXT('/'))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool TryReadPassage(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    const FGirlSaviorResolvedExpeditionRoom& From, FName Toward, FOpeningGeometry& OutOpening)
+{
+    const FGirlSaviorRoomOpeningRef* ResolvedOpening = nullptr;
+    for (const auto& Connection : Layout.Connections)
+    {
+        if (Connection.First.RoomInstanceId == From.SlotId && Connection.Second.RoomInstanceId == Toward)
+        {
+            ResolvedOpening = &Connection.First;
+        }
+        else if (Connection.Second.RoomInstanceId == From.SlotId && Connection.First.RoomInstanceId == Toward)
+        {
+            ResolvedOpening = &Connection.Second;
+        }
+        if (ResolvedOpening)
+        {
+            break;
+        }
+    }
+    const auto* Template = Catalog.Templates.FindByPredicate([&From](const auto& Entry)
+    {
+        return Entry.TemplateId == From.TemplateId;
+    });
+    const auto* Opening = Template && ResolvedOpening ? Template->Openings.FindByPredicate([ResolvedOpening](const auto& Entry)
+    {
+        return Entry.OpeningId == ResolvedOpening->OpeningId;
+    }) : nullptr;
+    return Opening && GirlSavior::RoomConnection::TryResolveOpeningGeometry(Template->FootprintInGridSteps,
+        From.GridCenter, From.YawQuarterTurns, *Opening, *Catalog.Standard, OutOpening);
+}
+
+FInt64Point NormalizePoint(FInt64Point Offset, FIntPoint FirstDirection)
+{
+    return {Offset.X * FirstDirection.X + Offset.Y * FirstDirection.Y,
+        -Offset.X * FirstDirection.Y + Offset.Y * FirstDirection.X};
+}
+
+bool TryDescribePath(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    TConstArrayView<FName> Path, FString& OutCourse, FString& OutOpening)
+{
+    constexpr int32 EarlyRoomCount = 3;
+    if (Path.Num() < 2)
+    {
+        return false;
+    }
+    const auto FindRoom = [&Layout](FName Id)
+    {
+        return Layout.Rooms.FindByPredicate([Id](const auto& Room) { return Room.SlotId == Id; });
+    };
+    const auto* Start = FindRoom(Path[0]);
+    FOpeningGeometry FirstPassage;
+    if (!Start || !TryReadPassage(Layout, Catalog, *Start, Path[1], FirstPassage))
+    {
+        return false;
+    }
+    const auto AppendPosition = [&OutCourse, Start, &FirstPassage](FIntPoint Position)
+    {
+        const FInt64Point Offset(int64(Position.X) - Start->GridCenter.X, int64(Position.Y) - Start->GridCenter.Y);
+        const FInt64Point Normalized = NormalizePoint(Offset, FirstPassage.Normal);
+        OutCourse += FString::Printf(TEXT("%lld,%lld,"), Normalized.X, Normalized.Y);
+    };
+    for (int32 Index = 0; Index < Path.Num(); ++Index)
+    {
+        const auto* Room = FindRoom(Path[Index]);
+        if (!Room)
+        {
+            return false;
+        }
+        AppendPosition(Room->GridCenter);
+        if (Index + 1 < Path.Num())
+        {
+            FOpeningGeometry Exit;
+            if (!TryReadPassage(Layout, Catalog, *Room, Path[Index + 1], Exit))
+            {
+                return false;
+            }
+            AppendPosition(Exit.Threshold);
+            const FInt64Point Direction = NormalizePoint(FInt64Point(Exit.Normal.X, Exit.Normal.Y), FirstPassage.Normal);
+            OutCourse += FString::Printf(TEXT("%lld,%lld"), Direction.X, Direction.Y);
+        }
+        OutCourse += TEXT("|");
+        if (Index + 1 == FMath::Min(EarlyRoomCount, Path.Num()))
+        {
+            OutOpening = OutCourse;
+        }
+    }
+    return true;
+}
+}
+
+bool FGirlSaviorExpeditionRouteGeometry::IsValid() const
+{
+    return IsGeometryTextValid(Course, 4096) && IsGeometryTextValid(Opening, 1024);
+}
+
+bool FGirlSaviorGeneratedDepartureGeometry::IsValid() const
+{
+    return !MissionId.IsNone() && !RegionId.IsNone() && RunId.IsValid() && Geometry.IsValid();
+}
+
+bool GirlSavior::ExpeditionAssembly::TryDescribeExpeditionRouteGeometry(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorExpeditionRouteGeometry& OutGeometry)
+{
+    OutGeometry = {};
+    const auto* Shape = Catalog.Shapes.FindByPredicate([&Layout](const auto& Entry) { return Entry.ShapeId == Layout.ShapeId; });
+    if (!Shape || !Catalog.Standard)
+    {
+        return false;
+    }
+    TArray<FString, TInlineAllocator<2>> Courses;
+    TArray<FString, TInlineAllocator<2>> Openings;
+    for (const auto* Path : {&Shape->PrimaryPath, &Shape->AlternatePath})
+    {
+        if (Path->IsEmpty())
+        {
+            continue;
+        }
+        FString Course;
+        FString Opening;
+        if (!TryDescribePath(Layout, Catalog, *Path, Course, Opening))
+        {
+            return false;
+        }
+        Courses.AddUnique(MoveTemp(Course));
+        Openings.AddUnique(MoveTemp(Opening));
+    }
+    Courses.Sort();
+    Openings.Sort();
+    OutGeometry.Course = FString::Join(Courses, TEXT("/"));
+    OutGeometry.Opening = FString::Join(Openings, TEXT("/"));
+    return OutGeometry.IsValid();
+}

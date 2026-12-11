@@ -26,6 +26,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Openings, graybox joins, and shared gates | [Expedition room connections](ExpeditionRoomConnections/ImplementationPlan.md) |
 | Fixed two-branch rescue and retreat | [Fixed two-branch rescue](FixedTwoBranchRescue/ImplementationPlan.md) |
 | Launch budget, room selection, layout reproduction | [Expedition room selection](ExpeditionRoomSelection/ImplementationPlan.md) |
+| Step 33 layout families and consecutive departures | [Expedition route variety](ExpeditionRouteVariety/ImplementationPlan.md) |
 | Expedition type profiles, new departures and versioned tuning | [Step 26 implementation](ExpeditionTypeProfiles/ImplementationPlan.md) |
 | Fixed test card, separate campaign state, and cook policy | [Step 27 implementation](FixedTestExpedition/ImplementationPlan.md) |
 | Card launch policies, authored teaching, and standard generation | [Step 28 implementation](StandardExpeditionLaunch/ImplementationPlan.md) |
@@ -35,6 +36,8 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Repeatable two-cache mission, retreat and construction loot | [Resource Gathering](ResourceGathering/ImplementationPlan.md) |
 | Generated Gathering, request pickup and regional rollout | [Step 29 implementation](GeneratedResourceGathering/ImplementationPlan.md) |
 | Generated shotgun and rifle searches, authored resource replays | [Step 30 implementation](GeneratedWeaponSearches/ImplementationPlan.md) |
+| Generated Hunt, reserved Stonebreaker arena and exact Continue | [Step 31 implementation](GeneratedHunt/ImplementationPlan.md) |
+| Generated Borderland Reconnaissance and the Table rollout matrix | [Step 32 implementation](GeneratedReconnaissance/ImplementationPlan.md) |
 | First Camp construction purchases and verified warehouse spending | [Camp construction](CampConstruction/ImplementationPlan.md) |
 | Table II, Reconnaissance landmarks and region access | [Regions and Reconnaissance](RegionsAndReconnaissance/ImplementationPlan.md) |
 | Liora's Campfire introduction, dialogue and scene resume | [Visual novel mode](VisualNovel/ImplementationPlan.md) |

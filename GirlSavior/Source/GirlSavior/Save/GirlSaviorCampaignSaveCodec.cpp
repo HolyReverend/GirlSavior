@@ -32,8 +32,9 @@ constexpr uint32 RelationshipsSchemaVersion = 15;
 constexpr uint32 PersonalRequestsSchemaVersion = 16;
 constexpr uint32 GameMenusSchemaVersion = 17;
 constexpr uint32 ExpeditionTeachingSchemaVersion = 18;
+constexpr uint32 GeneratedDepartureGeometrySchemaVersion = 19;
 constexpr int32 MaximumExpeditionTeachingMissions = 64;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == ExpeditionTeachingSchemaVersion,
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == GeneratedDepartureGeometrySchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -317,6 +318,37 @@ bool HasValidCampConstruction(const FGirlSaviorCampaignState& State, FGuid Campa
     return true;
 }
 
+bool HasValidGeneratedDepartures(const FGirlSaviorCampaignState& State, uint32 SchemaVersion)
+{
+    const auto& Departures = State.LatestGeneratedDepartures;
+    if (SchemaVersion < GeneratedDepartureGeometrySchemaVersion)
+    {
+        return Departures.IsEmpty();
+    }
+    if (Departures.Num() > FGirlSaviorCampaignState::MaximumTrackedGeneratedDepartures)
+    {
+        return false;
+    }
+    TMap<FName, TSet<FName>> RegionsByMission;
+    TSet<FGuid> RunIds;
+    for (const auto& Departure : Departures)
+    {
+        if (!Departure.IsValid() || GirlSavior::FixedTestExpedition::IsMission(Departure.MissionId)
+            || RunIds.Contains(Departure.RunId))
+        {
+            return false;
+        }
+        bool bAlreadyTracked = false;
+        RegionsByMission.FindOrAdd(Departure.MissionId).Add(Departure.RegionId, &bAlreadyTracked);
+        if (bAlreadyTracked)
+        {
+            return false;
+        }
+        RunIds.Add(Departure.RunId);
+    }
+    return true;
+}
+
 bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid CampaignId, uint32 SchemaVersion)
 {
     const FGirlSaviorExpeditionCheckpoint* Checkpoint = State.GetActiveExpeditionCheckpoint();
@@ -328,6 +360,7 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
     }
     const auto& CompletedLessons = State.CompletedExpeditionTeachingMissionIds;
     if (!HasPositiveCounts(State.Warehouse) || !HasValidCampConstruction(State, CampaignId, SchemaVersion)
+        || !HasValidGeneratedDepartures(State, SchemaVersion)
         || CompletedLessons.Num() > MaximumExpeditionTeachingMissions || CompletedLessons.Contains(NAME_None)
         || CompletedLessons.Contains(GirlSavior::FixedTestExpedition::MissionId)
         || (SchemaVersion < ExpeditionTeachingSchemaVersion && !CompletedLessons.IsEmpty())
@@ -963,6 +996,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case PersonalRequestsSchemaVersion:
     case GameMenusSchemaVersion:
     case ExpeditionTeachingSchemaVersion:
+    case GeneratedDepartureGeometrySchemaVersion:
         break;
     default:
         return Bank;

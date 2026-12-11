@@ -64,6 +64,7 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunch
 
     TSharedPtr<const FGirlSaviorExpeditionLayoutRecord> AssemblyRecord;
     EGirlSaviorAssemblyReadinessTest AssemblyReadinessTest = EGirlSaviorAssemblyReadinessTest::None;
+    bool bRememberGeneratedDeparture = false;
 
     bool IsGeneratedLayout() const;
 

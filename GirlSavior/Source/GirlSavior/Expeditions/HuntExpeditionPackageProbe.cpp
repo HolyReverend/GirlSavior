@@ -39,7 +39,10 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorHuntPackageProbe, Log, All);
@@ -48,9 +51,9 @@ namespace
 {
 const TCHAR* CampPackage = TEXT("/Game/Maps/TestMaps/CampPrototype");
 const TCHAR* HuntPackage = TEXT("/Game/Maps/TestMaps/HuntStonebreaker");
+const TCHAR* GeneratedHuntPackage = TEXT("/Game/Maps/TestMaps/HuntStonebreakerGenerated");
 const FName HuntMission(TEXT("Hunt.Stonebreaker"));
 const FName HuntTarget(TEXT("Hunt.Stonebreaker.Target"));
-const FName HuntArena(TEXT("Hunt.Stonebreaker.Arena"));
 const FName SupplyCache(TEXT("Hunt.Stonebreaker.SupplyCache"));
 const FName FinalCache(TEXT("Hunt.Stonebreaker.FinalCache"));
 const FName Liora(TEXT("Liora"));
@@ -192,7 +195,9 @@ public:
                 }
                 return TickCamp(*World, *Camp, *Hero, *Campaign, *Session);
             }
-            if (World->GetPackage()->GetName() != HuntPackage)
+            const FString Package = World->GetPackage()->GetName();
+            if (Package != GeneratedHuntPackage && (Package != HuntPackage
+                || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRequireGeneratedHunt"))))
             {
                 return Fail(FString::Printf(TEXT("UNEXPECTED_MAP %s"), *World->GetPackage()->GetName()));
             }
@@ -229,6 +234,7 @@ private:
     bool IsLock() const { return Case == TEXT("Lock") || Case == TEXT("LockSupport"); }
     bool IsHit() const { return Case == TEXT("Hit"); }
     bool IsRetreat() const { return Case == TEXT("Retreat"); }
+    bool IsCheckpointRead() const { return Case == TEXT("ReadBefore") || Case == TEXT("ReadAfter"); }
     bool IsFrameOrder() const { return Case == TEXT("EliteThenHero") || Case == TEXT("HeroThenElite"); }
     bool IsDefeat() const { return IsFrameOrder() || Case == TEXT("DefeatBefore") || Case == TEXT("DefeatAfter"); }
     bool IsCompleted() const
@@ -357,6 +363,28 @@ private:
         {
             return !Elapsed(0.5) || SendSlateKey(EKeys::Enter) || Fail(TEXT("CAMP_ENTRY_STATUS_KEY_FAILED"));
         }
+        if (IsCheckpointRead() && Step == EHuntPackageStep::CampEntry && Page == EGirlSaviorCampPage::Walking)
+        {
+            const auto* Saved = State->GetActiveExpeditionCheckpoint();
+            if (!Saved || !Saved->IsStructurallyValid() || Saved->MissionId != HuntMission
+                || Saved->Objective.bCompleted != (Case == TEXT("ReadAfter")))
+            {
+                return Fail(TEXT("HUNT_CHECKPOINT_WRITER_IDENTITY_MISSING"));
+            }
+            ReadCheckpoint = *Saved;
+            Table->Interact(Camp);
+            if (Camp.GetCurrentPage() != EGirlSaviorCampPage::ContinueExpedition)
+            {
+                return Fail(TEXT("TABLE_CONTINUE_MISSING"));
+            }
+            Camp.RequestResume();
+            if (!Session.IsLaunchPendingFrom(World))
+            {
+                return Fail(TEXT("TABLE_CONTINUE_DID_NOT_TRAVEL"));
+            }
+            Advance(EHuntPackageStep::Arrival);
+            return true;
+        }
         if (Step == EHuntPackageStep::CampReceipt || (IsDefeat() && Step == EHuntPackageStep::Defeat)
             || (Case == TEXT("Read") && Step == EHuntPackageStep::CampEntry))
         {
@@ -480,7 +508,7 @@ private:
                 {
                     Session.SetNextHuntRunIdForTest(HitRunId);
                 }
-                else if (Case == TEXT("Miss") || Case == TEXT("DefeatAfter"))
+                else if (Case == TEXT("Miss") || Case == TEXT("DefeatAfter") || Case == TEXT("WriteAfter"))
                 {
                     Session.SetNextHuntRunIdForTest(MissRunId);
                 }
@@ -555,6 +583,10 @@ private:
         }
         if (Step == EHuntPackageStep::Arrival)
         {
+            if (IsCheckpointRead())
+            {
+                return VerifyColdHunt(Controller, Encounter, Route, Session, **Gate, Target, Materials.FindRef(Core));
+            }
             return Arrive(Controller, Hero, HUD, Encounter, Route, Session, **Gate, Target);
         }
         if (Case == TEXT("Uncredited") && Step == EHuntPackageStep::Defeat && State == EGirlSaviorRunState::Recovery)
@@ -592,7 +624,7 @@ private:
             {
                 return Fail(TEXT("LOCKED_FINAL_INTERACTION_ACCEPTED"));
             }
-            StagePawn(Hero, FVector(0, 8160, 0));
+            StagePawn(Hero, Gate->Bounds->GetComponentLocation() - FVector(0, 240, 0));
             Log(TEXT("BLOCKED_FINAL_E fixture reposition at closed gate"));
             Advance(EHuntPackageStep::ClosedGate);
             return true;
@@ -614,17 +646,23 @@ private:
         }
         case EHuntPackageStep::RetreatWalk:
         {
-            // These waypoints take the physical backward path around the authored arena column.
-            static const FVector RetreatWaypoints[] = {
-                FVector(420, 7990, 0), FVector(430, 6780, 0), FVector(0, 6150, 0),
-                FVector(0, 5800, 0), FVector(0, 5150, 0)
-            };
+            if (RetreatWaypoints.IsEmpty())
+            {
+                const auto* Path = UNavigationSystemV1::FindPathToLocationSynchronously(&World,
+                    Hero.GetActorLocation(), Route.EarlyExtraction->InteractionVolume->GetComponentLocation(), &Hero);
+                if (!Path || !Path->IsValid() || Path->IsPartial() || Path->PathPoints.Num() < 2)
+                {
+                    return Fail(TEXT("NO_PHYSICAL_ROUTE_BACK_TO_REFUGE"));
+                }
+                RetreatWaypoints = Path->PathPoints;
+                RetreatWaypoint = 1;
+            }
             const FVector& Waypoint = RetreatWaypoints[RetreatWaypoint];
-            if (FVector::Dist2D(Waypoint, Hero.GetActorLocation()) > 60.0)
+            if (FVector::Dist2D(Waypoint, Hero.GetActorLocation()) > 34.0)
             {
                 return Walk(Controller, Hero, Waypoint) || Fail(TEXT("RETREAT_MOVEMENT_ACTION_MISSING"));
             }
-            if (++RetreatWaypoint == UE_ARRAY_COUNT(RetreatWaypoints))
+            if (++RetreatWaypoint == RetreatWaypoints.Num())
             {
                 Advance(EHuntPackageStep::SupplyWalk);
             }
@@ -692,9 +730,14 @@ private:
             Advance(EHuntPackageStep::Extract);
             return true;
         case EHuntPackageStep::OpenGate:
+            if (Case == TEXT("WriteAfter"))
+            {
+                return WriteHuntCheckpoint(Campaign, Encounter.GetCampRunId(), true);
+            }
             if (Hero.GetActorLocation().Y < Gate->Bounds->GetComponentLocation().Y + 245.0)
             {
-                return Walk(Controller, Hero, FVector(0, 8770, 0)) || Fail(TEXT("OPEN_GATE_MOVEMENT_ACTION_MISSING"));
+                return Walk(Controller, Hero, Gate->Bounds->GetComponentLocation() + FVector(0, 370, 0))
+                    || Fail(TEXT("OPEN_GATE_MOVEMENT_ACTION_MISSING"));
             }
             StagePawn(Hero, Final->InteractionVolume->GetComponentLocation());
             Log(TEXT("OPEN_GATE_CROSSED via mapped movement, fixture positioned at final cache"));
@@ -749,14 +792,16 @@ private:
         Controller.SetAllowBackgroundViewportInputForTest(true);
         if (Encounter.GetRunState() == EGirlSaviorRunState::Waiting)
         {
-            return Walk(Controller, Hero, FVector(-640, 0, 0)) || Fail(TEXT("ENTRY_MOVEMENT_ACTION_MISSING"));
+            const auto* Start = Encounter.Rooms.IsEmpty() ? nullptr : Encounter.Rooms[0].Get();
+            return (Start && Walk(Controller, Hero, Start->GetActorLocation()))
+                || Fail(TEXT("ENTRY_MOVEMENT_ACTION_MISSING"));
         }
         const auto RunId = Encounter.GetCampRunId();
         const auto* Run = Encounter.GetExpeditionUpgradeRun();
         const auto& Loot = Encounter.GetExpeditionLoot();
-        const auto* Arena = Encounter.Rooms.FindByPredicate([](const AGirlSaviorCombatRoom* Room)
+        const auto* Arena = Encounter.Rooms.FindByPredicate([Target](const AGirlSaviorCombatRoom* Room)
         {
-            return IsValid(Room) && Room->RoomId == HuntArena;
+            return IsValid(Target) && IsValid(Room) && Room->ContainsPoint(Target->GetActorLocation());
         });
         const auto* Room = Arena ? Arena->Get() : nullptr;
         const auto* Vitals = Target ? Target->GetDamageReceiver() : nullptr;
@@ -794,13 +839,18 @@ private:
             return Fail(TEXT("LIVE_SUPPORT_ASSIGNMENT_MISMATCH"));
         }
         Log(FString::Printf(TEXT("ARRIVAL map=%s run=%s target=%s targetId=%s room=%s hp=%.1f first_input=IA_Move hud=%s choice=%s inspector=%s"),
-            HuntPackage, *RunId.ToString(), *Target->GetPathName(), *HuntTarget.ToString(), *Room->RoomId.ToString(),
+            *World.GetPackage()->GetName(), *RunId.ToString(), *Target->GetPathName(), *HuntTarget.ToString(), *Room->RoomId.ToString(),
             Vitals->GetHealth(), *HUD.GetClass()->GetPathName(), *ChoiceClass->GetName(), *InspectorClass->GetName()));
         if (bRepeat)
         {
             return FinishHuntProbe(Case, RunId != FirstRunId, TEXT("FRESH_RELAUNCH target_alive gate_closed empty_bag_and_cards"));
         }
         FirstRunId = RunId;
+        if (Case == TEXT("WriteBefore"))
+        {
+            const auto* Campaign = World.GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+            return Campaign ? WriteHuntCheckpoint(*Campaign, RunId, false) : Fail(TEXT("CAMPAIGN_SAVE_UNAVAILABLE"));
+        }
         if (((IsHit() || IsFrameOrder()) && RunId != HitRunId)
             || ((Case == TEXT("Miss") || Case == TEXT("DefeatAfter")) && RunId != MissRunId))
         {
@@ -813,9 +863,66 @@ private:
             return StepWithKey(Controller, EKeys::E, EHuntPackageStep::BlockedFinalExit);
         }
         Hero.GetCharacterMovement()->StopMovementImmediately();
-        StagePawn(Hero, FVector(Target->GetActorLocation().X, FMath::Max(6040.0, Target->GetActorLocation().Y - 1000.0), 0));
+        StagePawn(Hero, Target->GetActorLocation() - FVector(0, 1000, 0));
         Log(TEXT("FIXTURE positioned hero at arena entry"));
         Advance(EHuntPackageStep::Kill);
+        return true;
+    }
+
+    bool WriteHuntCheckpoint(const UGirlSaviorCampaignSaveSubsystem& Campaign, FGuid RunId, bool bCompleted) const
+    {
+        const auto* CampaignState = Campaign.GetCommittedCampaignState();
+        const auto* Checkpoint = CampaignState ? CampaignState->GetActiveExpeditionCheckpoint() : nullptr;
+        if (Checkpoint && Checkpoint->RunId == RunId && Checkpoint->Objective.bCompleted == bCompleted
+            && Checkpoint->IsStructurallyValid() && Checkpoint->DestinationMap.GetLongPackageName() == GeneratedHuntPackage)
+        {
+            return FinishHuntProbe(Case, true, FString::Printf(TEXT("SAVED_HUNT_CHECKPOINT run=%s shape=%s complete=%d"),
+                *RunId.ToString(), *Checkpoint->Route.Assembly.ShapeId.ToString(), bCompleted));
+        }
+        return !Elapsed(8.0) || Fail(TEXT("GENERATED_HUNT_CHECKPOINT_DID_NOT_COMMIT"));
+    }
+
+    bool VerifyColdHunt(AGirlSaviorPlayerController& Controller, AGirlSaviorCombatEncounter& Encounter,
+        const AGirlSaviorExpeditionRoute& Route, const UGirlSaviorExpeditionSessionSubsystem& Session,
+        const AGirlSaviorCombatDoor& Gate, const AGirlSaviorEnemyCharacter* Target, int32 Cores)
+    {
+        const UWorld& World = *Controller.GetWorld();
+        if (Encounter.GetRunState() == EGirlSaviorRunState::Recovery)
+        {
+            return Fail(TEXT("COLD_HUNT_ENTERED_RECOVERY"));
+        }
+        if (!Session.IsExpeditionActive(World, Encounter.GetCampRunId()))
+        {
+            return !Elapsed(20.0) || Fail(TEXT("COLD_HUNT_DID_NOT_FINISH_NAVIGATION_ADMISSION"));
+        }
+        const auto* Checkpoint = Session.GetVerifiedCheckpoint(World);
+        const bool bCompleted = Case == TEXT("ReadAfter");
+        if (ReleasedWorldTime.IsSet())
+        {
+            if (World.GetTimeSeconds() <= ReleasedWorldTime.GetValue())
+            {
+                return !Elapsed(4.0) || Fail(TEXT("COLD_HUNT_WORLD_DID_NOT_RESUME"));
+            }
+            return FinishHuntProbe(Case, !World.IsPaused() && Controller.GetGameplayInputAvailable(),
+                FString::Printf(TEXT("RESTORED_HUNT_CHECKPOINT run=%s shape=%s complete=%d cores=%d"),
+                    *ReadCheckpoint->RunId.ToString(), *ReadCheckpoint->Route.Assembly.ShapeId.ToString(), bCompleted, Cores));
+        }
+        const auto* Vitals = IsValid(Target) ? Target->GetDamageReceiver() : nullptr;
+        const auto* SavedTarget = Checkpoint ? Checkpoint->Combat.Enemies.FindByPredicate([](const auto& Enemy)
+            { return Enemy.Role == EGirlSaviorEnemyRole::Stonebreaker && !Enemy.AuthoredSourceId.IsNone(); }) : nullptr;
+        if (!ReadCheckpoint.IsSet() || !Checkpoint || !Checkpoint->MatchesIntent(ReadCheckpoint.GetValue())
+            || Encounter.GetCampRunId() != Checkpoint->RunId || !World.IsPaused()
+            || Route.IsObjectiveComplete() != bCompleted || Gate.IsOpen() != bCompleted || Cores != (bCompleted ? 4 : 0)
+            || (bCompleted ? SavedTarget != nullptr || (Vitals && Vitals->IsAlive())
+                : !SavedTarget || !Vitals || !Vitals->IsAlive() || !FMath::IsNearlyEqual(Vitals->GetHealth(), SavedTarget->Health)))
+        {
+            return Fail(TEXT("RESTORED_HUNT_LAYOUT_TARGET_GATE_OR_AWARDS_MISMATCH"));
+        }
+        Controller.SetAllowBackgroundViewportInputForTest(true);
+        UWidgetBlueprintLibrary::SetFocusToGameViewport();
+        ReleasedWorldTime = World.GetTimeSeconds();
+        StepStarted = FPlatformTime::Seconds();
+        Encounter.ContinueCheckpointPause();
         return true;
     }
 
@@ -873,16 +980,34 @@ private:
         }
         if (Case == TEXT("Miss"))
         {
+            if (Route.GeneratedRoomLayout && !bStagedOrdinaryWave)
+            {
+                const auto* OrdinaryRoom = Encounter.Rooms.FindByPredicate([](const AGirlSaviorCombatRoom* Room)
+                {
+                    return IsValid(Room) && Room->bAllowsReinforcements;
+                });
+                if (!OrdinaryRoom)
+                {
+                    return Fail(TEXT("GENERATED_APPROACH_WAVE_MISSING"));
+                }
+                StagePawn(Hero, (*OrdinaryRoom)->GetActorLocation());
+                bStagedOrdinaryWave = true;
+                return true;
+            }
             const auto LivingEnemies = Encounter.GetLivingEnemies();
             auto* const* OrdinaryEnemy = LivingEnemies.FindByPredicate([Target](const AGirlSaviorEnemyCharacter* Enemy)
             {
                 return Enemy != Target && IsValid(Enemy) && Enemy->Definition->Role == EGirlSaviorEnemyRole::Pursuer;
             });
+            if (!OrdinaryEnemy && bStagedOrdinaryWave)
+            {
+                return !Elapsed(14.0) || Fail(TEXT("GENERATED_APPROACH_WAVE_DID_NOT_START"));
+            }
             const auto* Run = Encounter.GetExpeditionUpgradeRun();
             if (!OrdinaryEnemy || !ApplyFixtureDamage(*(*OrdinaryEnemy)->GetDamageReceiver(), EGirlSaviorFaction::Hero,
                 5000.f, TEXT("Hunt.Test.OrdinaryKill")).bKilled || Route.IsObjectiveComplete()
                 || !Run || Run->HasCheckedEliteReward(HuntTarget) || Run->HasQueuedRewards()
-                || !Encounter.GetExpeditionLoot().GetBagState().MaterialCounts.IsEmpty())
+                || Encounter.GetExpeditionLoot().GetBagState().MaterialCounts.FindRef(Core) != 0)
             {
                 return Fail(TEXT("ORDINARY_KILL_CHANGED_HUNT_OBJECTIVE_OR_REWARD"));
             }
@@ -961,7 +1086,12 @@ private:
             {
                 return Fail(TEXT("PROJECTILE_KILL_OR_DETERMINISTIC_MISS_MISMATCH"));
             }
-            StagePawn(Hero, FVector(0, 8140, 0));
+            const TActorIterator<AGirlSaviorCombatDoor> Gate(Hero.GetWorld());
+            if (!Gate)
+            {
+                return Fail(TEXT("HUNT_GATE_MISSING_AFTER_PROJECTILE"));
+            }
+            StagePawn(Hero, Gate->Bounds->GetComponentLocation() - FVector(0, 260, 0));
             Log(FString::Printf(TEXT("MAPPED_LMB weapon=%s four_cores upgrade_miss=1 fixture positioned at open gate"),
                 *Hit.Spec.WeaponId.ToString()));
             Advance(EHuntPackageStep::OpenGate);
@@ -1215,6 +1345,10 @@ private:
     bool bRepeat = false;
     bool bFireHeld = false;
     bool bChoicePreviewed = false;
+    bool bStagedOrdinaryWave = false;
+    TArray<FVector> RetreatWaypoints;
+    TOptional<FGirlSaviorExpeditionCheckpoint> ReadCheckpoint;
+    TOptional<double> ReleasedWorldTime;
     double NextFireChange = 0.0;
     double PauseGameSeconds = 0.0;
     double PreviewRealSeconds = 0.0;
@@ -1238,7 +1372,8 @@ const FDelegateHandle StartHuntPackageProbe = FCoreDelegates::OnFEngineLoopInitC
     const TSet<FString> Cases = {
         TEXT("Lock"), TEXT("LockSupport"), TEXT("Retreat"), TEXT("Miss"), TEXT("Hit"),
         TEXT("DefeatBefore"), TEXT("DefeatAfter"), TEXT("EliteThenHero"), TEXT("HeroThenElite"),
-        TEXT("Uncredited"), TEXT("Read"), TEXT("ReadAcknowledged"), TEXT("Manual")
+        TEXT("Uncredited"), TEXT("Read"), TEXT("ReadAcknowledged"), TEXT("Manual"),
+        TEXT("WriteBefore"), TEXT("ReadBefore"), TEXT("WriteAfter"), TEXT("ReadAfter")
     };
     FString ProfileText;
     FGuid Profile;

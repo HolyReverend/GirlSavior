@@ -862,9 +862,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
 #endif
     using ELaunchPolicy = EGirlSaviorExpeditionLaunchPolicy;
     const auto& Policy = Launch.MissionSpec.LaunchPolicy;
-    const bool bUseStandardGeneration = !Launch.bReplayForResources && (Policy.Policy == ELaunchPolicy::Generated
+    const bool bUseStandardGeneration = Policy.Policy == ELaunchPolicy::Generated
         || (Policy.Policy == ELaunchPolicy::AuthoredTeachingThenGenerated
-            && VerifiedCampaign->CompletedExpeditionTeachingMissionIds.Contains(Launch.MissionId)));
+            && VerifiedCampaign->CompletedExpeditionTeachingMissionIds.Contains(Launch.MissionId));
     if (!Launch.AssemblyRecord.IsValid() && bUseStandardGeneration)
     {
         const int32 Seed = static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
@@ -1321,8 +1321,22 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
         {
             return ServedIntroductions.Contains(RoomId);
         });
+    FGirlSaviorGeneratedDepartureGeometry Departure;
+    if (Checkpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
+        && Launch.bRememberGeneratedDeparture && Launch.IsGeneratedLayout())
+    {
+        Departure.MissionId = Launch.MissionId;
+        Departure.RegionId = Launch.AssemblyCatalog->RegionId;
+        Departure.RunId = Launch.RunId;
+        if (!GirlSavior::ExpeditionAssembly::TryDescribeExpeditionRouteGeometry(
+                Launch.AssemblyRecord->Layout, *Launch.AssemblyCatalog, Departure.Geometry))
+        {
+            OutError = LOCTEXT("DepartureGeometryUnavailable", "Не удалось записать геометрию маршрута вылазки.");
+            return FResult::Rejected;
+        }
+    }
     const auto Result = Campaign->TryCommitExpeditionCheckpoint(*Launch.WeaponTable, LaunchCampaignId,
-        ExpeditionGeneration, Checkpoint, OutError, bCompletesAuthoredTeaching);
+        ExpeditionGeneration, Checkpoint, OutError, bCompletesAuthoredTeaching, Departure.RunId.IsValid() ? &Departure : nullptr);
     if (Result == FResult::Applied || Result == FResult::AlreadyApplied)
     {
         ExpeditionGeneration = Campaign->GetGeneration();

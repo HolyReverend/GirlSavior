@@ -105,6 +105,15 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyMetadataErrors(
             Errors.Add(FString::Printf(TEXT("Shape %s (%s): %s"), *Shape.ShapeId.ToString(), *SlotId.ToString(),
                 Reason.IsEmpty() ? TEXT("Duplicate shape ID.") : *Reason));
         }
+        if (!Shape.OptionalSupplyRoomId.IsNone()
+            && (Profile != EGirlSaviorExpeditionSelectionProfile::WeaponSearch
+                || !Shape.PrimaryPath.Contains(Shape.OptionalSupplyRoomId)
+                || !Shape.Slots.ContainsByPredicate([&Shape](const auto& Slot)
+                    { return Slot.SlotId == Shape.OptionalSupplyRoomId && Slot.RoleId == TEXT("Passage"); })))
+        {
+            Errors.Add(FString::Printf(TEXT("Shape %s must place optional supplies in a weapon route passage."),
+                *Shape.ShapeId.ToString()));
+        }
         ShapeIds.Add(Shape.ShapeId);
     }
 

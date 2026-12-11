@@ -439,6 +439,8 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         GeneratedCheckpoint.DestinationMap = Launch.ExpeditionMap.ToSoftObjectPath();
         GeneratedCheckpoint.Objective = DescribeObjective();
         GeneratedCheckpoint.Route = Route;
+        GeneratedCheckpoint.Reconnaissance = Reconnaissance;
+        GeneratedCheckpoint.ReconnaissanceFinalGateId = FixedReconnaissanceRoute.FinalGateConnectionId;
         FString Reason;
         if (!GirlSavior::ExpeditionAssembly::TryCaptureGeneratedCheckpointLayout(Launch, GeneratedCheckpoint, Reason))
         {

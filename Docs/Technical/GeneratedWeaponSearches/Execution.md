@@ -61,7 +61,7 @@ Rendered Continue on EditorBuild09 showed room 11 at the shotgun's final exit an
 
 ## Player verdict
 
-On 2026-12-10 the player accepted both weapon search cards with the expectation that Step 33 improves path generation for both maps. The Step 33 checks cover visible differences between fresh searches at comparable progress, the gameplay between required encounters, and generated Gathering departures after unlock. [Step 33 weapon route follow-up](../Roadmap/ExpeditionGeneration.md#weapon-route-playtest-follow-up)
+On 2026-12-10 the player accepted both weapon search cards with the expectation that Step 33 improves path generation for both maps. The Step 33 checks cover visible differences between fresh searches at comparable progress, the gameplay between required encounters, and generated Gathering departures after unlock. [Step 33 weapon route follow-up](../Roadmap/PlayableBaseline.md#weapon-route-playtest-follow-up)
 
 | Card | Technical verification | Player verdict |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ The player reported that the first searches read as a long route toward the nort
 
 The two layouts at each length share the opening rooms and offer a straight course or one turn. Intermediate passage variants carry no assigned combat or optional gameplay payload. The technical report covers gates, settlement and continuation. The manual run adds evidence about the length and content of the stretches between them. [Catalog authoring](../../../GirlSavior/Tests/AuthorGeneratedWeaponSearches30.py#L25) · [Content variants](../../../GirlSavior/Tests/AuthorGeneratedWeaponSearches30.py#L277)
 
-The player initially deferred acceptance and chose to keep the roadmap sequence. Step 33 owns the weapon-card route, gameplay-content and replay checks raised by this session. Step 38 owns procedural interior dressing. [Weapon-route playtest follow-up](../Roadmap/ExpeditionGeneration.md#weapon-route-playtest-follow-up) · [Procedural interiors](../Roadmap/FirstSession.md#steps-38-and-39)
+The player initially deferred acceptance and chose to keep the roadmap sequence. Step 33 owns the weapon-card route, gameplay-content and replay checks raised by this session. Step 38 owns procedural interior dressing. [Weapon-route playtest follow-up](../Roadmap/PlayableBaseline.md#weapon-route-playtest-follow-up) · [Procedural interiors](../Roadmap/FirstSession.md#steps-38-and-39)
 
 ### Identical new-route follow-up on 2026-12-10
 

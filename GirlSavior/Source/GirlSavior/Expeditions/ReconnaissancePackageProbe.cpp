@@ -57,8 +57,9 @@ const FName SurveyGate(TEXT("Reconnaissance.Borderland.Gate.Final"));
 const FName Shotgun(TEXT("Shotgun"));
 const FName AssaultRifle(TEXT("AssaultRifle"));
 const TCHAR* CampMap = TEXT("/Game/Maps/TestMaps/CampPrototype");
-const TCHAR* SurveyMap = TEXT("/Game/Maps/TestMaps/ReconnaissanceBorderland");
-const TCHAR* GatheringMap = TEXT("/Game/Maps/TestMaps/ResourceGatheringBorderland");
+const TCHAR* AuthoredSurveyMap = TEXT("/Game/Maps/TestMaps/ReconnaissanceBorderland");
+const TCHAR* GeneratedSurveyMap = TEXT("/Game/Maps/TestMaps/ReconnaissanceBorderlandGenerated");
+const TCHAR* GatheringMap = TEXT("/Game/Maps/TestMaps/ResourceGatheringBorderlandGenerated");
 const TArray<FString> Phases{TEXT("WriteFirst"), TEXT("ResumeFirst"), TEXT("ResumeSecond"), TEXT("ResumeReport"),
     TEXT("InspectFresh"), TEXT("InspectShelter"), TEXT("Retreat"), TEXT("Defeat"), TEXT("CheatRoundTrip"), TEXT("ResumeCheat")};
 constexpr int32 InspectFreshPhase = 4;
@@ -205,19 +206,30 @@ struct FProbeWitness
     int32 Receipts = 0;
     int64 EnemyExperience = 0;
     int64 ObjectiveExperience = 0;
+    uint64 RouteSignature = 0;
+    FName ShapeId;
+    int32 Seed = 0;
 
     FString Export() const
     {
-        return FString::Printf(TEXT("%s|%s|%s|%s|%lld|%d|%lld|%lld"),
+        return FString::Printf(TEXT("%s|%s|%s|%s|%lld|%d|%lld|%lld|%llu|%s|%d"),
             *CampaignId.ToString(), *RunId.ToString(), *OperationId.ToString(), *FindId.ToString(), Generation, Receipts,
-            EnemyExperience, ObjectiveExperience);
+            EnemyExperience, ObjectiveExperience, RouteSignature, *ShapeId.ToString(), Seed);
     }
 
     bool Import(const FString& Line)
     {
         TArray<FString> Fields;
         Line.ParseIntoArray(Fields, TEXT("|"), false);
-        return Fields.Num() == 8
+        if (Fields.Num() == 11)
+        {
+            ShapeId = FName(*Fields[9]);
+            if (!LexTryParseString(RouteSignature, *Fields[8]) || !LexTryParseString(Seed, *Fields[10]))
+            {
+                return false;
+            }
+        }
+        return (Fields.Num() == 8 || Fields.Num() == 11)
             && FGuid::Parse(Fields[0], CampaignId) && CampaignId.IsValid()
             && FGuid::Parse(Fields[1], RunId) && RunId.IsValid()
             && FGuid::Parse(Fields[2], OperationId) && OperationId.IsValid()
@@ -232,9 +244,10 @@ struct FProbeWitness
 class FReconnaissancePackageProbe
 {
 public:
-    FReconnaissancePackageProbe(int32 InPhase, FString InEvidence, bool bInCapture, bool bInEarlyDelivery, bool bInExpectLegacyCheat)
+    FReconnaissancePackageProbe(int32 InPhase, FString InEvidence, bool bInCapture, bool bInEarlyDelivery,
+        bool bInExpectLegacyCheat, bool bInExpectAuthoredSurvey)
         : Phase(InPhase), Evidence(MoveTemp(InEvidence)), Deadline(FPlatformTime::Seconds() + 180.0), bCapture(bInCapture),
-          bEarlyDelivery(bInEarlyDelivery), bExpectLegacyCheat(bInExpectLegacyCheat),
+          bEarlyDelivery(bInEarlyDelivery), bExpectLegacyCheat(bInExpectLegacyCheat), bExpectAuthoredSurvey(bInExpectAuthoredSurvey),
           bCheatCheckpointWritten(InPhase == ResumeCheatPhase)
     {
     }
@@ -294,7 +307,7 @@ public:
                 return Map == CampMap
                     ? TickCamp(*World, *Camp, *Hero, *Save, *Session) : Fail(TEXT("UNEXPECTED_CAMP_MAP"));
             }
-            if (Map != (Phase == 3 ? GatheringMap : SurveyMap))
+            if (Map != (Phase == 3 ? GatheringMap : GetExpectedSurveyMap()))
             {
                 return Fail(FString::Printf(TEXT("UNEXPECTED_DESTINATION %s"), *Map));
             }
@@ -309,6 +322,8 @@ public:
     }
 
 private:
+    const TCHAR* GetExpectedSurveyMap() const { return bExpectAuthoredSurvey ? AuthoredSurveyMap : GeneratedSurveyMap; }
+
     bool IsInspectingLockedTable() const { return Phase == InspectFreshPhase || Phase == InspectShelterPhase; }
     bool IsEndingWithoutUnlock() const { return Phase == RetreatPhase || Phase == DefeatPhase; }
     bool IsCheatCheck() const { return Phase == CheatRoundTripPhase || Phase == ResumeCheatPhase; }
@@ -397,6 +412,9 @@ private:
         return Save.GetCampaignId() == Witness.CampaignId && Save.GetGeneration() == Witness.Generation
             && Checkpoint.RunId == Witness.RunId && Checkpoint.OperationId == Witness.OperationId
             && Experience.EnemyExperience == Witness.EnemyExperience && Experience.ObjectiveExperience == Witness.ObjectiveExperience
+            && (bExpectAuthoredSurvey || Witness.RouteSignature != 0)
+            && (Witness.RouteSignature == 0 || Checkpoint.Route.BindingSignature == Witness.RouteSignature)
+            && Checkpoint.Route.Assembly.ShapeId == Witness.ShapeId && Checkpoint.Route.Assembly.Seed == Witness.Seed
             && (!Witness.FindId.IsValid() || Checkpoint.Reconnaissance.MakeRegionMapFind(Checkpoint.RunId).FindInstanceId == Witness.FindId);
     }
 
@@ -665,7 +683,8 @@ private:
         const auto& Finds = Encounter.GetExpeditionLoot().GetBagState().IndividualFinds;
         const auto View = Route.GetInteractionView(Hero);
         if (!Checkpoint.IsStructurallyValid() || Checkpoint.RunId != Encounter.GetCampRunId()
-            || Checkpoint.MissionId != SurveyMission || Checkpoint.DestinationMap.GetLongPackageName() != SurveyMap
+            || Checkpoint.MissionId != SurveyMission || Checkpoint.DestinationMap.GetLongPackageName() != GetExpectedSurveyMap()
+            || Checkpoint.Route.Assembly.Catalog.IsNull() != bExpectAuthoredSurvey || Checkpoint.Route.Assembly.bAuthoredFallback
             || Checkpoint.RunType != EGirlSaviorExpeditionResultRunType::Reconnaissance
             || Checkpoint.Reconnaissance.TargetRegionId != Borderland || Checkpoint.ReconnaissanceFinalGateId != SurveyGate
             || Objective != Checkpoint.Objective || Objective.ObjectiveId != SurveyObjective
@@ -790,6 +809,7 @@ private:
             if (!Receipt || State.ExpeditionReceipts.Num() != Witness.Receipts || !State.UnlockedRegionIds.Contains(Borderland)
                 || Save.GetPendingExpeditionResult() || Checkpoint->RunId == Witness.RunId || Route.MissionId != GatheringMission
                 || Checkpoint->MissionId != GatheringMission || Checkpoint->DestinationMap.GetLongPackageName() != GatheringMap
+                || Checkpoint->Route.Assembly.Catalog.IsNull() || Checkpoint->Route.Assembly.bAuthoredFallback
                 || Checkpoint->RunType != EGirlSaviorExpeditionResultRunType::ResourceGathering
                 || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
                 || !Checkpoint->IsStructurallyValid() || Route.DescribeObjective().CurrentCount != 0 || !Route.GetEntryRoom()
@@ -827,6 +847,18 @@ private:
                 Witness.RunId = Checkpoint->RunId;
                 Witness.OperationId = Checkpoint->OperationId;
                 Witness.Generation = Save.GetGeneration();
+                Witness.RouteSignature = Checkpoint->Route.BindingSignature;
+                Witness.ShapeId = Checkpoint->Route.Assembly.ShapeId;
+                Witness.Seed = Checkpoint->Route.Assembly.Seed;
+                TArray<FString> Rooms;
+                for (const auto& Room : Checkpoint->Route.Rooms)
+                {
+                    Rooms.Add(FString::Printf(TEXT("%s/%s/%s"), *Room.RoomId.ToString(), *Room.VariantId.ToString(),
+                        *Room.WaveProfile.GetAssetName()));
+                }
+                Log(FString::Printf(TEXT("SURVEY_ROUTE map=%s run=%s seed=%d shape=%s binding=%llu rooms=%s"),
+                    GetExpectedSurveyMap(), *Witness.RunId.ToString(), Witness.Seed, *Witness.ShapeId.ToString(),
+                    Witness.RouteSignature, *FString::Join(Rooms, TEXT(","))));
                 const auto* Entry = Route.GetEntryRoom();
                 if (!Entry || (Encounter.GetRunState() != EGirlSaviorRunState::Active
                     && !StageOutsideEntryShelter(Hero, Encounter, *Entry)))
@@ -1056,6 +1088,7 @@ private:
     bool bCapture;
     bool bEarlyDelivery;
     bool bExpectLegacyCheat;
+    bool bExpectAuthoredSurvey;
     bool bCheatCheckpointWritten;
     FString PendingCapture;
     FString CompletedCapture;
@@ -1098,7 +1131,9 @@ const FDelegateHandle StartReconnaissancePackageProbe = FCoreDelegates::OnFEngin
     const auto Probe = MakeShared<FReconnaissancePackageProbe>(Phase, Evidence,
         FParse::Param(CommandLine, TEXT("GirlSaviorReconnaissanceCapture")),
         FParse::Param(CommandLine, TEXT("GirlSaviorReconnaissanceEarlyDelivery")),
-        FParse::Param(CommandLine, TEXT("GirlSaviorReconnaissanceExpectLegacyCheat")));
+        FParse::Param(CommandLine, TEXT("GirlSaviorReconnaissanceExpectLegacyCheat")),
+        FParse::Param(CommandLine, TEXT("GirlSaviorReconnaissanceExpectAuthoredSurvey"))
+            || FParse::Param(CommandLine, TEXT("GirlSaviorReconnaissanceExpectLegacyCheat")));
     if (!IFileManager::Get().MakeDirectory(*Evidence, true) || !Probe->ReadPriorWitness())
     {
         FinishProbe(PhaseName, false, TEXT("WITNESS_MISSING_INVALID_OR_ALREADY_EXISTS"));

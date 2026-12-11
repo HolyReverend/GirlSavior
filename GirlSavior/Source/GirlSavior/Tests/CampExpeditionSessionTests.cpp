@@ -725,13 +725,25 @@ bool FGirlSaviorPermanentBuildLaunchTest::RunTest(const FString& Parameters)
 {
     using namespace GirlSavior::ExpeditionSessionTests;
     using FCommit = EGirlSaviorCampaignCommitResult;
-    const auto* Catalog = LoadObject<UGirlSaviorCampDefinition>(nullptr,
+    const auto* SavedCamp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
         TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
     if (!TestTrue(TEXT("The saved Camp supplies weapons and progression offers"),
-        Catalog && Catalog->WeaponTable && Catalog->ProgressionRules))
+        SavedCamp && SavedCamp->WeaponTable && SavedCamp->ProgressionRules && SavedCamp->ExpeditionCatalog))
     {
         return false;
     }
+
+    auto* Catalog = DuplicateObject(SavedCamp, GetTransientPackage());
+    Catalog->ExpeditionCatalog = DuplicateObject(SavedCamp->ExpeditionCatalog.Get(), Catalog);
+    auto* WeaponCard = Catalog->ExpeditionCatalog->Expeditions.FindByPredicate([](const auto& Definition)
+        { return Definition && Definition->MissionId == TEXT("WeaponSearch.Shotgun"); });
+    if (!TestTrue(TEXT("The saved Camp catalog supplies the shotgun card"), WeaponCard != nullptr))
+    {
+        return false;
+    }
+    // This worldless progression test uses the authored policy so committing travel needs no live nav admission.
+    *WeaponCard = DuplicateObject(WeaponCard->Get(), Catalog->ExpeditionCatalog.Get());
+    (*WeaponCard)->LaunchPolicy = {};
 
     const auto& Weapons = *Catalog->WeaponTable;
     const auto& Rules = *Catalog->ProgressionRules;

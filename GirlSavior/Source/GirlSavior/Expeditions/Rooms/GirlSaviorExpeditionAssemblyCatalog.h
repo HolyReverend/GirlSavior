@@ -172,6 +172,14 @@ struct FGirlSaviorExpeditionAssemblyShape
     // ID необязательного тупика с одним входом.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     FName PocketSlotId;
+
+    // Участвует ли схема в новых отправлениях. Сохранённые вылазки всё равно читают её по ID.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bAllowNewDepartures = true;
+
+    // Тихий проход поиска оружия с дополнительным тайником. Пустое значение убирает тайник.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName OptionalSupplyRoomId;
 };
 
 USTRUCT(BlueprintType)

@@ -375,7 +375,8 @@ bool AGirlSaviorCombatEncounter::RestoreCombatCheckpointHeld(const FGirlSaviorEx
             }
             EnemyById.Add(Saved.EnemyId, Enemy);
         }
-        if (!Enemy || (!Saved.OccupiedRoomId.IsNone() && !Occupied)) { return false; }
+        if (!Enemy || (!Saved.OccupiedRoomId.IsNone() && !Occupied)
+            || (Route->IsObjectiveComplete() && Route->IsMarkedHuntTarget(*Enemy))) { return false; }
         auto& Record = LiveEnemies.FindChecked(Enemy);
         if (Record.LootRoomId != Saved.RoomId || GetCheckpointEnemyId(Record) != Saved.EnemyId
             || !Enemy->TryApplyExpeditionCheckpointStateHeld(Saved)) { return false; }

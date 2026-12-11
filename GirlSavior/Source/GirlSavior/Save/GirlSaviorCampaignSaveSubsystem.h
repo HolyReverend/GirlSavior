@@ -18,6 +18,7 @@ struct FGirlSaviorCampaignStorageState;
 struct FGirlSaviorExpeditionCheckpoint;
 struct FGirlSaviorExpeditionReceipt;
 struct FGirlSaviorExpeditionSettlementRequest;
+struct FGirlSaviorGeneratedDepartureGeometry;
 struct FGirlSaviorRescueObjectiveReceipt;
 struct FGirlSaviorStoryCheckpoint;
 struct FGirlSaviorStoryWriteIntent;
@@ -118,7 +119,8 @@ public:
 #endif
     EGirlSaviorCampaignCommitResult TryCommitExpeditionCheckpoint(const UDataTable& WeaponTable,
         FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-        FText& OutError, bool bCompletesAuthoredTeaching = false);
+        FText& OutError, bool bCompletesAuthoredTeaching = false,
+        const FGirlSaviorGeneratedDepartureGeometry* GeneratedDeparture = nullptr);
     EGirlSaviorCampaignCommitResult TryCommitRescueObjective(const UDataTable& WeaponTable, FGuid CampaignId,
         const FGirlSaviorRescueObjectiveReceipt& Expected, FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitRescueObjective(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
@@ -167,7 +169,8 @@ private:
         const UGirlSaviorVisualNovelCatalog* Catalog, FGuid CampaignId, FGirlSaviorStoryWriteIntent Intent, FText& OutError);
     EGirlSaviorCampaignCommitResult CommitExpeditionCheckpoint(const UDataTable& WeaponTable,
         FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-        const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError, bool bCompletesAuthoredTeaching = false);
+        const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError, bool bCompletesAuthoredTeaching = false,
+        const FGirlSaviorGeneratedDepartureGeometry* GeneratedDeparture = nullptr);
 
 #if WITH_DEV_AUTOMATION_TESTS
     FGuid SupportFixtureCampaignId;

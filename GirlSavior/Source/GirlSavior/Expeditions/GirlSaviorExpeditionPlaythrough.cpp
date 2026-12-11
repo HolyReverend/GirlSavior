@@ -30,6 +30,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "EnhancedInputSubsystems.h"
+#include "EnhancedPlayerInput.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
@@ -238,13 +239,10 @@ public:
         {
             for (auto& Search : Searches)
             {
-                if (!Search.bReplayForResources)
-                {
-                    Search.bGenerated = true;
-                    Search.MapPackage = Search.MissionId == ShotgunMission
-                        ? TEXT("/Game/Maps/TestMaps/SupplyVaultGenerated")
-                        : TEXT("/Game/Maps/TestMaps/AbandonedGuardroomGenerated");
-                }
+                Search.bGenerated = true;
+                Search.MapPackage = Search.MissionId == ShotgunMission
+                    ? TEXT("/Game/Maps/TestMaps/SupplyVaultGenerated")
+                    : TEXT("/Game/Maps/TestMaps/AbandonedGuardroomGenerated");
             }
         }
         Advance(EStep::CampArrival);
@@ -807,12 +805,12 @@ private:
     bool MoveTo(UWorld& World, AGirlSaviorCharacter& Hero, const FVector& Destination, double StopDistanceCm)
     {
         const FVector Position = Hero.GetActorLocation();
+        const bool bGenerated = Searches.IsValidIndex(SearchIndex) && Searches[SearchIndex].bGenerated;
         if (FVector::DistSquared2D(Position, Destination) <= FMath::Square(StopDistanceCm))
         {
-            SetMovementKeys(Hero, FVector::ZeroVector);
+            ApplyRouteMovement(Hero, FVector::ZeroVector, bGenerated);
             return true;
         }
-        const bool bGenerated = Searches.IsValidIndex(SearchIndex) && Searches[SearchIndex].bGenerated;
         const double Now = World.GetTimeSeconds();
         if (Now >= NextPathQueryAt || !Destination.Equals(PathDestination, bGenerated ? 50.0 : 90.0))
         {
@@ -844,12 +842,42 @@ private:
         // The ward may start off the navmesh. Use direct movement for nearby targets until a path becomes available.
         if (bGenerated && PathPoints.IsEmpty() && FVector::DistSquared2D(Position, Destination) > FMath::Square(1250.0))
         {
-            SetMovementKeys(Hero, FVector::ZeroVector);
+            ApplyRouteMovement(Hero, FVector::ZeroVector, bGenerated);
             return false;
         }
         const FVector NextPosition = PathPoints.IsEmpty() ? Destination : PathPoints[0];
-        SetMovementKeys(Hero, (NextPosition - Position).GetSafeNormal2D());
+        ApplyRouteMovement(Hero, NextPosition - Position, bGenerated);
         return false;
+    }
+
+    void ApplyRouteMovement(AGirlSaviorCharacter& Hero, const FVector& WaypointDelta, bool bGenerated)
+    {
+        const FVector Direction = WaypointDelta.GetSafeNormal2D();
+        if (!bGenerated)
+        {
+            SetMovementKeys(Hero, Direction);
+            return;
+        }
+
+        auto* Player = Cast<APlayerController>(Hero.GetController());
+        const auto* Camera = Player ? Cast<AGirlSaviorPlayerCameraManager>(Player->PlayerCameraManager) : nullptr;
+        auto* Input = Player ? Cast<UEnhancedPlayerInput>(Player->PlayerInput) : nullptr;
+        const auto* MoveAction = FindObject<UInputAction>(nullptr, TEXT("/Game/Input/Actions/IA_Move.IA_Move"));
+        if (!Camera || !Input || !MoveAction)
+        {
+            Check(false, TEXT("Generated-route movement uses the bound Axis2D action"));
+            return;
+        }
+        if (!HeldMoveKeys.IsEmpty())
+        {
+            SetMovementKeys(Hero, FVector::ZeroVector);
+        }
+
+        // Preserve the path's direction at angled joins, where keyboard rounding can steer into a wall.
+        const FVector SteeredDirection = Direction * FMath::Min(1.0, WaypointDelta.Size2D() / 100.0);
+        const FVector2D Intent(FVector::DotProduct(SteeredDirection, Camera->ToWorldMoveIntent(FVector2D(1, 0))),
+            FVector::DotProduct(SteeredDirection, Camera->ToWorldMoveIntent(FVector2D(0, 1))));
+        Input->InjectInputForAction(MoveAction, FInputActionValue(Intent));
     }
 
     void SetMovementKeys(AGirlSaviorCharacter& Hero, const FVector& WorldDirection)
@@ -952,8 +980,7 @@ private:
                 {
                     const auto Snapshot = Loot.CaptureRunLoot();
                     const auto* Cache = Snapshot.Caches.Find(GetFinalCacheId(Search));
-                    const int32 ExpectedCacheCount = Search.MissionId == ShotgunMission ? 2 : 1;
-                    if (!Check(Snapshot.Caches.Num() == ExpectedCacheCount && Cache && !Cache->bOpened && Cache->ResolvedAwards.Num() == 1
+                    if (!Check(Snapshot.Caches.Num() == Route->LootCaches.Num() && Cache && !Cache->bOpened && Cache->ResolvedAwards.Num() == 1
                         && Cache->ResolvedAwards[0].Count == 1 && Loot.GetBagState().IndividualFinds.IsEmpty(),
                         TEXT("The final cache starts closed with its original preselected reward")))
                     {
@@ -1257,7 +1284,7 @@ private:
             && (Search.bGenerated ? (Record && Launch->IsGeneratedLayout() && Record->RunId == RunId
                 && Record->Layout.Rooms.Num() == Encounter.Rooms.Num() && Encounter.Rooms.Num() > 3)
                 : (!Record && Encounter.Rooms.Num() == 3)),
-            TEXT("The new search uses its admitted layout and the owned-weapon replay uses the original rooms")))
+            TEXT("Both weapon-location modes use the admitted layout")))
         {
             return false;
         }
@@ -1281,8 +1308,16 @@ private:
         const FName FixedCacheRoom = bShotgun ? FName(TEXT("Supply.Cache")) : FName(TEXT("Guard.Armory"));
         const auto* FinalCache = FindRouteCache(Route, GetFinalCacheId(Search));
         const auto* TrainingCache = FindRouteCache(Route, TrainingCacheId);
+        const auto* Shape = Record && Launch && Launch->AssemblyCatalog
+            ? Launch->AssemblyCatalog->Shapes.FindByPredicate([Record](const auto& Row) { return Row.ShapeId == Record->Layout.ShapeId; })
+            : nullptr;
+        const auto* SupplyCache = Shape && !Shape->OptionalSupplyRoomId.IsNone()
+            ? FindRouteCache(Route, FName(*(Shape->OptionalSupplyRoomId.ToString() + TEXT(".SupplyCache"))))
+            : nullptr;
         return Check(Route.GetRequiredEnemyCount() == 3 && (!Search.bGenerated || !RequiredCombatRoomId.IsNone())
-            && Route.LootCaches.Num() == (bShotgun ? 2 : 1)
+            && Route.LootCaches.Num() == (bShotgun ? 2 : 1) + int32(SupplyCache != nullptr)
+            && (!Shape || Shape->OptionalSupplyRoomId.IsNone()
+                || (SupplyCache && !SupplyCache->bRequiresObjective && SupplyCache->RequiredRoomId == Shape->OptionalSupplyRoomId))
             && FinalCache && FinalCache->RequiredRoomId == (Search.bGenerated ? FindPlanRoom(TEXT("FinalExit")) : FixedCacheRoom)
             && (bShotgun ? (TrainingCache && TrainingCache->RequiredRoomId ==
                 (Search.bGenerated ? FindPlanRoom(TEXT("WeaponFind")) : FixedCacheRoom)) : !TrainingCache),

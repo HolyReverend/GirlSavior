@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionRouteGeometry.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "Progression/GirlSaviorProgressionItems.h"
 
@@ -94,6 +95,8 @@ struct FGirlSaviorExpeditionAssemblyDiagnostics
     int32 Attempts = 0;
     int32 ExaminedPlacements = 0;
     int32 Backtracks = 0;
+    FGirlSaviorExpeditionRouteGeometry Geometry;
+    bool bLimitedVariety = false;
 };
 
 namespace GirlSavior::ExpeditionAssembly
@@ -105,6 +108,10 @@ int32 ResolveRequestedExpeditionPathLength(const UGirlSaviorExpeditionAssemblyCa
 GIRLSAVIOR_API bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Request,
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorResolvedExpeditionLayout& OutLayout,
     FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics);
+GIRLSAVIOR_API bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Request,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorResolvedExpeditionLayout& OutLayout,
+    FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics, const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry,
+    TFunctionRef<bool(const FGirlSaviorResolvedExpeditionLayout&)> IsAdmissible);
 GIRLSAVIOR_API bool ValidateResolvedExpeditionLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics);
 }

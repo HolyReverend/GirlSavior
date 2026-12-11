@@ -1887,15 +1887,16 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitWeaponLoadout(const UDa
 
 FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionCheckpoint(const UDataTable& WeaponTable,
     FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-    FText& OutError, bool bCompletesAuthoredTeaching)
+    FText& OutError, bool bCompletesAuthoredTeaching, const FGirlSaviorGeneratedDepartureGeometry* GeneratedDeparture)
 {
     return CommitExpeditionCheckpoint(WeaponTable, ExpectedCampaignId, ExpectedGeneration, Checkpoint, nullptr,
-        OutError, bCompletesAuthoredTeaching);
+        OutError, bCompletesAuthoredTeaching, GeneratedDeparture);
 }
 
 FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const UDataTable& WeaponTable,
     FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-    const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError, bool bCompletesAuthoredTeaching)
+    const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError, bool bCompletesAuthoredTeaching,
+    const FGirlSaviorGeneratedDepartureGeometry* GeneratedDeparture)
 {
     check(IsInGameThread());
     const auto* Committed = GetCommittedCampaignState();
@@ -1910,19 +1911,36 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
     const bool bResourceGathering = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering;
     const bool bReconnaissance = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance;
     const bool bCompletingRescue = bRescue && Checkpoint.Trigger == FTrigger::ObjectiveCompleted;
+    const bool bStarting = Checkpoint.Trigger == FTrigger::InitialLaunch;
     if (!Checkpoint.IsStructurallyValid() || bCompletingRescue != (RescueReceipt != nullptr)
         || (bCompletesAuthoredTeaching && (!bRescue || StorageState->bFixedTestExpedition
             || Checkpoint.Trigger == FTrigger::InitialLaunch || !Checkpoint.Route.Assembly.Catalog.IsNull()))
+        || (GeneratedDeparture && (!bStarting || StorageState->bFixedTestExpedition
+            || Checkpoint.Route.Assembly.Catalog.IsNull() || Checkpoint.Route.Assembly.bAuthoredFallback
+            || !GeneratedDeparture->IsValid() || GeneratedDeparture->MissionId != Checkpoint.MissionId
+            || GeneratedDeparture->RunId != Checkpoint.RunId))
         || (RescueReceipt && !Checkpoint.MatchesRescueReceipt(*RescueReceipt)))
     {
         OutError = LOCTEXT("InvalidCheckpoint", "Не удалось подготовить контрольную точку вылазки.");
         return FCommitResult::Rejected;
     }
 
+    const auto MatchesGeneratedDepartureIntent = [&](const FGirlSaviorCampaignState& State)
+    {
+        if (!bStarting)
+        {
+            return true;
+        }
+        const auto* Stored = State.LatestGeneratedDepartures.FindByPredicate([&Checkpoint](const auto& Entry)
+        {
+            return Entry.RunId == Checkpoint.RunId;
+        });
+        return GeneratedDeparture ? Stored && *Stored == *GeneratedDeparture : !Stored;
+    };
     const auto* Current = Committed->GetActiveExpeditionCheckpoint();
     if (Current && Current->OperationId == Checkpoint.OperationId)
     {
-        if (Current->MatchesIntent(Checkpoint) && (!bCompletesAuthoredTeaching
+        if (Current->MatchesIntent(Checkpoint) && MatchesGeneratedDepartureIntent(*Committed) && (!bCompletesAuthoredTeaching
             || Committed->CompletedExpeditionTeachingMissionIds.Contains(Checkpoint.MissionId)))
         {
             OutError = FText::GetEmpty();
@@ -1931,7 +1949,6 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
         OutError = LOCTEXT("ConflictingCheckpoint", "Для этой записи сохранена другая контрольная точка.");
         return FCommitResult::Rejected;
     }
-    const bool bStarting = Checkpoint.Trigger == FTrigger::InitialLaunch;
     const bool bSearchingForRing = Checkpoint.Launch.PersonalRequestId == GirlSavior::Story::LioraCopperRingId;
     const auto RingFind = bSearchingForRing ? GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Checkpoint.RunId)
         : FGirlSaviorRunFind{};
@@ -1988,7 +2005,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
         const bool bPendingAddsLesson = Pending.Candidate.State.CompletedExpeditionTeachingMissionIds.Contains(Checkpoint.MissionId)
             && !Committed->CompletedExpeditionTeachingMissionIds.Contains(Checkpoint.MissionId);
         if (bSameOperation && (Pending.Kind != WriteKind || !PendingCheckpoint->MatchesIntent(Checkpoint)
-            || bAddsLesson != bPendingAddsLesson))
+            || bAddsLesson != bPendingAddsLesson || !MatchesGeneratedDepartureIntent(Pending.Candidate.State)))
         {
             OutError = LOCTEXT("ConflictingPendingCheckpoint", "Для этой записи уже подготовлена другая контрольная точка.");
             return FCommitResult::Rejected;
@@ -2005,6 +2022,24 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
     Candidate.State.ResumeDestination = EGirlSaviorResumeDestination::Expedition;
     Candidate.State.bHasActiveExpeditionCheckpoint = true;
     Candidate.State.ActiveExpeditionCheckpoint = Checkpoint;
+    if (GeneratedDeparture)
+    {
+        auto& Departures = Candidate.State.LatestGeneratedDepartures;
+        if (auto* Existing = Departures.FindByPredicate([GeneratedDeparture](const auto& Entry)
+            { return Entry.MissionId == GeneratedDeparture->MissionId && Entry.RegionId == GeneratedDeparture->RegionId; }))
+        {
+            *Existing = *GeneratedDeparture;
+        }
+        else
+        {
+            if (Departures.Num() >= FGirlSaviorCampaignState::MaximumTrackedGeneratedDepartures)
+            {
+                OutError = LOCTEXT("GeneratedDepartureHistoryLimit", "Не удалось записать маршрут вылазки.");
+                return FCommitResult::Rejected;
+            }
+            Departures.Add(*GeneratedDeparture);
+        }
+    }
     if (bCompletesAuthoredTeaching)
     {
         Candidate.State.CompletedExpeditionTeachingMissionIds.Add(Checkpoint.MissionId);

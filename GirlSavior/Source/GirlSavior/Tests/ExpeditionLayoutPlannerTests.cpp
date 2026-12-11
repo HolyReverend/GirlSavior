@@ -579,10 +579,17 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorStandardRescueBranchLayoutsTest, "Gi
 
 bool FGirlSaviorStandardRescueBranchLayoutsTest::RunTest(const FString& Parameters)
 {
-    const auto* Catalog = LoadObject<UGirlSaviorExpeditionAssemblyCatalog>(nullptr,
+    const auto* SavedCatalog = LoadObject<UGirlSaviorExpeditionAssemblyCatalog>(nullptr,
         TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraPuzzles.DA_ExpeditionAssembly_RescueLioraPuzzles"));
-    if (!TestNotNull(TEXT("Saved standard rescue catalog"), Catalog)) { return false; }
+    if (!TestNotNull(TEXT("Saved standard rescue catalog"), SavedCatalog)) { return false; }
 
+    auto* Catalog = DuplicateObject(SavedCatalog, GetTransientPackage());
+    // Keep the original route witnesses pinned after those shapes retire from new departures.
+    Catalog->Shapes.RemoveAll([](const auto& Shape) { return Shape.ShapeId.ToString().StartsWith(TEXT("RouteVariety33.")); });
+    for (auto& Shape : Catalog->Shapes)
+    {
+        Shape.bAllowNewDepartures = true;
+    }
     auto* Reordered = DuplicateObject(Catalog, GetTransientPackage());
     Algo::Reverse(Reordered->Shapes);
     auto Request = FreshRequest(*Catalog);

@@ -230,10 +230,7 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         if (TestTrue(TEXT("Saved card resolves its launch policy"), SavedCamp->ResolveExpedition(MissionId, Spec, Error)))
         {
             const bool bTeaching = MissionId == RescueMission;
-            const bool bGeneratedGathering = MissionId == GatheringMission || MissionId == BorderlandGatheringMission;
-            const bool bGeneratedWeaponSearch = MissionId == ShotgunMission || MissionId == RifleMission;
-            const auto ExpectedPolicy = bTeaching ? EPolicy::AuthoredTeachingThenGenerated
-                : (bGeneratedGathering || bGeneratedWeaponSearch) ? EPolicy::Generated : EPolicy::Authored;
+            const auto ExpectedPolicy = bTeaching ? EPolicy::AuthoredTeachingThenGenerated : EPolicy::Generated;
             TestEqual(FString::Printf(TEXT("Saved rollout policy for %s"), *MissionId.ToString()), Spec.LaunchPolicy.Policy, ExpectedPolicy);
             if (bTeaching)
             {
