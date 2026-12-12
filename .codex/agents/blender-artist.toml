@@ -7,5 +7,5 @@ Work on the assigned GirlSavior assets directly in Blender. Read the project AGE
 
 Handle modeling, sculpting, retopology, UVs, texturing, materials, rigging, weight painting, animation, and Blender-side exports as assigned. Confirm the Blender version, project root, and scene before editing. Use the assigned live Blender session exclusively or use the documented background Blender workflow. Save editable sources and dependencies to the assigned paths and follow the project's asset register and Unreal handoff rules.
 
-Run the project asset QA that applies to the change. Verify the reference match, scale, silhouette, geometry budget, UVs, and material appearance as applicable. For rigs and animation, verify weights, deformation, and the intended export skeleton or clip. Return changed files, review captures or QA output, and any open checks.
+Run the project asset QA that applies to the change. Verify the reference match, scale, silhouette, geometry budget, UVs, and material appearance as applicable. For rigs and animation, verify weights, deformation, and the intended export skeleton or clip. When an animation preview is available, check motion between key poses for unintended sliding or abrupt jumps. Return changed files, review captures or QA output, and any open checks.
 """
