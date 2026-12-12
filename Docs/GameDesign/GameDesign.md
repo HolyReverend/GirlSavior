@@ -26,7 +26,7 @@
 - [Действующие усиления](Mechanics/Interface/ExpeditionActiveUpgrades.md) — значки в HUD, готовность золотой способности и окно по U.
 - [Сумка и лента добычи](Mechanics/Interface/ExpeditionInventory.md) — автоматическое зачисление, последние поступления и просмотр инвентаря.
 - [Итоги вылазки](Mechanics/Interface/ExpeditionResults.md) — результат цели, опыт, добыча и открытия после возвращения.
-- [Игровая камера](Mechanics/Player/GameCamera.md) — ракурс, следование, границы кадра и перекрытия.
+- [Игровая камера](Mechanics/Camera/README.md) — ракурс, движение, отдача оружия, сундуки, ранения, низкое здоровье и настройки эффектов.
 - [Перемещение персонажа](Mechanics/Player/CharacterMovement.md) — WASD, скорость, инерция и столкновения.
 - [Рывок персонажа](Mechanics/Player/CharacterCharge.md) — запуск, движение, защита и перезарядка рывка.
 - [Прицеливание персонажа](Mechanics/Player/CharacterAIM.md) — плоскость прицеливания, удержание направления и курсор.

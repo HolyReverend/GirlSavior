@@ -1,6 +1,6 @@
 # Чек-лист реализации механик
 
-Сводка по записям приёмки до 8 декабря 2026 года включительно. Указанные проверки относятся к конкретным картам и настройкам. Подробности игрового дизайна и проверок хранятся по ссылкам.
+Состояние на 12 декабря 2026 года. Чек-лист учитывает принятые шаги 1–36. Указанные проверки относятся к конкретным картам и настройкам. Подробности игрового дизайна и проверок хранятся по ссылкам.
 
 ## Готово
 
@@ -8,7 +8,8 @@
 
 - [Перемещение персонажа](Mechanics/Player/CharacterMovement.md)
 - [Прицеливание мышью](Mechanics/Player/CharacterAIM.md)
-- [Следование камеры, кадрирование комнат и затухание переднего плана](Mechanics/Player/GameCamera.md)
+- [Следование камеры, кадрирование комнат и затухание переднего плана](Mechanics/Camera/Framing.md)
+- [Бег, отдача, открытие сундуков, урон, низкое здоровье и сочетание эффектов](Mechanics/Camera/README.md) · [Проверка](../OpenItems/GS-045-CameraEffects.md)
 - [Выбор, вынос и открытие оружия](Mechanics/Weapons/Weapons.md)
 - [Главное меню, пауза и настройки](Mechanics/Interface/GameMenus.md)
 
@@ -66,7 +67,7 @@
 
 - [Свет Факела и костров](Mechanics/Lighting/Lighting.md) · [Свет малого костра и Костра Лагеря](Mechanics/Lighting/CampfireLighting.md)
 
-На маршруте Лиоры проверены оба тестовых радиуса Факела, однократный розжиг малого костра, защита и возобновление угрозы при угасании. Постоянные улучшения Факела остаются в плане. Восстановление очага и открытого выбора карты требует отдельного холодного прогона. Для обычной игры выбран Lumen Lite. Целевой художественный свет с готовыми ассетами ещё предстоит проверить. [Базовая конфигурация](../Technical/LightingBaseline.md) · [Приёмка Факела и костров](../Technical/TorchAndCampfires/Acceptance.md) · [Сцены проверки света](Mechanics/Lighting/LightingAcceptance.md)
+На маршруте Лиоры проверены оба тестовых радиуса Факела, однократный розжиг малого костра, защита и возобновление угрозы при угасании. На шаге 25 игрок выбрал Lumen Lite для обычной игры. Проверка света с готовыми ассетами и замеры на целевом ПК ещё предстоят. Постоянные улучшения Факела остаются в плане, а восстановление очага и открытого выбора карты требует отдельного прогона после перезапуска. [Приёмка света](../Technical/LightingBaseline.md#player-verdict) · [Приёмка Факела и костров](../Technical/TorchAndCampfires/Acceptance.md) · [Сцены проверки света](Mechanics/Lighting/LightingAcceptance.md) · [GS-043](../OpenItems/GS-043-GraphicsPerformanceBudget.md)
 
 ### Временные усиления
 
@@ -77,10 +78,15 @@
 
 ### Маршруты и сцепка комнат
 
-Шаги 12–14 проверили общие стыки, авторский маршрут спасения с двумя ветками и запуск короткой и длинной сборок Лиоры со Стола. В 14D воспроизвели готовые раскладки по записи запуска. Ручная приёмка 14D выявила, что неясны указатели отхода на развилке и при слиянии. В шаге 15 добавили указатели возвращения на развилке и при слиянии. Расширение каталога, темп обычного прохождения и остальные элементы целевой навигации требуют проверок. [Сцепка 12D](../Technical/ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02) · [Маршрут 13D](../Technical/FixedTwoBranchRescue/Acceptance.md#13d-execution-record--2026-12-02) · [Сборка 14D](../Technical/ExpeditionRoomSelection/Acceptance.md#14d-execution-record) · [GS-006](../OpenItems/GS-006-ExpeditionPacing.md) · [GS-036](../OpenItems/GS-036-ExpeditionRoomSelection.md)
+Шаги 12–15 проверили общие стыки, две ветки спасения Лиоры, повторное открытие записанной раскладки и указатели отхода на развилке и при слиянии. На шаге 26 приняты пять профилей типов экспедиций и восстановление записанных настроек при продолжении. В PIE и отладочных сборках работает отдельная тестовая вылазка со своей временной кампанией. [Приёмка шагов 12–15 и 26–27](../Technical/Roadmap/PlayableBaseline.md)
+
+На шагах 28–33 приняты запуски со Стола из каталогов готовых схем. Первый урок спасения Лиоры остаётся авторским. После него доступны варианты маршрута. Каталоги используются для Сбора ресурсов в двух регионах, поисков дробовика и винтовки, Охоты на Камнелома и Разведки Пограничья. «Продолжить» восстанавливает записанный маршрут. [Приёмка шагов 28–33](../Technical/Roadmap/PlayableBaseline.md#step-28)
+
+На шагах 34–35 приняты переходы 12 × 12 м, залы 18 × 18 м и тихие узлы на пилотных маршрутах. На шаге 36 игрок принял смешанные размеры на остальных карточках. Шесть каталогов подключены к восьми режимам Стола. Технические прогоны проверили 96 раскладок, стыки, запуск, выходы и продолжение. [Приёмка пилотов](../Technical/Roadmap/PlayableBaseline.md#step-34) · [Приёмка шага 36](../Technical/ExpeditionRoomFormation/Execution.md#player-acceptance) · [GS-006](../OpenItems/GS-006-ExpeditionPacing.md) · [GS-036](../OpenItems/GS-036-ExpeditionRoomSelection.md)
 
 - [Структура маршрута](Mechanics/Expeditions/ExpeditionRouteVision.md) · [Стандарт сцепки](Mechanics/Expeditions/ExpeditionRoomConnections.md) · [Подбор комнат](Mechanics/Expeditions/ExpeditionRoomSelection.md)
 - [Сборка маршрута и наполнение комнат](Mechanics/Expeditions/ExpeditionRouteAssembly.md) · [Настройки наполнения](Mechanics/Expeditions/ExpeditionRoomTuning.md)
+- [Размеры и роли комнат, переходов и залов](Mechanics/Expeditions/ExpeditionRoomDimensions.md)
 - [Навигация в вылазке](Mechanics/Expeditions/ExpeditionNavigation.md) · [Разметка маршрута](Mechanics/Expeditions/ExpeditionNavigationLayout.md) · [Отклики окружения](Mechanics/Expeditions/ExpeditionNavigationFeedback.md)
 
 ### Головоломки
@@ -89,7 +95,7 @@
 - [Капризная дверь](Mechanics/Expeditions/Puzzles/CapriciousDoor.md)
 - [Музыкальные плиты](Mechanics/Expeditions/Puzzles/MusicalPlates.md)
 
-В 15D игрок подтвердил прохождение сгенерированных «Капризной двери» и «Музыкальных плит III». В 15E приняты проверки этих загадок под боевым давлением. «Музыкальные плиты I» входят в проверочные сценарии. Первый контакт, живая атака во время частичного ввода, баланс и восстановление из чекпоинта остаются открытыми. [Приёмка 15E](../Technical/ExpeditionPuzzles/Acceptance.md#15e-execution-record) · [GS-037](../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md)
+На шаге 15 приняты «Капризная дверь» и «Музыкальные плиты» на сгенерированном маршруте под боевым давлением. На шаге 35 проверили «Музыкальные плиты I и III» в среднем зале спасения Лиоры и «Капризную дверь I» на Охоте, включая возврат к сохранённым состояниям. Первое самостоятельное решение, темп и баланс наград остаются открытыми. [Приёмка 15E](../Technical/ExpeditionPuzzles/Acceptance.md#15e-execution-record) · [Проверки шага 35](../Technical/MediumExpeditionRooms/Execution.md) · [GS-037](../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md)
 
 ### Добыча
 
@@ -159,6 +165,9 @@
 ### Вылазки
 
 - [Художественное оформление комнат Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) · [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md)
+- [Генерация маршрута из модулей при отправлении](Mechanics/Expeditions/ExpeditionProceduralGeneration.md)
+
+Сейчас вылазка выбирает полную схему из каталога. Сборка топологии при отправлении по правилам миссии, с длинными картами и тупиками, запланирована на шаги 38–42. [Шаги 38–42](../Technical/Roadmap/RuntimeExpeditionGeneration.md)
 
 ### Ловушки
 

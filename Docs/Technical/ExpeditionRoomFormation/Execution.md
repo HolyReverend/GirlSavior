@@ -56,9 +56,15 @@ The eight ordinary Table entries have exact run, seed, catalog and profile revis
 
 ## Player acceptance
 
+On 2026-12-12 the player confirmed that Step 36 was tested and accepted and authorized those layouts as the Step 37 baseline. Package5's archived Win64 Development build is retained until its Step 37 before measurements are captured. This dependency owns the exception to post-acceptance cleanup. Keep the saved fixture banks, logs and fingerprints. [Paired measurement and removal condition](../ExpeditionEncounterRebalance/WorkloadAndVerification.md)
+
+The four superseded packages, Package5 staging copy and 30 generated `Intermediate` paths were removed and verified absent. Build diagnostics are retained in `GirlSavior/Saved/ExpeditionRoomFormation/36/SupersededBuildEvidence/`.
+
+The first cleanup verified removal of 96 temporary directories containing 1,044,118,431 bytes. It retained 12 diagnostic files and checked all 243 save hashes and the Package5 executable hash. After Step 37 acceptance, the player explicitly authorized deleting the Package5 archive. The final cleanup verified the same 243 save files and retained executable fingerprints and run evidence. [First cleanup](../../../GirlSavior/Saved/ExpeditionRoomFormation/36/CleanupEvidence/Cleanup.json) · [Final cleanup](../ExpeditionEncounterRebalance/Execution.md#player-acceptance-and-cleanup)
+
 Keep the base Torch. At a compact Gathering fork check the quiet and risky destinations, the reward cue and the way back. Visit a plain 12 m connector and then the marked connector, reopen the run with Continue and check the same arrival side. Check early retreat before the objective gate opens and final extraction after the objective. Compare a first weapon search with the replay after ownership. In Reconnaissance, attempt the second landmark first and continue after the first landmark commit.
 
-Use the isolated launchers for [Continue on the compact Starting route](../../../GirlSavior/Saved/ExpeditionRoomFormation/36/PlayCompactBranches.cmd), [the initial searches and Reconnaissance](../../../GirlSavior/Saved/ExpeditionRoomFormation/36/PlayTableII.cmd), [owned-weapon replay](../../../GirlSavior/Saved/ExpeditionRoomFormation/36/PlayWeaponReplays.cmd), [Borderland Gathering](../../../GirlSavior/Saved/ExpeditionRoomFormation/36/PlayBorderland.cmd) and [Hunt](../../../GirlSavior/Saved/ExpeditionRoomFormation/36/PlayHunt.cmd). Each launcher preserves its separate campaign between sessions. The existing game saves are outside those paths. Record the player's verdict before [packaged build cleanup](../ImplementationRules.md#test-build-cleanup-after-roadmap-acceptance).
+The isolated launchers and their campaign banks are retained as fixtures. After the archived baseline build is removed, rerun these launchers only against a restored comparison build. [Packaged build cleanup](../ImplementationRules.md#test-build-cleanup-after-roadmap-acceptance)
 
 ## Required skills
 
