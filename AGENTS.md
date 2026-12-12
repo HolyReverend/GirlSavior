@@ -34,6 +34,7 @@ Delegate to [`narrative-writter`](.codex/agents/narrative-writter.toml) when Gir
 
 ## Visual production in Blender and Unreal
 
+- Delegate creation or revision of a procedurally generated object's geometry in Unreal to [`unreal-procedural-objects`](.codex/agents/unreal-procedural-objects.toml) (GPT-6.3 Astra, medium). Use [girlsavior-procedural-objects](.agents/skills/girlsavior-procedural-objects/SKILL.md) for editor and runtime generators, including experiments. Supply the concept, gameplay contract, parameters, permitted outputs, editor ownership and acceptance checks. For placement alone, route assembly, imports or concept art, follow the corresponding existing route. If delegation is disabled by the user or the profile is unavailable, apply the skill in the primary and disclose any availability limitation.
 - Delegate to [`blender-artist`](.codex/agents/blender-artist.toml) when an assigned GirlSavior asset needs direct Blender work, such as modeling, retopology, UVs, texturing, rigging, animation, or Blender-side export. Supply the reference, target scene, allowed outputs, and asset acceptance checks.
 - Delegate to [`unreal-ui-ux`](.codex/agents/unreal-ui-ux.toml) when the task implements or refines a player-facing interface directly in Unreal, including menus, HUD, widget layouts, visual states, focus, navigation, or accessibility. Supply the approved player flow, affected screens, and the input and viewport cases to check.
 

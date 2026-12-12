@@ -148,7 +148,8 @@ Use [girlsavior-visual-review](../.agents/skills/girlsavior-visual-review/SKILL.
 | Configure collision, traces, sweeps, overlaps, or Chaos rigid bodies | `ue-physics-collision` |
 | Stream maps, level instances, or World Partition Data Layers | `ue-world-level-streaming` |
 | Author or load GirlSavior expedition room modules and bind their gameplay | `girlsavior-expedition-world-assembly` |
-| Generate content with PCG, runtime meshes, or seeded placement | `ue-procedural-generation` |
+| Create or change a procedural object's shape, moving parts or parameterized construction in Unreal | [girlsavior-procedural-objects](../.agents/skills/girlsavior-procedural-objects/SKILL.md) and [agent assignment](../AGENTS.md#visual-production-in-blender-and-unreal). Add `ue-procedural-generation` for engine details. |
+| Scatter existing objects with PCG or seeded placement | `ue-procedural-generation`. For mixed tasks, assign only the object generator to the procedural object agent. |
 | Implement AI controllers, Behavior Trees, perception, NavMesh, EQS, or Smart Objects | `ue-ai-navigation` |
 | Implement StateTree tasks, conditions, transitions, or events | `ue-state-trees` |
 | Build Mass Entity processors, queries, fragments, or crowd spawning | `ue-mass-entity` |

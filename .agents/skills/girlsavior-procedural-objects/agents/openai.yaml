@@ -1,0 +1,4 @@
+interface:
+  display_name: "GirlSavior Procedural Objects"
+  short_description: "Build and verify procedural props in Unreal Engine"
+  default_prompt: "Use $girlsavior-procedural-objects to generate a GirlSavior prop from its concept and verify its gameplay states in Unreal."
