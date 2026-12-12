@@ -1,11 +1,11 @@
 # Technical development roadmap
 
-Updated 2026-12-12. The playable baseline covers steps 1–33. The player accepted shared expedition route variety. Step 34 pilots small transition and rest rooms on the accepted Liora layouts. The asset production pilots can start from the current baseline. [Step 33 acceptance](ExpeditionRouteVariety/Execution.md#player-acceptance) · [Step 34](Roadmap/ExpeditionGeneration.md#step-34) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-12. The playable baseline covers steps 1–34. The player accepted Liora’s small transition and rest room pilot. Step 35 is next and pilots medium interactive halls and quiet junctions. The asset production pilots can start from the current baseline. [Step 34 acceptance](SmallExpeditionRooms/Execution.md#player-acceptance) · [Step 35](Roadmap/ExpeditionGeneration.md#step-35) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–32, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) |
-| Steps 33–35, route variety, small rooms and medium interactive halls | [Shared route variety](Roadmap/PlayableBaseline.md#step-33) · [Small transition and rest rooms](Roadmap/ExpeditionGeneration.md#step-34) · [Medium interactive halls](Roadmap/ExpeditionGeneration.md#step-35) |
+| Steps 1–34, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Shared route variety](Roadmap/PlayableBaseline.md#step-33) · [Small transition and rest rooms](Roadmap/PlayableBaseline.md#step-34) |
+| Step 35, medium interactive halls and quiet junctions | [Medium interactive halls](Roadmap/ExpeditionGeneration.md#step-35) |
 | Step 36, room formation across generated expeditions | [Room formation rollout](Roadmap/ExpeditionGeneration.md#step-36) |
 | Step 37, encounter density and workload across generated expeditions | [Encounter and workload rebalance](Roadmap/ExpeditionGeneration.md#step-37) |
 | Steps 38–42, runtime expedition planning, exact Continue, launch pilots, long routes and rollout | [Runtime expedition generation](Roadmap/RuntimeExpeditionGeneration.md) |

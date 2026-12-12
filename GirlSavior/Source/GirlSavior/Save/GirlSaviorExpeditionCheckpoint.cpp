@@ -69,7 +69,7 @@ namespace GirlSavior::ExpeditionCheckpoint
 namespace
 {
 // Current routes top out at 12 main-path rooms. Leave room for branches and authored variants.
-constexpr int32 MaxRooms = 32;
+constexpr int32 MaxRooms = FGirlSaviorExpeditionCheckpointRoute::MaxRoomCount;
 constexpr int32 MaxConnections = 256;
 constexpr int32 MaxOpenings = 16;
 constexpr int32 MaxSources = 512;

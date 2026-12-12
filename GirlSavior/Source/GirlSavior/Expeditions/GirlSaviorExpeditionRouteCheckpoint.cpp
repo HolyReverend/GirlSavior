@@ -178,6 +178,7 @@ struct FGirlSaviorRouteCheckpointBindings
     TOptional<FVector> Previous;
     TOptional<FGirlSaviorExpeditionCheckpointMarker> CrossedOpening;
     TOptional<FGirlSaviorExpeditionCheckpointMarker> PendingArrival;
+    TSet<FName> RoomsWithoutEntryCheckpoint;
 
     const FEntryMarkerBinding* FindMarker(const FGirlSaviorExpeditionCheckpointMarker& Identity) const
     {
@@ -433,6 +434,21 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
 
     if (Launch.AssemblyRecord)
     {
+        if (Launch.IsGeneratedLayout())
+        {
+            const FName ShapeId = Launch.AssemblyRecord->Layout.ShapeId;
+            const auto* Shape = IsValid(Launch.AssemblyCatalog)
+                ? Launch.AssemblyCatalog->Shapes.FindByPredicate([ShapeId](const auto& Entry) { return Entry.ShapeId == ShapeId; })
+                : nullptr;
+            if (!Shape) { return false; }
+            for (const auto& Slot : Shape->Slots)
+            {
+                if (Slot.bSkipEntryCheckpoint && Rooms.Contains(Slot.SlotId))
+                {
+                    Binding->RoomsWithoutEntryCheckpoint.Add(Slot.SlotId);
+                }
+            }
+        }
         FGirlSaviorExpeditionCheckpoint GeneratedCheckpoint;
         GeneratedCheckpoint.RunId = Launch.RunId;
         GeneratedCheckpoint.MissionId = MissionId;
@@ -528,6 +544,20 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         FVector Extent = Box.GetScaledBoxExtent();
         Writer << Extent;
     }
+    if (!Binding->RoomsWithoutEntryCheckpoint.IsEmpty())
+    {
+        // Keep the original signature for routes that use the legacy entry policy.
+        WriteId(TEXT("RoomsWithoutEntryCheckpoint"));
+        int32 RoomCount = Binding->RoomsWithoutEntryCheckpoint.Num();
+        Writer << RoomCount;
+        for (const auto& Room : Route.Rooms)
+        {
+            if (Binding->RoomsWithoutEntryCheckpoint.Contains(Room.RoomId))
+            {
+                WriteId(Room.RoomId);
+            }
+        }
+    }
     for (const auto& Seam : Binding->Seams)
     {
         WriteId(Seam.Entries[0].Identity.ConnectionId);
@@ -549,11 +579,13 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         WriteId(Source.Kind);
         WriteId(Source.SourceId);
     }
+    int64 ObjectiveTransformOffset = INDEX_NONE;
     for (const auto& Landmark : {StartKey, PortalKey, ObjectiveKey})
     {
         if (const auto* Entry = Binding->Landmarks.Find(Landmark))
         {
             WriteId(Entry->Identity.RoomId);
+            if (Landmark == ObjectiveKey) { ObjectiveTransformOffset = Writer.Tell(); }
             WriteTransform(Entry->Transform);
         }
     }
@@ -575,8 +607,30 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
             WriteTransform(Entry.Transform);
         }
     }
-    const auto Signature = FBlake3::HashBuffer(SignatureBytes.GetData(), SignatureBytes.Num());
-    FMemory::Memcpy(&Route.BindingSignature, Signature.GetBytes(), sizeof(Route.BindingSignature));
+    const auto HashBindings = [&SignatureBytes]()
+    {
+        const auto Signature = FBlake3::HashBuffer(SignatureBytes.GetData(), SignatureBytes.Num());
+        uint64 Hash;
+        FMemory::Memcpy(&Hash, Signature.GetBytes(), sizeof(Hash));
+        return Hash;
+    };
+    Route.BindingSignature = HashBindings();
+    if (Launch.ResumeCheckpoint.IsValid() && Launch.IsGeneratedLayout() && MissionId == TEXT("Rescue.Liora")
+        && Route.Assembly.CatalogRevision == 1
+        && Route.Assembly.Catalog.GetAssetFName() == TEXT("DA_ExpeditionAssembly_RescueLiora")
+        && !AuthoredGoal && ObjectiveTransformOffset != INDEX_NONE
+        && Launch.ResumeCheckpoint->Route.BindingSignature != Route.BindingSignature)
+    {
+        // The original rescue signer rebuilt the fallback objective transform from its rotation and location.
+        // Keep that signature for the whole resumed run when the complete historical hash matches.
+        Writer.Seek(ObjectiveTransformOffset);
+        WriteTransform(FTransform(GoalPoint->GetActorRotation(), GoalLocation));
+        const uint64 HistoricalSignature = HashBindings();
+        if (HistoricalSignature == Launch.ResumeCheckpoint->Route.BindingSignature)
+        {
+            Route.BindingSignature = HistoricalSignature;
+        }
+    }
     auto* StartRoom = Route.Rooms.FindByPredicate([this](const auto& Room) { return Room.RoomId == EntryRoom->RoomId; });
     StartRoom->bVisited = StartRoom->bEntryCheckpointHandled = true;
     if (!Launch.PersonalRequestId.IsNone())
@@ -658,7 +712,8 @@ void AGirlSaviorExpeditionRoute::TrackCheckpointArrival(const FVector& Location)
             State->bVisited = true;
             const bool bRescueActive = RescuePhase == EGirlSaviorRescuePhase::Charging || RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit;
             if (bFirstVisit && bRescueActive) { State->bEntryCheckpointSuppressed = true; }
-            if (!bRescueActive && !State->bEntryCheckpointHandled && !State->bEntryCheckpointSuppressed)
+            if (!bRescueActive && !State->bEntryCheckpointHandled && !State->bEntryCheckpointSuppressed
+                && !Binding.RoomsWithoutEntryCheckpoint.Contains(RoomId))
             {
                 Binding.PendingArrival = Binding.CrossedOpening;
             }
@@ -948,6 +1003,10 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
         ? Reconnaissance.SecondLandmarkId : LandmarkKey(Checkpoint.Trigger);
     const auto* Marker = Checkpoint.Trigger == ETrigger::FirstRoomEntry
         ? Binding.FindMarker(Checkpoint.Marker) : Binding.Landmarks.Find(LandmarkId);
+    if (Checkpoint.Trigger == ETrigger::FirstRoomEntry && Binding.RoomsWithoutEntryCheckpoint.Contains(Checkpoint.Marker.RoomId))
+    {
+        return false;
+    }
     if (bReconnaissance && (Checkpoint.Reconnaissance != Reconnaissance
         || Checkpoint.ReconnaissanceFinalGateId != FixedReconnaissanceRoute.FinalGateConnectionId))
     {

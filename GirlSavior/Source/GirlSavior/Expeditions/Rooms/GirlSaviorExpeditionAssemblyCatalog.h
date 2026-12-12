@@ -18,6 +18,14 @@ enum class EGirlSaviorExpeditionGatePurpose : uint8
     Puzzle,
 };
 
+UENUM(BlueprintType)
+enum class EGirlSaviorExpeditionSmallRoomExpansion : uint8
+{
+    None,
+    TwoTransitionPilot,
+    Full,
+};
+
 USTRUCT(BlueprintType)
 struct FGirlSaviorExpeditionPuzzleAnchors
 {
@@ -106,6 +114,10 @@ struct FGirlSaviorExpeditionAssemblySlot
     // ID выходного проёма: обычная арка становится запертыми воротами при выборе блокировки.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     FName PuzzleGateConnectionId;
+
+    // Вход отмечает посещение комнаты без записи отдельной контрольной точки.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    bool bSkipEntryCheckpoint = false;
 };
 
 USTRUCT(BlueprintType)
@@ -180,6 +192,25 @@ struct FGirlSaviorExpeditionAssemblyShape
     // Тихий проход поиска оружия с дополнительным тайником. Пустое значение убирает тайник.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     FName OptionalSupplyRoomId;
+
+    // Исходная схема, чьи роли, порядок и ворота проверяются отдельно от вставок.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName CoreShapeId;
+
+    // Правило числа вставок относительно исходной схемы.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    EGirlSaviorExpeditionSmallRoomExpansion SmallRoomExpansion = EGirlSaviorExpeditionSmallRoomExpansion::None;
+
+    // Малый проход перед необязательным тупиком. Оба места исключаются вместе.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName PocketApproachSlotId;
+
+    int32 GetPhysicalPathLength() const { return CoreShapeId.IsNone() ? PathLength : PrimaryPath.Num(); }
+
+    bool IsPocketSlot(FName SlotId) const
+    {
+        return !SlotId.IsNone() && (SlotId == PocketSlotId || SlotId == PocketApproachSlotId);
+    }
 };
 
 USTRUCT(BlueprintType)

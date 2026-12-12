@@ -98,12 +98,17 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyMetadataErrors(
     {
         FName SlotId;
         FString Reason;
-        if (ShapeIds.Contains(Shape.ShapeId)
-            || !GirlSavior::ExpeditionAssembly::ValidateAssemblyGraph(Shape, Profile, ObjectiveId, SlotId, Reason,
-                RequiredWeaponEncounterIds))
+        using namespace GirlSavior::ExpeditionAssembly;
+        const bool bValidGraph = Shape.CoreShapeId.IsNone()
+            ? !Shape.Slots.ContainsByPredicate([](const auto& Slot)
+                { return IsSmallTransitionRole(Slot.RoleId) || Slot.bSkipEntryCheckpoint; })
+                && Shape.PocketApproachSlotId.IsNone() && Shape.SmallRoomExpansion == EGirlSaviorExpeditionSmallRoomExpansion::None
+                && ValidateAssemblyGraph(Shape, Profile, ObjectiveId, SlotId, Reason, RequiredWeaponEncounterIds)
+            : ValidateExpandedAssemblyGraph(Shape, *this, SlotId, Reason);
+        if (ShapeIds.Contains(Shape.ShapeId) || !bValidGraph)
         {
             Errors.Add(FString::Printf(TEXT("Shape %s (%s): %s"), *Shape.ShapeId.ToString(), *SlotId.ToString(),
-                Reason.IsEmpty() ? TEXT("Duplicate shape ID.") : *Reason));
+                Reason.IsEmpty() ? TEXT("Duplicate shape ID or invalid core metadata.") : *Reason));
         }
         if (!Shape.OptionalSupplyRoomId.IsNone()
             && (Profile != EGirlSaviorExpeditionSelectionProfile::WeaponSearch

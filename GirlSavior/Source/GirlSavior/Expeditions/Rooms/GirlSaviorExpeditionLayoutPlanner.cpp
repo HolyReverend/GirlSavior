@@ -4,6 +4,7 @@
 
 #include "Algo/AllOf.h"
 #include "Encounters/GirlSaviorWaveSettings.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyGraph.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 
@@ -73,7 +74,7 @@ bool TryReadSlotEnds(const FGirlSaviorExpeditionAssemblyShape& Shape, const FGir
     TSet<FIntPoint> Directions;
     for (const auto& Link : Shape.Links)
     {
-        if (!bHasPocket && (Link.FirstSlotId == Shape.PocketSlotId || Link.SecondSlotId == Shape.PocketSlotId))
+        if (!bHasPocket && (Shape.IsPocketSlot(Link.FirstSlotId) || Shape.IsPocketSlot(Link.SecondSlotId)))
         {
             continue;
         }
@@ -102,11 +103,15 @@ bool TryReadSlotEnds(const FGirlSaviorExpeditionAssemblyShape& Shape, const FGir
 }
 
 TSet<FName> ReadThreatsBeforeSlot(const FGirlSaviorExpeditionAssemblyShape& Shape, FName SlotId,
-    const FGirlSaviorExpeditionEligibilityFacts& Initial, const TArray<FSlotEnd>& Ends)
+    const FGirlSaviorExpeditionEligibilityFacts& Initial)
 {
-    if (SlotId == Shape.PocketSlotId && Ends.Num() == 1)
+    if (SlotId == Shape.PocketSlotId)
     {
-        SlotId = Ends[0].NeighborId;
+        if (const auto* Link = Shape.Links.FindByPredicate([SlotId](const auto& Entry)
+            { return Entry.FirstSlotId == SlotId || Entry.SecondSlotId == SlotId; }))
+        {
+            SlotId = Link->FirstSlotId == SlotId ? Link->SecondSlotId : Link->FirstSlotId;
+        }
     }
     TArray<TSet<FName>> LessonsByPath;
     for (const auto* Path : { &Shape.PrimaryPath, &Shape.AlternatePath })
@@ -421,9 +426,21 @@ bool TryResolveCandidatePuzzle(const FGirlSaviorExpeditionAssemblySlot& Slot, co
 bool PrepareSlots(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGirlSaviorExpeditionAssemblyShape& Shape,
     const FGirlSaviorExpeditionAssemblyRequest& Request, bool bHasPocket, TArray<FSlotCandidates>& OutSlots, FName& OutFailedSlot)
 {
+    if (!HasValidExpandedRoomCounts(Shape, bHasPocket))
+    {
+        return false;
+    }
+    const auto* Core = Shape.CoreShapeId.IsNone() ? &Shape : Catalog.Shapes.FindByPredicate([&Shape](const auto& Entry)
+    {
+        return Entry.ShapeId == Shape.CoreShapeId;
+    });
+    if (!Core)
+    {
+        return false;
+    }
     for (const auto& Slot : Shape.Slots)
     {
-        if (bHasPocket || Slot.SlotId != Shape.PocketSlotId)
+        if (bHasPocket || !Shape.IsPocketSlot(Slot.SlotId))
         {
             auto& Focus = OutSlots.AddDefaulted_GetRef();
             Focus.Slot = &Slot;
@@ -452,7 +469,7 @@ bool PrepareSlots(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGi
                 return Variant.VariantId == Slot.RequiredVariantId && Variant.PuzzleRole != EPuzzleRole::None;
             }));
         Focus.Eligibility.Eligibility.UnlockIds = Request.Eligibility.UnlockIds;
-        Focus.Eligibility.Eligibility.KnownThreatIds = ReadThreatsBeforeSlot(Shape, Slot.SlotId, Request.Eligibility, Focus.Ends);
+        Focus.Eligibility.Eligibility.KnownThreatIds = ReadThreatsBeforeSlot(*Core, Slot.SlotId, Request.Eligibility);
         for (const auto& Template : Catalog.Templates)
         {
             if (Template.RegionId != Catalog.RegionId)
@@ -558,6 +575,10 @@ bool FitsAssigned(const FSlotCandidates& Focus, const FCandidate& Candidate, con
 
 void AddContent(const FCandidate& Candidate, FGirlSaviorExpeditionRoomSlot& Slot, TSet<FName>& Used)
 {
+    if (IsSmallTransitionRole(Candidate.Room.RoleId))
+    {
+        return;
+    }
     const auto Cost = GetExpeditionContentCost(Candidate.Content);
     Slot.UsedContent.ExtraElites += Cost.ExtraElites;
     Slot.UsedContent.Puzzles += Cost.Puzzles;
@@ -644,6 +665,8 @@ struct FSearch
         {
             AddContent(*Entry.Value, Eligibility, UsedTemplates);
         }
+        FRandomStream TransitionRandom(0);
+        FRandomStream& RoomRandom = IsSmallTransitionRole(Best->Slot->RoleId) ? TransitionRandom : Random;
         while (!Available.IsEmpty() && Examined < MaxPlacementsPerAttempt)
         {
             TArray<FGirlSaviorExpeditionRoomVariant> Options;
@@ -652,7 +675,7 @@ struct FSearch
             {
                 Options.Add(Candidate->Content);
             }
-            const auto Choice = SelectExpeditionRoom(Budget, Options, Eligibility, UsedTemplates, Random);
+            const auto Choice = SelectExpeditionRoom(Budget, Options, Eligibility, UsedTemplates, RoomRandom);
             if (!Choice.IsSet())
             {
                 break;
@@ -666,7 +689,7 @@ struct FSearch
                     Poses.Add(Index);
                 }
             }
-            const int32 Index = Poses[Random.RandHelper(Poses.Num())];
+            const int32 Index = Poses[RoomRandom.RandHelper(Poses.Num())];
             Assigned.Add(Best->Slot->SlotId, Available[Index]);
             Available.RemoveAt(Index);
             ++Examined;
@@ -907,8 +930,8 @@ bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Reques
             Candidate.Request = Request;
             Candidate.ShapeId = Shape.ShapeId;
             Candidate.GridStepCm = Catalog.Standard->GridStepCm;
-            Candidate.PathLength = PathLength;
-            Candidate.SecondBranchRoomCount = Slots.Num() - PathLength - int32(bHasPocket);
+            Candidate.PathLength = Shape.GetPhysicalPathLength();
+            Candidate.SecondBranchRoomCount = Slots.Num() - Candidate.PathLength - int32(bHasPocket);
             Candidate.bPocketRequested = bPocketRequested;
             Candidate.bHasPocket = bHasPocket;
             RecordPlacements(Shape, Slots, Assigned, Candidate);
@@ -1004,7 +1027,7 @@ bool ValidateResolvedExpeditionLayout(const FGirlSaviorResolvedExpeditionLayout&
         return false;
     };
     if (!Shape || Layout.CatalogRevision != Catalog.Revision || Layout.AlgorithmRevision != 1
-        || Layout.GridStepCm != Catalog.Standard->GridStepCm || Shape->PathLength != Layout.PathLength
+        || Layout.GridStepCm != Catalog.Standard->GridStepCm || Shape->GetPhysicalPathLength() != Layout.PathLength
         || (Layout.bHasPocket && (Shape->PocketSlotId.IsNone() || !Layout.bPocketRequested)))
     {
         return Reject(TEXT("Layout shape, revision or grid is incompatible with the current catalog."));

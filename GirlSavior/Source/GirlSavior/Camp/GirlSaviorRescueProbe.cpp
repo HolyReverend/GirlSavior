@@ -109,9 +109,10 @@ class FRescueProbe
 {
 public:
     explicit FRescueProbe(ERescueProbeMode InMode, EFixedRescueBranch InFixedBranch, int32 InGeneratedPathLength,
-        int32 InMusicalPlatesTier, bool bInGeneratedPuzzleCatalog)
+        int32 InMusicalPlatesTier, bool bInGeneratedPuzzleCatalog, bool bInGeneratedSmallRoomCatalog)
         : Mode(InMode), FixedBranch(InFixedBranch), ExpectedGeneratedPathLength(InGeneratedPathLength),
-          bGeneratedPuzzleCatalog(bInGeneratedPuzzleCatalog), MusicalPlatesTier(InMusicalPlatesTier), Deadline(FPlatformTime::Seconds()
+          bGeneratedPuzzleCatalog(bInGeneratedPuzzleCatalog), bGeneratedSmallRoomCatalog(bInGeneratedSmallRoomCatalog),
+          MusicalPlatesTier(InMusicalPlatesTier), Deadline(FPlatformTime::Seconds()
             + (bLiveAttacks ? 1200.0 : InFixedBranch != EFixedRescueBranch::None ? 240.0
                 : InMode == ERescueProbeMode::FixedBranches ? 180.0 : 90.0))
     {
@@ -1771,13 +1772,15 @@ private:
         const FGuid RunId = Encounter.GetCampRunId();
         FString Json;
         FString Error;
-        const auto* Catalog = bGeneratedPuzzleCatalog ? Route.GeneratedPuzzleAssemblyCatalog.Get() : Route.GeneratedAssemblyCatalog.Get();
+        const auto* Catalog = bGeneratedSmallRoomCatalog ? Route.GeneratedSmallRoomAssemblyCatalog.Get()
+            : bGeneratedPuzzleCatalog ? Route.GeneratedPuzzleAssemblyCatalog.Get() : Route.GeneratedAssemblyCatalog.Get();
         if (!RunId.IsValid() || !Route.GeneratedRoomLayout || !Catalog || !Route.GetRescueRoom()
             || !FFileHelper::LoadFileToString(Json, *GirlSavior::ExpeditionAssembly::GetDevelopmentLayoutRecordPath(RunId))
             || !GirlSavior::ExpeditionAssembly::TryDeserializeLayoutRecord(Json, GeneratedRecord, Error)
             || GeneratedRecord.RunId != RunId || GeneratedRecord.bAuthoredFallback
             || GeneratedRecord.Catalog != FSoftObjectPath(Catalog)
-            || GeneratedRecord.Layout.PathLength != ExpectedGeneratedPathLength
+            || (bGeneratedSmallRoomCatalog ? GeneratedRecord.RequestedPathLength : GeneratedRecord.Layout.PathLength)
+                != ExpectedGeneratedPathLength
             || GeneratedRecord.Layout.Rooms.Num() != Encounter.Rooms.Num())
         {
             Finish(false, *FString::Printf(TEXT("14D expected an admitted generated layout: %s"), *Error));
@@ -1813,6 +1816,31 @@ private:
         GeneratedApproachRoomId = Approach->SlotId;
         GeneratedRiskCacheRoomId = Risk->SlotId;
         GeneratedEarlyRoomId = Early->SlotId;
+        if (bWitnessSmallRoomAnchor)
+        {
+            const auto* Shape = Catalog->Shapes.FindByPredicate([this](const auto& Row)
+                { return Row.ShapeId == GeneratedRecord.Layout.ShapeId; });
+            if (!Shape)
+            {
+                Finish(false, TEXT("34 checkpoint witness could not find the admitted shape"));
+                return false;
+            }
+            for (const auto& Slot : Shape->Slots)
+            {
+                if (Slot.bSkipEntryCheckpoint)
+                {
+                    VisitOnlyRooms.Add(Slot.SlotId);
+                }
+                else if (Slot.RoleId == TEXT("SmallTransition"))
+                {
+                    WitnessAnchorRoom = Slot.SlotId;
+                }
+            }
+            if (WitnessAnchorRoom.IsNone())
+            {
+                WitnessAnchorRoom = GeneratedApproachRoomId;
+            }
+        }
         const EFixedRescueBranch FirstBranch = FixedBranch == EFixedRescueBranch::Risk ? EFixedRescueBranch::Risk : EFixedRescueBranch::Quiet;
         const FName Arena = Route.GetRescueRoom()->RoomId;
         if (bGeneratedPuzzleCatalog && !PrepareGeneratedPuzzleTraversal(Encounter, Route, FirstBranch))
@@ -1856,7 +1884,13 @@ private:
         }
         if (Mode != ERescueProbeMode::EarlyExit && Mode != ERescueProbeMode::BranchAbort && !bSolvePuzzle)
         {
-            GeneratedApproachPath.Add(Arena);
+            const auto ArenaApproach = FindGeneratedPath(GeneratedApproachRoomId, Arena, FirstBranch);
+            if (ArenaApproach.Num() < 2)
+            {
+                Finish(false, TEXT("14D generated layout has no approach from the merge to the arena."));
+                return false;
+            }
+            GeneratedApproachPath.Append(ArenaApproach.GetData() + 1, ArenaApproach.Num() - 1);
         }
         const bool bReturnFromApproach = Mode == ERescueProbeMode::BranchAbort || bSolvePuzzle;
         const EFixedRescueBranch RetreatBranch = bSolvePuzzle ? FirstBranch
@@ -1880,9 +1914,9 @@ private:
                     GeneratedHealthLost += Hit.HealthLost;
                 }
             });
-        UE_LOG(LogRescueProbe, Display, TEXT("14D GENERATED admitted run=%s seed=%d path=%d placements=%d branch=%d attacks=%d pocket=%d"),
-            *RunId.ToString(), GeneratedRecord.Layout.Request.Seed, ExpectedGeneratedPathLength, Rooms.Num(),
-            int32(FixedBranch), bLiveAttacks, GeneratedRecord.Layout.bHasPocket);
+        UE_LOG(LogRescueProbe, Display, TEXT("14D GENERATED admitted run=%s seed=%d path=%d placements=%d branch=%d attacks=%d pocket=%d core=%d"),
+            *RunId.ToString(), GeneratedRecord.Layout.Request.Seed, GeneratedRecord.Layout.PathLength, Rooms.Num(),
+            int32(FixedBranch), bLiveAttacks, GeneratedRecord.Layout.bHasPocket, GeneratedRecord.RequestedPathLength);
         return true;
     }
 
@@ -2086,6 +2120,76 @@ private:
         return true;
     }
 
+    bool CheckSmallRoomAnchor(AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorExpeditionRoute& Route,
+        AGirlSaviorCharacter& Hero, FName RoomId)
+    {
+        const auto* Game = Hero.GetGameInstance();
+        const auto* Campaign = Game->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+        const auto* Session = Game->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
+        const auto* Saved = Session->GetVerifiedCheckpoint(*Hero.GetWorld());
+        if (!Saved || !Campaign->UsesIsolatedCampaignStorage() || Saved->RunId != Encounter.GetCampRunId())
+        {
+            Finish(false, TEXT("34 checkpoint witness requires the verified isolated run"));
+            return false;
+        }
+        const int64 Generation = Campaign->GetGeneration();
+        const bool bVisitOnly = VisitOnlyRooms.Contains(RoomId);
+        const bool bAnchor = RoomId == WitnessAnchorRoom;
+        if (!bVisitOnly && !bAnchor)
+        {
+            LastWaypointGeneration = Generation;
+            AnchorWitnessWaitStart.Reset();
+            return true;
+        }
+        InjectRescueWalkInput(Hero, FVector::ZeroVector);
+        Hero.GetCharacterMovement()->StopMovementImmediately();
+        const double Now = Hero.GetWorld()->GetTimeSeconds();
+        if (!AnchorWitnessWaitStart.IsSet()) { AnchorWitnessWaitStart = Now; }
+        if (Now - AnchorWitnessWaitStart.GetValue() < 0.3) { return false; }
+        if (bVisitOnly)
+        {
+            if (!Route.WasCheckpointRoomVisited(RoomId) || Generation != LastWaypointGeneration)
+            {
+                Finish(false, TEXT("34 a visit-only room must register the visit without a write"));
+                return false;
+            }
+            ObservedVisitOnlyRooms.Add(RoomId);
+            AnchorWitnessWaitStart.Reset();
+            UE_LOG(LogRescueProbe, Display, TEXT("34 CHECKPOINT visitOnly=%s generation=%lld marker=%s"),
+                *RoomId.ToString(), Generation, *Saved->Marker.MarkerId.ToString());
+            Capture(RoomId == GeneratedApproachRoomId ? TEXT("QuietApproach.png") : TEXT("PlainConnector.png"));
+            return true;
+        }
+        const FName IncomingRoom = FixedWalkPath.IsValidIndex(FixedWalkIndex - 1) ? FixedWalkPath[FixedWalkIndex - 1] : NAME_None;
+        const auto* Link = GeneratedRecord.Layout.Connections.FindByPredicate([RoomId, IncomingRoom](const auto& Pair)
+            {
+                return (Pair.First.RoomInstanceId == RoomId && Pair.Second.RoomInstanceId == IncomingRoom)
+                    || (Pair.Second.RoomInstanceId == RoomId && Pair.First.RoomInstanceId == IncomingRoom);
+            });
+        const bool bVisitsSaved = Algo::AllOf(ObservedVisitOnlyRooms, [Saved](FName VisitedRoom)
+            {
+                return Saved->Route.Rooms.ContainsByPredicate([VisitedRoom](const auto& Room)
+                    { return Room.RoomId == VisitedRoom && Room.bVisited && !Room.bEntryCheckpointHandled; });
+            });
+        if (!Link || Saved->Trigger != EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry
+            || Generation != LastWaypointGeneration + 1 || Saved->Marker.RoomId != RoomId
+            || Saved->Marker.ConnectionId != Link->ConnectionId
+            || Saved->Marker.OpeningId != (Link->First.RoomInstanceId == RoomId ? Link->First.OpeningId : Link->Second.OpeningId)
+            || !bVisitsSaved || (!VisitOnlyRooms.IsEmpty()
+                && (ObservedVisitOnlyRooms.Num() < 2 || !ObservedVisitOnlyRooms.Contains(GeneratedApproachRoomId))))
+        {
+            Finish(false, TEXT("34 the designated arrival must save once with its incoming marker and preceding visits"));
+            return false;
+        }
+        UE_LOG(LogRescueProbe, Display,
+            TEXT("34 CHECKPOINT anchor=%s marker=%s connection=%s opening=%s generation=%lld priorGeneration=%lld visits=%d"),
+            *RoomId.ToString(), *Saved->Marker.MarkerId.ToString(), *Saved->Marker.ConnectionId.ToString(),
+            *Saved->Marker.OpeningId.ToString(), Generation, LastWaypointGeneration, ObservedVisitOnlyRooms.Num());
+        Capture(TEXT("CheckpointAnchor.png"));
+        Finish(true, TEXT("34 CHECKPOINT physical arrival and durable marker verified"));
+        return false;
+    }
+
     bool WalkFixedWaypoints(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         AGirlSaviorCharacter& Hero, const TCHAR* Leg, bool bVisitCaches)
     {
@@ -2178,6 +2282,10 @@ private:
             }
             FixedVisitedProfiles.Add(RoomId, Profile);
             bFixedWaypointReached = true;
+        }
+        if (bWitnessSmallRoomAnchor && !CheckSmallRoomAnchor(Encounter, Route, Hero, RoomId))
+        {
+            return false;
         }
         if (bVisitCaches && RoomId == FixedEarlyExitRoom && !bOpenedFixedConstructionCache)
         {
@@ -4506,6 +4614,14 @@ private:
     FGuid FixedTestRunId;
     const int32 ExpectedGeneratedPathLength;
     const bool bGeneratedPuzzleCatalog;
+    const bool bGeneratedSmallRoomCatalog;
+    const bool bWitnessSmallRoomAnchor = bGeneratedSmallRoomCatalog
+        && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessSmallRoomAnchor"));
+    FName WitnessAnchorRoom;
+    TSet<FName> VisitOnlyRooms;
+    TSet<FName> ObservedVisitOnlyRooms;
+    TOptional<double> AnchorWitnessWaitStart;
+    int64 LastWaypointGeneration = 0;
     int32 MusicalPlatesTier;
     FGirlSaviorExpeditionLayoutRecord GeneratedRecord;
     TArray<FName> GeneratedApproachPath;
@@ -4758,7 +4874,9 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
         FString PuzzleFixture;
         FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorFixedRescuePuzzle="), PuzzleFixture);
         const int32 MusicalPlatesTier = PuzzleFixture == TEXT("SideI") ? 1 : PuzzleFixture == TEXT("SideIII") ? 3 : 0;
-        const bool bGeneratedPuzzleCatalog = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzles"));
+        const bool bGeneratedSmallRoomCatalog = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueSmallRooms"));
+        const bool bGeneratedPuzzleCatalog = bGeneratedSmallRoomCatalog
+            || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzles"));
         const bool bGeneratedCatalog = bGeneratedPuzzleCatalog || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"));
         int32 GeneratedPathLength = 0;
         const bool bHasGeneratedPath = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRescueGeneratedPath="), GeneratedPathLength);
@@ -4804,7 +4922,8 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
             FPlatformMisc::RequestExitWithStatus(false, 1);
             return;
         }
-        RescueProbe = MakeUnique<FRescueProbe>(*RunMode, Branch, GeneratedPathLength, MusicalPlatesTier, bGeneratedPuzzleCatalog);
+        RescueProbe = MakeUnique<FRescueProbe>(*RunMode, Branch, GeneratedPathLength, MusicalPlatesTier,
+            bGeneratedPuzzleCatalog, bGeneratedSmallRoomCatalog);
     }
     else
     {

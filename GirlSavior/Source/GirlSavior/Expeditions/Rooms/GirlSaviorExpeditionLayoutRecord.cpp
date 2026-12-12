@@ -867,6 +867,7 @@ void ExportDevelopmentLayoutRecord(const FGirlSaviorExpeditionLayoutRecord& Reco
     FString FixedPuzzleFixture;
     if (!FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"))
         && !FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzles"))
+        && !FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExportExpeditionLayout"))
         && !(Record.Layout.Puzzle.IsSet() && FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorFixedRescuePuzzle="), FixedPuzzleFixture)))
     {
         return;

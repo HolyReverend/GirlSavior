@@ -242,6 +242,9 @@ public:
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedPuzzleAssemblyCatalog;
 
+    UPROPERTY(EditInstanceOnly, Category = "Expedition")
+    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedSmallRoomAssemblyCatalog;
+
     UPROPERTY(Transient)
     TObjectPtr<AGirlSaviorRoomConnectionLayout> GeneratedRoomLayout;
 

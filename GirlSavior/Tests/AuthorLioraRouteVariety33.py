@@ -281,7 +281,8 @@ def run_editor():
     ue.log(f"GIRLSAVIOR_33_LIORA_{mode.upper()}_OK shapes={len(shapes)} report={report_path}")
 
 
-if "--geometry" in sys.argv:
-    print(json.dumps(geometry_report(), indent=2))
-else:
-    run_editor()
+if __name__ == "__main__":
+    if "--geometry" in sys.argv:
+        print(json.dumps(geometry_report(), indent=2))
+    else:
+        run_editor()

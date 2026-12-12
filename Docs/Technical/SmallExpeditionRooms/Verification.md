@@ -1,0 +1,19 @@
+# Comparison and acceptance
+
+| Check | Starting condition, action and expected result |
+| --- | --- |
+| Native graph, assets and records | Run the existing selection, connections, arrival and checkpoint tests plus regression cases for 11/13 → 13/15 → 17/20, long routes, the eligible pocket and a removable linear side chain. Mutate the geometry, role data, gate, anchor or count and verify admission rejects the bad layout. Check that legacy fixtures decode and validate. |
+| Ordinary departure | With a fresh campaign confirm the authored lesson. With the introductions committed initiate the normal Liora departure through the Table in rendered PIE and cooked Win64 Development. Record actual catalog, shape, room order, first three physical rooms and rescue/puzzle variant. Verify both lengths and preserved Step 33 route diversity with pinned fixture runs. |
+| Compare the three layouts | Use the same East Arc core, campaign progress, Torch, loadout and comparable movement. On an isolated Development profile, select `-GirlSaviorSmallRoomComparison=Baseline`, `TwoTransitions` or `Full` and `-GirlSaviorExpeditionSeed=4`, then launch through the Table. Record time to the first fight, branch choice, altar and retreat, total time, preflight attempts and duration, navigation bounds, and checkpoint totals and write durations. Compare forward cues and the return path through the straight inserts. Exercise the corner with the separate mixed-size Editor fixture. |
+| Both directions and gates | Cross mixed-size seams both ways with real collision. Keep the retreat path available from either branch with final access closed. Verify the full puzzle and objective gate conditions, a live reinforcement approach, one-time loot, rescue completion and final extraction. Check enemy traversal through a connector and separate from any protection. Compare both branch paths in the cooked shell with Recast ready. |
+| Anchors and cold restore | On baseline use the quiet approach marker. On each modified comparison walk through a plain connector and the quiet approach without causing a new write. Enter the designated transition and verify the actual incoming marker, visit list, and one write. Cold restart from copied profiles through Main Menu and the Table. Verify the same run, full layout, current gate/encounter/objective/loot states and player vitals, weapons and bag. Copy a pre-Step-34 active run and confirm old layout and marker. |
+| Failure and closeout | Record fallback and recovery separately. With an unusable layout and valid fallback verify the same mission, then repeat with unavailable fallback and verify the player remains in preparation without a new run. Record evidence under `GirlSavior/Saved/SmallExpeditionRooms/34/`. Retain logs, captures and reusable save fixtures. After the player's decision, move the accepted step to the baseline and clean its test packages per the project rule. |
+
+Use the existing Table and rescue probes as instrumented controls plus an ordinary unflagged departure. Extend a probe only when it cannot verify the actual anchor, an unchanged write generation, or a required physical crossing. Pacing and readability remain player acceptance checks. [Shared acceptance](../Roadmap/ExpeditionGeneration.md#shared-acceptance) · [Pacing card](../../OpenItems/GS-006-ExpeditionPacing.md) · [Save card](../../OpenItems/GS-022-SaveProgressPlaytest.md) · [Cleanup](../ImplementationRules.md#test-build-cleanup-after-roadmap-acceptance)
+
+## Required skills
+
+- `ue-run-tests` for Automation.
+- `ue-pie-python` and `ue5-performance-packaging` for rendered and cooked runs.
+- `girlsavior-expedition-pacing` for comparisons under equivalent player conditions.
+- `girlsavior-expedition-content-validation` for cold assets, cook inventory and old and new layouts.

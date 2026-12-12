@@ -234,9 +234,9 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
             TestEqual(FString::Printf(TEXT("Saved rollout policy for %s"), *MissionId.ToString()), Spec.LaunchPolicy.Policy, ExpectedPolicy);
             if (bTeaching)
             {
-                TestEqual(TEXT("The saved card uses the existing puzzle-capable catalog"),
+                TestEqual(TEXT("The saved card uses the small-room rescue catalog for new departures"),
                     Spec.LaunchPolicy.AssemblyCatalog.ToSoftObjectPath().GetAssetFName(),
-                    FName(TEXT("DA_ExpeditionAssembly_RescueLioraPuzzles")));
+                    FName(TEXT("DA_ExpeditionAssembly_RescueLioraSmallRooms")));
                 TestTrue(TEXT("The saved teaching policy follows the three single-role introductions"),
                     Spec.LaunchPolicy.TeachingRoomIds == TArray<FName>{TEXT("Rescue.Liora.IntroPursuer"),
                         TEXT("Rescue.Liora.IntroShooter"), TEXT("Rescue.Liora.IntroCharger")});

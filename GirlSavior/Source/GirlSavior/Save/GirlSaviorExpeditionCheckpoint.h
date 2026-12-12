@@ -259,6 +259,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointRoute
 {
     GENERATED_BODY()
 
+    static constexpr int32 MaxRoomCount = 32;
+
     UPROPERTY()
     int32 Revision = 1;
     UPROPERTY()

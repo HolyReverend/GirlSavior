@@ -23,7 +23,7 @@ bool TryPrepareGeneratedExpeditionLaunch(const TSoftObjectPtr<UGirlSaviorExpedit
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
 bool TryPrepareGeneratedExpeditionLaunch(const FGirlSaviorCampaignState& VerifiedCampaignState, int32 Seed,
     FGuid ReplayRunId, EGirlSaviorGeneratedLaunchFault Fault, FGirlSaviorExpeditionLaunch& Launch, FText& OutError,
-    bool bUsePuzzleCatalog = false, bool bRaisePuzzleBudget = false);
+    bool bUsePuzzleCatalog = false, bool bRaisePuzzleBudget = false, FName SmallRoomComparisonShapeId = NAME_None);
 #endif
 bool TryRecordFixedPuzzleWitness(const UGirlSaviorExpeditionDefinition& Definition, const FGirlSaviorExpeditionLaunchBudget& Budget,
     FGirlSaviorExpeditionLaunch& Launch, FText& OutError);

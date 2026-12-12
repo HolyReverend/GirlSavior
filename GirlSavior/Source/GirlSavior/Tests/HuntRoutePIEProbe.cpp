@@ -29,7 +29,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorHuntRouteProbe, Log, All);
 
 namespace
 {
-const FName HuntMissionId(TEXT("Hunt.Stonebreaker"));
+const FName HuntRouteProbeMissionId(TEXT("Hunt.Stonebreaker"));
 const FName HuntCoreId(TEXT("HardenedCore"));
 const FName HuntPinId(TEXT("WatchmanFiringPin"));
 const FName HuntShardId(TEXT("TwilightAlloyShard"));
@@ -99,7 +99,7 @@ void RunHuntRouteProbe(const TArray<FString>& Arguments, UWorld* World)
         const bool bHasRescue = Campaign && Campaign->HasCommittedHeroineRescue(Campaign->GetCampaignId(), TEXT("Liora"));
         const bool bInputReady = Camp->CanUseGameplayInput();
         Table->Interact(*Camp);
-        const bool bSelected = Camp->TrySelectExpeditionMission(HuntMissionId, Error);
+        const bool bSelected = Camp->TrySelectExpeditionMission(HuntRouteProbeMissionId, Error);
         if (bSelected)
         {
             Camp->OpenPreparationPage();

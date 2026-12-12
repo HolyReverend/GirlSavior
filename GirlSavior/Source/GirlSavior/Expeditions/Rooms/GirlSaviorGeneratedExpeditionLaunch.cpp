@@ -45,6 +45,8 @@ constexpr TCHAR CatalogPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLiora.DA_ExpeditionAssembly_RescueLiora");
 constexpr TCHAR PuzzleCatalogPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraPuzzles.DA_ExpeditionAssembly_RescueLioraPuzzles");
+constexpr TCHAR SmallRoomCatalogPath[] =
+    TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraSmallRooms.DA_ExpeditionAssembly_RescueLioraSmallRooms");
 constexpr TCHAR SideWitnessPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Expedition_RescueLioraPuzzleSide.DA_Expedition_RescueLioraPuzzleSide");
 constexpr TCHAR FixedWitnessReason[] = TEXT("Development fixed puzzle witness.");
@@ -270,7 +272,10 @@ bool MatchesRecordedPathChoice(const UGirlSaviorExpeditionAssemblyCatalog& Catal
     }
     if (!Record.bAuthoredFallback)
     {
-        return Record.Layout.PathLength == Record.RequestedPathLength;
+        const auto* Shape = Catalog.Shapes.FindByPredicate([&Record](const auto& Entry)
+            { return Entry.ShapeId == Record.Layout.ShapeId; });
+        return Shape && Shape->PathLength == Record.RequestedPathLength
+            && Record.Layout.PathLength == Shape->GetPhysicalPathLength();
     }
     return RequiresGateForLength(Catalog, Record.RequestedPathLength)
         == (Record.Layout.Puzzle.IsSet() && Record.Layout.Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Blocking);
@@ -1895,7 +1900,8 @@ bool IsSupportedGeneratedCatalogPath(const FGirlSaviorExpeditionSpec& Spec, cons
     }
     return Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
         && Spec.RouteTopology == EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue && Spec.MissionId == TEXT("Rescue.Liora")
-        && (Path == FSoftObjectPath(CatalogPath) || Path == FSoftObjectPath(PuzzleCatalogPath));
+        && (Path == FSoftObjectPath(CatalogPath) || Path == FSoftObjectPath(PuzzleCatalogPath)
+            || Path == FSoftObjectPath(SmallRoomCatalogPath));
 }
 
 FName GetGeneratedExpeditionObjectiveId(const FGirlSaviorExpeditionSpec& Spec)
@@ -2364,10 +2370,11 @@ static bool TryPrepareGeneratedExpeditionLaunch(UGirlSaviorExpeditionAssemblyCat
     const FGirlSaviorCampaignState& VerifiedCampaignState, int32 Seed, FGirlSaviorExpeditionLaunch& Launch, FText& OutError
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     , FGuid ReplayRunId = {}, EGirlSaviorGeneratedLaunchFault Fault = EGirlSaviorGeneratedLaunchFault::None,
-    bool bUsePuzzleCatalog = false, bool bRaisePuzzleBudget = false
+    bool bUsePuzzleCatalog = false, bool bRaisePuzzleBudget = false, FName SmallRoomComparisonShapeId = NAME_None
 #endif
 )
 {
+    const double PreflightStartSeconds = FPlatformTime::Seconds();
     if (!Catalog || Launch.MissionSpec.MissionId != Launch.MissionId
         || !MatchesGeneratedCatalog(*Catalog, Launch.MissionSpec))
     {
@@ -2477,6 +2484,24 @@ static bool TryPrepareGeneratedExpeditionLaunch(UGirlSaviorExpeditionAssemblyCat
     bForceFallback = Fault == EGirlSaviorGeneratedLaunchFault::UseFallback;
     bRemoveFallback = Fault == EGirlSaviorGeneratedLaunchFault::ImpossibleGeometryWithoutFallback;
     const bool bImpossibleFixture = Fault == EGirlSaviorGeneratedLaunchFault::ImpossibleGeometry || bRemoveFallback;
+    if (!SmallRoomComparisonShapeId.IsNone())
+    {
+        const auto* Comparison = Catalog->Shapes.FindByPredicate([SmallRoomComparisonShapeId](const auto& Shape)
+        {
+            return Shape.ShapeId == SmallRoomComparisonShapeId && !Shape.bAllowNewDepartures;
+        });
+        if (!Comparison || Comparison->PathLength != Record->RequestedPathLength)
+        {
+            OutError = LOCTEXT("SmallRoomComparisonLength", "Для сравнения нужен seed, выбирающий короткий маршрут Лиоры.");
+            return false;
+        }
+        PlanningCatalog = DuplicateObject(Catalog, GetTransientPackage(),
+            MakeUniqueObjectName(GetTransientPackage(), Catalog->GetClass(), TEXT("SmallRoomComparisonCatalog")));
+        for (auto& Shape : PlanningCatalog->Shapes)
+        {
+            Shape.bAllowNewDepartures = Shape.ShapeId == SmallRoomComparisonShapeId;
+        }
+    }
     if (bImpossibleFixture || Fault == EGirlSaviorGeneratedLaunchFault::MissingShellPackage)
     {
         // Change only a transient candidate. The fallback and its saved world retain their original identities.
@@ -2668,10 +2693,11 @@ static bool TryPrepareGeneratedExpeditionLaunch(UGirlSaviorExpeditionAssemblyCat
 #endif
     Launch.AssemblyRecord = MoveTemp(Record);
     UE_LOG(LogGirlSaviorGeneratedExpedition, Display,
-        TEXT("Assembly prepared run=%s seed=%d length=%d rooms=%d fallback=%d catalog=%s reason=%s"),
+        TEXT("Assembly prepared run=%s seed=%d length=%d rooms=%d fallback=%d catalog=%s coreLength=%d examinedPlacements=%d preflightMs=%.3f reason=%s"),
         *Launch.RunId.ToString(), Launch.AssemblyRecord->Layout.Request.Seed, Launch.AssemblyRecord->Layout.PathLength,
         Launch.AssemblyRecord->Layout.Rooms.Num(), Launch.AssemblyRecord->bAuthoredFallback,
-        *Launch.AssemblyRecord->Catalog.ToString(), *Launch.AssemblyRecord->FallbackReason);
+        *Launch.AssemblyRecord->Catalog.ToString(), Launch.AssemblyRecord->RequestedPathLength, Diagnostics.ExaminedPlacements,
+        (FPlatformTime::Seconds() - PreflightStartSeconds) * 1000.0, *Launch.AssemblyRecord->FallbackReason);
     return true;
 }
 
@@ -2689,13 +2715,15 @@ bool TryPrepareGeneratedExpeditionLaunch(const TSoftObjectPtr<UGirlSaviorExpedit
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
 bool TryPrepareGeneratedExpeditionLaunch(const FGirlSaviorCampaignState& VerifiedCampaignState, int32 Seed,
     FGuid ReplayRunId, EGirlSaviorGeneratedLaunchFault Fault, FGirlSaviorExpeditionLaunch& Launch, FText& OutError,
-    bool bUsePuzzleCatalog, bool bRaisePuzzleBudget)
+    bool bUsePuzzleCatalog, bool bRaisePuzzleBudget, FName SmallRoomComparisonShapeId)
 {
-    const TCHAR* SelectedCatalogPath = IsSupportedReconnaissanceSpec(Launch.MissionSpec) ? ReconnaissanceCatalogPath
+    const TCHAR* SelectedCatalogPath = !SmallRoomComparisonShapeId.IsNone() ? SmallRoomCatalogPath
+        : IsSupportedReconnaissanceSpec(Launch.MissionSpec) ? ReconnaissanceCatalogPath
         : IsSupportedHuntSpec(Launch.MissionSpec) ? HuntCatalogPath : bUsePuzzleCatalog ? PuzzleCatalogPath : CatalogPath;
     return TryPrepareGeneratedExpeditionLaunch(
         LoadObject<UGirlSaviorExpeditionAssemblyCatalog>(nullptr, SelectedCatalogPath),
-        VerifiedCampaignState, Seed, Launch, OutError, ReplayRunId, Fault, bUsePuzzleCatalog, bRaisePuzzleBudget);
+        VerifiedCampaignState, Seed, Launch, OutError, ReplayRunId, Fault, bUsePuzzleCatalog, bRaisePuzzleBudget,
+        SmallRoomComparisonShapeId);
 }
 #endif
 }

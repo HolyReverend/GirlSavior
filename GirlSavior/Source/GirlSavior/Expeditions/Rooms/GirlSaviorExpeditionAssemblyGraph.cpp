@@ -1,6 +1,8 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyGraph.h"
 
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionStandard.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 namespace GirlSavior::ExpeditionAssembly
 {
@@ -22,6 +24,7 @@ const FName RequiredEncounterRole(TEXT("RequiredEncounter"));
 const FName HuntTargetRole(TEXT("HuntTarget"));
 const FName ReconLandmarkRole(TEXT("ReconLandmark"));
 const FName ResourceCacheRole(TEXT("ResourceCache"));
+const FName SmallTransitionRole(TEXT("SmallTransition"));
 
 bool UsesWeaponEncounterGate(const FGirlSaviorExpeditionAssemblyShape& Shape, EGirlSaviorExpeditionSelectionProfile Profile)
 {
@@ -57,6 +60,245 @@ void AddPathEdges(const TArray<int32>& Path, TSet<FIntPoint>& OutEdges)
         OutEdges.Add(MakeUndirectedEdge(Path[PathIndex - 1], Path[PathIndex]));
     }
 }
+
+bool ConnectsSlots(const FGirlSaviorExpeditionAssemblyLink& Link, FName First, FName Second)
+{
+    return (Link.FirstSlotId == First && Link.SecondSlotId == Second)
+        || (Link.FirstSlotId == Second && Link.SecondSlotId == First);
+}
+
+bool MatchesExpandedPath(const TArray<FName>& CorePath, const TArray<FName>& PhysicalPath,
+    const FGirlSaviorExpeditionAssemblyShape& Core, const TMap<FName, FName>& Insertions)
+{
+    TArray<FName> Expected;
+    for (int32 Index = 0; Index < CorePath.Num(); ++Index)
+    {
+        if (Index > 0)
+        {
+            const auto* Seam = Core.Links.FindByPredicate([&](const auto& Link)
+            {
+                return ConnectsSlots(Link, CorePath[Index - 1], CorePath[Index]);
+            });
+            if (!Seam)
+            {
+                return false;
+            }
+            if (const FName* Insertion = Insertions.Find(Seam->ConnectionId))
+            {
+                Expected.Add(*Insertion);
+            }
+        }
+        Expected.Add(CorePath[Index]);
+    }
+    return Expected == PhysicalPath;
+}
+
+bool IsSmallTransitionVariant(const FGirlSaviorExpeditionAssemblySlot& Slot,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog)
+{
+    const auto* Variant = Catalog.Variants.FindByPredicate([&](const auto& Entry)
+    {
+        return Entry.VariantId == Slot.RequiredVariantId;
+    });
+    if (!Variant || Slot.RequiredVariantId.IsNone() || !IsValid(Catalog.Standard)
+        || Slot.MaximumFootprint.X * int64(Catalog.Standard->GridStepCm) != 1200
+        || Slot.MaximumFootprint.Y * int64(Catalog.Standard->GridStepCm) != 1200
+        || Variant->Type != EGirlSaviorExpeditionRoomContentType::Quiet || Variant->Tier != 1
+        || Variant->AllowedSlotRoles.Num() != 1 || Variant->AllowedSlotRoles[0] != SmallTransitionRole
+        || Variant->WaveMode != EGirlSaviorExpeditionWaveMode::Authored
+        || !Variant->WaveProfile.IsNull() || !Variant->ActiveRescueWaveProfile.IsNull()
+        || Variant->PuzzleRole != EGirlSaviorExpeditionPuzzleRole::None || Variant->bContainsTrap
+        || Variant->bContainsExtraElite || Variant->bHeavy || Variant->bMissionTarget || Variant->bBoss
+        || Variant->bLimitsIncomingPursuit || !Variant->PursuingThreatIds.IsEmpty()
+        || Variant->UsableApproaches != 0 || !Variant->RequiredUnlockIds.IsEmpty() || !Variant->RequiredKnownThreatIds.IsEmpty())
+    {
+        return false;
+    }
+    for (FName TemplateId : Variant->TemplateIds)
+    {
+        const auto* Template = Catalog.Templates.FindByPredicate([TemplateId](const auto& Entry)
+        {
+            return Entry.TemplateId == TemplateId;
+        });
+        if (!Template || Template->FootprintInGridSteps != Slot.MaximumFootprint || Template->Openings.Num() != 2)
+        {
+            return false;
+        }
+    }
+    return !Variant->TemplateIds.IsEmpty();
+}
+}
+
+bool IsSmallTransitionRole(FName RoleId)
+{
+    return RoleId == SmallTransitionRole;
+}
+
+bool HasValidExpandedRoomCounts(const FGirlSaviorExpeditionAssemblyShape& Shape, bool bHasPocket)
+{
+    if (Shape.CoreShapeId.IsNone())
+    {
+        return true;
+    }
+    const int32 PocketCount = int32(bHasPocket);
+    const int32 PocketApproachCount = int32(bHasPocket && !Shape.PocketApproachSlotId.IsNone());
+    const int32 ActiveSlotCount = Shape.Slots.Num() - (!bHasPocket && !Shape.PocketSlotId.IsNone()
+        ? 1 + int32(!Shape.PocketApproachSlotId.IsNone()) : 0);
+    const int32 CoreBranchCount = Shape.AlternatePath.IsEmpty() ? 0 : (Shape.PathLength <= 10 ? 1 : 2);
+    const int64 CoreTotal = int64(Shape.PathLength) + CoreBranchCount + PocketCount;
+    const int32 PhysicalPathLength = Shape.GetPhysicalPathLength();
+    const int32 ActualBranchCount = Shape.AlternatePath.IsEmpty() ? 0 : ActiveSlotCount - PhysicalPathLength - PocketCount;
+    if (ActiveSlotCount > FGirlSaviorExpeditionCheckpointRoute::MaxRoomCount
+        || (!Shape.AlternatePath.IsEmpty() && (Shape.AlternatePath.Num() != PhysicalPathLength || ActualBranchCount < CoreBranchCount)))
+    {
+        return false;
+    }
+    if (Shape.SmallRoomExpansion == EGirlSaviorExpeditionSmallRoomExpansion::TwoTransitionPilot)
+    {
+        return PhysicalPathLength == int64(Shape.PathLength) + 2 && ActiveSlotCount == CoreTotal + 2
+            && PocketApproachCount == 0;
+    }
+    return Shape.SmallRoomExpansion == EGirlSaviorExpeditionSmallRoomExpansion::Full
+        && PhysicalPathLength == (3 * int64(Shape.PathLength) + 1) / 2 && ActiveSlotCount == (3 * CoreTotal + 1) / 2
+        && (Shape.AlternatePath.IsEmpty() ? ActiveSlotCount - PhysicalPathLength == PocketCount + PocketApproachCount
+                                         : PocketApproachCount == 0);
+}
+
+bool ValidateExpandedAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Shape,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FName& OutInvalidSlotId, FString& OutReason)
+{
+    OutInvalidSlotId = NAME_None;
+    OutReason.Reset();
+    const auto Fail = [&](FName SlotId, const TCHAR* Reason)
+    {
+        OutInvalidSlotId = SlotId;
+        OutReason = Reason;
+        return false;
+    };
+    const auto* Core = Catalog.Shapes.FindByPredicate([&](const auto& Entry) { return Entry.ShapeId == Shape.CoreShapeId; });
+    if (Shape.ShapeId.IsNone() || !Core || !Core->CoreShapeId.IsNone() || Shape.PathLength != Core->PathLength
+        || Shape.PocketSlotId != Core->PocketSlotId || Shape.OptionalSupplyRoomId != Core->OptionalSupplyRoomId
+        || Shape.AlternatePath.IsEmpty() != Core->AlternatePath.IsEmpty()
+        || !HasValidExpandedRoomCounts(Shape, !Shape.PocketSlotId.IsNone())
+        || (!Shape.PocketApproachSlotId.IsNone() && (!Shape.AlternatePath.IsEmpty() || Shape.PocketSlotId.IsNone())))
+    {
+        return Fail(NAME_None, TEXT("Expanded route needs a matching core shape, pocket and physical room counts."));
+    }
+    TMap<FName, const FGirlSaviorExpeditionAssemblySlot*> Slots;
+    for (const auto& Slot : Shape.Slots)
+    {
+        if (Slot.SlotId.IsNone() || Slots.Contains(Slot.SlotId))
+        {
+            return Fail(Slot.SlotId, TEXT("Expanded route contains a missing or duplicate slot ID."));
+        }
+        Slots.Add(Slot.SlotId, &Slot);
+    }
+    const FGirlSaviorExpeditionAssemblySlot* QuietApproach = nullptr;
+    const FGirlSaviorExpeditionAssemblySlot* RescueArena = nullptr;
+    for (const auto& CoreSlot : Core->Slots)
+    {
+        const auto* Slot = Slots.FindRef(CoreSlot.SlotId);
+        if (!Slot)
+        {
+            return Fail(CoreSlot.SlotId, TEXT("Expanded route omitted a core slot."));
+        }
+        auto Projected = *Slot;
+        Projected.GridCenter = CoreSlot.GridCenter;
+        if (Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Rescue)
+        {
+            if (Slot->RoleId == QuietApproachRole && Slot->bSkipEntryCheckpoint)
+            {
+                QuietApproach = Slot;
+                Projected.bSkipEntryCheckpoint = CoreSlot.bSkipEntryCheckpoint;
+            }
+            if (Slot->RoleId == RescueArenaRole)
+            {
+                RescueArena = Slot;
+            }
+        }
+        if (!FGirlSaviorExpeditionAssemblySlot::StaticStruct()->CompareScriptStruct(&Projected, &CoreSlot, 0))
+        {
+            return Fail(Slot->SlotId, TEXT("Expanded route changed core room roles, content rules or entry policy."));
+        }
+    }
+    TSet<FName> LinkIds;
+    for (const auto& Link : Shape.Links)
+    {
+        if (Link.ConnectionId.IsNone() || LinkIds.Contains(Link.ConnectionId) || Link.FirstSlotId == Link.SecondSlotId
+            || !Slots.Contains(Link.FirstSlotId) || !Slots.Contains(Link.SecondSlotId))
+        {
+            return Fail(Link.ConnectionId, TEXT("Expanded route contains an invalid or duplicate seam."));
+        }
+        LinkIds.Add(Link.ConnectionId);
+    }
+    TSet<FName> UsedLinks;
+    TSet<FName> UsedInsertions;
+    TMap<FName, FName> InsertionsByCoreLink;
+    FName FoundPocketApproach;
+    bool bHasSelectedRescueAnchor = false;
+    for (const auto& CoreLink : Core->Links)
+    {
+        const auto* First = Shape.Links.FindByPredicate([&](const auto& Link) { return Link.ConnectionId == CoreLink.ConnectionId; });
+        if (!First || UsedLinks.Contains(First->ConnectionId) || First->InsertKind != CoreLink.InsertKind
+            || First->GetGatePurpose() != CoreLink.GetGatePurpose())
+        {
+            return Fail(CoreLink.ConnectionId, TEXT("Expanded route changed or omitted a core seam."));
+        }
+        UsedLinks.Add(First->ConnectionId);
+        if (ConnectsSlots(*First, CoreLink.FirstSlotId, CoreLink.SecondSlotId))
+        {
+            continue;
+        }
+        const FName InsertionId = First->SecondSlotId;
+        const auto* Insertion = Slots.FindRef(InsertionId);
+        const auto* Tail = Shape.Links.FindByPredicate([&](const auto& Link)
+        {
+            return ConnectsSlots(Link, InsertionId, CoreLink.SecondSlotId);
+        });
+        const bool bReservedPuzzleGate = Core->Slots.ContainsByPredicate([&](const auto& Slot)
+        {
+            return Slot.PuzzleGateConnectionId == CoreLink.ConnectionId;
+        });
+        if (First->FirstSlotId != CoreLink.FirstSlotId || CoreLink.InsertKind != EGirlSaviorRoomInsert::Arch
+            || bReservedPuzzleGate || !Insertion || UsedInsertions.Contains(InsertionId)
+            || Core->Slots.ContainsByPredicate([&](const auto& Row) { return Row.SlotId == InsertionId; })
+            || !Tail || UsedLinks.Contains(Tail->ConnectionId) || Tail->InsertKind != EGirlSaviorRoomInsert::Arch
+            || Tail->GetGatePurpose() != EGirlSaviorExpeditionGatePurpose::None)
+        {
+            return Fail(CoreLink.ConnectionId, TEXT("Only an open core seam can be subdivided by one small connector."));
+        }
+        const bool bIsSelectedAnchor = QuietApproach && RescueArena
+            && ConnectsSlots(CoreLink, QuietApproach->SlotId, RescueArena->SlotId);
+        FGirlSaviorExpeditionAssemblySlot ExpectedInsertion;
+        ExpectedInsertion.SlotId = InsertionId;
+        ExpectedInsertion.RoleId = SmallTransitionRole;
+        ExpectedInsertion.GridCenter = Insertion->GridCenter;
+        ExpectedInsertion.MaximumFootprint = Insertion->MaximumFootprint;
+        ExpectedInsertion.RequiredVariantId = Insertion->RequiredVariantId;
+        ExpectedInsertion.bSkipEntryCheckpoint = !bIsSelectedAnchor;
+        if (!FGirlSaviorExpeditionAssemblySlot::StaticStruct()->CompareScriptStruct(Insertion, &ExpectedInsertion, 0)
+            || !IsSmallTransitionVariant(*Insertion, Catalog))
+        {
+            return Fail(InsertionId, TEXT("A small transition has incompatible content or entry policy."));
+        }
+        if (!Core->PocketSlotId.IsNone() && (CoreLink.FirstSlotId == Core->PocketSlotId || CoreLink.SecondSlotId == Core->PocketSlotId))
+        {
+            FoundPocketApproach = InsertionId;
+        }
+        bHasSelectedRescueAnchor |= bIsSelectedAnchor;
+        UsedLinks.Add(Tail->ConnectionId);
+        UsedInsertions.Add(InsertionId);
+        InsertionsByCoreLink.Add(CoreLink.ConnectionId, InsertionId);
+    }
+    if ((Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Rescue && !bHasSelectedRescueAnchor)
+        || UsedLinks.Num() != Shape.Links.Num() || Core->Slots.Num() + UsedInsertions.Num() != Shape.Slots.Num()
+        || Shape.PocketApproachSlotId != FoundPocketApproach
+        || !MatchesExpandedPath(Core->PrimaryPath, Shape.PrimaryPath, *Core, InsertionsByCoreLink)
+        || !MatchesExpandedPath(Core->AlternatePath, Shape.AlternatePath, *Core, InsertionsByCoreLink))
+    {
+        return Fail(NAME_None, TEXT("Expanded paths, side chain and checkpoint must match the admitted core seams."));
+    }
+    return true;
 }
 
 bool ValidateAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Shape, EGirlSaviorExpeditionSelectionProfile Profile,

@@ -711,7 +711,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     {
         const bool bGeneratePuzzles = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzles"));
         const bool bHighPuzzleBudget = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzleProgressIII"));
-        bool bGenerate = bGeneratePuzzles || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"));
+        FString SmallRoomComparison;
+        const bool bCompareSmallRooms = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorSmallRoomComparison="), SmallRoomComparison);
+        bool bGenerate = bGeneratePuzzles || bCompareSmallRooms || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"));
         TArray<FString> CommandLineTokens;
         TArray<FString> CommandLineSwitches;
         FCommandLine::Parse(FCommandLine::Get(), CommandLineTokens, CommandLineSwitches);
@@ -817,7 +819,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
             const bool bHasSeed = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionSeed="), SeedText);
             const bool bHasReplay = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionReplay="), ReplayText);
             const bool bHasFault = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionFault="), FaultText);
-            if ((bHasSeed || bHasReplay || bHasFault || bHighPuzzleBudget || TestSeed.IsSet())
+            if ((bHasSeed || bHasReplay || bHasFault || bHighPuzzleBudget || TestSeed.IsSet() || bCompareSmallRooms)
                 && !Campaign->UsesIsolatedCampaignStorage())
             {
                 ClearRun();
@@ -837,17 +839,26 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
                 if (FaultText == TEXT("MissingPackage")) { Fault = EGirlSaviorGeneratedLaunchFault::MissingShellPackage; }
                 if (FaultText == TEXT("MissingGate")) { Fault = EGirlSaviorGeneratedLaunchFault::MissingGateRegistration; }
             }
+            FName SmallRoomComparisonShapeId;
+            if (bCompareSmallRooms
+                && (SmallRoomComparison == TEXT("Baseline") || SmallRoomComparison == TEXT("TwoTransitions")
+                    || SmallRoomComparison == TEXT("Full")))
+            {
+                SmallRoomComparisonShapeId = FName(*(TEXT("SmallRooms34.Comparison.") + SmallRoomComparison));
+            }
             if ((bHasSeed && !LexTryParseString(Seed, *SeedText))
                 || (bHasReplay && (!FGuid::ParseExact(ReplayText, EGuidFormats::Digits, ReplayRunId) || !ReplayRunId.IsValid()))
                 || (bHasFault && Fault == EGirlSaviorGeneratedLaunchFault::None) || (bHasReplay && bHasFault)
-                || (bHighPuzzleBudget && !bGeneratePuzzles))
+                || (bHighPuzzleBudget && !bGeneratePuzzles)
+                || (bCompareSmallRooms && (SmallRoomComparisonShapeId.IsNone() || !bHasSeed || bHasReplay || bHasFault
+                    || bGeneratePuzzles || bHighPuzzleBudget || Fault != EGirlSaviorGeneratedLaunchFault::None)))
             {
                 ClearRun();
                 OutError = LOCTEXT("InvalidAssemblyFixture", "Проверьте параметры тестового маршрута.");
                 return false;
             }
             if (!GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedCampaign, Seed, ReplayRunId, Fault,
-                    Launch, OutError, bGeneratePuzzles, bHighPuzzleBudget)
+                    Launch, OutError, bGeneratePuzzles, bHighPuzzleBudget, SmallRoomComparisonShapeId)
                 || !CanOpenMap(Launch.ExpeditionMap))
             {
                 ClearRun();
