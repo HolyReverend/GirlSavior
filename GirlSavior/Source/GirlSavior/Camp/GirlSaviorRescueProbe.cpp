@@ -1772,7 +1772,8 @@ private:
         const FGuid RunId = Encounter.GetCampRunId();
         FString Json;
         FString Error;
-        const auto* Catalog = bGeneratedSmallRoomCatalog ? Route.GeneratedSmallRoomAssemblyCatalog.Get()
+        const auto* Catalog = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorMediumRooms"))
+            ? Route.GeneratedMediumRoomAssemblyCatalog.Get() : bGeneratedSmallRoomCatalog ? Route.GeneratedSmallRoomAssemblyCatalog.Get()
             : bGeneratedPuzzleCatalog ? Route.GeneratedPuzzleAssemblyCatalog.Get() : Route.GeneratedAssemblyCatalog.Get();
         if (!RunId.IsValid() || !Route.GeneratedRoomLayout || !Catalog || !Route.GetRescueRoom()
             || !FFileHelper::LoadFileToString(Json, *GirlSavior::ExpeditionAssembly::GetDevelopmentLayoutRecordPath(RunId))
@@ -4874,7 +4875,8 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
         FString PuzzleFixture;
         FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorFixedRescuePuzzle="), PuzzleFixture);
         const int32 MusicalPlatesTier = PuzzleFixture == TEXT("SideI") ? 1 : PuzzleFixture == TEXT("SideIII") ? 3 : 0;
-        const bool bGeneratedSmallRoomCatalog = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueSmallRooms"));
+        const bool bGeneratedSmallRoomCatalog = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorRescueSmallRooms"))
+            || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorMediumRooms"));
         const bool bGeneratedPuzzleCatalog = bGeneratedSmallRoomCatalog
             || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzles"));
         const bool bGeneratedCatalog = bGeneratedPuzzleCatalog || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"));

@@ -846,6 +846,10 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
             {
                 SmallRoomComparisonShapeId = FName(*(TEXT("SmallRooms34.Comparison.") + SmallRoomComparison));
             }
+            if (bCompareSmallRooms && SmallRoomComparison == TEXT("LargeJunctions"))
+            {
+                SmallRoomComparisonShapeId = TEXT("MediumRooms35.Comparison.EastArcLargeJunctions");
+            }
             if ((bHasSeed && !LexTryParseString(Seed, *SeedText))
                 || (bHasReplay && (!FGuid::ParseExact(ReplayText, EGuidFormats::Digits, ReplayRunId) || !ReplayRunId.IsValid()))
                 || (bHasFault && Fault == EGirlSaviorGeneratedLaunchFault::None) || (bHasReplay && bHasFault)
@@ -878,9 +882,25 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
             && VerifiedCampaign->CompletedExpeditionTeachingMissionIds.Contains(Launch.MissionId));
     if (!Launch.AssemblyRecord.IsValid() && bUseStandardGeneration)
     {
-        const int32 Seed = static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
-        if (!GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(
-                Policy.AssemblyCatalog, *VerifiedCampaign, Seed, Launch, OutError)
+        int32 Seed = static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+        if (Campaign->UsesIsolatedCampaignStorage() && Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt)
+        {
+            FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorHuntSeed="), Seed);
+            int32 WidthMeters = 0;
+            if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorHuntComparison="), WidthMeters)
+                && (WidthMeters == 18 || WidthMeters == 24)
+                && !GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedCampaign, Seed, FGuid(),
+                    EGirlSaviorGeneratedLaunchFault::None, Launch, OutError, false, false,
+                    WidthMeters == 18 ? FName(TEXT("Hunt18")) : FName(TEXT("Hunt24"))))
+            {
+                ClearRun();
+                return false;
+            }
+        }
+#endif
+        if ((!Launch.AssemblyRecord.IsValid() && !GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(
+                Policy.AssemblyCatalog, *VerifiedCampaign, Seed, Launch, OutError))
             || !CanOpenMap(Launch.ExpeditionMap))
         {
             ClearRun();

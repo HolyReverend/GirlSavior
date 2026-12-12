@@ -28,7 +28,9 @@
 #include "Expeditions/Rooms/GirlSaviorFixedResourceGatheringRouteValidation.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "UObject/Package.h"
@@ -47,6 +49,8 @@ constexpr TCHAR PuzzleCatalogPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraPuzzles.DA_ExpeditionAssembly_RescueLioraPuzzles");
 constexpr TCHAR SmallRoomCatalogPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraSmallRooms.DA_ExpeditionAssembly_RescueLioraSmallRooms");
+constexpr TCHAR LioraMediumRoomCatalogPath[] =
+    TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraMediumRooms.DA_ExpeditionAssembly_RescueLioraMediumRooms");
 constexpr TCHAR SideWitnessPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Expedition_RescueLioraPuzzleSide.DA_Expedition_RescueLioraPuzzleSide");
 constexpr TCHAR FixedWitnessReason[] = TEXT("Development fixed puzzle witness.");
@@ -54,6 +58,9 @@ constexpr TCHAR HuntShellPackage[] = TEXT("/Game/Maps/TestMaps/HuntStonebreakerG
 constexpr TCHAR HuntFixedPackage[] = TEXT("/Game/Maps/TestMaps/HuntStonebreaker");
 constexpr TCHAR HuntCatalogPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreaker.DA_ExpeditionAssembly_HuntStonebreaker");
+constexpr TCHAR HuntMediumRoomCatalogPath[] =
+    TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreakerMediumRooms.DA_ExpeditionAssembly_HuntStonebreakerMediumRooms");
+const FName HuntBlockingPuzzleVariantId(TEXT("Hunt.Stonebreaker.Variant.CapriciousDoorI"));
 const FName HuntMissionId(TEXT("Hunt.Stonebreaker"));
 const FName HuntTargetId(TEXT("Hunt.Stonebreaker.Target"));
 const FName HuntTargetRole(TEXT("HuntTarget"));
@@ -1338,13 +1345,29 @@ bool IsSupportedHuntShape(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
     }
     const FName ArenaId = Shape.PrimaryPath[Shape.PrimaryPath.Num() - 2];
     const FName ExitId = Shape.PrimaryPath.Last();
+    const bool bAllowsCompactBlocker = FSoftObjectPath(&Catalog) == FSoftObjectPath(HuntMediumRoomCatalogPath);
     int32 TargetCount = 0;
+    int32 BlockingPuzzleSlotCount = 0;
     for (const auto& Slot : Shape.Slots)
     {
-        if (Slot.bAllowsSidePuzzle || Slot.bAllowsBlockingPuzzle || Slot.bRequiresBlockingPuzzle
-            || !Slot.PuzzleGateConnectionId.IsNone())
+        if (Slot.bAllowsSidePuzzle || Slot.bRequiresBlockingPuzzle)
         {
             return false;
+        }
+        if (Slot.bAllowsBlockingPuzzle || !Slot.PuzzleGateConnectionId.IsNone())
+        {
+            const int32 PathIndex = Shape.PrimaryPath.IndexOfByKey(Slot.SlotId);
+            const auto* QuietApproach = Shape.Slots.FindByPredicate([&Shape](const auto& Row)
+            {
+                return Row.SlotId == Shape.PrimaryPath[Shape.PrimaryPath.Num() - 3];
+            });
+            if (!bAllowsCompactBlocker || ++BlockingPuzzleSlotCount != 1
+                || !Slot.bAllowsBlockingPuzzle || Slot.PuzzleGateConnectionId.IsNone()
+                || Slot.RoleId != TEXT("Passage") || PathIndex != Shape.PrimaryPath.Num() - 4
+                || !QuietApproach || QuietApproach->RoleId != TEXT("QuietApproach"))
+            {
+                return false;
+            }
         }
         if (Slot.RoleId == HuntTargetRole || !Slot.ObjectiveId.IsNone())
         {
@@ -1372,13 +1395,20 @@ bool IsSupportedHuntShape(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
 
 bool HasSupportedHuntCatalogContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog)
 {
+    const bool bAllowsCompactBlocker = FSoftObjectPath(&Catalog) == FSoftObjectPath(HuntMediumRoomCatalogPath);
     int32 TargetVariants = 0;
     for (const auto& Variant : Catalog.Variants)
     {
         const bool bEliteVariant = Variant.Type == EGirlSaviorExpeditionRoomContentType::Elite;
         if (Variant.bContainsExtraElite || (Variant.bBoss && !Variant.bMissionTarget)
-            || (bEliteVariant != Variant.bMissionTarget) || !Variant.ActiveRescueWaveProfile.IsNull()
-            || Variant.PuzzleRole != EGirlSaviorExpeditionPuzzleRole::None)
+            || (bEliteVariant != Variant.bMissionTarget) || !Variant.ActiveRescueWaveProfile.IsNull())
+        {
+            return false;
+        }
+        if (Variant.PuzzleRole != EGirlSaviorExpeditionPuzzleRole::None
+            && (!bAllowsCompactBlocker || Variant.VariantId != HuntBlockingPuzzleVariantId
+                || Variant.PuzzleRole != EGirlSaviorExpeditionPuzzleRole::Blocking || Variant.Tier != 1
+                || !Variant.WaveProfile.IsNull() || Variant.bMissionTarget))
         {
             return false;
         }
@@ -1464,7 +1494,7 @@ bool PrepareGeneratedSpec(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
         return false;
     }
     if (bHunt && (!IsSupportedHuntSpec(Launch.MissionSpec) || !Shape || !IsSupportedHuntShape(Catalog, *Shape)
-        || Layout.bHasPocket || Layout.Puzzle.IsSet() || Launch.bReplayForResources))
+        || Layout.bHasPocket || Launch.bReplayForResources))
     {
         return false;
     }
@@ -1734,7 +1764,10 @@ bool HasRecordedLayoutSources(const FGirlSaviorExpeditionLayoutRecord& Record)
             && HasSource(Arena->SlotId, HuntTargetRole, HuntTargetId)
             && HasSource(Early->SlotId, TEXT("EarlyExit")) && HasSource(Final->SlotId, TEXT("FinalExit"))
             && HasSource(Early->SlotId, TEXT("Cache"), HuntSupplyCacheId)
-            && HasSource(Final->SlotId, TEXT("Cache"), HuntFinalCacheId);
+            && HasSource(Final->SlotId, TEXT("Cache"), HuntFinalCacheId)
+            && (!Record.Layout.Puzzle.IsSet()
+                || (HasSource(Record.Layout.Puzzle->RoomId, TEXT("Puzzle"), Record.Layout.Puzzle->PuzzleId)
+                    && HasSource(Record.Layout.Puzzle->RoomId, TEXT("Cache"), Record.Layout.Puzzle->CacheId)));
     }
     if (Record.Layout.Request.Budget.Profile == EGirlSaviorExpeditionSelectionProfile::ResourceGathering)
     {
@@ -1888,7 +1921,7 @@ bool IsSupportedGeneratedCatalogPath(const FGirlSaviorExpeditionSpec& Spec, cons
     }
     if (IsSupportedHuntSpec(Spec))
     {
-        return Path == FSoftObjectPath(HuntCatalogPath);
+        return Path == FSoftObjectPath(HuntCatalogPath) || Path == FSoftObjectPath(HuntMediumRoomCatalogPath);
     }
     if (const auto* Gathering = FindGatheringRegistration(Spec))
     {
@@ -1901,7 +1934,7 @@ bool IsSupportedGeneratedCatalogPath(const FGirlSaviorExpeditionSpec& Spec, cons
     return Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
         && Spec.RouteTopology == EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue && Spec.MissionId == TEXT("Rescue.Liora")
         && (Path == FSoftObjectPath(CatalogPath) || Path == FSoftObjectPath(PuzzleCatalogPath)
-            || Path == FSoftObjectPath(SmallRoomCatalogPath));
+            || Path == FSoftObjectPath(SmallRoomCatalogPath) || Path == FSoftObjectPath(LioraMediumRoomCatalogPath));
 }
 
 FName GetGeneratedExpeditionObjectiveId(const FGirlSaviorExpeditionSpec& Spec)
@@ -2484,6 +2517,11 @@ static bool TryPrepareGeneratedExpeditionLaunch(UGirlSaviorExpeditionAssemblyCat
     bForceFallback = Fault == EGirlSaviorGeneratedLaunchFault::UseFallback;
     bRemoveFallback = Fault == EGirlSaviorGeneratedLaunchFault::ImpossibleGeometryWithoutFallback;
     const bool bImpossibleFixture = Fault == EGirlSaviorGeneratedLaunchFault::ImpossibleGeometry || bRemoveFallback;
+    if (bHunt && (SmallRoomComparisonShapeId == TEXT("Hunt18") || SmallRoomComparisonShapeId == TEXT("Hunt24")))
+    {
+        SmallRoomComparisonShapeId = FName(*FString::Printf(TEXT("MediumRooms35.Comparison.%s.Path%d"),
+            *SmallRoomComparisonShapeId.ToString(), Record->RequestedPathLength));
+    }
     if (!SmallRoomComparisonShapeId.IsNone())
     {
         const auto* Comparison = Catalog->Shapes.FindByPredicate([SmallRoomComparisonShapeId](const auto& Shape)
@@ -2717,9 +2755,14 @@ bool TryPrepareGeneratedExpeditionLaunch(const FGirlSaviorCampaignState& Verifie
     FGuid ReplayRunId, EGirlSaviorGeneratedLaunchFault Fault, FGirlSaviorExpeditionLaunch& Launch, FText& OutError,
     bool bUsePuzzleCatalog, bool bRaisePuzzleBudget, FName SmallRoomComparisonShapeId)
 {
-    const TCHAR* SelectedCatalogPath = !SmallRoomComparisonShapeId.IsNone() ? SmallRoomCatalogPath
+    const bool bHunt = IsSupportedHuntSpec(Launch.MissionSpec);
+    const bool bUseMediumRoomCatalog = (bHunt && !SmallRoomComparisonShapeId.IsNone())
+        || SmallRoomComparisonShapeId == TEXT("MediumRooms35.Comparison.EastArcLargeJunctions")
+        || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorMediumRooms"));
+    const TCHAR* SelectedCatalogPath = bUseMediumRoomCatalog ? (bHunt ? HuntMediumRoomCatalogPath : LioraMediumRoomCatalogPath)
+        : !SmallRoomComparisonShapeId.IsNone() ? SmallRoomCatalogPath
         : IsSupportedReconnaissanceSpec(Launch.MissionSpec) ? ReconnaissanceCatalogPath
-        : IsSupportedHuntSpec(Launch.MissionSpec) ? HuntCatalogPath : bUsePuzzleCatalog ? PuzzleCatalogPath : CatalogPath;
+        : bHunt ? HuntCatalogPath : bUsePuzzleCatalog ? PuzzleCatalogPath : CatalogPath;
     return TryPrepareGeneratedExpeditionLaunch(
         LoadObject<UGirlSaviorExpeditionAssemblyCatalog>(nullptr, SelectedCatalogPath),
         VerifiedCampaignState, Seed, Launch, OutError, ReplayRunId, Fault, bUsePuzzleCatalog, bRaisePuzzleBudget,

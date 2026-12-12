@@ -245,6 +245,9 @@ public:
     UPROPERTY(EditInstanceOnly, Category = "Expedition")
     TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedSmallRoomAssemblyCatalog;
 
+    UPROPERTY(EditInstanceOnly, Category = "Expedition")
+    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedMediumRoomAssemblyCatalog;
+
     UPROPERTY(Transient)
     TObjectPtr<AGirlSaviorRoomConnectionLayout> GeneratedRoomLayout;
 

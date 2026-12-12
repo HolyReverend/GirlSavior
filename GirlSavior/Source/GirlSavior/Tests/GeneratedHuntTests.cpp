@@ -7,6 +7,7 @@
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
 #include "Misc/AutomationTest.h"
@@ -23,7 +24,7 @@ const FName HuntMissionId(TEXT("Hunt.Stonebreaker"));
 const FName HuntTargetId(TEXT("Hunt.Stonebreaker.Target"));
 const FName HuntTargetRoomRole(TEXT("HuntTarget"));
 const FName FinalExitRoomRole(TEXT("FinalExit"));
-const FSoftObjectPath HuntCatalogPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreaker.DA_ExpeditionAssembly_HuntStonebreaker"));
+const FSoftObjectPath HuntCatalogPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreakerMediumRooms.DA_ExpeditionAssembly_HuntStonebreakerMediumRooms"));
 const FSoftObjectPath HuntShellPath(TEXT("/Game/Maps/TestMaps/HuntStonebreakerGenerated.HuntStonebreakerGenerated"));
 
 struct FGeneratedHuntFixture
@@ -134,6 +135,7 @@ bool FGirlSaviorGeneratedHuntSeedBatchTest::RunTest(const FString& Parameters)
     TMap<int32, TSet<FIntPoint>> ArenaCentersByLength;
     TMap<int32, TSet<FString>> OrdinaryProfilesByLength;
     TSet<FName> ArenaVariants;
+    int32 Blockers = 0;
     FText Error;
     constexpr int32 SeedsPerProgressionState = 64;
     for (int32 Sample = 0; Sample < 2 * SeedsPerProgressionState; ++Sample)
@@ -159,7 +161,7 @@ bool FGirlSaviorGeneratedHuntSeedBatchTest::RunTest(const FString& Parameters)
             || !TestNotNull(TEXT("The layout contains the final exit"), Final)
             || !TestTrue(TEXT("The Hunt uses one linear room sequence"), Layout.Rooms.Num() == Layout.PathLength
                 && Layout.Connections.Num() == Layout.PathLength - 1 && Launch.MissionSpec.Rooms.Num() == Layout.PathLength
-                && !Layout.bHasPocket && !Layout.Puzzle.IsSet()))
+                && !Layout.bHasPocket && Layout.GridStepCm == 100.0))
         {
             return false;
         }
@@ -175,13 +177,26 @@ bool FGirlSaviorGeneratedHuntSeedBatchTest::RunTest(const FString& Parameters)
         {
             if (Link.InsertKind == EGirlSaviorRoomInsert::Gate)
             {
+                if (Link.GatePurpose == EGirlSaviorExpeditionGatePurpose::Puzzle)
+                {
+                    TestTrue(TEXT("The blocking condition belongs to the compact passage"), Layout.Puzzle.IsSet()
+                        && Layout.Puzzle->GateConnectionId == Link.ConnectionId
+                        && Layout.Puzzle->RoomId == Launch.MissionSpec.Rooms[Layout.PathLength - 4].RoomId
+                        && Layout.Puzzle->Tier == 1 && Layout.Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Blocking);
+                    ++Blockers;
+                    AddInfo(FString::Printf(TEXT("Hunt blocker seed %d sample %d"), Seed, Sample));
+                    continue;
+                }
                 ++GateCount;
-                TestTrue(TEXT("The only gate directly links the arena and final exit"), Link.GatePurpose == EGirlSaviorExpeditionGatePurpose::Objective
+                TestTrue(TEXT("The objective gate directly links the arena and final exit"), Link.GatePurpose == EGirlSaviorExpeditionGatePurpose::Objective
                     && ((Link.First.RoomInstanceId == Arena->SlotId && Link.Second.RoomInstanceId == Final->SlotId)
                         || (Link.Second.RoomInstanceId == Arena->SlotId && Link.First.RoomInstanceId == Final->SlotId)));
             }
         }
         TestEqual(TEXT("One objective gate"), GateCount, 1);
+        TestEqual(TEXT("Exactly one gate per active condition"),
+            Layout.Connections.FilterByPredicate([](const auto& Link) { return Link.InsertKind == EGirlSaviorRoomInsert::Gate; }).Num(),
+            1 + int32(Layout.Puzzle.IsSet()));
         FString ProfileSequence;
         for (const auto& Room : Layout.Rooms)
         {
@@ -214,6 +229,7 @@ bool FGirlSaviorGeneratedHuntSeedBatchTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("Length %d varies its ordinary profile sequence"), Length),
             OrdinaryProfilesByLength.FindChecked(Length).Num() > 1);
     }
+    TestTrue(TEXT("Ordinary Hunt draws cover the compact puzzle and non-puzzle routes"), Blockers > 0 && Blockers < 128);
     TestEqual(TEXT("The same arena variant survives every route"), ArenaVariants.Num(), 1);
     return true;
 }
@@ -282,6 +298,48 @@ bool FGirlSaviorGeneratedHuntAdmissionTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorHuntHallComparisonTest, "GirlSavior.EliteHunt.Generated.HallComparison",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorHuntHallComparisonTest::RunTest(const FString& Parameters)
+{
+    FGeneratedHuntFixture Fixture;
+    if (!Fixture.Load(*this)) { return false; }
+    TOptional<FGirlSaviorResolvedExpeditionPuzzle> Comparison;
+    for (const int32 Width : {18, 24})
+    {
+        auto Launch = Fixture.CardLaunch;
+        FText Error;
+        const FName Id = Width == 18 ? TEXT("Hunt18") : TEXT("Hunt24");
+        if (!TryPrepareGeneratedExpeditionLaunch(Fixture.Campaign, 0, FGuid(), EGirlSaviorGeneratedLaunchFault::None,
+                Launch, Error, false, false, Id) || !Launch.IsGeneratedLayout() || !Launch.AssemblyRecord->Layout.Puzzle.IsSet())
+        {
+            AddError(FString::Printf(TEXT("Missing %d m Hunt comparison: %s"), Width, *Error.ToString()));
+            return false;
+        }
+        const auto& Layout = Launch.AssemblyRecord->Layout;
+        const auto& Puzzle = Layout.Puzzle.GetValue();
+        const auto* Hall = Layout.Rooms.FindByPredicate([&Puzzle](const auto& Row) { return Row.SlotId == Puzzle.RoomId; });
+        TestTrue(TEXT("Comparison selects the requested straight hall without waves"),
+            Hall && Hall->WaveProfile.IsNull() && Hall->TemplateId == (Width == 18 ? TEXT("Rescue.Room.MediumStraight") : TEXT("Rescue.Room.Straight")));
+        if (Comparison.IsSet())
+        {
+            TestTrue(TEXT("The control keeps puzzle, cache, award and gate identity"), Comparison.GetValue() == Puzzle);
+        }
+        Comparison = Puzzle;
+        if (Width == 18)
+        {
+            auto* Broken = DuplicateObject(Fixture.Catalog, GetTransientPackage());
+            auto* Variant = Broken->Variants.FindByPredicate([&Puzzle](const auto& Row) { return Row.VariantId == Puzzle.VariantId; });
+            if (!TestNotNull(TEXT("Compact door variant"), Variant)) { return false; }
+            Variant->PuzzleAnchors.PrimaryAction.SetLocation(FVector(650, 0, 90));
+            FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
+            TestFalse(TEXT("Reject a request in the through lane"), ValidateResolvedExpeditionLayout(Layout, *Broken, Diagnostics));
+        }
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGeneratedHuntCheckpointTest, "GirlSavior.EliteHunt.Generated.CheckpointLayout",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -293,88 +351,98 @@ bool FGirlSaviorGeneratedHuntCheckpointTest::RunTest(const FString& Parameters)
         return false;
     }
     FText Error;
-    FGirlSaviorExpeditionLaunch Launch;
-    if (!TestTrue(TEXT("The Hunt generates a layout to checkpoint"), Fixture.Prepare(0, Launch, Error) && Launch.IsGeneratedLayout()))
+    for (const int32 Seed : {0, 29})
     {
-        AddInfo(Error.ToString());
-        return false;
-    }
+        FGirlSaviorExpeditionLaunch Launch;
+        if (!TestTrue(TEXT("The Hunt generates a layout to checkpoint"), Fixture.Prepare(Seed, Launch, Error) && Launch.IsGeneratedLayout()))
+        {
+            AddInfo(Error.ToString());
+            return false;
+        }
 
-    // Live readiness supplies these source rows after placing the shell actors.
-    auto Original = MakeShared<FGirlSaviorExpeditionLayoutRecord>(*Launch.AssemblyRecord);
-    for (const auto& Room : Original->Layout.Rooms)
-    {
-        if (Room.RoleId == TEXT("EarlyExit"))
+        // Live readiness supplies these source rows after placing the shell actors.
+        auto Original = MakeShared<FGirlSaviorExpeditionLayoutRecord>(*Launch.AssemblyRecord);
+        for (const auto& Room : Original->Layout.Rooms)
         {
-            Original->Sources.Add({Room.SlotId, TEXT("EarlyExit"), TEXT("Hunt.Stonebreaker.EarlyExtraction")});
-            Original->Sources.Add({Room.SlotId, TEXT("Cache"), TEXT("Hunt.Stonebreaker.SupplyCache")});
+            if (Room.RoleId == TEXT("EarlyExit"))
+            {
+                Original->Sources.Add({Room.SlotId, TEXT("EarlyExit"), TEXT("Hunt.Stonebreaker.EarlyExtraction")});
+                Original->Sources.Add({Room.SlotId, TEXT("Cache"), TEXT("Hunt.Stonebreaker.SupplyCache")});
+            }
+            if (Room.RoleId == HuntTargetRoomRole)
+            {
+                Original->Sources.Add({Room.SlotId, HuntTargetRoomRole, HuntTargetId});
+            }
+            if (Room.RoleId == FinalExitRoomRole)
+            {
+                Original->Sources.Add({Room.SlotId, FinalExitRoomRole, TEXT("Hunt.Stonebreaker.FinalExtraction")});
+                Original->Sources.Add({Room.SlotId, TEXT("Cache"), TEXT("Hunt.Stonebreaker.FinalCache")});
+            }
         }
-        if (Room.RoleId == HuntTargetRoomRole)
+        TestEqual(TEXT("Checkpoint pair covers both gate configurations"), Original->Layout.Puzzle.IsSet(), Seed == 29);
+        if (Original->Layout.Puzzle.IsSet())
         {
-            Original->Sources.Add({Room.SlotId, HuntTargetRoomRole, HuntTargetId});
+            const auto& Puzzle = Original->Layout.Puzzle.GetValue();
+            Original->Sources.Add({Puzzle.RoomId, TEXT("Puzzle"), Puzzle.PuzzleId});
+            Original->Sources.Add({Puzzle.RoomId, TEXT("Cache"), Puzzle.CacheId});
         }
-        if (Room.RoleId == FinalExitRoomRole)
-        {
-            Original->Sources.Add({Room.SlotId, FinalExitRoomRole, TEXT("Hunt.Stonebreaker.FinalExtraction")});
-            Original->Sources.Add({Room.SlotId, TEXT("Cache"), TEXT("Hunt.Stonebreaker.FinalCache")});
-        }
-    }
-    Launch.AssemblyRecord = Original;
+        Launch.AssemblyRecord = Original;
 
-    FGirlSaviorExpeditionCheckpoint Checkpoint;
-    Checkpoint.RunId = Launch.RunId;
-    Checkpoint.MissionId = Launch.MissionId;
-    Checkpoint.RunType = EGirlSaviorExpeditionResultRunType::Hunt;
-    Checkpoint.TypeSnapshot = Launch.TypeSnapshot;
-    Checkpoint.DestinationMap = HuntShellPath;
-    Checkpoint.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat;
-    Checkpoint.Objective.ObjectiveId = HuntTargetId;
-    Checkpoint.Objective.TargetCount = 1;
-    FString Reason;
-    if (!TestTrue(TEXT("The ready layout is captured in typed checkpoint fields"), TryCaptureGeneratedCheckpointLayout(Launch, Checkpoint, Reason)))
-    {
-        AddInfo(Reason);
-        return false;
-    }
-
-    auto Resumed = Fixture.CardLaunch;
-    Resumed.PermanentBuild.StartingExperience = 100000;
-    if (!TestTrue(TEXT("Continue uses the recorded layout after progression changes"),
-        TryPrepareGeneratedCheckpointLaunch(Checkpoint, Resumed, Error) && Resumed.IsGeneratedLayout()))
-    {
-        AddInfo(Error.ToString());
-        return false;
-    }
-    const auto& Actual = *Resumed.AssemblyRecord;
-    TestTrue(TEXT("Continue restores the same destination, catalog, seed and shape"), Actual.Destination == Original->Destination
-        && Actual.Catalog == Original->Catalog && Actual.Layout.Request.Seed == Original->Layout.Request.Seed
-        && Actual.Layout.ShapeId == Original->Layout.ShapeId);
-    TestTrue(TEXT("Continue preserves rooms, wave settings, seams and source identities"), Actual.Layout.Rooms == Original->Layout.Rooms
-        && Actual.Layout.Connections == Original->Layout.Connections && Actual.Layout.WallCaps == Original->Layout.WallCaps
-        && Actual.Sources == Original->Sources);
-
-    auto Changed = Checkpoint;
-    for (auto& Source : Changed.Route.Sources)
-    {
-        if (Source.Kind == HuntTargetRoomRole)
+        FGirlSaviorExpeditionCheckpoint Checkpoint;
+        Checkpoint.RunId = Launch.RunId;
+        Checkpoint.MissionId = Launch.MissionId;
+        Checkpoint.RunType = EGirlSaviorExpeditionResultRunType::Hunt;
+        Checkpoint.TypeSnapshot = Launch.TypeSnapshot;
+        Checkpoint.DestinationMap = HuntShellPath;
+        Checkpoint.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::MarkedEliteDefeat;
+        Checkpoint.Objective.ObjectiveId = HuntTargetId;
+        Checkpoint.Objective.TargetCount = 1;
+        FString Reason;
+        if (!TestTrue(TEXT("The ready layout is captured in typed checkpoint fields"), TryCaptureGeneratedCheckpointLayout(Launch, Checkpoint, Reason)))
         {
-            Source.SourceId = TEXT("Hunt.Stonebreaker.WrongTarget");
+            AddInfo(Reason);
+            return false;
         }
-    }
-    auto Rejected = Fixture.CardLaunch;
-    TestFalse(TEXT("Continue rejects a changed marked source"), TryPrepareGeneratedCheckpointLaunch(Changed, Rejected, Error));
-    Changed = Checkpoint;
-    for (auto& Link : Changed.Route.Connections)
-    {
-        if (Link.GatePurpose == EGirlSaviorExpeditionGatePurpose::Objective)
+
+        auto Resumed = Fixture.CardLaunch;
+        Resumed.PermanentBuild.StartingExperience = 100000;
+        if (!TestTrue(TEXT("Continue uses the recorded layout after progression changes"),
+            TryPrepareGeneratedCheckpointLaunch(Checkpoint, Resumed, Error) && Resumed.IsGeneratedLayout()))
         {
-            Link.GatePurpose = EGirlSaviorExpeditionGatePurpose::None;
-            Link.InsertKind = EGirlSaviorRoomInsert::Arch;
+            AddInfo(Error.ToString());
+            return false;
         }
+        const auto& Actual = *Resumed.AssemblyRecord;
+        TestTrue(TEXT("Continue restores the same destination, catalog, seed and shape"), Actual.Destination == Original->Destination
+            && Actual.Catalog == Original->Catalog && Actual.Layout.Request.Seed == Original->Layout.Request.Seed
+            && Actual.Layout.ShapeId == Original->Layout.ShapeId);
+        TestTrue(TEXT("Continue preserves rooms, wave settings, seams and source identities"), Actual.Layout.Rooms == Original->Layout.Rooms
+            && Actual.Layout.Connections == Original->Layout.Connections && Actual.Layout.WallCaps == Original->Layout.WallCaps
+            && Actual.Layout.Puzzle == Original->Layout.Puzzle && Actual.Sources == Original->Sources);
+
+        auto Changed = Checkpoint;
+        for (auto& Source : Changed.Route.Sources)
+        {
+            if (Source.Kind == HuntTargetRoomRole)
+            {
+                Source.SourceId = TEXT("Hunt.Stonebreaker.WrongTarget");
+            }
+        }
+        auto Rejected = Fixture.CardLaunch;
+        TestFalse(TEXT("Continue rejects a changed marked source"), TryPrepareGeneratedCheckpointLaunch(Changed, Rejected, Error));
+        Changed = Checkpoint;
+        for (auto& Link : Changed.Route.Connections)
+        {
+            if (Link.GatePurpose == EGirlSaviorExpeditionGatePurpose::Objective)
+            {
+                Link.GatePurpose = EGirlSaviorExpeditionGatePurpose::None;
+                Link.InsertKind = EGirlSaviorRoomInsert::Arch;
+            }
+        }
+        TestFalse(TEXT("Continue rejects a changed target gate"), TryPrepareGeneratedCheckpointLaunch(Changed, Rejected, Error));
+        TestTrue(TEXT("Broken checkpoints leave the authored card and run ID intact without publishing a layout"),
+            Rejected.ExpeditionMap == Fixture.Card->DestinationMap && Rejected.RunId == Checkpoint.RunId && !Rejected.AssemblyRecord.IsValid());
     }
-    TestFalse(TEXT("Continue rejects a changed target gate"), TryPrepareGeneratedCheckpointLaunch(Changed, Rejected, Error));
-    TestTrue(TEXT("Broken checkpoints leave the authored card and run ID intact without publishing a layout"),
-        Rejected.ExpeditionMap == Fixture.Card->DestinationMap && Rejected.RunId == Checkpoint.RunId && !Rejected.AssemblyRecord.IsValid());
     return true;
 }
 

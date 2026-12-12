@@ -1,0 +1,13 @@
+# Grid, assets and replay
+
+Follow the [connection contract](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md#сетка-и-расстояния-между-центрами) and [fitting rules](../ExpeditionRoomSelection/LayoutAndValidation.md#fitting-and-validation).
+
+1. In GirlSavior/Tests add UE Python authoring for /Game/Data/DataAssets/Expeditions/DA_ExpeditionRoomConnectionStandard1m and new DA_ExpeditionAssembly_RescueLioraMediumRooms and DA_ExpeditionAssembly_HuntStonebreakerMediumRooms assets. Duplicate source catalogs, increment each revision, keep original paths intact. Set GridStepCm to 100. Preserve aperture format, 340 cm clear width, 300 cm height, floor Z, landing and insert reserves.
+2. Duplicate the referenced /Game/Blueprints/Expeditions/Rooms modules under separate names. Preserve stable opening IDs, compatible turns and opening sets. Double grid metadata on unchanged rooms. For 18 m shells pull perimeter edges and entry markers inward 300 cm from the 24 m source, keeping jamb edges fixed. Compile and save defaults. Copy actual footprint, openings and turns back to each template. Check walls, floors and unused inserts after reload.
+3. Recompute shape centers along cardinal edges by half the sum of widths in metres. Convert every maximum footprint and grid bound, including dormant shapes. Reject odd sizes, mismatched thresholds, overlaps, displaced loops or coordinates outside navigation. Keep centimetre payloads in local space. Verify 21 m and 15 m center separations and 18 m between 24 and 12.
+4. In Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.cpp admit exact catalog paths per mission. In GirlSaviorExpeditionRoute and GirlSaviorCombatEncounter bind a separate reflected reference for each generated shell's new catalog. Retain the old references. Set the new reference on RescueLioraGenerated and HuntStonebreakerGenerated in /Game/Maps/TestMaps and select the catalog on the corresponding expedition definition only after validation. Keep tutorial and prerequisites. Use the existing bounded search and same-mission fallback. On total failure keep preparation and banks unchanged.
+5. Continue resolves the stored asset path, revision, request, layout, puzzle, visits and entry without rerolling. Reject cross-mission substitution or inconsistent transforms. Do not migrate old coordinates. Keep the existing run teardown and world-owned actor lifetime. Roll back future launches by changing the definition while keeping both shell references.
+
+## Required skills
+
+Use girlsavior-expedition-world-assembly for joins, ue-editor-tools and ue-data-assets-tables for saved wiring, ue-cpp-foundations for ownership and girlsavior-expedition-content-validation for replay.

@@ -201,7 +201,9 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             || FixedReconnaissanceRoute.Layout != GeneratedRoomLayout || !InEncounter.bWavesEnabled
             || GeneratedLayout->Request.Budget.Profile != EGirlSaviorExpeditionSelectionProfile::Reconnaissance
             || GeneratedLayout->Request.ObjectiveId != Spec.Reconnaissance.ObjectiveId))
-        || (bGeneratedHunt && (!GeneratedRoomLayout || !GeneratedObjectiveGate || GeneratedLayout->Puzzle.IsSet()
+        || (bGeneratedHunt && (!GeneratedRoomLayout || !GeneratedObjectiveGate
+            || (GeneratedLayout->Puzzle.IsSet() && (GeneratedLayout->Puzzle->Role != EGirlSaviorExpeditionPuzzleRole::Blocking
+                || !GeneratedPuzzleGate || GeneratedPuzzleGate == GeneratedObjectiveGate))
             || !InEncounter.bWavesEnabled || GeneratedLayout->Request.Budget.Profile != EGirlSaviorExpeditionSelectionProfile::Hunt
             || GeneratedLayout->Request.ObjectiveId != Spec.Hunt.TargetInstanceId))
         || (bGeneratedWeaponSearch && (!GeneratedRoomLayout || !GeneratedObjectiveGate || GeneratedLayout->Puzzle.IsSet()
@@ -385,7 +387,14 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         const bool bRescueGate = Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine;
         const bool bHuntGate = Rule == EGirlSaviorExpeditionRoomRule::DefeatMarkedElite;
         const bool bReconnaissanceGate = bInReconnaissance && RoomIndex == LinearRoomCount - 2;
-        const bool bRequiresClosedDoor = bRequiresClearance || bRescueGate || bHuntGate || bReconnaissanceGate;
+        const bool bHuntPuzzleGate = bGeneratedHunt && GeneratedLayout->Puzzle.IsSet()
+            && Room->RoomId == GeneratedLayout->Puzzle->RoomId;
+        if (bHuntPuzzleGate && Door == GeneratedPuzzleGate)
+        {
+            FixedRoute.PuzzleGate = Door;
+            FixedRoute.PuzzleRoom = Room;
+        }
+        const bool bRequiresClosedDoor = bHuntPuzzleGate || bRequiresClearance || bRescueGate || bHuntGate || bReconnaissanceGate;
         if (bInReconnaissance)
         {
             const auto& Connections = FixedReconnaissanceRoute.Layout->Connections;

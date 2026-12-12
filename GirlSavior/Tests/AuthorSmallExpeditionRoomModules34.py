@@ -16,6 +16,7 @@ ROOM_ROOT = "/Game/Blueprints/Expeditions/Rooms/BP_RescueRoom"
 STANDARD_PATH = "/Game/Data/DataAssets/Expeditions/DA_ExpeditionRoomConnectionStandard"
 ROOMS = {"Straight": ("West", "East"), "Turn": ("West", "North")}
 SIDE_AXES = {"West": (0, -1), "East": (0, 1), "North": (1, 1)}
+GRID_STEP_CM = 200.0
 HALF_SPAN_CM = 600.0
 BASE_HALF_SPAN_CM = 1200.0
 ASSETS = ue.EditorAssetLibrary
@@ -45,7 +46,7 @@ def template_defaults(path):
 
 
 def resized_geometry(component):
-    """Keep aperture edges fixed and move perimeter edges in by 600 cm."""
+    """Keep aperture edges fixed and move perimeter edges to the requested half span."""
     mesh = component.get_editor_property("static_mesh")
     assert mesh and mesh.get_path_name() == "/Engine/BasicShapes/Cube.Cube", component.get_path_name()
     center = xyz(component.get_editor_property("relative_location"))
@@ -103,7 +104,7 @@ def save_module(source, destination, source_defaults, template_id):
     defaults = template_defaults(destination)
     defaults.modify()
     defaults.set_editor_property("template_id", ue.Name(template_id))
-    defaults.set_editor_property("footprint_in_grid_steps", ue.IntPoint(6, 6))
+    defaults.set_editor_property("footprint_in_grid_steps", ue.IntPoint(int(HALF_SPAN_CM * 2 / GRID_STEP_CM), int(HALF_SPAN_CM * 2 / GRID_STEP_CM)))
     defaults.set_editor_property("openings", resized_openings(source_defaults))
     return blueprint
 
@@ -157,10 +158,10 @@ def verify_spawn(defaults, standard):
                 upper = xyz(center - location + extent)
                 collision_bounds[component.get_name()] = (lower, upper)
         floor_min, floor_max = collision_bounds["Floor"]
-        assert floor_min[:2] == [-600, -600] and floor_max == [600, 600, 0], collision_bounds
+        assert floor_min[:2] == [-HALF_SPAN_CM] * 2 and floor_max == [HALF_SPAN_CM, HALF_SPAN_CM, 0], collision_bounds
         structure = {name: bounds for name, bounds in collision_bounds.items() if name != "Floor"}
         for bounds in structure.values():
-            assert all(-600.02 <= value <= 600.02 for row in bounds for value in row[:2]), bounds
+            assert all(abs(value) <= HALF_SPAN_CM + 0.02 for row in bounds for value in row[:2]), bounds
 
         openings = {}
         for opening in defaults.openings:
@@ -210,6 +211,18 @@ def verify_spawn(defaults, standard):
 
 def verify_mixed_corner_chain(standard):
     """Prove the small corner between compatible modules in the Editor world."""
+    placements = (
+        ("Straight", 0, 0, 0, 1200),
+        ("SmallTurn", 1800, 0, 0, 600),
+        ("SmallStraight", 1800, 1200, 90, 600),
+        ("Straight", 1800, 3000, 90, 1200),
+    )
+    seams = ((1200, 0, 1, 0), (1800, 600, 0, 1), (1800, 1800, 0, 1))
+
+    return verify_chain(standard, placements, seams, ((1600, 0, 1800, 200), (1800, 1000, 1800, 1400)))
+
+
+def verify_chain(standard, placements, seams, interior_segments):
     subsystem = ue.get_editor_subsystem(ue.EditorActorSubsystem)
     world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
     capsule = template_defaults("/Game/Blueprints/Combat/BP_CombatCharacter").capsule_component
@@ -218,15 +231,8 @@ def verify_mixed_corner_chain(standard):
     profile = capsule.get_collision_profile_name()
     no_draw = ue.DrawDebugTrace.NONE
     origin = ue.Vector(100000, 100000, 0)
-    placements = (
-        ("Straight", 0, 0, 0, 1200),
-        ("SmallTurn", 1800, 0, 0, 600),
-        ("SmallStraight", 1800, 1200, 90, 600),
-        ("Straight", 1800, 3000, 90, 1200),
-    )
     actors = []
     floors = []
-    seams = ((1200, 0, 1, 0), (1800, 600, 0, 1), (1800, 1800, 0, 1))
 
     def floor_support(point):
         offset = ue.Vector(0, 0, 20)
@@ -283,9 +289,8 @@ def verify_mixed_corner_chain(standard):
                 sweep_both_ways(first, second)
             approaches.append({"threshold_cm": xyz(threshold), "swept_offsets_cm": [-lateral_cm, 0, lateral_cm]})
 
-        corner_entry, corner_exit = ue.Vector(1600, 0, 0), ue.Vector(1800, 200, 0)
-        straight_entry, straight_exit = ue.Vector(1800, 1000, 0), ue.Vector(1800, 1400, 0)
-        for first, second in ((corner_entry, corner_exit), (straight_entry, straight_exit)):
+        for x1, y1, x2, y2 in interior_segments:
+            first, second = ue.Vector(x1, y1, 0), ue.Vector(x2, y2, 0)
             floor_support((first + second) * 0.5)
             sweep_both_ways(first, second)
         return {
@@ -298,7 +303,7 @@ def verify_mixed_corner_chain(standard):
                 [max(x + half_span for x, _, half_span in floors), max(y + half_span for _, y, half_span in floors)],
             ],
             "seams": approaches,
-            "interior_two_way_capsule_sweeps": 2,
+            "interior_two_way_capsule_sweeps": len(interior_segments),
         }
     finally:
         for actor in reversed(actors):
@@ -355,4 +360,5 @@ def run():
     ue.log(f"GIRLSAVIOR_34_MODULES_{mode.upper()}_OK report={report}")
 
 
-run()
+if __name__ == "__main__":
+    run()

@@ -72,7 +72,7 @@ One separate offscreen Full Risk timing run exited 3 with `DXGI_ERROR_DEVICE_HUN
 
 ## Player acceptance
 
-On 2026-12-12 the player confirmed that Step 34 passed acceptance and requested temporary-file cleanup. The verdict applies to the Liora pilot. The next roadmap item is the Step 35 pilot for medium interactive halls and quiet junctions. [Playable baseline](../Roadmap/PlayableBaseline.md#step-34) · [Step 35](../Roadmap/ExpeditionGeneration.md#step-35)
+On 2026-12-12 the player confirmed that Step 34 passed acceptance and requested temporary-file cleanup. The verdict applies to the Liora pilot. Step 35 subsequently piloted medium interactive halls and quiet junctions. [Playable baseline](../Roadmap/PlayableBaseline.md#step-34) · [Step 35](../Roadmap/PlayableBaseline.md#step-35)
 
 The primary designed and integrated the step. Bounded workers surveyed the geometry and restore paths, authored the modules, wired checkpoint eligibility and added native tests. An independent reviewer checked admission and the historical signature change. The QA agent verified rendered and cooked gameplay. Measured run timings and retries are recorded above. Aggregate model usage is unavailable.
 

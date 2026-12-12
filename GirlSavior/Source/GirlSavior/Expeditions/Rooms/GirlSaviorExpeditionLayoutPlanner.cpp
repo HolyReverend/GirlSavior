@@ -20,6 +20,7 @@ using EPuzzleRole = EGirlSaviorExpeditionPuzzleRole;
 
 constexpr int32 MaxAttempts = 8;
 constexpr int32 MaxPlacementsPerAttempt = 256;
+constexpr double MediumRoomHalfSpanCm = 900.0;
 
 struct FSlotEnd
 {
@@ -259,7 +260,9 @@ bool ResolveCandidateWave(const FGirlSaviorExpeditionAssemblyRequest& Request, c
                 return false;
             }
         }
-        if (Slot.RoleId == TEXT("QuietApproach") && Limits.Mode != EWaveMode::Quiet)
+        const bool bWaveFreeMerge = !Profile && !ActiveRescueProfile && Out.Room.ActiveOpeningIds.Num() == 3
+            && Limits.Mode == EWaveMode::Authored;
+        if (Slot.RoleId == TEXT("QuietApproach") && Limits.Mode != EWaveMode::Quiet && !bWaveFreeMerge)
         {
             return false;
         }
@@ -334,6 +337,11 @@ bool TryFitOpeningSet(const UGirlSaviorRoomConnectionStandard& Standard, const F
     {
         return false;
     }
+    // Metric shapes place both seam thresholds from the authored slot sizes.
+    if (Standard.GridStepCm == 100.0 && Out.WorldFootprint != Slot.MaximumFootprint)
+    {
+        return false;
+    }
     for (const auto& Opening : Template.Openings)
     {
         FGirlSaviorRoomOpeningGeometry Geometry;
@@ -364,6 +372,93 @@ bool TryFitOpeningSet(const UGirlSaviorRoomConnectionStandard& Standard, const F
     Out.Room.ActiveOpeningIds.Sort(FNameLexicalLess());
     Out.WallOpenings.Sort(FNameLexicalLess());
     return Out.Ends.Num() == Focus.Ends.Num() && MatchesOpeningSet(Template.AllowedActiveOpeningSets, Out.Room.ActiveOpeningIds);
+}
+
+bool FitsMediumPuzzleRoom(const FGirlSaviorExpeditionAssemblyVariant& Variant, const UGirlSaviorRoomConnectionStandard& Standard,
+    const FCandidate& Candidate, FName GateConnectionId)
+{
+    constexpr double WallDepthCm = 40.0;
+    constexpr double HeroRadiusCm = 34.0;
+    constexpr double WalkGapCm = 2.0 * HeroRadiusCm;
+    // These are clearance envelopes for the generated graybox props, including both puzzle states.
+    const FBox2D ActionBounds(FVector2D(-65.0), FVector2D(65.0));
+    const FBox2D CacheBounds(FVector2D(-64.0, -50.0), FVector2D(76.0, 50.0));
+    const FBox2D DisplayBounds(FVector2D(-194.0, -41.0), FVector2D(194.0, 97.0));
+    const FBox2D PlateBounds(FVector2D(-82.0), FVector2D(82.0));
+    const double ClearHalfWidthCm = Standard.ClearWidthCm * 0.5;
+    const bool bBlocking = !GateConnectionId.IsNone();
+    const auto* Gate = Candidate.Ends.Find(GateConnectionId);
+    if (Candidate.Ends.Num() != (bBlocking ? 2 : 1) || (bBlocking && !Gate))
+    {
+        return false;
+    }
+
+    TArray<FBox2D, TInlineAllocator<4>> Reserved;
+    const auto ReservePassage = [&Reserved](FIntPoint Normal, double FromCenterCm, double ToCenterCm, double HalfWidthCm)
+    {
+        const FVector2D Outward(Normal.X, Normal.Y);
+        const FVector2D Lateral(-Normal.Y, Normal.X);
+        FBox2D Bounds(ForceInit);
+        Bounds += Outward * FromCenterCm - Lateral * HalfWidthCm;
+        Bounds += Outward * ToCenterCm + Lateral * HalfWidthCm;
+        Reserved.Add(Bounds);
+    };
+    for (const auto& End : Candidate.Ends)
+    {
+        const FIntPoint Normal = End.Value.Geometry.Normal;
+        if (Gate && End.Key != GateConnectionId && Normal != Gate->Geometry.Normal * -1)
+        {
+            return false;
+        }
+        ReservePassage(Normal, MediumRoomHalfSpanCm - Standard.LandingDepthCm, MediumRoomHalfSpanCm, ClearHalfWidthCm);
+    }
+    if (Gate)
+    {
+        ReservePassage(Gate->Geometry.Normal, -MediumRoomHalfSpanCm, MediumRoomHalfSpanCm, ClearHalfWidthCm);
+        ReservePassage(Gate->Geometry.Normal, MediumRoomHalfSpanCm - Standard.InsertDepthPerSideCm, MediumRoomHalfSpanCm,
+            ClearHalfWidthCm + Standard.InsertJambReserveCm);
+    }
+
+    const FQuat RoomYaw(FVector::UpVector, FMath::DegreesToRadians(90.0 * Candidate.Room.YawQuarterTurns));
+    TArray<FBox2D, TInlineAllocator<8>> Props;
+    const auto AddEnvelope = [&Props, &Reserved, &RoomYaw]
+        (const FTransform& Anchor, const FBox2D& PropLocalBounds, double FloorRelativeHeightCm, bool bRound = false)
+    {
+        if (Anchor.ContainsNaN() || !Anchor.GetRotation().IsNormalized()
+            || !Anchor.GetScale3D().Equals(FVector::OneVector)
+            || !Anchor.GetUnitAxis(EAxis::Z).Equals(FVector::UpVector)
+            || !FMath::IsNearlyEqual(Anchor.GetLocation().Z, FloorRelativeHeightCm, 1.0))
+        {
+            return false;
+        }
+        FBox2D Bounds(ForceInit);
+        for (const double X : {PropLocalBounds.Min.X, PropLocalBounds.Max.X})
+        {
+            for (const double Y : {PropLocalBounds.Min.Y, PropLocalBounds.Max.Y})
+            {
+                const FVector LocalOffset(X, Y, 0.0);
+                const FVector Corner = bRound ? RoomYaw.RotateVector(Anchor.GetLocation()) + LocalOffset
+                    : RoomYaw.RotateVector(Anchor.TransformPosition(LocalOffset));
+                Bounds += FVector2D(Corner.X, Corner.Y);
+            }
+        }
+        const double InteriorHalfSpanCm = MediumRoomHalfSpanCm - WallDepthCm - HeroRadiusCm;
+        const FBox2D WalkEnvelope(Bounds.Min - FVector2D(WalkGapCm), Bounds.Max + FVector2D(WalkGapCm));
+        if (Bounds.Min.GetMin() < -InteriorHalfSpanCm || Bounds.Max.GetMax() > InteriorHalfSpanCm
+            || Reserved.ContainsByPredicate([&Bounds](const FBox2D& Space) { return Bounds.Intersect(Space); })
+            || Props.ContainsByPredicate([&WalkEnvelope](const FBox2D& Prop) { return WalkEnvelope.Intersect(Prop); }))
+        {
+            return false;
+        }
+        Props.Add(Bounds);
+        return true;
+    };
+    const auto& Anchors = Variant.PuzzleAnchors;
+    return AddEnvelope(Anchors.PrimaryAction, ActionBounds, 90.0)
+        && AddEnvelope(Anchors.SecondaryAction, ActionBounds, 90.0)
+        && AddEnvelope(Anchors.Cache, CacheBounds, 0.0)
+        && (bBlocking || (AddEnvelope(Anchors.Display, DisplayBounds, 0.0)
+            && Algo::AllOf(Anchors.Plates, [&](const FTransform& Plate) { return AddEnvelope(Plate, PlateBounds, 0.0, true); })));
 }
 
 bool TryResolveCandidatePuzzle(const FGirlSaviorExpeditionAssemblySlot& Slot, const FGirlSaviorExpeditionAssemblyVariant& Variant,
@@ -416,6 +511,12 @@ bool TryResolveCandidatePuzzle(const FGirlSaviorExpeditionAssemblySlot& Slot, co
                 }
             }
         }
+    }
+
+    // The existing 24 m catalogs retain their original admission rules on replay.
+    if (HalfRoomCm == FVector2D(MediumRoomHalfSpanCm) && !FitsMediumPuzzleRoom(Variant, Standard, Out, GateConnectionId))
+    {
+        return false;
     }
 
     Out.Puzzle = FGirlSaviorResolvedExpeditionPuzzle{ Slot.SlotId, Variant.PuzzleId, Variant.FamilyId, Variant.VariantId,

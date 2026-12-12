@@ -2,6 +2,7 @@
 
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionStandard.h"
 
 namespace
 {
@@ -16,7 +17,7 @@ bool IsGeometryTextValid(const FString& Value, int32 MaximumLength)
     for (const TCHAR Character : Value)
     {
         if ((Character < TEXT('0') || Character > TEXT('9'))
-            && Character != TEXT('-') && Character != TEXT(',') && Character != TEXT('|') && Character != TEXT('/'))
+            && Character != TEXT('.') && Character != TEXT('-') && Character != TEXT(',') && Character != TEXT('|') && Character != TEXT('/'))
         {
             return false;
         }
@@ -79,11 +80,25 @@ bool TryDescribePath(const FGirlSaviorResolvedExpeditionLayout& Layout, const UG
     {
         return false;
     }
-    const auto AppendPosition = [&OutCourse, Start, &FirstPassage](FIntPoint Position)
+    // Saved Step 33/34 signatures count 2 m units. Keep their exact spelling for
+    // whole units and preserve the extra half-unit on the 1 m placement grid.
+    const auto AppendCoordinate = [&OutCourse, bMeterGrid = Catalog.Standard->GridStepCm == 100.0](int64 Steps)
+    {
+        if (bMeterGrid && Steps % 2 != 0)
+        {
+            OutCourse.Appendf(TEXT("%s%lld.5,"), Steps < 0 ? TEXT("-") : TEXT(""), FMath::Abs(Steps) / 2);
+        }
+        else
+        {
+            OutCourse.Appendf(TEXT("%lld,"), bMeterGrid ? Steps / 2 : Steps);
+        }
+    };
+    const auto AppendPosition = [&AppendCoordinate, Start, &FirstPassage](FIntPoint Position)
     {
         const FInt64Point Offset(int64(Position.X) - Start->GridCenter.X, int64(Position.Y) - Start->GridCenter.Y);
         const FInt64Point Normalized = NormalizePoint(Offset, FirstPassage.Normal);
-        OutCourse += FString::Printf(TEXT("%lld,%lld,"), Normalized.X, Normalized.Y);
+        AppendCoordinate(Normalized.X);
+        AppendCoordinate(Normalized.Y);
     };
     for (int32 Index = 0; Index < Path.Num(); ++Index)
     {

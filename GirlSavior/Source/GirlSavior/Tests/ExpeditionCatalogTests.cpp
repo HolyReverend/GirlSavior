@@ -236,7 +236,7 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
             {
                 TestEqual(TEXT("The saved card uses the small-room rescue catalog for new departures"),
                     Spec.LaunchPolicy.AssemblyCatalog.ToSoftObjectPath().GetAssetFName(),
-                    FName(TEXT("DA_ExpeditionAssembly_RescueLioraSmallRooms")));
+                    FName(TEXT("DA_ExpeditionAssembly_RescueLioraMediumRooms")));
                 TestTrue(TEXT("The saved teaching policy follows the three single-role introductions"),
                     Spec.LaunchPolicy.TeachingRoomIds == TArray<FName>{TEXT("Rescue.Liora.IntroPursuer"),
                         TEXT("Rescue.Liora.IntroShooter"), TEXT("Rescue.Liora.IntroCharger")});

@@ -26,6 +26,8 @@
 #include "EngineUtils.h"
 #include "EnhancedPlayerInput.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
+#include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
@@ -71,7 +73,8 @@ enum class EHuntPackageStep : uint8
     CampEntry, OpenTable, SelectMission, Launch, Arrival, BlockedFinalExit, ClosedGate, RetreatWalk,
     SupplyWalk, SupplyOpened, RetreatExit, Kill, Fire, Choice, Confirmed, Inspector, InspectorClosed,
     OpenGate, OpenFinalCache, FinalCacheOpened, FinalCacheRepeated, Extract, RetryExtract, Defeat,
-    CampReceipt, Acknowledge, ReadDismissed
+    CampReceipt, Acknowledge, ReadDismissed,
+    ReadRequest, ApproachVase, UseVase, CheckPuzzleGate, ClaimPuzzleCache, RepeatPuzzleCache, CrossPuzzleGate
 };
 
 bool FinishHuntProbe(const FString& Case, bool bPassed, const FString& Detail)
@@ -569,7 +572,8 @@ private:
         UGirlSaviorCampaignSaveSubsystem& Campaign, UGirlSaviorExpeditionSessionSubsystem& Session)
     {
         UWorld& World = *Hero.GetWorld();
-        const TActorIterator<AGirlSaviorCombatDoor> Gate(&World);
+        const TActorIterator<AGirlSaviorCombatDoor> FirstDoor(&World);
+        auto* Gate = Route.GeneratedObjectiveGate ? Route.GeneratedObjectiveGate.Get() : (FirstDoor ? *FirstDoor : nullptr);
         AGirlSaviorEnemyCharacter* Target = Route.MarkedHuntTarget.Get();
         const auto* Run = Encounter.GetExpeditionUpgradeRun();
         const auto& Loot = Encounter.GetExpeditionLoot();
@@ -585,9 +589,9 @@ private:
         {
             if (IsCheckpointRead())
             {
-                return VerifyColdHunt(Controller, Encounter, Route, Session, **Gate, Target, Materials.FindRef(Core));
+                return VerifyColdHunt(Controller, Encounter, Route, Session, *Gate, Target, Materials.FindRef(Core));
             }
-            return Arrive(Controller, Hero, HUD, Encounter, Route, Session, **Gate, Target);
+            return Arrive(Controller, Hero, HUD, Encounter, Route, Session, *Gate, Target);
         }
         if (Case == TEXT("Uncredited") && Step == EHuntPackageStep::Defeat && State == EGirlSaviorRunState::Recovery)
         {
@@ -613,6 +617,89 @@ private:
         }
         switch (Step)
         {
+        case EHuntPackageStep::ReadRequest:
+        case EHuntPackageStep::ApproachVase:
+        case EHuntPackageStep::UseVase:
+        case EHuntPackageStep::CheckPuzzleGate:
+        case EHuntPackageStep::ClaimPuzzleCache:
+        case EHuntPackageStep::RepeatPuzzleCache:
+        case EHuntPackageStep::CrossPuzzleGate:
+        {
+            auto* Puzzle = Route.FixedPuzzle.Get();
+            auto* Door = Route.GeneratedPuzzleGate.Get();
+            if (!Puzzle || !Door || Gate->IsOpen() || Route.IsObjectiveComplete())
+            {
+                return Fail(TEXT("HUNT_PUZZLE_GATE_IDENTITY"));
+            }
+            if (!Elapsed(0.35)) { return true; }
+            if (Step == EHuntPackageStep::ReadRequest)
+            {
+                const auto* Retreat = UNavigationSystemV1::FindPathToLocationSynchronously(&World,
+                    Hero.GetActorLocation(), Route.EarlyExtraction->InteractionVolume->GetComponentLocation(), &Hero);
+                if (Door->IsOpen() || !Retreat || !Retreat->IsValid() || Retreat->IsPartial())
+                {
+                    return Fail(TEXT("HUNT_PUZZLE_RETREAT"));
+                }
+                Log(TEXT("HUNT_PUZZLE closed retreat_path=complete objective_gate=closed"));
+                return StepWithKey(Controller, EKeys::E, EHuntPackageStep::ApproachVase);
+            }
+            if (Step == EHuntPackageStep::ApproachVase)
+            {
+                StagePawn(Hero, Puzzle->VasePoint->InteractionVolume->GetComponentLocation());
+                Advance(EHuntPackageStep::UseVase);
+                return true;
+            }
+            if (Step == EHuntPackageStep::UseVase)
+            {
+                return StepWithKey(Controller, EKeys::E, EHuntPackageStep::CheckPuzzleGate);
+            }
+            if (!Puzzle->IsSolved() || !Door->IsOpen()) { return Fail(TEXT("HUNT_PUZZLE_NOT_OPEN")); }
+            const FName RewardId = Puzzle->RewardCache->CacheId;
+            if (Step == EHuntPackageStep::CheckPuzzleGate)
+            {
+                if (!Loot.IsPuzzleCacheUnlocked(RewardId) || Loot.IsCacheOpened(RewardId))
+                {
+                    return Fail(TEXT("HUNT_PUZZLE_CACHE_STATE"));
+                }
+                Log(TEXT("HUNT_PUZZLE solved objective_gate=closed reward_available=1"));
+                if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorClaimPuzzle")))
+                {
+                    StagePawn(Hero, Puzzle->RewardCache->InteractionVolume->GetComponentLocation());
+                    Advance(EHuntPackageStep::ClaimPuzzleCache);
+                    return true;
+                }
+            }
+            if (Step == EHuntPackageStep::ClaimPuzzleCache)
+            {
+                return StepWithKey(Controller, EKeys::E, EHuntPackageStep::RepeatPuzzleCache);
+            }
+            if (Step == EHuntPackageStep::RepeatPuzzleCache)
+            {
+                if (!Loot.IsCacheOpened(RewardId) || Materials.IsEmpty()) { return Fail(TEXT("HUNT_PUZZLE_MISSING_REWARD")); }
+                PuzzleMaterials = Materials;
+                if (!Press(Controller, EKeys::E)) { return Fail(TEXT("HUNT_PUZZLE_REPEAT_INPUT")); }
+                Advance(EHuntPackageStep::CrossPuzzleGate);
+                return true;
+            }
+            if (!Materials.OrderIndependentCompareEqual(PuzzleMaterials)) { return Fail(TEXT("HUNT_PUZZLE_REPEATED_REWARD")); }
+            const FVector Threshold = Door->Bounds->GetComponentLocation();
+            if (Step != EHuntPackageStep::CrossPuzzleGate || !bAtPuzzleThreshold)
+            {
+                StagePawn(Hero, Threshold - FVector(250, 0, 0));
+                bAtPuzzleThreshold = true;
+                Advance(EHuntPackageStep::CrossPuzzleGate);
+                return true;
+            }
+            const auto* CampaignState = Campaign.GetCommittedCampaignState();
+            const auto* Saved = CampaignState ? CampaignState->GetActiveExpeditionCheckpoint() : nullptr;
+            if (Saved && Saved->RunId == Encounter.GetCampRunId() && Saved->Route.Puzzle.bSolved
+                && Saved->Loot.Caches.Contains(RewardId) && Saved->Loot.Caches.FindChecked(RewardId).bOpened == Loot.IsCacheOpened(RewardId))
+            {
+                Log(FString::Printf(TEXT("HUNT_PUZZLE saved solved=1 claimed=%d repeat_grant=0"), Loot.IsCacheOpened(RewardId)));
+                return WriteHuntCheckpoint(Campaign, Encounter.GetCampRunId(), false);
+            }
+            return Walk(Controller, Hero, Threshold + FVector(650, 0, 0)) || Fail(TEXT("HUNT_PUZZLE_CROSS_INPUT"));
+        }
         case EHuntPackageStep::BlockedFinalExit:
             if (!Elapsed(0.35))
             {
@@ -776,7 +863,7 @@ private:
         case EHuntPackageStep::Extract:
             return TryExtract(Controller, Hero, Route, Campaign);
         case EHuntPackageStep::RetryExtract:
-            return RetryExtract(Controller, Hero, HUD, Encounter, Route, Campaign, **Gate);
+            return RetryExtract(Controller, Hero, HUD, Encounter, Route, Campaign, *Gate);
         case EHuntPackageStep::CampReceipt:
             return true;
         default:
@@ -846,6 +933,13 @@ private:
             return FinishHuntProbe(Case, RunId != FirstRunId, TEXT("FRESH_RELAUNCH target_alive gate_closed empty_bag_and_cards"));
         }
         FirstRunId = RunId;
+        if (Case == TEXT("WriteBefore") && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorSolveHuntPuzzle")))
+        {
+            if (!Route.FixedPuzzle || !Route.GeneratedPuzzleGate) { return Fail(TEXT("MISSING_HUNT_BLOCKER")); }
+            StagePawn(Hero, Route.FixedPuzzle->RequestPoint->InteractionVolume->GetComponentLocation());
+            Advance(EHuntPackageStep::ReadRequest);
+            return true;
+        }
         if (Case == TEXT("WriteBefore"))
         {
             const auto* Campaign = World.GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
@@ -917,6 +1011,18 @@ private:
                 : !SavedTarget || !Vitals || !Vitals->IsAlive() || !FMath::IsNearlyEqual(Vitals->GetHealth(), SavedTarget->Health)))
         {
             return Fail(TEXT("RESTORED_HUNT_LAYOUT_TARGET_GATE_OR_AWARDS_MISMATCH"));
+        }
+        if (!Checkpoint->Route.Puzzle.PuzzleId.IsNone())
+        {
+            const auto& Puzzle = Checkpoint->Route.Puzzle;
+            const auto* Cache = Checkpoint->Loot.Caches.Find(Puzzle.CacheId);
+            if (!Route.FixedPuzzle || !Route.GeneratedPuzzleGate || !Cache
+                || Route.GeneratedPuzzleGate->IsOpen() != Puzzle.bSolved || Route.FixedPuzzle->IsSolved() != Puzzle.bSolved
+                || Encounter.GetExpeditionLoot().IsCacheOpened(Puzzle.CacheId) != Cache->bOpened)
+            {
+                return Fail(TEXT("HUNT_PUZZLE_RESTORE_MISMATCH"));
+            }
+            Log(FString::Printf(TEXT("HUNT_PUZZLE restored solved=%d claimed=%d"), Puzzle.bSolved, Cache->bOpened));
         }
         Controller.SetAllowBackgroundViewportInputForTest(true);
         UWidgetBlueprintLibrary::SetFocusToGameViewport();
@@ -1086,7 +1192,8 @@ private:
             {
                 return Fail(TEXT("PROJECTILE_KILL_OR_DETERMINISTIC_MISS_MISMATCH"));
             }
-            const TActorIterator<AGirlSaviorCombatDoor> Gate(Hero.GetWorld());
+            const TActorIterator<AGirlSaviorCombatDoor> FirstDoor(Hero.GetWorld());
+            auto* Gate = Route.GeneratedObjectiveGate ? Route.GeneratedObjectiveGate.Get() : (FirstDoor ? *FirstDoor : nullptr);
             if (!Gate)
             {
                 return Fail(TEXT("HUNT_GATE_MISSING_AFTER_PROJECTILE"));
@@ -1332,6 +1439,8 @@ private:
         return true;
     }
 
+    bool bAtPuzzleThreshold = false;
+    TMap<FName, int32> PuzzleMaterials;
     const FString Case;
     const FGuid Profile;
     const double Deadline = FPlatformTime::Seconds() + 85.0;

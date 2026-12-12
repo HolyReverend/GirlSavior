@@ -131,7 +131,8 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
         GeneratedReadinessDeadlineSeconds = FPlatformTime::Seconds() + 10.0;
         if (!IsValid(ExpeditionRoute) || (ExpeditionRoute->GeneratedAssemblyCatalog != Launch.AssemblyCatalog
                 && ExpeditionRoute->GeneratedPuzzleAssemblyCatalog != Launch.AssemblyCatalog
-                && ExpeditionRoute->GeneratedSmallRoomAssemblyCatalog != Launch.AssemblyCatalog)
+                && ExpeditionRoute->GeneratedSmallRoomAssemblyCatalog != Launch.AssemblyCatalog
+                && ExpeditionRoute->GeneratedMediumRoomAssemblyCatalog != Launch.AssemblyCatalog)
             || !LayoutMaterializer->Begin(Launch.AssemblyRecord->Layout, *Launch.AssemblyCatalog, *this, *ExpeditionRoute, Error))
         {
             EnterCampRecovery(Pawn.GetController(), Error.IsEmpty()

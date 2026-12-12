@@ -264,7 +264,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         || Route.GeneratedRoomLayout || Route.GeneratedObjectiveGate || Route.GeneratedPuzzleGate
         || (bGathering && (Route.FixedResourceGatheringRoute.Layout || Layout.Puzzle.IsSet() || !Encounter.PlacedEnemies.IsEmpty()))
         || (bWeaponSearch && (Layout.Puzzle.IsSet() || Route.RescuePortal || Encounter.PlacedEnemies.Num() != 4))
-        || (bHunt && (Layout.Puzzle.IsSet() || Route.RescuePortal || Route.Campfire || Route.WeaponPickup
+        || (bHunt && ((Layout.Puzzle.IsSet() && Layout.Puzzle->Role != EGirlSaviorExpeditionPuzzleRole::Blocking)
+            || Route.RescuePortal || Route.Campfire || Route.WeaponPickup
             || Route.ActiveRescueWaveProfile || !Route.CheckpointLandmarks.IsEmpty()
             || Encounter.PlacedEnemies.Num() != 1 || Encounter.PlacedEnemies[0] != Route.MarkedHuntTarget))
         || (bReconnaissance && (Layout.Puzzle.IsSet() || Route.RescuePortal || Route.Campfire || Route.WeaponPickup
@@ -637,6 +638,19 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         {
             return false;
         }
+    }
+    else if (!bGathering && !PlaceRescuePayloads(Encounter, Route, *Start, *Early, *Arena, *Final, *Risk,
+        FinalModuleYawQuarterTurns, OutError))
+    {
+        return false;
+    }
+    Route.GeneratedPuzzleGate = PuzzleGate;
+    if (Layout.Puzzle.IsSet() && !PlacePuzzle(Layout, Catalog, *Modules.FindChecked(Layout.Puzzle->RoomId), Route, OutError))
+    {
+        return false;
+    }
+    if (bWeaponSearch || bHunt || bReconnaissance)
+    {
         if (bWeaponSearch)
         {
             const auto* Shape = Catalog.Shapes.FindByPredicate([&Layout](const auto& Row) { return Row.ShapeId == Layout.ShapeId; });
@@ -697,16 +711,6 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             Binding.FinalGateConnectionId = FinalConnection->ConnectionId;
         }
         return true;
-    }
-    if (!bGathering && !PlaceRescuePayloads(Encounter, Route, *Start, *Early, *Arena, *Final, *Risk,
-        FinalModuleYawQuarterTurns, OutError))
-    {
-        return false;
-    }
-    Route.GeneratedPuzzleGate = PuzzleGate;
-    if (Layout.Puzzle.IsSet() && !PlacePuzzle(Layout, Catalog, *Modules.FindChecked(Layout.Puzzle->RoomId), Route, OutError))
-    {
-        return false;
     }
     const auto* Shape = Catalog.Shapes.FindByPredicate([&Layout](const auto& Entry) { return Entry.ShapeId == Layout.ShapeId; });
     AGirlSaviorExpeditionRoomModule* Fork = nullptr;
@@ -1721,7 +1725,7 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
         const bool bFirstBeforeGate = PathBothWays(ArenaFloor, Seam->FirstFloor);
         const FVector NearGate = bFirstBeforeGate ? Seam->FirstFloor : Seam->SecondFloor;
         const FVector BeyondGate = bFirstBeforeGate ? Seam->SecondFloor : Seam->FirstFloor;
-        if (!PathBothWays(EarlyFloor, ArenaFloor) || !PathBothWays(ArenaFloor, NearGate)
+        if ((!Route->GeneratedPuzzleGate && !PathBothWays(EarlyFloor, ArenaFloor)) || !PathBothWays(ArenaFloor, NearGate)
             || !PathBothWays(BeyondGate, FinalFloor))
         {
             return NavFailure(TEXT("Hunt arena, retreat and finish"));
@@ -1781,6 +1785,29 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
             return NavFailure(TEXT("Reconnaissance final exit"));
         }
     }
+    FVector PlacedEnemyApproachFloor = EarlyFloor;
+    if (Route->GeneratedPuzzleGate)
+    {
+        const auto* Puzzle = Route->FixedPuzzle.Get();
+        const auto* Seam = Seams.FindByPredicate([Route](const FSeam& Row) { return Row.Gate.Get() == Route->GeneratedPuzzleGate.Get(); });
+        if (!Puzzle || !Seam || !IsValid(Puzzle->RequestPoint) || !IsValid(Puzzle->VasePoint) || !IsValid(Puzzle->RewardCache))
+        {
+            return Failed(TEXT("The blocking puzzle's live gate and interaction points are unavailable."));
+        }
+        const FVector RequestFloor = PayloadFloor(*Puzzle->RequestPoint);
+        const bool bFirstIsApproach = PathBothWays(RequestFloor, Seam->FirstFloor);
+        const FVector ApproachFloor = bFirstIsApproach ? Seam->FirstFloor : Seam->SecondFloor;
+        const FVector BeyondGateFloor = bFirstIsApproach ? Seam->SecondFloor : Seam->FirstFloor;
+        const FVector ObjectiveFloor = bHunt ? PayloadFloor(*Route->MarkedHuntTarget) : PayloadFloor(*Route->RescuePortal);
+        if (!PathBothWays(EntryLandingFloor, RequestFloor) || !PathBothWays(EarlyFloor, RequestFloor)
+            || !PathBothWays(RequestFloor, ApproachFloor) || !PathBothWays(RequestFloor, PayloadFloor(*Puzzle->VasePoint))
+            || !PathBothWays(RequestFloor, PayloadFloor(*Puzzle->RewardCache))
+            || !PathBothWays(BeyondGateFloor, ObjectiveFloor) || PathBothWays(EntryLandingFloor, ObjectiveFloor))
+        {
+            return NavFailure(TEXT("Puzzle gate, approach or retreat"));
+        }
+        PlacedEnemyApproachFloor = BeyondGateFloor;
+    }
     if (bWeaponSearch || bHunt || bReconnaissance)
     {
         for (const auto& Binding : PlacedEnemyBindings)
@@ -1807,7 +1834,7 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
                 return Failed(FString::Printf(TEXT("Generated route enemy %s at %s failed readiness: floor=%d blocked=%d."),
                     *Enemy->GetName(), *Binding.SpawnFloor.ToCompactString(), bFloorSupported, bBlocked));
             }
-            if (!PathBothWays(EarlyFloor, Binding.SpawnFloor))
+            if (!PathBothWays(PlacedEnemyApproachFloor, Binding.SpawnFloor))
             {
                 return NavFailure(Enemy->GetName());
             }
@@ -1850,29 +1877,8 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
             }
         }
     }
-    else if (Route->GeneratedPuzzleGate)
-    {
-        const FVector RescueFloor = PayloadFloor(*Route->RescuePortal);
-        const auto* Puzzle = Route->FixedPuzzle.Get();
-        const auto* Seam = Seams.FindByPredicate([Route](const FSeam& Row) { return Row.Gate.Get() == Route->GeneratedPuzzleGate.Get(); });
-        if (!Puzzle || !Seam || !IsValid(Puzzle->RequestPoint) || !IsValid(Puzzle->VasePoint) || !IsValid(Puzzle->RewardCache))
-        {
-            return Failed(TEXT("The blocking puzzle's live gate and interaction points are unavailable."));
-        }
-        const FVector RequestFloor = PayloadFloor(*Puzzle->RequestPoint);
-        const bool bFirstIsApproach = PathBothWays(RequestFloor, Seam->FirstFloor);
-        const FVector ApproachFloor = bFirstIsApproach ? Seam->FirstFloor : Seam->SecondFloor;
-        const FVector BeyondGateFloor = bFirstIsApproach ? Seam->SecondFloor : Seam->FirstFloor;
-        if (!PathBothWays(EntryLandingFloor, RequestFloor) || !PathBothWays(RequestFloor, ApproachFloor)
-            || !PathBothWays(RequestFloor, PayloadFloor(*Puzzle->VasePoint))
-            || !PathBothWays(RequestFloor, PayloadFloor(*Puzzle->RewardCache))
-            || !PathBothWays(BeyondGateFloor, RescueFloor) || PathBothWays(EntryLandingFloor, RescueFloor))
-        {
-            return NavFailure(TEXT("Puzzle gate, approach or retreat"));
-        }
-    }
-    else if (!PathBothWays(EntryLandingFloor, PayloadFloor(*Route->RescuePortal))
-        || !PathBothWays(PayloadFloor(*Route->RescuePortal), EarlyFloor))
+    else if (!Route->GeneratedPuzzleGate && (!PathBothWays(EntryLandingFloor, PayloadFloor(*Route->RescuePortal))
+        || !PathBothWays(PayloadFloor(*Route->RescuePortal), EarlyFloor)))
     {
         return NavFailure(TEXT("Rescue.Liora"));
     }

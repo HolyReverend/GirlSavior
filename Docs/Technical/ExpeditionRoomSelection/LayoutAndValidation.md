@@ -26,6 +26,8 @@ Bind the early extraction, campfire and its upgrade source to `EarlyHub`, the he
 
 ## Fitting and validation
 
+When a new catalog changes the placement grid, compare the physical geometry across both catalogs. Raw cell indices differ even for identical rooms. Keep route history in the original 2 m units, expressing odd metre offsets as half units. Compare both opening and full course on an unchanged path and check that moving a threshold changes the signature. [Metric regression](../../../GirlSavior/Source/GirlSavior/Tests/ExpeditionMediumRoomTests.cpp)
+
 When placing a centered 12 m corner between two 24 m halls, calculate all three footprints before selecting content. Each large center is 18 m from the small center along a different axis, so the two large footprints overlap by 6 m in both axes. With the current centered openings, use a straight module for that single insertion. For an eligible corner chain, check the full set of footprints and both walking directions at each seam. [Step 34 mixed corner witness](../SmallExpeditionRooms/Execution.md)
 
 1. Make the graph before placing geometry. Reserve every mission objective, early and final exit, mandatory teaching/approach, fork, merge, gate and tagged pocket. Assign stable IDs by semantic slot, with explicit namespaces for repeated rooms, opening endpoints and loot sources. Validate a shortest legal full path on each branch and that both branch lengths are identical. A pocket comes back through its host and grants no objective shortcut.
@@ -47,6 +49,10 @@ All profiles reserve the shared start, early exit, required progression and fina
 | Resource Gathering | The first marked cache is at the early hub, then the second sits on the shared route. Early extraction stays available after the first. The final path stays shut until both are credited. |
 
 ## Implementation checks
+
+For a junction that must never create enemies, bind a dedicated variant with no wave profile. The Quiet profile can still reserve a local group. A copied Unreal soft object reference retained its serialized path after assigning None. Construct the wave-free variant with default empty references and check the saved path, the resolved placement and the reserve and commit logs on both visits. Track incoming enemies by actor identity so that pursuit is still exercised. [Step 35 evidence](../MediumExpeditionRooms/Execution.md)
+
+When enabling a shared interaction on a new mission, check every return from the mission-specific placement code. A linear Hunt previously accepted a puzzle in the planner and exited before spawning it. Run common placement after mission payloads and before any topology-specific return. In a saved shell verify the actors, interact through the gate, then reload before and after the reward. [Hunt evidence](../MediumExpeditionRooms/Execution.md)
 
 - [x] Check 11- and 12-room paths, optional pocket admission and removal, pinned repeatability after catalog reorder and different seed outcomes. Cover all five mission role sets and objective phase contracts, including split landmarks, bypass and incomplete credit.
 - [x] Reject invalid joins, placements, opening references, caps, retreat and objective bypass in native checks. Include a forced backtrack, a search reaching its attempt and placement limits and a replay that substitutes an ineligible lower tier.
