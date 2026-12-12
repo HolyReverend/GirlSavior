@@ -38,6 +38,8 @@ Generated Reconnaissance keeps Table II access and the locked target region chec
 
 New departures draw from enabled catalog shapes and compare their linked start-to-final paths with the last admitted geometry for the same card and region. The comparison aligns the first passage, ignores optional pockets and prefers a valid change visible by the third room. Campaign schema 19 writes the preference together with the initial generated checkpoint. Old saved shapes remain resolvable by ID, and Continue uses the exact checkpoint layout. [Selection and persistence](../ExpeditionRouteVariety/SelectionAndPersistence.md)
 
+The six non-Liora generated shells also bind a RoomFormation catalog. Their Table definitions use these catalogs for regional Gathering, weapon search and repeat, Hunt and Reconnaissance. Each catalog retains its base roles in a dormant shape and adds 12 m connectors to the admitted route. Compatible quiet junctions and interaction rooms use 18 m modules. One shared connector has a first-entry checkpoint. Branch cues follow the quiet and risk paths at the actual junction, including across neutral connectors. Reconnaissance resolves landmark order from the catalog selected for the run. The older assembly bindings remain available for recorded Continue and authored fallbacks. [Step 36](../ExpeditionRoomFormation/ImplementationPlan.md)
+
 In non-Shipping builds the starting-region Table lists `Test.FixedExpedition`.
 The card resolves a dedicated editable definition and authored world. The
 session admits the route with starter equipment and a fresh memory-backed

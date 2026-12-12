@@ -58,7 +58,7 @@ Use the project release and Development gating for fixtures. Engineering switche
 ### Step 41 · Long routes and content integration
 
 - [ ] Apply the scalable size, mixed-size fitting, variable fork legs and 1–4 returnable dead ends. Build small and 44–50-room witnesses and verify the accepted thresholds.
-- [ ] Resolve mutually compatible side roles before drawing. Support campfire arrays, multiple puzzle instances, a first playable trap slice, and a distinct eligible elite and mini-boss recipe. Prove withdrawal, exact victory state and one-time rewards. Keep remaining trap production in Step 45.
+- [ ] Resolve mutually compatible side roles before drawing. Support campfire arrays, multiple puzzle instances, a first playable trap slice, and a distinct eligible elite and mini-boss recipe. Prove withdrawal, exact victory state and one-time rewards. Keep remaining trap production in Step 48.
 - [ ] Qualify the 50-room shell envelope and cooked dependencies. Compare generation cost, spawn cost, navigation readiness, playability and save cost separately.
 
 **Gate** — A 50-room candidate is playable with the minimum approved content library, including both campfires and representative live puzzle, trap, elite and mini-boss states. A data-only candidate may use additional fixture families to exercise limits. The active catalog retains its existing default sizes. Read [Content profiles](ContentProfiles.md), [Route planning and admission](RoutePlanning.md) and [Verification](Verification.md#long-route-matrix).

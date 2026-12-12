@@ -248,6 +248,11 @@ public:
     UPROPERTY(EditInstanceOnly, Category = "Expedition")
     TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedMediumRoomAssemblyCatalog;
 
+    UPROPERTY(EditInstanceOnly, Category = "Expedition")
+    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedRoomFormationAssemblyCatalog;
+
+    bool SupportsGeneratedCatalog(const UGirlSaviorExpeditionAssemblyCatalog* Catalog) const;
+
     UPROPERTY(Transient)
     TObjectPtr<AGirlSaviorRoomConnectionLayout> GeneratedRoomLayout;
 
@@ -307,7 +312,8 @@ public:
 
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
         const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError,
-        const FGirlSaviorResolvedExpeditionLayout* GeneratedLayout = nullptr);
+        const FGirlSaviorResolvedExpeditionLayout* GeneratedLayout = nullptr,
+        const UGirlSaviorExpeditionAssemblyCatalog* AdmittedCatalog = nullptr);
     bool ValidateGatheringPayload(const FGirlSaviorExpeditionSpec& Spec, const AGirlSaviorCombatEncounter& SourceEncounter,
         const FGirlSaviorResolvedFixedResourceGatheringRoute& Gathering, FText& OutError) const;
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,

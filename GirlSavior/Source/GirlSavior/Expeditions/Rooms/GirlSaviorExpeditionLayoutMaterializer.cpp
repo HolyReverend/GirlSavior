@@ -715,11 +715,18 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     const auto* Shape = Catalog.Shapes.FindByPredicate([&Layout](const auto& Entry) { return Entry.ShapeId == Layout.ShapeId; });
     AGirlSaviorExpeditionRoomModule* Fork = nullptr;
     AGirlSaviorExpeditionRoomModule* Merge = nullptr;
-    const auto ResolveNavigationJunction = [&Layout](FName RoomId, FName FirstNeighbor, FName SecondNeighbor)
+    const auto ResolveNavigationJunction = [&Layout, bGathering](FName RoomId, FName PrimaryNeighbor, FName AlternateNeighbor)
     {
         FGirlSaviorNavigationJunction Junction;
         Junction.RoomId = RoomId;
-        for (const FName Neighbor : {FirstNeighbor, SecondNeighbor})
+        if (bGathering)
+        {
+            // Gathering assigns risk to the alternate path even where its nearest room is a quiet connector.
+            Junction.QuietNeighborId = PrimaryNeighbor;
+            Junction.RiskNeighborId = AlternateNeighbor;
+            return Junction;
+        }
+        for (const FName Neighbor : {PrimaryNeighbor, AlternateNeighbor})
         {
             if (const auto* Placement = Layout.Rooms.FindByPredicate([Neighbor](const auto& Entry) { return Entry.SlotId == Neighbor; }))
             {

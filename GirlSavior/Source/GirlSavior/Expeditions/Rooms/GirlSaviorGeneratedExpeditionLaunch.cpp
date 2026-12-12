@@ -60,6 +60,8 @@ constexpr TCHAR HuntCatalogPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreaker.DA_ExpeditionAssembly_HuntStonebreaker");
 constexpr TCHAR HuntMediumRoomCatalogPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreakerMediumRooms.DA_ExpeditionAssembly_HuntStonebreakerMediumRooms");
+constexpr TCHAR HuntRoomFormationCatalogPath[] =
+    TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreakerRoomFormation.DA_ExpeditionAssembly_HuntStonebreakerRoomFormation");
 const FName HuntBlockingPuzzleVariantId(TEXT("Hunt.Stonebreaker.Variant.CapriciousDoorI"));
 const FName HuntMissionId(TEXT("Hunt.Stonebreaker"));
 const FName HuntTargetId(TEXT("Hunt.Stonebreaker.Target"));
@@ -70,6 +72,8 @@ constexpr TCHAR ReconnaissanceShellPackage[] = TEXT("/Game/Maps/TestMaps/Reconna
 constexpr TCHAR ReconnaissanceFixedPackage[] = TEXT("/Game/Maps/TestMaps/ReconnaissanceBorderland");
 constexpr TCHAR ReconnaissanceCatalogPath[] =
     TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ReconnaissanceBorderland.DA_ExpeditionAssembly_ReconnaissanceBorderland");
+constexpr TCHAR ReconnaissanceRoomFormationCatalogPath[] =
+    TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ReconnaissanceBorderlandRoomFormation.DA_ExpeditionAssembly_ReconnaissanceBorderlandRoomFormation");
 const FName ReconnaissanceMissionId(TEXT("Reconnaissance.Borderland"));
 const FName ReconnaissanceObjectiveId(TEXT("Reconnaissance.Borderland.Survey"));
 const FName ReconnaissanceFirstLandmarkId(TEXT("Reconnaissance.Borderland.Marker.First"));
@@ -101,15 +105,18 @@ struct FGatheringAssemblyRegistration
     FName MissionId;
     FName RegionId;
     const TCHAR* CatalogPath;
+    const TCHAR* RoomFormationCatalogPath;
     const TCHAR* ShellPackage;
 };
 
 const FGatheringAssemblyRegistration GatheringRegistrations[] = {
     {TEXT("ResourceGathering.Weapon"), TEXT("Abyss.Start"),
         TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ResourceGathering.DA_ExpeditionAssembly_ResourceGathering"),
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ResourceGatheringRoomFormation.DA_ExpeditionAssembly_ResourceGatheringRoomFormation"),
         TEXT("/Game/Maps/TestMaps/ResourceGatheringGenerated")},
     {TEXT("ResourceGathering.Borderland"), TEXT("Abyss.Borderland"),
         TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ResourceGatheringBorderland.DA_ExpeditionAssembly_ResourceGatheringBorderland"),
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ResourceGatheringBorderlandRoomFormation.DA_ExpeditionAssembly_ResourceGatheringBorderlandRoomFormation"),
         TEXT("/Game/Maps/TestMaps/ResourceGatheringBorderlandGenerated")},
 };
 
@@ -136,6 +143,7 @@ struct FWeaponAssemblyRegistration
     FName PickupSourceId;
     FName FinalCacheId;
     const TCHAR* CatalogPath;
+    const TCHAR* RoomFormationCatalogPath;
     const TCHAR* ShellPackage;
     const TCHAR* FixedMapPackage;
 };
@@ -143,10 +151,12 @@ struct FWeaponAssemblyRegistration
 const FWeaponAssemblyRegistration WeaponRegistrations[] = {
     {TEXT("WeaponSearch.Shotgun"), TEXT("Shotgun"), TEXT("SupplyVault.ShotgunPickup"), TEXT("SupplyVault.FinalCache"),
         TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_SupplyVault.DA_ExpeditionAssembly_SupplyVault"),
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_SupplyVaultRoomFormation.DA_ExpeditionAssembly_SupplyVaultRoomFormation"),
         TEXT("/Game/Maps/TestMaps/SupplyVaultGenerated"), TEXT("/Game/Maps/TestMaps/SupplyVault")},
     {TEXT("WeaponSearch.AssaultRifle"), TEXT("AssaultRifle"), TEXT("AbandonedGuardroom.AssaultRiflePickup"),
         TEXT("AbandonedGuardroom.FinalCache"),
         TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_AbandonedGuardroom.DA_ExpeditionAssembly_AbandonedGuardroom"),
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_AbandonedGuardroomRoomFormation.DA_ExpeditionAssembly_AbandonedGuardroomRoomFormation"),
         TEXT("/Game/Maps/TestMaps/AbandonedGuardroomGenerated"), TEXT("/Game/Maps/TestMaps/AbandonedGuardroom")},
 };
 
@@ -1337,6 +1347,12 @@ bool ReadVerifiedAuthoredFallback(const UGirlSaviorExpeditionAssemblyCatalog& Ca
     return TryCaptureGeneratedLayoutSources(*Route, Manifest, Record, OutReason);
 }
 
+bool SupportsHuntBlockingPuzzle(const UGirlSaviorExpeditionAssemblyCatalog& Catalog)
+{
+    const FSoftObjectPath Path(&Catalog);
+    return Path == FSoftObjectPath(HuntMediumRoomCatalogPath) || Path == FSoftObjectPath(HuntRoomFormationCatalogPath);
+}
+
 bool IsSupportedHuntShape(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGirlSaviorExpeditionAssemblyShape& Shape)
 {
     if (Shape.PrimaryPath.Num() < 3 || !Shape.AlternatePath.IsEmpty() || !Shape.PocketSlotId.IsNone())
@@ -1345,7 +1361,14 @@ bool IsSupportedHuntShape(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
     }
     const FName ArenaId = Shape.PrimaryPath[Shape.PrimaryPath.Num() - 2];
     const FName ExitId = Shape.PrimaryPath.Last();
-    const bool bAllowsCompactBlocker = FSoftObjectPath(&Catalog) == FSoftObjectPath(HuntMediumRoomCatalogPath);
+    const bool bAllowsCompactBlocker = SupportsHuntBlockingPuzzle(Catalog);
+    if (!Shape.CoreShapeId.IsNone() && !Shape.Slots.ContainsByPredicate([&Shape](const auto& Slot)
+        {
+            return Slot.SlotId == Shape.PrimaryPath[Shape.PrimaryPath.Num() - 3] && Slot.RoleId == TEXT("QuietApproach");
+        }))
+    {
+        return false;
+    }
     int32 TargetCount = 0;
     int32 BlockingPuzzleSlotCount = 0;
     for (const auto& Slot : Shape.Slots)
@@ -1395,7 +1418,7 @@ bool IsSupportedHuntShape(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
 
 bool HasSupportedHuntCatalogContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog)
 {
-    const bool bAllowsCompactBlocker = FSoftObjectPath(&Catalog) == FSoftObjectPath(HuntMediumRoomCatalogPath);
+    const bool bAllowsCompactBlocker = SupportsHuntBlockingPuzzle(Catalog);
     int32 TargetVariants = 0;
     for (const auto& Variant : Catalog.Variants)
     {
@@ -1421,7 +1444,8 @@ bool HasSupportedHuntCatalogContent(const UGirlSaviorExpeditionAssemblyCatalog& 
         });
 }
 
-bool IsSupportedReconnaissanceShape(const FGirlSaviorExpeditionAssemblyShape& Shape)
+bool IsSupportedReconnaissanceShape(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    const FGirlSaviorExpeditionAssemblyShape& Shape)
 {
     const auto& Path = Shape.PrimaryPath;
     if (Path.Num() < 5 || !Shape.AlternatePath.IsEmpty() || !Shape.PocketSlotId.IsNone())
@@ -1430,8 +1454,11 @@ bool IsSupportedReconnaissanceShape(const FGirlSaviorExpeditionAssemblyShape& Sh
     }
     FName InvalidSlot;
     FString Reason;
-    if (!ValidateAssemblyGraph(Shape, EGirlSaviorExpeditionSelectionProfile::Reconnaissance,
-            ReconnaissanceObjectiveId, InvalidSlot, Reason))
+    const bool bValidGraph = Shape.CoreShapeId.IsNone()
+        ? ValidateAssemblyGraph(Shape, EGirlSaviorExpeditionSelectionProfile::Reconnaissance,
+            ReconnaissanceObjectiveId, InvalidSlot, Reason)
+        : ValidateExpandedAssemblyGraph(Shape, Catalog, InvalidSlot, Reason);
+    if (!bValidGraph)
     {
         return false;
     }
@@ -1471,7 +1498,7 @@ bool IsSupportedReconnaissanceShape(const FGirlSaviorExpeditionAssemblyShape& Sh
 bool HasSupportedReconnaissanceCatalogContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog)
 {
     return !Catalog.Shapes.IsEmpty()
-        && !Catalog.Shapes.ContainsByPredicate([](const auto& Shape) { return !IsSupportedReconnaissanceShape(Shape); })
+        && !Catalog.Shapes.ContainsByPredicate([&Catalog](const auto& Shape) { return !IsSupportedReconnaissanceShape(Catalog, Shape); })
         && !Catalog.Variants.ContainsByPredicate([](const auto& Variant)
         {
             return Variant.bContainsExtraElite || Variant.bBoss
@@ -1489,7 +1516,7 @@ bool PrepareGeneratedSpec(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
     const bool bReconnaissance = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Reconnaissance;
     const auto* Shape = Catalog.Shapes.FindByPredicate([&Layout](const auto& Entry) { return Entry.ShapeId == Layout.ShapeId; });
     if (bReconnaissance && (!IsSupportedReconnaissanceSpec(Launch.MissionSpec) || !Shape
-        || !IsSupportedReconnaissanceShape(*Shape) || Layout.bHasPocket || Layout.Puzzle.IsSet() || Launch.bReplayForResources))
+        || !IsSupportedReconnaissanceShape(Catalog, *Shape) || Layout.bHasPocket || Layout.Puzzle.IsSet() || Launch.bReplayForResources))
     {
         return false;
     }
@@ -1499,9 +1526,11 @@ bool PrepareGeneratedSpec(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
         return false;
     }
     if (bWeaponSearch && (!Shape || !Shape->AlternatePath.IsEmpty() || Layout.bHasPocket || Layout.Puzzle.IsSet()
-        || !Shape->Slots.ContainsByPredicate([](const auto& Slot)
+        || !Shape->Slots.ContainsByPredicate([Shape](const auto& Slot)
         {
-            return Slot.RoleId == TEXT("WeaponIntroduction");
+            return Slot.RoleId == TEXT("WeaponIntroduction")
+                && (Shape->CoreShapeId.IsNone()
+                    || (Shape->PrimaryPath.IsValidIndex(1) && Slot.SlotId == Shape->PrimaryPath[1]));
         })))
     {
         return false;
@@ -1519,13 +1548,22 @@ bool PrepareGeneratedSpec(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
         {
             return false;
         }
-        const int32 BranchRoomCount = Shape->PathLength <= 10 ? 1 : 2;
-        int32 MergeIndex = 0;
-        while (Shape->PrimaryPath[MergeIndex] == Shape->AlternatePath[MergeIndex])
+        int32 BranchIndex = 0;
+        const int32 PathRoomCount = Shape->PrimaryPath.Num();
+        while (BranchIndex < PathRoomCount && Shape->PrimaryPath[BranchIndex] == Shape->AlternatePath[BranchIndex])
+        {
+            ++BranchIndex;
+        }
+        int32 MergeIndex = BranchIndex;
+        while (MergeIndex < PathRoomCount && Shape->PrimaryPath[MergeIndex] != Shape->AlternatePath[MergeIndex])
         {
             ++MergeIndex;
         }
-        const FName MergeRoomId = Shape->PrimaryPath[MergeIndex + BranchRoomCount];
+        if (MergeIndex == PathRoomCount)
+        {
+            return false;
+        }
+        const FName MergeRoomId = Shape->PrimaryPath[MergeIndex];
         if (Layout.Rooms.ContainsByPredicate([MergeRoomId](const auto& Room)
         {
             return (Room.SlotId == MergeRoomId || Room.RoleId == TEXT("Start") || Room.RoleId == TEXT("EarlyExit")
@@ -1917,19 +1955,20 @@ bool IsSupportedGeneratedCatalogPath(const FGirlSaviorExpeditionSpec& Spec, cons
 {
     if (IsSupportedReconnaissanceSpec(Spec))
     {
-        return Path == FSoftObjectPath(ReconnaissanceCatalogPath);
+        return Path == FSoftObjectPath(ReconnaissanceCatalogPath) || Path == FSoftObjectPath(ReconnaissanceRoomFormationCatalogPath);
     }
     if (IsSupportedHuntSpec(Spec))
     {
-        return Path == FSoftObjectPath(HuntCatalogPath) || Path == FSoftObjectPath(HuntMediumRoomCatalogPath);
+        return Path == FSoftObjectPath(HuntCatalogPath) || Path == FSoftObjectPath(HuntMediumRoomCatalogPath)
+            || Path == FSoftObjectPath(HuntRoomFormationCatalogPath);
     }
     if (const auto* Gathering = FindGatheringRegistration(Spec))
     {
-        return Path == FSoftObjectPath(Gathering->CatalogPath);
+        return Path == FSoftObjectPath(Gathering->CatalogPath) || Path == FSoftObjectPath(Gathering->RoomFormationCatalogPath);
     }
     if (const auto* Weapon = FindWeaponRegistration(Spec))
     {
-        return Path == FSoftObjectPath(Weapon->CatalogPath);
+        return Path == FSoftObjectPath(Weapon->CatalogPath) || Path == FSoftObjectPath(Weapon->RoomFormationCatalogPath);
     }
     return Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
         && Spec.RouteTopology == EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue && Spec.MissionId == TEXT("Rescue.Liora")

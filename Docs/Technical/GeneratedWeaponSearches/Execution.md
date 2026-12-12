@@ -76,7 +76,7 @@ The player reported that the first searches read as a long route toward the nort
 
 The two layouts at each length share the opening rooms and offer a straight course or one turn. Intermediate passage variants carry no assigned combat or optional gameplay payload. The technical report covers gates, settlement and continuation. The manual run adds evidence about the length and content of the stretches between them. [Catalog authoring](../../../GirlSavior/Tests/AuthorGeneratedWeaponSearches30.py#L25) · [Content variants](../../../GirlSavior/Tests/AuthorGeneratedWeaponSearches30.py#L277)
 
-The player initially deferred acceptance and chose to keep the roadmap sequence. Step 33 owns the weapon-card route, gameplay-content and replay checks raised by this session. Step 43 owns procedural interior dressing. [Weapon-route playtest follow-up](../Roadmap/PlayableBaseline.md#weapon-route-playtest-follow-up) · [Procedural interiors](../Roadmap/FirstSession.md#steps-43-and-44)
+The player initially deferred acceptance and chose to keep the roadmap sequence. Step 33 owns the weapon-card route, gameplay-content and replay checks raised by this session. Step 46 owns procedural interior dressing. [Weapon-route playtest follow-up](../Roadmap/PlayableBaseline.md#weapon-route-playtest-follow-up) · [Procedural interiors](../Roadmap/FirstSession.md#steps-46-and-47)
 
 ### Identical new-route follow-up on 2026-12-10
 

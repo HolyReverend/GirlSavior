@@ -24,7 +24,8 @@ const FName HuntMissionId(TEXT("Hunt.Stonebreaker"));
 const FName HuntTargetId(TEXT("Hunt.Stonebreaker.Target"));
 const FName HuntTargetRoomRole(TEXT("HuntTarget"));
 const FName FinalExitRoomRole(TEXT("FinalExit"));
-const FSoftObjectPath HuntCatalogPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreakerMediumRooms.DA_ExpeditionAssembly_HuntStonebreakerMediumRooms"));
+const FSoftObjectPath HuntCatalogPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreakerRoomFormation.DA_ExpeditionAssembly_HuntStonebreakerRoomFormation"));
+const FSoftObjectPath LegacyHuntCatalogPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreakerMediumRooms.DA_ExpeditionAssembly_HuntStonebreakerMediumRooms"));
 const FSoftObjectPath HuntShellPath(TEXT("/Game/Maps/TestMaps/HuntStonebreakerGenerated.HuntStonebreakerGenerated"));
 
 struct FGeneratedHuntFixture
@@ -155,11 +156,13 @@ bool FGirlSaviorGeneratedHuntSeedBatchTest::RunTest(const FString& Parameters)
             return false;
         }
         const auto& Layout = Launch.AssemblyRecord->Layout;
+        const int32 BasePathLength = Launch.AssemblyRecord->RequestedPathLength;
         const auto* Arena = Layout.Rooms.FindByPredicate([](const auto& Room) { return Room.RoleId == HuntTargetRoomRole; });
         const auto* Final = Layout.Rooms.FindByPredicate([](const auto& Room) { return Room.RoleId == FinalExitRoomRole; });
         if (!TestNotNull(TEXT("The layout contains the reserved arena"), Arena)
             || !TestNotNull(TEXT("The layout contains the final exit"), Final)
             || !TestTrue(TEXT("The Hunt uses one linear room sequence"), Layout.Rooms.Num() == Layout.PathLength
+                && Layout.PathLength == (3 * BasePathLength + 1) / 2
                 && Layout.Connections.Num() == Layout.PathLength - 1 && Launch.MissionSpec.Rooms.Num() == Layout.PathLength
                 && !Layout.bHasPocket && Layout.GridStepCm == 100.0))
         {
@@ -206,8 +209,8 @@ bool FGirlSaviorGeneratedHuntSeedBatchTest::RunTest(const FString& Parameters)
             }
         }
         TestFalse(TEXT("The route supplies ordinary waves before the arena"), ProfileSequence.IsEmpty());
-        OrdinaryProfilesByLength.FindOrAdd(Layout.PathLength).Add(MoveTemp(ProfileSequence));
-        ArenaCentersByLength.FindOrAdd(Layout.PathLength).Add(Arena->GridCenter);
+        OrdinaryProfilesByLength.FindOrAdd(BasePathLength).Add(MoveTemp(ProfileSequence));
+        ArenaCentersByLength.FindOrAdd(BasePathLength).Add(Arena->GridCenter);
         ArenaVariants.Add(Arena->VariantId);
 
         if (Seed == 0)
@@ -329,7 +332,9 @@ bool FGirlSaviorHuntHallComparisonTest::RunTest(const FString& Parameters)
         Comparison = Puzzle;
         if (Width == 18)
         {
-            auto* Broken = DuplicateObject(Fixture.Catalog, GetTransientPackage());
+            auto* LegacyCatalog = Cast<UGirlSaviorExpeditionAssemblyCatalog>(LegacyHuntCatalogPath.TryLoad());
+            if (!TestNotNull(TEXT("Load the compact comparison's historical catalog"), LegacyCatalog)) { return false; }
+            auto* Broken = DuplicateObject(LegacyCatalog, GetTransientPackage());
             auto* Variant = Broken->Variants.FindByPredicate([&Puzzle](const auto& Row) { return Row.VariantId == Puzzle.VariantId; });
             if (!TestNotNull(TEXT("Compact door variant"), Variant)) { return false; }
             Variant->PuzzleAnchors.PrimaryAction.SetLocation(FVector(650, 0, 90));
@@ -351,15 +356,48 @@ bool FGirlSaviorGeneratedHuntCheckpointTest::RunTest(const FString& Parameters)
         return false;
     }
     FText Error;
+    TArray<FGirlSaviorExpeditionLaunch> CheckpointLaunches;
     for (const int32 Seed : {0, 29})
     {
-        FGirlSaviorExpeditionLaunch Launch;
-        if (!TestTrue(TEXT("The Hunt generates a layout to checkpoint"), Fixture.Prepare(Seed, Launch, Error) && Launch.IsGeneratedLayout()))
+        auto Launch = Fixture.CardLaunch;
+        if (!TestTrue(TEXT("The historical Hunt catalog generates a layout to checkpoint"),
+            TryPrepareGeneratedExpeditionLaunch(TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog>(LegacyHuntCatalogPath),
+                Fixture.Campaign, Seed, Launch, Error) && Launch.IsGeneratedLayout()))
         {
             AddInfo(Error.ToString());
             return false;
         }
+        TestEqual(TEXT("Historical checkpoint pair covers both gate configurations"), Launch.AssemblyRecord->Layout.Puzzle.IsSet(), Seed == 29);
+        CheckpointLaunches.Add(MoveTemp(Launch));
+    }
 
+    bool bFoundCurrentPlainLayout = false;
+    bool bFoundCurrentBlockerLayout = false;
+    constexpr int32 CurrentSeedSearchLimit = 128;
+    for (int32 Seed = 0; Seed < CurrentSeedSearchLimit && !(bFoundCurrentPlainLayout && bFoundCurrentBlockerLayout); ++Seed)
+    {
+        FGirlSaviorExpeditionLaunch Launch;
+        if (!Fixture.Prepare(Seed, Launch, Error) || !Launch.IsGeneratedLayout())
+        {
+            continue;
+        }
+        bool& bFoundLayout = Launch.AssemblyRecord->Layout.Puzzle.IsSet() ? bFoundCurrentBlockerLayout : bFoundCurrentPlainLayout;
+        if (!bFoundLayout)
+        {
+            bFoundLayout = true;
+            AddInfo(FString::Printf(TEXT("Current Hunt checkpoint seed %d selects shape %s"), Seed,
+                *Launch.AssemblyRecord->Layout.ShapeId.ToString()));
+            CheckpointLaunches.Add(MoveTemp(Launch));
+        }
+    }
+    if (!TestTrue(TEXT("Ordinary Hunt preflight finds both plain and blocker layouts to checkpoint"),
+        bFoundCurrentPlainLayout && bFoundCurrentBlockerLayout))
+    {
+        return false;
+    }
+
+    for (auto& Launch : CheckpointLaunches)
+    {
         // Live readiness supplies these source rows after placing the shell actors.
         auto Original = MakeShared<FGirlSaviorExpeditionLayoutRecord>(*Launch.AssemblyRecord);
         for (const auto& Room : Original->Layout.Rooms)
@@ -379,7 +417,6 @@ bool FGirlSaviorGeneratedHuntCheckpointTest::RunTest(const FString& Parameters)
                 Original->Sources.Add({Room.SlotId, TEXT("Cache"), TEXT("Hunt.Stonebreaker.FinalCache")});
             }
         }
-        TestEqual(TEXT("Checkpoint pair covers both gate configurations"), Original->Layout.Puzzle.IsSet(), Seed == 29);
         if (Original->Layout.Puzzle.IsSet())
         {
             const auto& Puzzle = Original->Layout.Puzzle.GetValue();

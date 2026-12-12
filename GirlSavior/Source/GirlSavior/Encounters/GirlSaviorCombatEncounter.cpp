@@ -129,10 +129,7 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
     {
         LayoutMaterializer = MakeShared<FGirlSaviorExpeditionLayoutMaterializer>();
         GeneratedReadinessDeadlineSeconds = FPlatformTime::Seconds() + 10.0;
-        if (!IsValid(ExpeditionRoute) || (ExpeditionRoute->GeneratedAssemblyCatalog != Launch.AssemblyCatalog
-                && ExpeditionRoute->GeneratedPuzzleAssemblyCatalog != Launch.AssemblyCatalog
-                && ExpeditionRoute->GeneratedSmallRoomAssemblyCatalog != Launch.AssemblyCatalog
-                && ExpeditionRoute->GeneratedMediumRoomAssemblyCatalog != Launch.AssemblyCatalog)
+        if (!IsValid(ExpeditionRoute) || !ExpeditionRoute->SupportsGeneratedCatalog(Launch.AssemblyCatalog)
             || !LayoutMaterializer->Begin(Launch.AssemblyRecord->Layout, *Launch.AssemblyCatalog, *this, *ExpeditionRoute, Error))
         {
             EnterCampRecovery(Pawn.GetController(), Error.IsEmpty()
@@ -236,7 +233,8 @@ bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSavio
             : nullptr;
         if ((bSettlementRoute && (!IsValid(ExpeditionRoute)
                 || !ExpeditionRoute->BindRoute(*this, Launch.MissionSpec, RewardRow, Launch.bReplayForResources, Error,
-                    Launch.IsGeneratedLayout() ? &Launch.AssemblyRecord->Layout : nullptr)))
+                    Launch.IsGeneratedLayout() ? &Launch.AssemblyRecord->Layout : nullptr,
+                    Launch.IsGeneratedLayout() ? Launch.AssemblyCatalog.Get() : nullptr)))
             || (!bSettlementRoute && ExpeditionRoute))
         {
             UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Invalid expedition scene for %s: %s"),

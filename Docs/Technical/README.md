@@ -26,6 +26,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Openings, graybox joins, and shared gates | [Expedition room connections](ExpeditionRoomConnections/ImplementationPlan.md) |
 | Fixed two-branch rescue and retreat | [Fixed two-branch rescue](FixedTwoBranchRescue/ImplementationPlan.md) |
 | Launch budget, room selection, layout reproduction | [Expedition room selection](ExpeditionRoomSelection/ImplementationPlan.md) |
+| Mixed room sizes across generated Table expeditions | [Expedition room formation](ExpeditionRoomFormation/ImplementationPlan.md) |
 | Planned runtime expedition generation, resolved checkpoints and Table rollout | [Steps 38–42 implementation plan](RuntimeExpeditionGeneration/ImplementationPlan.md) |
 | Step 33 layout families and consecutive departures | [Expedition route variety](ExpeditionRouteVariety/ImplementationPlan.md) |
 | Step 35 medium interaction rooms, metric grid and quiet junctions | [Medium expedition rooms](MediumExpeditionRooms/ImplementationPlan.md) |

@@ -339,7 +339,7 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
                     }
                 }
                 TestTrue(TEXT("The weapon shell references its exact catalog and the saved placed payload"),
-                    ShellRoute && ShellRoute->GeneratedAssemblyCatalog == Catalog && ShellRoute->WeaponPickup
+                    ShellRoute && ShellRoute->SupportsGeneratedCatalog(Catalog) && ShellRoute->WeaponPickup
                     && ShellRoute->EarlyExtraction && ShellRoute->FinalExtraction && ShellEncounter
                     && ShellEncounter->ExpeditionRoute == ShellRoute && ShellEncounter->Rooms.IsEmpty()
                     && ShellEncounter->PlacedEnemies.Num() == 4 && !ShellEncounter->bWavesEnabled);

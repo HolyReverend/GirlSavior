@@ -102,7 +102,8 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyMetadataErrors(
         const bool bValidGraph = Shape.CoreShapeId.IsNone()
             ? !Shape.Slots.ContainsByPredicate([](const auto& Slot)
                 { return IsSmallTransitionRole(Slot.RoleId) || Slot.bSkipEntryCheckpoint; })
-                && Shape.PocketApproachSlotId.IsNone() && Shape.SmallRoomExpansion == EGirlSaviorExpeditionSmallRoomExpansion::None
+                && Shape.PocketApproachSlotId.IsNone() && Shape.SmallTransitionCheckpointSlotId.IsNone()
+                && Shape.SmallRoomExpansion == EGirlSaviorExpeditionSmallRoomExpansion::None
                 && ValidateAssemblyGraph(Shape, Profile, ObjectiveId, SlotId, Reason, RequiredWeaponEncounterIds)
             : ValidateExpandedAssemblyGraph(Shape, *this, SlotId, Reason);
         if (ShapeIds.Contains(Shape.ShapeId) || !bValidGraph)

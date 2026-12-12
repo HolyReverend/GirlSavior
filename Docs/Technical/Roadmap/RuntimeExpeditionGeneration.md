@@ -1,6 +1,6 @@
 # Runtime expedition generation
 
-Steps 38–42 take expedition generation from deterministic data-only planning through normal Table launches, exact Continue and packaged rollout. The block follows [Step 37 encounter and workload rebalance](ExpeditionGeneration.md#step-37). Procedural interiors and representative environments follow in [Steps 43–44](FirstSession.md#steps-43-and-44). [Design](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md) · [Implementation plan](../RuntimeExpeditionGeneration/ImplementationPlan.md)
+Steps 38–42 take expedition generation from deterministic data-only planning through normal Table launches, exact Continue and packaged rollout. The block follows [Step 37 encounter and workload rebalance](ExpeditionGeneration.md#step-37). Integrate [floors, walls and doors in steps 43–45](AbyssRoomArt.md) before the [interior and environment passes in steps 46–47](FirstSession.md#steps-46-and-47). [Design](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md) · [Implementation plan](../RuntimeExpeditionGeneration/ImplementationPlan.md)
 
 ## Step 38
 

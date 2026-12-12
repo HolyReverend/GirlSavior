@@ -8,11 +8,12 @@ Updated 2026-12-12. The playable baseline covers steps 1–35. The player accept
 | Step 36, room formation across generated expeditions | [Room formation rollout](Roadmap/ExpeditionGeneration.md#step-36) |
 | Step 37, encounter density and workload across generated expeditions | [Encounter and workload rebalance](Roadmap/ExpeditionGeneration.md#step-37) |
 | Steps 38–42, runtime expedition planning, exact Continue, launch pilots, long routes and rollout | [Runtime expedition generation](Roadmap/RuntimeExpeditionGeneration.md) |
-| Steps 43–44, procedural interiors and representative environments | [First-session environments](Roadmap/FirstSession.md#steps-43-and-44) |
-| Steps 45–48, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
-| Steps 49–50, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |
-| Steps 51–54, one playable asset per pipeline pilot | [Asset production pilots](Roadmap/AssetProduction.md) |
-| Step 55, lighting on integrated assets | [Post-integration lighting](Roadmap/AssetProduction.md#post-integration-lighting) |
+| Steps 43–45, create and integrate Abyss floors, walls and doors | [Abyss room art](Roadmap/AbyssRoomArt.md) |
+| Steps 46–47, procedural interiors and representative environments | [First-session environments](Roadmap/FirstSession.md#steps-46-and-47) |
+| Steps 48–51, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
+| Steps 52–53, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |
+| Steps 54–57, one playable asset per pipeline pilot | [Asset production pilots](Roadmap/AssetProduction.md) |
+| Step 58, lighting on integrated assets | [Post-integration lighting](Roadmap/AssetProduction.md#post-integration-lighting) |
 
 When expanding a step, carry its purpose, current design requirements and acceptance checks into the detailed plan. [Technical planning guide](../../Codex/TechnicalPlanning.md#carry-the-steps-intent-into-implementation)
 

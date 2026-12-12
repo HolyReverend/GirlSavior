@@ -23,6 +23,7 @@
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorFixedRescueRouteValidation.h"
 #include "Expeditions/Rooms/GirlSaviorFixedResourceGatheringRouteValidation.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
@@ -166,9 +167,16 @@ AGirlSaviorExpeditionRoute::AGirlSaviorExpeditionRoute()
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("RouteRoot")));
 }
 
+bool AGirlSaviorExpeditionRoute::SupportsGeneratedCatalog(const UGirlSaviorExpeditionAssemblyCatalog* Catalog) const
+{
+    return IsValid(Catalog) && (GeneratedAssemblyCatalog.Get() == Catalog || GeneratedPuzzleAssemblyCatalog.Get() == Catalog
+        || GeneratedSmallRoomAssemblyCatalog.Get() == Catalog || GeneratedMediumRoomAssemblyCatalog.Get() == Catalog
+        || GeneratedRoomFormationAssemblyCatalog.Get() == Catalog);
+}
+
 bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
     const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError,
-    const FGirlSaviorResolvedExpeditionLayout* GeneratedLayout)
+    const FGirlSaviorResolvedExpeditionLayout* GeneratedLayout, const UGirlSaviorExpeditionAssemblyCatalog* AdmittedCatalog)
 {
     const UWorld* World = GetWorld();
     const bool bInRescue = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
@@ -192,7 +200,8 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             || RescuePortal || ActiveRescueWaveProfile || Campfire || !IsValid(UpgradeCatalog)))
         || (!bInHunt && MarkedHuntTarget)
         || ((bInResourceGathering || bInReconnaissance)
-            && (RescuePortal || ActiveRescueWaveProfile || Campfire || (GeneratedAssemblyCatalog && !bGeneratedGathering && !bGeneratedReconnaissance)))
+            && (RescuePortal || ActiveRescueWaveProfile || Campfire
+                || ((GeneratedAssemblyCatalog || GeneratedRoomFormationAssemblyCatalog) && !bGeneratedGathering && !bGeneratedReconnaissance)))
         || (!bInReconnaissance && (FixedReconnaissanceRoute.Layout || FixedReconnaissanceRoute.FirstLandmark
             || FixedReconnaissanceRoute.SecondLandmark))
         || (GeneratedLayout && !bGeneratedGathering && !bGeneratedWeaponSearch && !bGeneratedHunt && !bGeneratedReconnaissance
@@ -324,7 +333,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     }
     if (bGeneratedReconnaissance)
     {
-        const auto* Shape = GeneratedAssemblyCatalog ? GeneratedAssemblyCatalog->Shapes.FindByPredicate(
+        const auto* Shape = SupportsGeneratedCatalog(AdmittedCatalog) ? AdmittedCatalog->Shapes.FindByPredicate(
             [GeneratedLayout](const auto& Row) { return Row.ShapeId == GeneratedLayout->ShapeId; }) : nullptr;
         const auto MatchesLandmark = [GeneratedLayout](FName RoomId, FName ObjectiveId)
         {

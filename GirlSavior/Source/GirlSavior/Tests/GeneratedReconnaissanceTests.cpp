@@ -108,7 +108,7 @@ bool FGirlSaviorGeneratedSurveySavedCatalogTest::RunTest(const FString& Paramete
     }
     const auto& Survey = Route->FixedReconnaissanceRoute;
     TestTrue(TEXT("The shell binds the ordered local landmark payload without an authored room manifest"),
-        Route->MissionId == SurveyMission && Route->GeneratedAssemblyCatalog == Fixture.Catalog && !Survey.Layout
+        Route->MissionId == SurveyMission && Route->SupportsGeneratedCatalog(Fixture.Catalog) && !Survey.Layout
         && Survey.FirstLandmark && Survey.FirstLandmark->SourceId == FirstLandmark && Survey.FirstLandmark->GetLevel() == World->PersistentLevel
         && Survey.SecondLandmark && Survey.SecondLandmark->SourceId == SecondLandmark && Survey.SecondLandmark->GetLevel() == World->PersistentLevel);
     return true;
@@ -157,13 +157,15 @@ bool FGirlSaviorGeneratedSurveyShapeTest::RunTest(const FString& Parameters)
             return false;
         }
         const auto& Layout = Launch.AssemblyRecord->Layout;
+        const int32 BasePathLength = Launch.AssemblyRecord->RequestedPathLength;
         const auto* Early = Layout.Rooms.FindByPredicate([](const auto& Room) { return Room.RoleId == TEXT("EarlyExit"); });
         const auto* First = Layout.Rooms.FindByPredicate([](const auto& Room) { return Room.ObjectiveId == FirstLandmark; });
         const auto* Second = Layout.Rooms.FindByPredicate([](const auto& Room) { return Room.ObjectiveId == SecondLandmark; });
         const auto* Final = Layout.Rooms.FindByPredicate([](const auto& Room) { return Room.RoleId == TEXT("FinalExit"); });
         if (!TestTrue(TEXT("One main path contains both landmarks, early refuge and final exit"),
             Early && First && Second && Final && Layout.Rooms.Num() == Layout.PathLength && Layout.Connections.Num() == Layout.PathLength - 1
-            && Launch.MissionSpec.Rooms.Num() == Layout.PathLength && !Layout.bHasPocket && !Layout.Puzzle.IsSet()))
+            && Layout.PathLength == (3 * BasePathLength + 1) / 2 && Launch.MissionSpec.Rooms.Num() == Layout.PathLength
+            && !Layout.bHasPocket && !Layout.Puzzle.IsSet()))
         {
             return false;
         }
@@ -185,7 +187,7 @@ bool FGirlSaviorGeneratedSurveyShapeTest::RunTest(const FString& Parameters)
             && ((Gate->First.RoomInstanceId == Second->SlotId && Gate->Second.RoomInstanceId == Final->SlotId)
                 || (Gate->Second.RoomInstanceId == Second->SlotId && Gate->First.RoomInstanceId == Final->SlotId))
             && Layout.Connections.FilterByPredicate(IsGate).Num() == 1);
-        ShapesByLength.FindOrAdd(Layout.PathLength).Add(Layout.ShapeId);
+        ShapesByLength.FindOrAdd(BasePathLength).Add(Layout.ShapeId);
     }
     const auto& Tuning = Fixture.CardLaunch.TypeSnapshot.Tuning;
     TestEqual(TEXT("The sample covers all current Reconnaissance lengths"), ShapesByLength.Num(),

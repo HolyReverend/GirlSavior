@@ -44,11 +44,11 @@ The [combat tuning playtests](../ExpeditionCombat/CombatExperiments.md) cover th
 
 ### Step 9 heroine support in mixed combat
 
-Keep the focused [ability regression](../MixedCombatSupport/ImplementationPlan.md) and the [three-weapon comparison](../MixedCombatSupport/Acceptance.md#comparison-sheet). Check with the base Torch and muted audio, including overlaps with enemy warnings and cleanup on return. Use an isolated rescue fixture when support must be present in the rescue arena. Step 44 owns final props and comparative frame cost. [Turret decision](../ExpeditionCombat/CombatExperiments.md#ida-turret-timing) · [GS-018](../../OpenItems/GS-018-HeroineSupportPlaytest.md)
+Keep the focused [ability regression](../MixedCombatSupport/ImplementationPlan.md) and the [three-weapon comparison](../MixedCombatSupport/Acceptance.md#comparison-sheet). Check with the base Torch and muted audio, including overlaps with enemy warnings and cleanup on return. Use an isolated rescue fixture when support must be present in the rescue arena. Step 47 owns final props and comparative frame cost. [Turret decision](../ExpeditionCombat/CombatExperiments.md#ida-turret-timing) · [GS-018](../../OpenItems/GS-018-HeroineSupportPlaytest.md)
 
 ### Expedition room assembly
 
-Use the [accepted room connection fixture](../ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02) as the regression baseline. Steps 13 and 14 supply the accepted authored and generated routes. Compare both paths and exits on short and long layouts. Step 17 verifies that resuming restores the same layout, entry opening and shared gate state. Step 43 adds a separate interior pass after the room and encounter have been chosen.
+Use the [accepted room connection fixture](../ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02) as the regression baseline. Steps 13 and 14 supply the accepted authored and generated routes. Compare both paths and exits on short and long layouts. Step 17 verifies that resuming restores the same layout, entry opening and shared gate state. Step 46 adds a separate interior pass after the room and encounter have been chosen.
 
 ### Step 14 semi-random assembly
 
@@ -89,7 +89,7 @@ Use the [Step 15 plan](../ExpeditionPuzzles/ImplementationPlan.md) for guidance,
 
 Keep XP earned during an active run through resume without crediting it twice. The six scripted outings that funded both first ranks supply a pacing reference. [Clean campaign evidence](../HeroWeaponProgression/Acceptance.md#earning-both-purchases-from-a-clean-campaign) · [Checkpoint acceptance](../ExpeditionCheckpoints/Acceptance.md)
 
-For checkpoint follow-up, steps 43, 41 and 46 extend the snapshot with the selected interior, trap and altar state respectively. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md)
+For checkpoint follow-up, steps 46, 41 and 49 extend the snapshot with the selected interior, trap and altar state respectively. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md)
 
 <a id="step-33-original-scope"></a>
 
@@ -115,7 +115,7 @@ For each card, include consecutive pre-unlock starts at the same progress and a 
 
 Make the middle of each route include encounters or optional gameplay choices with a clear purpose, such as a compatible puzzle, trap or upgrade opportunity. Preserve the encounter introductions, weapon clearance gates and accessible retreat. Record where quiet rooms give recovery and time the stretch between early retreat and the required encounter. Check the actual population, usable interactions and optional rewards in rendered play so a valid inventory of empty modules cannot satisfy this check. [Pacing check](../../OpenItems/GS-006-ExpeditionPacing.md)
 
-In the acquired state, verify that both cards launch their own generated Gathering route during normal operation and settle resources without granting a second weapon. Verify authored fallback and earlier checkpoint Continue using their respective recorded routes. Assess interior dressing under the separate Step 43 checks. [Replay contract](../ExpeditionLoot/RepeatRuns.md) · [Interior checks](FirstSession.md#steps-43-and-44)
+In the acquired state, verify that both cards launch their own generated Gathering route during normal operation and settle resources without granting a second weapon. Verify authored fallback and earlier checkpoint Continue using their respective recorded routes. Assess interior dressing under the separate Step 46 checks. [Replay contract](../ExpeditionLoot/RepeatRuns.md) · [Interior checks](FirstSession.md#steps-46-and-47)
 
 <a id="step-34-original-scope"></a>
 
@@ -128,6 +128,7 @@ In the acquired state, verify that both cards launch their own generated Gatheri
 3. **Liora comparison and checkpoint.** Compare a baseline, two-insert pilot and full extension with the same mission roles. For the no-pocket example, compare 13, 15 and 20 rooms overall, and 11, 13 and 17 on each complete path. In the modified layouts, move the selected pre-altar checkpoint from the original quiet approach to the designated small threshold. The baseline uses its original selected anchor. Other ordinary large-room checkpoints still apply. Entering an empty connector does not trigger an autosave. Resume from the designated threshold after a cold restart and verify the same layout, entry, gates, encounter, objectives, loot and player state. Resume older active checkpoints against their saved layout and anchor. [Liora comparison diagrams](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomDimensions.md#три-версии-маршрута-лиоры) · [Checkpoint policy](../../GameDesign/Mechanics/Progression/SaveProgress.md#малые-комнаты-и-контрольные-точки)
 4. **Pilot acceptance and handoff.** Use the ordinary Table and the [shared acceptance checks](ExpeditionGeneration.md#shared-acceptance) on the Liora pilot in rendered PIE and cooked Win64 Development. Cross mixed-size joins in both directions. Check branch closure, floor and door clearance, cooked navigation coverage, approach readability by room 3, early return and final extraction. Compare route and transition timing, admission attempts and duration, and checkpoint write count and duration against the baseline. Record the layout, per-path and overall counts, chosen anchors, restored state, and any rejection or fallback. Carry the accepted rules and evidence to [Step 36](ExpeditionGeneration.md#step-36). [Test build cleanup after acceptance](../ImplementationRules.md#test-build-cleanup-after-roadmap-acceptance)
 
+<a id="step-35-original-scope"></a>
 ## Step 35 · Original scope
 
 [Implementation plan](../MediumExpeditionRooms/ImplementationPlan.md) · [Execution and player acceptance](../MediumExpeditionRooms/Execution.md)

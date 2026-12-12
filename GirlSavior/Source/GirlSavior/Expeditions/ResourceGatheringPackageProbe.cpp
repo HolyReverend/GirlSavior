@@ -20,6 +20,7 @@
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionRoomModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -61,8 +62,6 @@ const TCHAR* CampMap = TEXT("/Game/Maps/TestMaps/CampPrototype");
 const TCHAR* GatheringMap = TEXT("/Game/Maps/TestMaps/ResourceGathering");
 const TCHAR* GeneratedGatheringMap = TEXT("/Game/Maps/TestMaps/ResourceGatheringGenerated");
 const TCHAR* GeneratedBorderlandMap = TEXT("/Game/Maps/TestMaps/ResourceGatheringBorderlandGenerated");
-const TCHAR* StartingCatalog = TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ResourceGathering");
-const TCHAR* BorderlandCatalog = TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ResourceGatheringBorderland");
 
 using FMaterials = TMap<FName, int32>;
 
@@ -208,14 +207,12 @@ bool GetSeamLocations(const AGirlSaviorRoomConnectionLayout& Layout, const FGirl
     return true;
 }
 
-bool BuildBranchPath(const AGirlSaviorRoomConnectionLayout& Layout,
-    const FGirlSaviorFixedResourceGatheringRouteBindings& Bindings, bool bRiskBranch, TArray<FName>& OutRooms)
+bool AppendUniqueArchPath(const AGirlSaviorRoomConnectionLayout& Layout, FName DestinationRoomId, TArray<FName>& Rooms)
 {
-    OutRooms = {Bindings.ForkRoomId, bRiskBranch ? Bindings.RiskBranchRoomId : Bindings.QuietBranchRoomId};
-    while (OutRooms.Last() != Bindings.MergeRoomId && OutRooms.Num() < Layout.Rooms.Num())
+    while (Rooms.Last() != DestinationRoomId && Rooms.Num() < Layout.Rooms.Num())
     {
-        const FName Current = OutRooms.Last();
-        const FName Previous = OutRooms[OutRooms.Num() - 2];
+        const FName Current = Rooms.Last();
+        const FName Previous = Rooms[Rooms.Num() - 2];
         FName Next;
         for (const auto& Seam : Layout.Connections)
         {
@@ -223,7 +220,7 @@ bool BuildBranchPath(const AGirlSaviorRoomConnectionLayout& Layout,
                 : Seam.Second.RoomInstanceId == Current ? Seam.First.RoomInstanceId : NAME_None;
             if (!Candidate.IsNone() && Candidate != Previous)
             {
-                if (!Next.IsNone() || OutRooms.Contains(Candidate) || Seam.InsertKind != EGirlSaviorRoomInsert::Arch)
+                if (!Next.IsNone() || Rooms.Contains(Candidate) || Seam.InsertKind != EGirlSaviorRoomInsert::Arch)
                 {
                     return false;
                 }
@@ -234,14 +231,46 @@ bool BuildBranchPath(const AGirlSaviorRoomConnectionLayout& Layout,
         {
             return false;
         }
-        OutRooms.Add(Next);
+        Rooms.Add(Next);
     }
-    if (OutRooms.Last() != Bindings.MergeRoomId || OutRooms.Contains(Bindings.SharedCacheRoomId))
+    return Rooms.Last() == DestinationRoomId;
+}
+
+bool BuildBranchPath(const AGirlSaviorRoomConnectionLayout& Layout,
+    const FGirlSaviorFixedResourceGatheringRouteBindings& Bindings, bool bRiskBranch, TArray<FName>& OutRooms)
+{
+    OutRooms = {Bindings.ForkRoomId, bRiskBranch ? Bindings.RiskBranchRoomId : Bindings.QuietBranchRoomId};
+    if (!AppendUniqueArchPath(Layout, Bindings.MergeRoomId, OutRooms) || OutRooms.Contains(Bindings.SharedCacheRoomId))
     {
         return false;
     }
-    OutRooms.Add(Bindings.SharedCacheRoomId);
-    return true;
+    // At the merge, the other branch is a valid exit. Follow the admitted shared continuation past that junction.
+    TArray<FName> SharedRooms{Bindings.MergeRoomId};
+    if (FindConnection(Layout, Bindings.MergeRoomId, Bindings.SharedCacheRoomId))
+    {
+        OutRooms.Add(Bindings.SharedCacheRoomId);
+        return true;
+    }
+    for (const auto& Seam : Layout.Connections)
+    {
+        const FName Neighbor = Seam.First.RoomInstanceId == Bindings.MergeRoomId ? Seam.Second.RoomInstanceId
+            : Seam.Second.RoomInstanceId == Bindings.MergeRoomId ? Seam.First.RoomInstanceId : NAME_None;
+        if (Neighbor.IsNone() || OutRooms.Contains(Neighbor) || Seam.InsertKind != EGirlSaviorRoomInsert::Arch)
+        {
+            continue;
+        }
+        TArray<FName> Candidate{Bindings.MergeRoomId, Neighbor};
+        if (AppendUniqueArchPath(Layout, Bindings.SharedCacheRoomId, Candidate))
+        {
+            if (SharedRooms.Num() > 1)
+            {
+                return false;
+            }
+            SharedRooms = MoveTemp(Candidate);
+        }
+    }
+    OutRooms.Append(SharedRooms.GetData() + 1, SharedRooms.Num() - 1);
+    return OutRooms.Last() == Bindings.SharedCacheRoomId;
 }
 
 bool CheckSeamSweeps(const AGirlSaviorCharacter& Hero, const FVector (&Sides)[2], const AActor* ExpectedBlocker)
@@ -392,7 +421,7 @@ private:
     }
 
     bool MatchesExpectedRoute(const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-        const AGirlSaviorRoomConnectionLayout& Layout) const
+        const AGirlSaviorRoomConnectionLayout& Layout, const FGirlSaviorExpeditionLaunch* Admitted) const
     {
         const auto& Route = Checkpoint.Route;
         if (!bGenerated)
@@ -400,7 +429,8 @@ private:
             return Route.Assembly.Catalog.IsNull();
         }
         const auto& Assembly = Route.Assembly;
-        if (Assembly.Catalog.GetLongPackageName() != (bBorderland ? BorderlandCatalog : StartingCatalog)
+        if (!Admitted || !IsValid(Admitted->AssemblyCatalog)
+            || Assembly.Catalog != FSoftObjectPath(Admitted->AssemblyCatalog)
             || Assembly.Profile != EGirlSaviorExpeditionSelectionProfile::ResourceGathering || Assembly.bAuthoredFallback
             || Assembly.ShapeId.IsNone() || Assembly.GridStepCm <= 0.0 || Route.Rooms.Num() != Layout.Rooms.Num()
             || Route.Connections.Num() != Layout.Connections.Num())
@@ -430,10 +460,11 @@ private:
     void LogLayout(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const AGirlSaviorRoomConnectionLayout& Layout) const
     {
         const auto& Assembly = Checkpoint.Route.Assembly;
-        Log(FString::Printf(TEXT("ADMITTED_LAYOUT kind=%s run=%s seed=%d shape=%s requested=%d actual=%d rooms=%d marker=%s room=%s connection=%s"),
+        Log(FString::Printf(TEXT("ADMITTED_LAYOUT kind=%s run=%s seed=%d shape=%s requested=%d actual=%d rooms=%d marker=%s room=%s connection=%s catalog=%s catalogRevision=%d"),
             bGenerated ? TEXT("generated") : TEXT("authored"), *Checkpoint.RunId.ToString(), Assembly.Seed,
             *Assembly.ShapeId.ToString(), Assembly.RequestedPathLength, Assembly.PathLength, Layout.Rooms.Num(),
-            *Checkpoint.Marker.MarkerId.ToString(), *Checkpoint.Marker.RoomId.ToString(), *Checkpoint.Marker.ConnectionId.ToString()));
+            *Checkpoint.Marker.MarkerId.ToString(), *Checkpoint.Marker.RoomId.ToString(), *Checkpoint.Marker.ConnectionId.ToString(),
+            *Assembly.Catalog.ToString(), Assembly.CatalogRevision));
         for (const AGirlSaviorExpeditionRoomModule* Module : Layout.Rooms)
         {
             const auto* Record = Checkpoint.Route.Rooms.FindByPredicate([Module](const auto& Room)
@@ -749,7 +780,7 @@ private:
             const int32 Count = Phase == TEXT("Seed") || bCampRun ? 0 : (Phase == TEXT("Complete") ? 1 : 2);
             if (!Checkpoint || Session.GetVerifiedCheckpoint(World) != Checkpoint || Campaign.GetCampaignId() != CampaignId
                 || Checkpoint->RunId != ActiveRun || Checkpoint->MissionId != Mission || !Checkpoint->IsStructurallyValid()
-                || !MatchesExpectedRoute(*Checkpoint, *Layout)
+                || !MatchesExpectedRoute(*Checkpoint, *Layout, Session.GetAdmittedLaunch(World, ActiveRun))
                 || Goal.Kind != EGirlSaviorExpeditionObjectiveKind::OpenMarkedCaches || Goal.CurrentCount != Count
                 || Goal.TargetCount != 2 || Goal.bCompleted != (Count == 2) || Gate->IsOpen() != (Count == 2))
             {
@@ -878,14 +909,41 @@ private:
             return true;
         case EGatheringStep::BeforeFork:
         {
+            ApproachCheckpointRoomId = Bindings.ForkRoomId;
+            const auto* Catalog = Checkpoint ? Cast<UGirlSaviorExpeditionAssemblyCatalog>(Checkpoint->Route.Assembly.Catalog.ResolveObject()) : nullptr;
+            if (Catalog)
+            {
+                const auto* Shape = Catalog->Shapes.FindByPredicate([Checkpoint](const auto& Candidate)
+                    { return Candidate.ShapeId == Checkpoint->Route.Assembly.ShapeId; });
+                if (!Shape)
+                {
+                    return Fail(TEXT("ADMITTED_APPROACH_SHAPE_MISSING"));
+                }
+                if (!Shape->SmallTransitionCheckpointSlotId.IsNone())
+                {
+                    ApproachCheckpointRoomId = Shape->SmallTransitionCheckpointSlotId;
+                }
+            }
             FVector Sides[2];
-            const auto* Seam = FindConnection(*Layout, Bindings.EarlyHubRoomId, Bindings.ForkRoomId);
+            const auto* Seam = FindConnection(*Layout, Bindings.EarlyHubRoomId, ApproachCheckpointRoomId);
+            if (ApproachCheckpointRoomId != Bindings.ForkRoomId)
+            {
+                FVector TailSides[2];
+                const auto* Tail = FindConnection(*Layout, ApproachCheckpointRoomId, Bindings.ForkRoomId);
+                if (!Tail || !GetSeamLocations(*Layout, *Tail, ApproachCheckpointRoomId, TailSides)
+                    || !CheckSeamSweeps(Hero, TailSides, nullptr))
+                {
+                    return Fail(TEXT("FORK_APPROACH_TAIL_BLOCKED"));
+                }
+                Log(FString::Printf(TEXT("Capsule sweep clear both ways on approach tail seam=%s"), *Tail->ConnectionId.ToString()));
+            }
             if (!Seam || !GetSeamLocations(*Layout, *Seam, Bindings.EarlyHubRoomId, Sides)
+                || !CheckSeamSweeps(Hero, Sides, nullptr)
                 || !StagePawn(Hero, Sides[0]))
             {
                 return Fail(TEXT("EARLY_HUB_SEAM_MISSING"));
             }
-            ForkArrivalConnectionId = Seam->ConnectionId;
+            ApproachCheckpointConnectionId = Seam->ConnectionId;
             Route.ResetCheckpointArrival(Hero.GetActorLocation());
             if (!StagePawn(Hero, Sides[1]))
             {
@@ -897,8 +955,8 @@ private:
         case EGatheringStep::SavedFirst:
             if (Checkpoint && Checkpoint->Objective.CurrentCount == 1)
             {
-                if (Checkpoint->Marker.ConnectionId != ForkArrivalConnectionId
-                    || Checkpoint->Marker.RoomId != Bindings.ForkRoomId
+                if (Checkpoint->Marker.ConnectionId != ApproachCheckpointConnectionId
+                    || Checkpoint->Marker.RoomId != ApproachCheckpointRoomId
                     || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry
                     || Checkpoint->Experience.EarnedExperience.ObjectiveExperience != 0
                     || !Checkpoint->Loot.Bag.MaterialCounts.OrderIndependentCompareEqual(EarlyMaterials())
@@ -907,8 +965,8 @@ private:
                 {
                     return Fail(TEXT("FIRST_CHECKPOINT_PAYLOAD_MISMATCH"));
                 }
-                Log(FString::Printf(TEXT("FIXTURE crossed early hub/fork seam=%s; room checkpoint accepted at 1/2"),
-                    *ForkArrivalConnectionId.ToString()));
+                Log(FString::Printf(TEXT("FIXTURE crossed approach seam=%s into room=%s; room checkpoint accepted at 1/2"),
+                    *ApproachCheckpointConnectionId.ToString(), *ApproachCheckpointRoomId.ToString()));
                 if (bCampRun)
                 {
                     Step = EGatheringStep::Branch;
@@ -1011,7 +1069,8 @@ private:
     int64 BeforeClaimGeneration = 0;
     int32 ReportCount = 0;
     int32 BranchIndex = 0;
-    FName ForkArrivalConnectionId;
+    FName ApproachCheckpointConnectionId;
+    FName ApproachCheckpointRoomId;
     FName Draw;
     FMaterials WarehouseBefore;
     FGirlSaviorCampBuildingLevels CampLevelsBefore;

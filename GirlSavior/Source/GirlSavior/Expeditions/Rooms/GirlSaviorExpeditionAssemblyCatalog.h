@@ -205,6 +205,11 @@ struct FGirlSaviorExpeditionAssemblyShape
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     FName PocketApproachSlotId;
 
+    // ID малого прохода на общем пути, где первый допустимый вход сохраняет маркер порога.
+    // У прежних схем спасения маркер определяется по проходу перед Жертвенником.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
+    FName SmallTransitionCheckpointSlotId;
+
     int32 GetPhysicalPathLength() const { return CoreShapeId.IsNone() ? PathLength : PrimaryPath.Num(); }
 
     bool IsPocketSlot(FName SlotId) const

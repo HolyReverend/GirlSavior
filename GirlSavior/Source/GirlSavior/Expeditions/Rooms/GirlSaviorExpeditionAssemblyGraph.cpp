@@ -127,6 +127,14 @@ bool IsSmallTransitionVariant(const FGirlSaviorExpeditionAssemblySlot& Slot,
     }
     return !Variant->TemplateIds.IsEmpty();
 }
+
+bool IsSmallCheckpointApproach(const FGirlSaviorExpeditionAssemblySlot& Slot)
+{
+    const FName Role = Slot.RoleId;
+    return Role == EarlyExitRole || (Slot.ObjectiveId.IsNone()
+        && (Role == QuietApproachRole || Role == TEXT("Fork") || Role == TEXT("Merge")
+            || Role == TEXT("Passage") || Role == TEXT("Travel") || Role == TEXT("Traverse")));
+}
 }
 
 bool IsSmallTransitionRole(FName RoleId)
@@ -176,10 +184,13 @@ bool ValidateExpandedAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Sha
         return false;
     };
     const auto* Core = Catalog.Shapes.FindByPredicate([&](const auto& Entry) { return Entry.ShapeId == Shape.CoreShapeId; });
+    const bool bUsesLegacyRescueAnchor = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Rescue
+        && Shape.SmallTransitionCheckpointSlotId.IsNone();
     if (Shape.ShapeId.IsNone() || !Core || !Core->CoreShapeId.IsNone() || Shape.PathLength != Core->PathLength
         || Shape.PocketSlotId != Core->PocketSlotId || Shape.OptionalSupplyRoomId != Core->OptionalSupplyRoomId
         || Shape.AlternatePath.IsEmpty() != Core->AlternatePath.IsEmpty()
         || !HasValidExpandedRoomCounts(Shape, !Shape.PocketSlotId.IsNone())
+        || (!bUsesLegacyRescueAnchor && Shape.SmallTransitionCheckpointSlotId.IsNone())
         || (!Shape.PocketApproachSlotId.IsNone() && (!Shape.AlternatePath.IsEmpty() || Shape.PocketSlotId.IsNone())))
     {
         return Fail(NAME_None, TEXT("Expanded route needs a matching core shape, pocket and physical room counts."));
@@ -204,7 +215,7 @@ bool ValidateExpandedAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Sha
         }
         auto Projected = *Slot;
         Projected.GridCenter = CoreSlot.GridCenter;
-        if (Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Rescue)
+        if (bUsesLegacyRescueAnchor)
         {
             if (Slot->RoleId == QuietApproachRole && Slot->bSkipEntryCheckpoint)
             {
@@ -235,7 +246,7 @@ bool ValidateExpandedAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Sha
     TSet<FName> UsedInsertions;
     TMap<FName, FName> InsertionsByCoreLink;
     FName FoundPocketApproach;
-    bool bHasSelectedRescueAnchor = false;
+    bool bHasSelectedCheckpoint = false;
     for (const auto& CoreLink : Core->Links)
     {
         const auto* First = Shape.Links.FindByPredicate([&](const auto& Link) { return Link.ConnectionId == CoreLink.ConnectionId; });
@@ -267,15 +278,23 @@ bool ValidateExpandedAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Sha
         {
             return Fail(CoreLink.ConnectionId, TEXT("Only an open core seam can be subdivided by one small connector."));
         }
-        const bool bIsSelectedAnchor = QuietApproach && RescueArena
-            && ConnectsSlots(CoreLink, QuietApproach->SlotId, RescueArena->SlotId);
+        const bool bIsSelectedCheckpoint = bUsesLegacyRescueAnchor
+            ? QuietApproach && RescueArena && ConnectsSlots(CoreLink, QuietApproach->SlotId, RescueArena->SlotId)
+            : InsertionId == Shape.SmallTransitionCheckpointSlotId;
+        if (bIsSelectedCheckpoint && (!Shape.PrimaryPath.Contains(InsertionId)
+            || (!Shape.AlternatePath.IsEmpty() && !Shape.AlternatePath.Contains(InsertionId))
+            || (!bUsesLegacyRescueAnchor && (!IsSmallCheckpointApproach(*Slots.FindChecked(CoreLink.FirstSlotId))
+                || !IsSmallCheckpointApproach(*Slots.FindChecked(CoreLink.SecondSlotId))))))
+        {
+            return Fail(InsertionId, TEXT("The selected small checkpoint needs a compatible approach on the shared route."));
+        }
         FGirlSaviorExpeditionAssemblySlot ExpectedInsertion;
         ExpectedInsertion.SlotId = InsertionId;
         ExpectedInsertion.RoleId = SmallTransitionRole;
         ExpectedInsertion.GridCenter = Insertion->GridCenter;
         ExpectedInsertion.MaximumFootprint = Insertion->MaximumFootprint;
         ExpectedInsertion.RequiredVariantId = Insertion->RequiredVariantId;
-        ExpectedInsertion.bSkipEntryCheckpoint = !bIsSelectedAnchor;
+        ExpectedInsertion.bSkipEntryCheckpoint = !bIsSelectedCheckpoint;
         if (!FGirlSaviorExpeditionAssemblySlot::StaticStruct()->CompareScriptStruct(Insertion, &ExpectedInsertion, 0)
             || !IsSmallTransitionVariant(*Insertion, Catalog))
         {
@@ -285,13 +304,13 @@ bool ValidateExpandedAssemblyGraph(const FGirlSaviorExpeditionAssemblyShape& Sha
         {
             FoundPocketApproach = InsertionId;
         }
-        bHasSelectedRescueAnchor |= bIsSelectedAnchor;
+        bHasSelectedCheckpoint |= bIsSelectedCheckpoint;
         UsedLinks.Add(Tail->ConnectionId);
         UsedInsertions.Add(InsertionId);
         InsertionsByCoreLink.Add(CoreLink.ConnectionId, InsertionId);
     }
-    if ((Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Rescue && !bHasSelectedRescueAnchor)
-        || UsedLinks.Num() != Shape.Links.Num() || Core->Slots.Num() + UsedInsertions.Num() != Shape.Slots.Num()
+    if (!bHasSelectedCheckpoint || UsedLinks.Num() != Shape.Links.Num()
+        || Core->Slots.Num() + UsedInsertions.Num() != Shape.Slots.Num()
         || Shape.PocketApproachSlotId != FoundPocketApproach
         || !MatchesExpandedPath(Core->PrimaryPath, Shape.PrimaryPath, *Core, InsertionsByCoreLink)
         || !MatchesExpandedPath(Core->AlternatePath, Shape.AlternatePath, *Core, InsertionsByCoreLink))
@@ -718,25 +737,34 @@ bool HasGatheringRouteBindings(const FGirlSaviorExpeditionAssemblyShape& Shape, 
     {
         ++FirstBranch;
     }
-    const int32 BranchLength = Shape.PathLength <= 10 ? 1 : 2;
+    int32 Merge = FirstBranch;
+    while (Merge < Primary.Num() && Primary[Merge] != Alternate[Merge])
+    {
+        ++Merge;
+    }
     const int32 EarlyExitIndex = Primary.IndexOfByKey(Early->SlotId);
-    if (FirstBranch <= 1 || FirstBranch + BranchLength >= Primary.Num() - 2
+    if (FirstBranch <= 1 || Merge >= Primary.Num() - 2
         || EarlyExitIndex == INDEX_NONE || EarlyExitIndex >= FirstBranch - 1)
     {
         return false;
     }
-    for (int32 BranchOffset = 0; BranchOffset < BranchLength; ++BranchOffset)
+    int32 QuietBaseRooms = 0;
+    int32 RiskBaseRooms = 0;
+    for (int32 Index = FirstBranch; Index < Merge; ++Index)
     {
-        const auto* Quiet = Shape.Slots.FindByPredicate([&Primary, Index = FirstBranch + BranchOffset](const auto& Slot)
+        const auto* Quiet = Shape.Slots.FindByPredicate([&Primary, Index](const auto& Slot)
             { return Slot.SlotId == Primary[Index]; });
-        const auto* Risk = Shape.Slots.FindByPredicate([&Alternate, Index = FirstBranch + BranchOffset](const auto& Slot)
+        const auto* Risk = Shape.Slots.FindByPredicate([&Alternate, Index](const auto& Slot)
             { return Slot.SlotId == Alternate[Index]; });
-        if (!Quiet || !Risk || Quiet->bRiskBranch || !Risk->bRiskBranch)
+        if (!Quiet || !Risk || Quiet->bRiskBranch || (!IsSmallTransitionRole(Risk->RoleId) && !Risk->bRiskBranch))
         {
             return false;
         }
+        QuietBaseRooms += int32(!IsSmallTransitionRole(Quiet->RoleId));
+        RiskBaseRooms += int32(!IsSmallTransitionRole(Risk->RoleId));
     }
-    return true;
+    const int32 ExpectedBaseBranchRooms = Shape.PathLength <= 10 ? 1 : 2;
+    return QuietBaseRooms == ExpectedBaseBranchRooms && RiskBaseRooms == ExpectedBaseBranchRooms;
 }
 
 bool CanOpenAssemblyFinalGate(const FGirlSaviorExpeditionAssemblyShape& Shape, EGirlSaviorExpeditionSelectionProfile Profile,
