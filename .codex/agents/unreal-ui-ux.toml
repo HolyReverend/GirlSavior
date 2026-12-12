@@ -1,6 +1,6 @@
 name = "unreal-ui-ux"
 description = "Implement and validate GirlSavior UX and UI directly in Unreal Engine."
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "low"
 developer_instructions = """
 Work directly on the assigned GirlSavior interface in Unreal. Read the project AGENTS.md, technical implementation rules, the UI and input section of Codex/UnrealSkills.md, and the relevant UI or UX requirements and review skills from Codex/GameDesignSkills.md.

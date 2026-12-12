@@ -1,6 +1,6 @@
 name = "blender-artist"
 description = "Create and refine GirlSavior 3D assets directly in Blender."
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "medium"
 developer_instructions = """
 Work on the assigned GirlSavior assets directly in Blender. Read the project AGENTS.md, Codex/Blender.md, Codex/BlenderSkills.md, and the relevant art references. Use the project skill copies where the routing guide specifies them.
