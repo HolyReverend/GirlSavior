@@ -12,7 +12,7 @@
 
 - Step 18 supplies repeatable Resource Gathering, route rewards, verified settlement and the saved Table. Use the actual post-rescue warehouse for the main playtest. Use the design’s separate zero-stock control to check the arithmetic. [Step 18 evidence](../ResourceGathering/Acceptance.md#18c-execution-record)
 - Show both works before rescue so the player can read their conditions. Buying Table II provides the construction prerequisite for Reconnaissance. The mission, map objective and region discovery arrive in step 20.
-- Give Living Shelter I a visible graybox shelter and a place for later personal scenes. The Campfire introduction and personal stories follow their own roadmap steps and scene conditions. The rigged Liora import remains scheduled for asset pilot step 46. [Scene locations](../../GameDesign/Mechanics/Heroines/HeroineRelationships.md#где-проходят-сцены) · [Asset production pilots](../Roadmap/AssetProduction.md)
+- Give Living Shelter I a visible graybox shelter and a place for later personal scenes. The Campfire introduction and personal stories follow their own roadmap steps and scene conditions. The rigged Liora import remains scheduled for asset pilot step 51. [Scene locations](../../GameDesign/Mechanics/Heroines/HeroineRelationships.md#где-проходят-сцены) · [Asset production pilots](../Roadmap/AssetProduction.md)
 - Keep the working Missions, Preparation and Weapon Loadout flow. The approved Buildings mockup informs the new tab. Workshop II, Shelter II, Campfire expansion and the final interface kit belong to their owning steps or design work.
 
 ## Delivery order

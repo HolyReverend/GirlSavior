@@ -58,15 +58,17 @@
 
 ## Экспедиции
 
+- [Документация экспедиций](Mechanics/Expeditions/README.md) — действующие вылазки, будущие правила и примеры маршрутов.
 - [Экспедиции](Mechanics/Expeditions/Expeditions.md) — запуск, пять типов вылазок, условия целей и открытие регионов.
 - [Факел](Mechanics/Expeditions/Torch.md) — свет в Бездне, первая находка и дальность света.
 - [Безопасные комнаты](Mechanics/Expeditions/SafeRooms.md) — розжиг малого костра и временная защита.
 - [Рост сложности](Mechanics/Expeditions/ExpeditionDifficulty.md) — знакомство с врагами и профили давления.
 - [Левел-дизайн экспедиций](Mechanics/Expeditions/ExpeditionLevelDesign.md) — планировки, подходы и требования к игровым пространствам.
 - [Структура и генерация экспедиций](Mechanics/Expeditions/ExpeditionRouteVision.md) — обязательные места, ветки и проверки каталога. [Сборка и наполнение комнат](Mechanics/Expeditions/ExpeditionRouteAssembly.md) · [Пример спасения с двумя ветками](Mechanics/Expeditions/ExpeditionRescueRouteExample.md).
+- [Генерация маршрута при отправлении](Mechanics/Expeditions/ExpeditionProceduralGeneration.md) — действующий каталог, будущий лимит 50 комнат, глухие ответвления и проверка готовой вылазки. [Схемы на 18 и 50 комнат](Mechanics/Expeditions/Examples/ProceduralRoutes.md).
 - [Навигация в процедурных экспедициях](Mechanics/Expeditions/ExpeditionNavigation.md) — язык окружения и выбор пути. [Сборка маршрутов и ориентиры](Mechanics/Expeditions/ExpeditionNavigationLayout.md) · [Отклики окружения](Mechanics/Expeditions/ExpeditionNavigationFeedback.md).
 - [Стандарт сцепки комнат](Mechanics/Expeditions/ExpeditionRoomConnections.md) — форма и разметка проёмов, совмещение модулей, двери и стеновые вставки.
-- [Типовой размер комнат](Mechanics/Expeditions/ExpeditionRoomDimensions.md) — единый контур, места появления за кадром и время свободного прохода.
+- [Типовой размер комнат](Mechanics/Expeditions/ExpeditionRoomDimensions.md) — габариты 12, 18 и 24 м, места появления за кадром и примеры маршрута Лиоры.
 - [Подбор комнат](Mechanics/Expeditions/ExpeditionRoomSelection.md) — длина маршрута, бюджет сложности и веса вариантов. [Настройки наполнения](Mechanics/Expeditions/ExpeditionRoomTuning.md) — параметры волн и ступени испытаний.
 - [Головоломки](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) — шесть вариантов, обязательные и боковые загадки, автоматический подбор и расчёт сундуков.
 - [Ловушки](Mechanics/Expeditions/Traps/ExpeditionTraps.md) — пять вариантов, правила обхода, смешанные встречи и призовые испытания.

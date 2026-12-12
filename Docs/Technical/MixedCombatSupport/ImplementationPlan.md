@@ -8,7 +8,7 @@
 
 The Expedition Table resolves up to two owned heroines. The session carries their ordered slots into the encounter. On a claimed launch, `AGirlSaviorCombatEncounter` configures `UGirlSaviorSupportRun` from those slots and attaches it to the bound hero. The encounter supplies physical room, camera, protection and eligible targets. The fire component owns the next legal shot. The damage receiver commits barrier and health losses. The HUD reads state and the feedback presenter draws confirmed events. Keep those responsibilities and the existing saved rank-0 assets. [Current architecture](../Architecture.md) · [Selection and travel](../HeroineSupport/SelectionAndTravel.md) · [Implementation rules](../ImplementationRules.md)
 
-Use the current UE 5.9 Preview project and Win64 Development target. Keep the saved weapon tuning, wave profiles, rescue eligibility and campaign schema. Capture the turret hitch comparison before a decision on its default. Step 10 owns temporary cards, step 23 owns purchased support ranks, and step 39 owns final props and comparative frame cost. [Turret experiment](../ExpeditionCombat/CombatExperiments.md#ida-turret-timing) · [Roadmap](../DevelopmentRoadmap.md)
+Use the current UE 5.9 Preview project and Win64 Development target. Keep the saved weapon tuning, wave profiles, rescue eligibility and campaign schema. Capture the turret hitch comparison before a decision on its default. Step 10 owns temporary cards, step 23 owns purchased support ranks, and step 44 owns final props and comparative frame cost. [Turret experiment](../ExpeditionCombat/CombatExperiments.md#ida-turret-timing) · [Roadmap](../DevelopmentRoadmap.md)
 
 ## Required skills
 
