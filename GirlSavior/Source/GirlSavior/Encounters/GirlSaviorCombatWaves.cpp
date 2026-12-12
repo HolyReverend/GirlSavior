@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
 #if !UE_BUILD_SHIPPING
@@ -146,7 +147,10 @@ const AGirlSaviorEnemyCharacter* AGirlSaviorCombatEncounter::GetEnemyDefaults(ER
 
 bool AGirlSaviorCombatEncounter::ApplyLaunchWavePolicy(const FGirlSaviorExpeditionLaunch& Launch)
 {
-    if (!Launch.TypeSnapshot.IsSet() || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
+    const bool bUseFiniteWeaponPolicy = Launch.IsGeneratedLayout() && IsValid(Launch.AssemblyCatalog)
+        && Launch.AssemblyCatalog->bUseFiniteEncounters;
+    if (!Launch.TypeSnapshot.IsSet()
+        || (Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch && !bUseFiniteWeaponPolicy)
         || (!bWavesEnabled && !Launch.IsGeneratedLayout()))
     {
         return true;
@@ -182,6 +186,13 @@ bool AGirlSaviorCombatEncounter::AllowsWaveRecipe(TConstArrayView<EGirlSaviorEne
 bool AGirlSaviorCombatEncounter::IsWaveProfileCompatible(const UGirlSaviorWaveProfile& Profile,
     const AGirlSaviorCombatRoom* Room) const
 {
+    if (Room && Room->Profile == &Profile && !Room->FiniteEncounterRoles.IsEmpty())
+    {
+        return Profile.Recipes.ContainsByPredicate([Room](const auto& Recipe)
+            { return Recipe.Roles == Room->FiniteEncounterRoles; })
+            && AllowsWaveRecipe(Room->FiniteEncounterRoles)
+            && GirlSaviorWavePolicy::IsFiniteRecipeSupported(*WaveSettings, Room->FiniteEncounterRoles);
+    }
     if (!RunWaveTuning.IsSet())
     {
         return true;
@@ -256,14 +267,15 @@ bool AGirlSaviorCombatEncounter::ValidateWaveRoute() const
             UE_LOG(LogGirlSaviorWaves, Error, TEXT("Invalid/duplicate wave room %s."), *GetNameSafe(Room));
             return false;
         }
+        const bool bFinite = !Room->FiniteEncounterRoles.IsEmpty();
         if (Room->bAllowsReinforcements
-            && (!IsValid(Room->Profile) || !Room->Profile->IsConfigurationValid(WaveSettings)
+            && (!IsValid(Room->Profile) || !Room->Profile->IsConfigurationValid(bFinite ? nullptr : WaveSettings.Get())
                 || !IsWaveProfileCompatible(*Room->Profile, Room) || Room->Entrances.IsEmpty()))
         {
             UE_LOG(LogGirlSaviorWaves, Error, TEXT("Invalid/duplicate wave room %s."), *GetNameSafe(Room));
             return false;
         }
-        if (!Room->bAllowsReinforcements && (Room->Profile || !Room->Entrances.IsEmpty()))
+        if (!Room->bAllowsReinforcements && (Room->Profile || !Room->Entrances.IsEmpty() || !Room->FiniteEncounterRoles.IsEmpty()))
         {
             UE_LOG(LogGirlSaviorWaves, Error,
                 TEXT("Room with reinforcements disabled must omit its profile and entrances: %s."), *Room->RoomId.ToString());
@@ -275,7 +287,7 @@ bool AGirlSaviorCombatEncounter::ValidateWaveRoute() const
         {
             if (Entrance.EntranceId.IsNone() || EntranceIds.Contains(Entrance.EntranceId)
                 || Entrance.ApproachDirection.ContainsNaN() || Entrance.ApproachDirection.IsNearlyZero()
-                || Entrance.Slots.Num() < WaveSettings->MaxGroupSize)
+                || Entrance.Slots.Num() < (bFinite ? 1 : WaveSettings->MaxGroupSize))
             {
                 UE_LOG(LogGirlSaviorWaves, Error, TEXT("Invalid entrance %s in %s."),
                     *Entrance.EntranceId.ToString(), *Room->RoomId.ToString());
@@ -310,7 +322,7 @@ bool AGirlSaviorCombatEncounter::ValidateWaveRoute() const
 }
 
 bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room,
-    FName LootRoomId, bool bFixture, int64 GroupId, int32 GroupMemberIndex)
+    FName LootRoomId, bool bFixture, int64 GroupId, int32 GroupMemberIndex, bool bStageFiniteWave)
 {
     if (LiveEnemies.Contains(&Enemy) || !IsValid(Enemy.Definition)
         || (!bFixture && Enemy.Definition->Role == ERole::Stonebreaker)
@@ -343,7 +355,10 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
     {
         return false;
     }
-    BindAdmission(*Enemy.GetDamageReceiver());
+    if (!bStageFiniteWave)
+    {
+        BindAdmission(*Enemy.GetDamageReceiver());
+    }
     FEnemyRecord& Record = LiveEnemies.Add(&Enemy);
     Record.RegistrationOrder = NextEnemyRegistrationOrder++;
     Record.Role = EnemyRole;
@@ -472,7 +487,7 @@ const UGirlSaviorWaveProfile* AGirlSaviorCombatEncounter::ResolveWaveProfileForR
 
 void AGirlSaviorCombatEncounter::UpdateWaves(double Now)
 {
-    if (RunState != EGirlSaviorRunState::Active || GetWorld()->IsPaused())
+    if (RunState != EGirlSaviorRunState::Active || GetWorld()->IsPaused() || bCommittingFiniteWave)
     {
         return;
     }
@@ -646,6 +661,34 @@ bool AGirlSaviorCombatEncounter::WaveTimingAllows(const UGirlSaviorWaveProfile& 
             && Now - LastCommittedGroupTime.GetValue() >= WaveSettings->MinimumGroupGap && CanAccelerateWave());
 }
 
+bool AGirlSaviorCombatEncounter::FiniteBatchTimingAllows(const AGirlSaviorCombatRoom& Room,
+    const UGirlSaviorWaveProfile& Profile, double Now) const
+{
+    if (!FiniteEncounterSpawnedMembers.Contains(Room.RoomId) || !LastCommittedGroupTime.IsSet())
+    {
+        return WaveTimingAllows(Profile, Now);
+    }
+    return Now - *LastCommittedGroupTime >= WaveSettings->MinimumGroupGap;
+}
+
+int32 AGirlSaviorCombatEncounter::GetLiveEnemyCountInRoom(const AGirlSaviorCombatRoom& Room) const
+{
+    int32 Count = 0;
+    for (const auto& Entry : LiveEnemies)
+    {
+        const auto* Enemy = Entry.Key.Get();
+        Count += Enemy && Enemy->GetDamageReceiver()->IsAlive() && Room.ContainsPoint(Enemy->GetActorLocation());
+    }
+    return Count;
+}
+
+int32 AGirlSaviorCombatEncounter::GetFiniteBatchLimit(const AGirlSaviorCombatRoom& Room) const
+{
+    const int32 ApproachLimit = Room.GeneratedMaximumGroupSize > 0 ? Room.GeneratedMaximumGroupSize : Room.FiniteEncounterRoles.Num();
+    return Room.GeneratedFiniteRoomCapacity > 0
+        ? FMath::Min(ApproachLimit, Room.GeneratedFiniteRoomCapacity - GetLiveEnemyCountInRoom(Room)) : ApproachLimit;
+}
+
 bool AGirlSaviorCombatEncounter::CheckSpawnSlot(const AGirlSaviorCombatRoom& Room, const FGirlSaviorWaveEntrance& Entrance,
     const FWaveMember& Member, double& OutPathLength, const TCHAR** OutFailure) const
 {
@@ -695,9 +738,122 @@ bool AGirlSaviorCombatEncounter::CheckSpawnSlot(const AGirlSaviorCombatRoom& Roo
     return OutPathLength >= WaveSettings->MinimumApproachDistance || Reject(TEXT("approach-too-short"));
 }
 
+bool AGirlSaviorCombatEncounter::AreWaveSlotsSeparated(const FWaveMember& First, const FWaveMember& Second) const
+{
+    const auto* FirstDefaults = GetEnemyDefaults(First.Role);
+    const auto* SecondDefaults = GetEnemyDefaults(Second.Role);
+    if (First.SlotIndex == Second.SlotIndex || !FirstDefaults || !SecondDefaults
+        || !FirstDefaults->Definition || !SecondDefaults->Definition)
+    {
+        return false;
+    }
+    const double CombinedRadius = FirstDefaults->Definition->CapsuleRadius + SecondDefaults->Definition->CapsuleRadius;
+    return FVector::DistSquared2D(First.Transform.GetLocation(), Second.Transform.GetLocation())
+        >= FMath::Square(CombinedRadius);
+}
+
+void AGirlSaviorCombatEncounter::TryReserveFiniteGroup(double Now, AGirlSaviorCombatRoom& Room,
+    const UGirlSaviorWaveProfile& Profile)
+{
+    const auto& Roles = Room.FiniteEncounterRoles;
+    const uint8 SpawnedMembers = FiniteEncounterSpawnedMembers.FindRef(Room.RoomId);
+    if (SpawnedMembers == (1u << Roles.Num()) - 1u || !Hero.IsValid() || GetPhysicalHeroRoom() != &Room
+        || !LastOutsideApproach.IsSet() || !AllowsWaveRecipe(Roles) || !FiniteBatchTimingAllows(Room, Profile, Now))
+    {
+        return;
+    }
+    const auto Live = GetLivePopulation();
+    const int32 BatchLimit = GetFiniteBatchLimit(Room);
+    if (Live.Total >= WaveSettings->GlobalCap || BatchLimit <= 0) { return; }
+
+    TArray<FWaveMember> BestMembers;
+    FName BestEntranceId;
+    double BestApproach = TNumericLimits<double>::Max();
+    for (const auto& Entrance : Room.Entrances)
+    {
+        TArray<FTransform> SlotTransforms;
+        for (const FTransform& Slot : Entrance.Slots)
+        {
+            SlotTransforms.Add(Slot * Room.GetActorTransform());
+        }
+        TArray<TArray<int32>> EligibleSlots;
+        EligibleSlots.SetNum(Roles.Num());
+        TArray<TArray<double>> ApproachLengths;
+        ApproachLengths.SetNum(Roles.Num());
+        for (int32 Member = 0; Member < Roles.Num(); ++Member)
+        {
+            if ((SpawnedMembers & (1u << Member)) != 0
+                || !GirlSaviorWavePolicy::CanAddFiniteMember(*WaveSettings, Live, Roles[Member]))
+            {
+                continue;
+            }
+            const int32 EarlierMember = Roles.Find(Roles[Member]);
+            if (EarlierMember < Member && !ApproachLengths[EarlierMember].IsEmpty())
+            {
+                EligibleSlots[Member] = EligibleSlots[EarlierMember];
+                ApproachLengths[Member] = ApproachLengths[EarlierMember];
+                continue;
+            }
+            ApproachLengths[Member].SetNumUninitialized(SlotTransforms.Num());
+            for (int32 Slot = 0; Slot < SlotTransforms.Num(); ++Slot)
+            {
+                if (CheckSpawnSlot(Room, Entrance, {Roles[Member], Slot, SlotTransforms[Slot]}, ApproachLengths[Member][Slot]))
+                {
+                    EligibleSlots[Member].Add(Slot);
+                }
+            }
+        }
+        TArray<int32> AssignedSlots;
+        const int32 BatchSize = GirlSaviorWavePolicy::AssignLargestFiniteBatch(*WaveSettings, Live, Roles, EligibleSlots, BatchLimit,
+            [&](int32 Member, int32 Slot, int32 OtherMember, int32 OtherSlot)
+            {
+                return AreWaveSlotsSeparated({Roles[Member], Slot, SlotTransforms[Slot]},
+                    {Roles[OtherMember], OtherSlot, SlotTransforms[OtherSlot]});
+            }, AssignedSlots);
+        if (BatchSize == 0 || BatchSize < BestMembers.Num())
+        {
+            continue;
+        }
+        double Nearest = TNumericLimits<double>::Max();
+        for (int32 Member = 0; Member < AssignedSlots.Num(); ++Member)
+        {
+            if (AssignedSlots[Member] != INDEX_NONE)
+            {
+                Nearest = FMath::Min(Nearest, ApproachLengths[Member][AssignedSlots[Member]]);
+            }
+        }
+        if (BatchSize > BestMembers.Num() || Nearest < BestApproach - 0.1
+            || (FMath::IsNearlyEqual(Nearest, BestApproach, 0.1) && Entrance.EntranceId.LexicalLess(BestEntranceId)))
+        {
+            BestApproach = Nearest;
+            BestEntranceId = Entrance.EntranceId;
+            BestMembers.Reset();
+            for (int32 Member = 0; Member < AssignedSlots.Num(); ++Member)
+            {
+                const int32 Slot = AssignedSlots[Member];
+                if (Slot != INDEX_NONE)
+                {
+                    BestMembers.Add({Roles[Member], Slot, SlotTransforms[Slot], Member});
+                }
+            }
+        }
+    }
+    if (!BestEntranceId.IsNone())
+    {
+        Reservation = FWaveReservation{++LastGroupId, &Room, &Profile, BestEntranceId,
+            MoveTemp(BestMembers), Now, Now + WaveSettings->ReservationDelay, false};
+        LogGroup(Reservation.GetValue(), TEXT("reserve"), TEXT("eligible"));
+    }
+}
+
 // Select a single entrance. Prefer the first eligible recipe and shortest approach, preserving stable ID ties.
 void AGirlSaviorCombatEncounter::TryReserveGroup(double Now, AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile)
 {
+    if (Room.Profile == &Profile && !Room.FiniteEncounterRoles.IsEmpty())
+    {
+        TryReserveFiniteGroup(Now, Room, Profile);
+        return;
+    }
     const auto Live = GetLivePopulation();
     const int32 Budget = GetWaveGroupBudget(Room, Profile, Live.Total);
     if (Budget <= 0 || !WaveTimingAllows(Profile, Now))
@@ -829,10 +985,16 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
         CancelReservation(TEXT("room-or-profile-changed"));
         return;
     }
-    if (!bViewValid || !LastOutsideApproach.IsSet() || !Profile->IsConfigurationValid(WaveSettings)
-        || !WaveTimingAllows(*Profile, Now))
+    const bool bFinite = Room->Profile == Profile && !Room->FiniteEncounterRoles.IsEmpty();
+    if (!bViewValid || !LastOutsideApproach.IsSet() || !Profile->IsConfigurationValid(bFinite ? nullptr : WaveSettings.Get())
+        || !(bFinite ? FiniteBatchTimingAllows(*Room, *Profile, Now) : WaveTimingAllows(*Profile, Now)))
     {
         CancelReservation(TEXT("view-or-timing"));
+        return;
+    }
+    if (bFinite)
+    {
+        RevalidateAndCommitFiniteGroup(Now, *Room, *Profile);
         return;
     }
 
@@ -938,15 +1100,174 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
     }
 }
 
+void AGirlSaviorCombatEncounter::RevalidateAndCommitFiniteGroup(double Now, AGirlSaviorCombatRoom& Room,
+    const UGirlSaviorWaveProfile& Profile)
+{
+    FWaveReservation Group = Reservation.GetValue();
+    const auto& Roles = Room.FiniteEncounterRoles;
+    if (Group.bIntroduction || !Hero.IsValid() || GetPhysicalHeroRoom() != &Room || !AllowsWaveRecipe(Roles))
+    {
+        CancelReservation(TEXT("occupancy-or-recipe"));
+        return;
+    }
+    const auto* Entrance = Room.Entrances.FindByPredicate(
+        [&](const auto& Candidate) { return Candidate.EntranceId == Group.EntranceId; });
+    uint8 OccupiedRecipeMembers = FiniteEncounterSpawnedMembers.FindRef(Room.RoomId);
+    auto Population = GetLivePopulation();
+    const int32 BatchLimit = GetFiniteBatchLimit(Room);
+    const TCHAR* Failure = TEXT("entrance-removed");
+    Group.Members.Reset();
+    for (const auto& Member : Reservation->Members)
+    {
+        const int32 RecipeIndex = Member.FiniteRecipeMemberIndex;
+        if (!Roles.IsValidIndex(RecipeIndex) || Member.Role != Roles[RecipeIndex]
+            || (OccupiedRecipeMembers & (1u << RecipeIndex)) != 0)
+        {
+            CancelReservation(TEXT("recipe-changed"));
+            return;
+        }
+        if (Group.Members.Num() >= BatchLimit || !GirlSaviorWavePolicy::CanAddFiniteMember(*WaveSettings, Population, Member.Role))
+        {
+            Failure = TEXT("occupancy-or-recipe");
+            continue;
+        }
+        double Approach = 0.0;
+        if (!Entrance || !CheckSpawnSlot(Room, *Entrance, Member, Approach, &Failure))
+        {
+            continue;
+        }
+        if (Group.Members.ContainsByPredicate([&](const auto& Earlier) { return !AreWaveSlotsSeparated(Member, Earlier); }))
+        {
+            Failure = TEXT("slots-overlap");
+            continue;
+        }
+        Group.Members.Add(Member);
+        Population.Add(Member.Role);
+        OccupiedRecipeMembers |= static_cast<uint8>(1u << RecipeIndex);
+    }
+    if (Group.Members.IsEmpty())
+    {
+        CancelReservation(Failure);
+        return;
+    }
+    Reservation->Members = Group.Members;
+    CommitFiniteGroup(Now, Room, Profile, Group);
+}
+
+void AGirlSaviorCombatEncounter::CommitFiniteGroup(double Now, AGirlSaviorCombatRoom& Room,
+    const UGirlSaviorWaveProfile& Profile, const FWaveReservation& Group)
+{
+    const auto IsSameReservation = [&]()
+    {
+        return Reservation.IsSet() && Reservation->Id == Group.Id;
+    };
+    const auto CanFinishStaging = [&]()
+    {
+        return IsSameReservation() && Group.Room.IsValid() && Group.Profile.IsValid()
+            && RunState == EGirlSaviorRunState::Active && !GetWorld()->IsPaused() && !GetWorld()->bIsTearingDown
+            && Hero.IsValid() && GetPhysicalHeroRoom() == &Room && CurrentRoom.Get() == &Room && !IsHeroProtected()
+            && ResolveWaveProfileForRoom(Room) == &Profile;
+    };
+    TGuardValue<bool> CommitGuard(bCommittingFiniteWave, true);
+    NextWaveQuery = Now + GetWavePollIntervalSeconds();
+    TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>> Spawned;
+    int32 RegisteredCount = 0;
+    for (int32 MemberIndex = 0; MemberIndex < Group.Members.Num() && CanFinishStaging(); ++MemberIndex)
+    {
+        const auto& Member = Group.Members[MemberIndex];
+        auto* Enemy = SpawnWaveMember(Member, Room, Room.GeneratedMaximumGroupSize > 0,
+            ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding, true);
+        if (!IsValid(Enemy))
+        {
+            break;
+        }
+        Spawned.Add(Enemy);
+        if (!CanFinishStaging() || !Enemy->GetActorLocation().Equals(Member.Transform.GetLocation(), 1.0))
+        {
+            break;
+        }
+        auto* SpawnRoom = FindRoomAt(Enemy->GetActorLocation());
+        if (!RegisterEnemy(*Enemy, SpawnRoom ? SpawnRoom : &Room, Room.RoomId, false, Group.Id, Member.FiniteRecipeMemberIndex, true)
+            || !CanFinishStaging())
+        {
+            break;
+        }
+        ++RegisteredCount;
+        // Exchange the held place for the inactive live registration.
+        Reservation->Members.RemoveAt(0);
+    }
+    const auto Live = GetLivePopulation();
+    if (RegisteredCount != Group.Members.Num() || !CanFinishStaging()
+        || Live.Total > WaveSettings->GlobalCap || Live.Shooters > WaveSettings->ShooterCap
+        || Live.Chargers > WaveSettings->ChargerCap
+        || (Room.GeneratedFiniteRoomCapacity > 0 && GetLiveEnemyCountInRoom(Room) > Room.GeneratedFiniteRoomCapacity)
+        || Spawned.ContainsByPredicate([this](const auto& Entry)
+        {
+            return !Entry.IsValid() || !LiveEnemies.Contains(Entry.Get()) || !Entry->GetDamageReceiver()->IsAlive();
+        }))
+    {
+        for (const auto& Entry : Spawned)
+        {
+            if (auto* Enemy = Entry.Get())
+            {
+                UnregisterEnemy(Enemy);
+                if (Entry.IsValid())
+                {
+                    Enemy->Destroy();
+                }
+            }
+        }
+        if (IsSameReservation())
+        {
+            Reservation.Reset();
+            LogGroup(Group, TEXT("cancel"), TEXT("finite-spawn-failed"));
+        }
+        return;
+    }
+
+    Reservation.Reset();
+    uint8& SpawnedMembers = FiniteEncounterSpawnedMembers.FindOrAdd(Room.RoomId);
+    for (const auto& Member : Group.Members)
+    {
+        SpawnedMembers |= static_cast<uint8>(1u << Member.FiniteRecipeMemberIndex);
+    }
+    LastCommittedGroupTime = Now;
+    ++CommittedWaveGroups;
+    LogGroup(Group, TEXT("commit"), TEXT("revalidated"), Spawned.Num());
+    for (const auto& Entry : Spawned)
+    {
+        if (auto* Enemy = Entry.Get())
+        {
+            BindAdmission(*Enemy->GetDamageReceiver());
+            Enemy->SetActorEnableCollision(true);
+        }
+    }
+    for (const auto& Entry : Spawned)
+    {
+        if (auto* Enemy = Entry.Get(); Enemy && RunState == EGirlSaviorRunState::Active)
+        {
+            ActivateRegisteredEnemy(*Enemy);
+        }
+    }
+}
+
 AGirlSaviorEnemyCharacter* AGirlSaviorCombatEncounter::SpawnWaveMember(const FWaveMember& Member,
-    const AGirlSaviorCombatRoom& SourceRoom, bool bUseGeneratedRoomSettings, ESpawnActorCollisionHandlingMethod CollisionHandling)
+    const AGirlSaviorCombatRoom& SourceRoom, bool bUseGeneratedRoomSettings, ESpawnActorCollisionHandlingMethod CollisionHandling,
+    bool bStageFiniteWave)
 {
     const auto Class = EnemyClasses.FindRef(Member.Role);
     auto* Enemy = Class ? GetWorld()->SpawnActorDeferred<AGirlSaviorEnemyCharacter>(
         Class, Member.Transform, nullptr, nullptr, CollisionHandling) : nullptr;
     if (!Enemy) { return nullptr; }
     Enemy->Encounter = this;
-    if (bCheckpointCombatHeld) { Enemy->SetActorEnableCollision(false); }
+    if (bCheckpointCombatHeld || bStageFiniteWave) { Enemy->SetActorEnableCollision(false); }
+    if (bStageFiniteWave)
+    {
+        Enemy->GetDamageReceiver()->DamageAdmission.BindLambda([](const FGirlSaviorDamageSpec&)
+        {
+            return EGirlSaviorDamageOutcome::Rejected;
+        });
+    }
     if (bUseGeneratedRoomSettings && Enemy->Definition
         && (SourceRoom.GeneratedEnemyHealthScale != 1.0 || SourceRoom.GeneratedEnemyDamageScale != 1.0))
     {

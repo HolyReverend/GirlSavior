@@ -82,6 +82,7 @@ constexpr int32 MaxPuzzleInputs = 32;
 constexpr int32 MaxEnemies = 512;
 constexpr int32 MaxProjectiles = 512;
 constexpr int32 MaxWaveMembers = 8;
+constexpr int32 MaxFiniteEncounterMembers = 6;
 constexpr int32 MaxAttackVertices = 256;
 constexpr int32 MaxOfferCards = 8;
 constexpr int32 MaxNameBytes = NAME_SIZE * 4;
@@ -1167,6 +1168,8 @@ bool HasValidRoute(const FGirlSaviorExpeditionCheckpoint& Checkpoint, TSet<FName
             || (Room.bEntryCheckpointHandled && Room.bEntryCheckpointSuppressed)
             || ((Room.bEntryCheckpointHandled || Room.bEntryCheckpointSuppressed) && !Room.bVisited)
             || (bGenerated && (Room.TemplateId.IsNone() || Room.VariantId.IsNone() || Room.RoleId.IsNone()))
+            || (!Room.FiniteEncounterRoles.IsEmpty() && (!bGenerated || Room.WaveProfile.IsNull()
+                || !Room.ActiveRescueWaveProfile.IsNull()))
             || !HasValidIds(Room.ActiveOpeningIds, MaxOpenings) || !IsAssetPath(Room.WaveProfile, true)
             || !IsAssetPath(Room.ActiveRescueWaveProfile, true) || !IsNonnegative(Wave.IntervalSeconds)
             || Wave.TargetCount < 0 || Wave.RefillThreshold < 0 || Wave.MaximumGroupSize < 0 || Wave.ContentTier <= 0
@@ -1592,6 +1595,139 @@ bool HasValidUpgrades(const FGirlSaviorExpeditionCheckpointUpgrades& Upgrades)
 }
 }
 
+bool FGirlSaviorExpeditionCheckpoint::HasValidFiniteEncounterState() const
+{
+    using namespace GirlSavior::ExpeditionCheckpoint;
+
+    TMap<FName, const TArray<EGirlSaviorEnemyRole>*> RecipesByRoom;
+    for (const auto& Room : Route.Rooms)
+    {
+        const auto& Roles = Room.FiniteEncounterRoles;
+        if (Roles.IsEmpty()) { continue; }
+        if (RecordVersion < FiniteEncounterRecordVersion || Room.RoomId.IsNone() || RecipesByRoom.Contains(Room.RoomId)
+            || Roles.Num() < 3 || Roles.Num() > MaxFiniteEncounterMembers || !Roles.Contains(EGirlSaviorEnemyRole::Pursuer)
+            || Roles.ContainsByPredicate([](EGirlSaviorEnemyRole Role) { return Role > EGirlSaviorEnemyRole::Charger; }))
+        {
+            return false;
+        }
+        RecipesByRoom.Add(Room.RoomId, &Roles);
+    }
+
+    const auto& Wave = Combat.Wave;
+    const bool bUsesBatches = RecordVersion >= FiniteEncounterBatchRecordVersion;
+    const auto& Committed = Wave.CommittedFiniteWaveGroups;
+    const auto& Spawned = Wave.FiniteEncounterSpawnedMembers;
+    if (Committed.Num() > RecipesByRoom.Num() || Committed.Num() > MaxRooms
+        || Spawned.Num() > RecipesByRoom.Num() || Spawned.Num() > MaxRooms
+        || (!Spawned.IsEmpty() && !bUsesBatches)
+        || (!Committed.IsEmpty() && RecordVersion != FiniteEncounterRecordVersion))
+    {
+        return false;
+    }
+    TSet<int64> CommittedGroupIds;
+    for (const auto& [RoomId, GroupId] : Committed)
+    {
+        if (!RecipesByRoom.Contains(RoomId) || GroupId <= 0 || GroupId >= Wave.NextGroupId
+            || GroupId == Wave.PendingGroupId || CommittedGroupIds.Contains(GroupId))
+        {
+            return false;
+        }
+        CommittedGroupIds.Add(GroupId);
+    }
+
+    for (const auto& [RoomId, SpawnedMask] : Spawned)
+    {
+        const auto* Recipe = RecipesByRoom.Find(RoomId);
+        if (!Recipe || SpawnedMask == 0 || SpawnedMask >= (1u << (*Recipe)->Num())) { return false; }
+    }
+
+    if (const auto* PendingRoles = RecipesByRoom.Find(Wave.PendingRoomId))
+    {
+        const auto& Roles = **PendingRoles;
+        if (Wave.PendingGroupId <= 0 || Wave.PendingGroupId >= Wave.NextGroupId || Wave.bPendingIntroduction
+            || Committed.Contains(Wave.PendingRoomId) || Wave.PendingMembers.IsEmpty()
+            || Wave.PendingMembers.Num() > Roles.Num() || (!bUsesBatches && Wave.PendingMembers.Num() != Roles.Num()))
+        {
+            return false;
+        }
+        TSet<int32> SlotIndices;
+        uint8 UnavailableMembers = Spawned.FindRef(Wave.PendingRoomId);
+        for (int32 Index = 0; Index < Wave.PendingMembers.Num(); ++Index)
+        {
+            const auto& Member = Wave.PendingMembers[Index];
+            const int32 RecipeIndex = bUsesBatches ? Member.FiniteRecipeMemberIndex : Index;
+            if (!Roles.IsValidIndex(RecipeIndex) || Member.Role != Roles[RecipeIndex]
+                || (!bUsesBatches && Member.FiniteRecipeMemberIndex != INDEX_NONE)
+                || Member.EntranceSlotIndex < 0 || SlotIndices.Contains(Member.EntranceSlotIndex))
+            {
+                return false;
+            }
+            const uint8 MemberBit = uint8(1u << RecipeIndex);
+            if ((UnavailableMembers & MemberBit) != 0) { return false; }
+            UnavailableMembers |= MemberBit;
+            SlotIndices.Add(Member.EntranceSlotIndex);
+        }
+    }
+    else if (Wave.PendingMembers.ContainsByPredicate([](const auto& Member)
+        { return Member.FiniteRecipeMemberIndex != INDEX_NONE; }))
+    {
+        return false;
+    }
+
+    TMap<FName, uint8> SurvivingMembers;
+    TMap<int64, FName> FiniteBatchRooms;
+    for (const auto& Enemy : Combat.Enemies)
+    {
+        if (!Enemy.AuthoredSourceId.IsNone()) { continue; }
+        const auto* Recipe = RecipesByRoom.Find(Enemy.RoomId);
+        if (!Recipe)
+        {
+            if (CommittedGroupIds.Contains(Enemy.WaveGroupId)) { return false; }
+            continue;
+        }
+        const auto& Roles = **Recipe;
+        if (!Roles.IsValidIndex(Enemy.WaveMemberIndex) || Roles[Enemy.WaveMemberIndex] != Enemy.Role)
+        {
+            return false;
+        }
+        const uint8 MemberBit = uint8(1u << Enemy.WaveMemberIndex);
+        if (bUsesBatches)
+        {
+            if ((Spawned.FindRef(Enemy.RoomId) & MemberBit) == 0
+                || Enemy.WaveGroupId <= 0 || Enemy.WaveGroupId >= Wave.NextGroupId
+                || Enemy.WaveGroupId == Wave.PendingGroupId)
+            {
+                return false;
+            }
+            const FName& BatchRoomId = FiniteBatchRooms.FindOrAdd(Enemy.WaveGroupId, Enemy.RoomId);
+            if (BatchRoomId != Enemy.RoomId) { return false; }
+        }
+        else
+        {
+            const auto* GroupId = Committed.Find(Enemy.RoomId);
+            if (!GroupId || Enemy.WaveGroupId != *GroupId) { return false; }
+        }
+        auto& SurvivingMask = SurvivingMembers.FindOrAdd(Enemy.RoomId);
+        if ((SurvivingMask & MemberBit) != 0) { return false; }
+        SurvivingMask |= MemberBit;
+    }
+    if (bUsesBatches)
+    {
+        const bool bFiniteBatchPending = RecipesByRoom.Contains(Wave.PendingRoomId);
+        for (const auto& Enemy : Combat.Enemies)
+        {
+            if (!Enemy.AuthoredSourceId.IsNone()) { continue; }
+            const auto* BatchRoomId = FiniteBatchRooms.Find(Enemy.WaveGroupId);
+            if ((BatchRoomId && *BatchRoomId != Enemy.RoomId)
+                || (bFiniteBatchPending && Enemy.WaveGroupId == Wave.PendingGroupId))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
 {
     using namespace GirlSavior::ExpeditionCheckpoint;
@@ -1637,7 +1773,8 @@ bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
     TSet<FName> RoomIds;
     TSet<FName> EnemyIds;
     return HasValidRoute(*this, RoomIds) && HasValidReconnaissanceState(*this) && HasValidLoot(*this, RoomIds)
-        && HasValidCombat(Combat, RoomIds, EnemyIds) && HasValidSupport(SupportSlots, RoomIds, EnemyIds)
+        && HasValidCombat(Combat, RoomIds, EnemyIds) && HasValidFiniteEncounterState()
+        && HasValidSupport(SupportSlots, RoomIds, EnemyIds)
         && HasValidCampfires(Campfires, RoomIds);
 }
 
@@ -1667,7 +1804,7 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
     // Only the active checkpoint uses this format. Its version comes before any collection.
     Ar << RecordVersion;
     if (Ar.IsError() || RecordVersion < 1 || RecordVersion > CurrentRecordVersion
-        || (Ar.IsSaving() && !HasValidTypeSnapshot(*this)))
+        || (Ar.IsSaving() && (!HasValidTypeSnapshot(*this) || !HasValidFiniteEncounterState())))
     {
         Ar.SetError();
         return true;
@@ -1825,6 +1962,37 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
     else if (Ar.IsLoading())
     {
         TypeSnapshot = {};
+    }
+    if (RecordVersion >= FiniteEncounterRecordVersion)
+    {
+        for (auto& Room : Route.Rooms)
+        {
+            Transfer(Ar, Room.FiniteEncounterRoles, MaxFiniteEncounterMembers);
+        }
+    }
+    if (RecordVersion == FiniteEncounterRecordVersion)
+    {
+        Transfer(Ar, Combat.Wave.CommittedFiniteWaveGroups, MaxRooms);
+    }
+    else if (Ar.IsLoading())
+    {
+        Combat.Wave.CommittedFiniteWaveGroups.Reset();
+    }
+    if (RecordVersion >= FiniteEncounterBatchRecordVersion)
+    {
+        Transfer(Ar, Combat.Wave.FiniteEncounterSpawnedMembers, MaxRooms);
+        for (auto& Member : Combat.Wave.PendingMembers)
+        {
+            Transfer(Ar, Member.FiniteRecipeMemberIndex);
+        }
+    }
+    else if (Ar.IsLoading())
+    {
+        Combat.Wave.FiniteEncounterSpawnedMembers.Reset();
+    }
+    if (Ar.IsLoading() && !Ar.IsError() && !HasValidFiniteEncounterState())
+    {
+        Ar.SetError();
     }
     return true;
 }

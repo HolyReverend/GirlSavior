@@ -448,6 +448,16 @@ FGirlSaviorResolvedWaveSettings ResolveExpeditionWaveSettings(const FGirlSaviorE
         Tuning.EnemyHealthScales[Tier - 1], Tuning.EnemyDamageScales[Tier - 1] };
 }
 
+FGirlSaviorResolvedWaveSettings ResolveFiniteEncounterWaveSettings(const FGirlSaviorExpeditionLaunchBudget& Budget,
+    bool bRiskBranch, bool bReinforced, double IntervalSeconds)
+{
+    const double Difficulty = GetSlotDifficulty(Budget, bRiskBranch);
+    const int32 GroupSize = bReinforced ? 5 + int32(Difficulty >= 2.0 / 3.0) : 3 + int32(Difficulty >= 1.0 / 3.0);
+    const int32 Tier = ResolveExpeditionContentTier(Budget, bRiskBranch);
+    const auto& Tuning = Budget.GetTypeTuning();
+    return {GroupSize, 0, IntervalSeconds, GroupSize, Tier, Tuning.EnemyHealthScales[Tier - 1], Tuning.EnemyDamageScales[Tier - 1]};
+}
+
 double ResolveExpeditionTrapIntervalSeconds(double BaseIntervalSeconds, double SafeMinimumSeconds, int32 ContentTier)
 {
     return FMath::Max(SafeMinimumSeconds, BaseIntervalSeconds / (1.0 + 0.15 * (FMath::Clamp(ContentTier, 1, 3) - 1)));

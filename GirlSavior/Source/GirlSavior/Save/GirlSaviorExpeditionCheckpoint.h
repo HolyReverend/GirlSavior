@@ -111,6 +111,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointRoom
     TArray<FName> ActiveOpeningIds;
     UPROPERTY()
     FGirlSaviorExpeditionCheckpointWaveSettings WaveSettings;
+    UPROPERTY()
+    TArray<EGirlSaviorEnemyRole> FiniteEncounterRoles;
 };
 
 USTRUCT()
@@ -495,6 +497,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointWaveMember
     FVector Location = FVector::ZeroVector;
     UPROPERTY()
     FRotator Rotation = FRotator::ZeroRotator;
+    UPROPERTY()
+    int32 FiniteRecipeMemberIndex = INDEX_NONE;
 };
 
 // The pending group ID distinguishes no reservation from a reservation due immediately.
@@ -541,6 +545,10 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointWave
     double PendingDelaySeconds = 0.0;
     UPROPERTY()
     TArray<FGirlSaviorExpeditionCheckpointWaveMember> PendingMembers;
+    UPROPERTY()
+    TMap<FName, int64> CommittedFiniteWaveGroups; // Record version 9.
+    UPROPERTY()
+    TMap<FName, uint8> FiniteEncounterSpawnedMembers;
 };
 
 USTRUCT()
@@ -750,7 +758,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
     static constexpr int32 ReconnaissanceRecordVersion = 6;
     static constexpr int32 PersonalRequestRecordVersion = 7;
     static constexpr int32 TypeSnapshotRecordVersion = 8;
-    static constexpr int32 CurrentRecordVersion = TypeSnapshotRecordVersion;
+    static constexpr int32 FiniteEncounterRecordVersion = 9;
+    static constexpr int32 FiniteEncounterBatchRecordVersion = 10;
+    static constexpr int32 CurrentRecordVersion = FiniteEncounterBatchRecordVersion;
     UPROPERTY()
     int32 RecordVersion = CurrentRecordVersion;
     UPROPERTY()
@@ -807,6 +817,7 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
     FGirlSaviorExpeditionTypeSnapshot TypeSnapshot;
 
     bool IsStructurallyValid() const;
+    bool HasValidFiniteEncounterState() const;
     bool MatchesRescueReceipt(const FGirlSaviorRescueObjectiveReceipt& Receipt) const;
     bool MatchesIntent(const FGirlSaviorExpeditionCheckpoint& Other) const;
     bool Serialize(FArchive& Ar);

@@ -3,10 +3,12 @@
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlate.h"
 
 #include "Algo/AllOf.h"
+#include "Algo/Count.h"
 #include "Encounters/GirlSaviorWaveSettings.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyGraph.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
+#include "Misc/Crc.h"
 
 namespace GirlSavior::ExpeditionAssembly
 {
@@ -196,6 +198,71 @@ void AddProfilePursuitRoles(const UGirlSaviorWaveProfile& Profile,
     {
         AddEnemy(Profile.IntroductionRole);
     }
+}
+
+bool TryResolveFiniteEncounter(const FGirlSaviorExpeditionAssemblyRequest& Request,
+    const FGirlSaviorExpeditionAssemblySlot& Slot, const FGirlSaviorExpeditionAssemblyVariant& Variant,
+    const UGirlSaviorWaveProfile* Profile, const TSet<FName>& KnownThreats, FCandidate& Out)
+{
+    using ERole = EGirlSaviorEnemyRole;
+    if (!Profile || Profile->bHasIntroduction || !Variant.ActiveRescueWaveProfile.IsNull()
+        || !Profile->IsConfigurationValid() || Out.Room.ActiveOpeningIds.Num() > 3)
+    {
+        return false;
+    }
+    auto Wave = ResolveFiniteEncounterWaveSettings(Request.Budget, Slot.bRiskBranch, Slot.bReinforcedEncounter, Profile->Interval);
+    Wave.MaximumGroupSize = FMath::Min3(Wave.TargetCount, Variant.RoomCapacity, Variant.ApproachCapacity);
+    if (Wave.MaximumGroupSize <= 0)
+    {
+        return false;
+    }
+
+    const bool bRepeatShooter = Slot.RoleId == TEXT("RepeatShooter");
+    const bool bRepeatCharger = Slot.RoleId == TEXT("RepeatCharger");
+    const bool bShooterKnown = KnownThreats.Contains(TEXT("Shooter"));
+    const bool bChargerKnown = KnownThreats.Contains(TEXT("Charger"));
+    const bool bAllowsBothSpecialists = Slot.bLateStage || Slot.bReinforcedEncounter;
+    const auto& Tuning = Request.Budget.GetTypeTuning();
+    TArray<TArray<ERole>> EligibleRecipes;
+    for (const auto& Entry : Profile->Recipes)
+    {
+        const auto& Roles = Entry.Roles;
+        const int32 Shooters = Algo::Count(Roles, ERole::Shooter);
+        const int32 Chargers = Algo::Count(Roles, ERole::Charger);
+        if (Roles.Num() == Wave.TargetCount && Roles.Contains(ERole::Pursuer) && Tuning.AllowsWaveRecipe(Roles)
+            && Shooters <= 2 && Chargers <= 1 && (Shooters == 0 || bShooterKnown) && (Chargers == 0 || bChargerKnown)
+            && (!bRepeatShooter || (Shooters > 0 && Chargers == 0))
+            && (!bRepeatCharger || (Chargers > 0 && Shooters == 0))
+            && (bAllowsBothSpecialists || Shooters == 0 || Chargers == 0))
+        {
+            EligibleRecipes.AddUnique(Roles);
+        }
+    }
+    if (EligibleRecipes.IsEmpty())
+    {
+        return false;
+    }
+    EligibleRecipes.Sort([](const auto& First, const auto& Second)
+    {
+        for (int32 Index = 0; Index < First.Num(); ++Index)
+        {
+            if (First[Index] != Second[Index])
+            {
+                return First[Index] < Second[Index];
+            }
+        }
+        return false;
+    });
+    const auto Random = MakeExpeditionSelectionStream(Request.Seed, EGirlSaviorExpeditionRandomPurpose::EncounterRecipe,
+        FCrc::StrCrc32(*Slot.SlotId.ToString()));
+    Out.Room.FiniteEncounterRoles = EligibleRecipes[Random.RandHelper(EligibleRecipes.Num())];
+    Out.Room.WaveSettings = Wave;
+    Out.PursuingThreatIds = Variant.PursuingThreatIds;
+    for (ERole Role : Out.Room.FiniteEncounterRoles)
+    {
+        Out.PursuingThreatIds.AddUnique(FName(StaticEnum<ERole>()->GetNameStringByValue(static_cast<int64>(Role))));
+    }
+    return true;
 }
 
 bool ResolveCandidateWave(const FGirlSaviorExpeditionAssemblyRequest& Request, const FGirlSaviorExpeditionAssemblySlot& Slot,
@@ -599,6 +666,11 @@ bool PrepareSlots(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGi
                     {
                         continue;
                     }
+                    if (Catalog.bUseFiniteEncounters
+                        && Variant.bFiniteEncounter != (Slot.bFiniteEncounter && Variant.PuzzleRole == EPuzzleRole::None))
+                    {
+                        continue;
+                    }
                     const auto Content = ProjectVariant(Template.TemplateId, Variant);
                     if (CollectEligibleExpeditionRoomVariants(MakeArrayView(&Content, 1), Focus.Eligibility).IsEmpty())
                     {
@@ -606,7 +678,10 @@ bool PrepareSlots(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGi
                     }
                     auto Candidate = Base;
                     if (TryResolveCandidatePuzzle(Slot, Variant, Template, *Catalog.Standard, Candidate)
-                        && (Candidate.Puzzle.IsSet() || ResolveCandidateWave(Request, Slot, Variant, Candidate)))
+                        && (Candidate.Puzzle.IsSet() || (Variant.bFiniteEncounter
+                            ? TryResolveFiniteEncounter(Request, Slot, Variant, Variant.WaveProfile.LoadSynchronous(),
+                                Focus.Eligibility.Eligibility.KnownThreatIds, Candidate)
+                            : ResolveCandidateWave(Request, Slot, Variant, Candidate))))
                     {
                         Candidate.Content = Content;
                         Candidate.Room.VariantId = Variant.VariantId;
@@ -1028,6 +1103,8 @@ bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Reques
         {
             FGirlSaviorResolvedExpeditionLayout Candidate;
             Candidate.CatalogRevision = Catalog.Revision;
+            Candidate.AlgorithmRevision = Catalog.bUseFiniteEncounters
+                ? FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision : 1;
             Candidate.Request = Request;
             Candidate.ShapeId = Shape.ShapeId;
             Candidate.GridStepCm = Catalog.Standard->GridStepCm;
@@ -1127,7 +1204,8 @@ bool ValidateResolvedExpeditionLayout(const FGirlSaviorResolvedExpeditionLayout&
         OutDiagnostics.SlotId = SlotId;
         return false;
     };
-    if (!Shape || Layout.CatalogRevision != Catalog.Revision || Layout.AlgorithmRevision != 1
+    const int32 ExpectedAlgorithm = Catalog.bUseFiniteEncounters ? FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision : 1;
+    if (!Shape || Layout.CatalogRevision != Catalog.Revision || Layout.AlgorithmRevision != ExpectedAlgorithm
         || Layout.GridStepCm != Catalog.Standard->GridStepCm || Shape->GetPhysicalPathLength() != Layout.PathLength
         || (Layout.bHasPocket && (Shape->PocketSlotId.IsNone() || !Layout.bPocketRequested)))
     {

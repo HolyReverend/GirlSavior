@@ -171,7 +171,8 @@ bool AGirlSaviorExpeditionRoute::SupportsGeneratedCatalog(const UGirlSaviorExped
 {
     return IsValid(Catalog) && (GeneratedAssemblyCatalog.Get() == Catalog || GeneratedPuzzleAssemblyCatalog.Get() == Catalog
         || GeneratedSmallRoomAssemblyCatalog.Get() == Catalog || GeneratedMediumRoomAssemblyCatalog.Get() == Catalog
-        || GeneratedRoomFormationAssemblyCatalog.Get() == Catalog);
+        || GeneratedRoomFormationAssemblyCatalog.Get() == Catalog || GeneratedEncounterRebalanceAssemblyCatalog.Get() == Catalog
+        || GeneratedEncounterRebalancePacingAssemblyCatalog.Get() == Catalog);
 }
 
 bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
@@ -188,10 +189,14 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     const bool bInCombatClear = Spec.Mode == EGirlSaviorExpeditionMode::CombatClear;
     const bool bInWeaponSearch = Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
     const bool bGeneratedWeaponSearch = bInWeaponSearch && GeneratedLayout;
+    const bool bFiniteWeaponSearch = bGeneratedWeaponSearch && IsValid(AdmittedCatalog)
+        && AdmittedCatalog == GeneratedEncounterRebalanceAssemblyCatalog.Get() && AdmittedCatalog->bUseFiniteEncounters
+        && GeneratedLayout->AlgorithmRevision == FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision;
     const bool bInHunt = Spec.Mode == EGirlSaviorExpeditionMode::Hunt;
     const bool bGeneratedHunt = bInHunt && GeneratedLayout;
     if (Encounter.IsValid() || InEncounter.GetWorld() != World
-        || (InEncounter.bWavesEnabled && !bInRescue && !bInReconnaissance && !bGeneratedGathering && !bGeneratedHunt)
+        || (InEncounter.bWavesEnabled && !bInRescue && !bInReconnaissance && !bGeneratedGathering && !bGeneratedHunt
+            && !bFiniteWeaponSearch)
         || (!bInCombatClear && !bInWeaponSearch && !bInRescue && !bInHunt && !bInResourceGathering && !bInReconnaissance)
         || MissionId.IsNone() || Spec.MissionId != MissionId
         || (bInWeaponSearch && (Spec.RewardWeaponId.IsNone() || !RewardRow || RewardRow->DisplayName.IsEmptyOrWhitespace()))
@@ -201,7 +206,9 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         || (!bInHunt && MarkedHuntTarget)
         || ((bInResourceGathering || bInReconnaissance)
             && (RescuePortal || ActiveRescueWaveProfile || Campfire
-                || ((GeneratedAssemblyCatalog || GeneratedRoomFormationAssemblyCatalog) && !bGeneratedGathering && !bGeneratedReconnaissance)))
+                || ((GeneratedAssemblyCatalog || GeneratedRoomFormationAssemblyCatalog || GeneratedEncounterRebalanceAssemblyCatalog
+                    || GeneratedEncounterRebalancePacingAssemblyCatalog)
+                    && !bGeneratedGathering && !bGeneratedReconnaissance)))
         || (!bInReconnaissance && (FixedReconnaissanceRoute.Layout || FixedReconnaissanceRoute.FirstLandmark
             || FixedReconnaissanceRoute.SecondLandmark))
         || (GeneratedLayout && !bGeneratedGathering && !bGeneratedWeaponSearch && !bGeneratedHunt && !bGeneratedReconnaissance
@@ -685,7 +692,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         OutError = LOCTEXT("InvalidRescueWaves", "Проверьте входы подкреплений, профили волн и лимиты ролей.");
         return false;
     }
-    if (InEncounter.bWavesEnabled && (bInReconnaissance || bGeneratedGathering || bGeneratedHunt))
+    if (InEncounter.bWavesEnabled && (bInReconnaissance || bGeneratedGathering || bGeneratedHunt || bFiniteWeaponSearch))
     {
         const auto* ExpectedEntry = bGeneratedGathering ? GatheringRoute.EntryRoom : RoomsInSpecOrder[0];
         if (!InEncounter.ValidateWaveRoute() || InEncounter.Rooms[0].Get() != ExpectedEntry
@@ -696,6 +703,14 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         }
         for (const AGirlSaviorCombatRoom* Room : RoomsInSpecOrder)
         {
+            if (!Room->FiniteEncounterRoles.IsEmpty())
+            {
+                for (const auto EnemyRole : Room->FiniteEncounterRoles)
+                {
+                    AuthoredEnemyRoles.Add(EnemyRole);
+                }
+                continue;
+            }
             if (const auto* Profile = Room->Profile.Get())
             {
                 if (Profile->bHasIntroduction) { AuthoredEnemyRoles.Add(Profile->IntroductionRole); }

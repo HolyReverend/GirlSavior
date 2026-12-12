@@ -251,6 +251,13 @@ public:
     UPROPERTY(EditInstanceOnly, Category = "Expedition")
     TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedRoomFormationAssemblyCatalog;
 
+    UPROPERTY(EditInstanceOnly, Category = "Expedition")
+    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedEncounterRebalanceAssemblyCatalog;
+
+    // Активный каталог с уточнённым темпом боёв. Прежний каталог нужен для Continue сохранённых вылазок.
+    UPROPERTY(EditInstanceOnly, Category = "Expedition")
+    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedEncounterRebalancePacingAssemblyCatalog;
+
     bool SupportsGeneratedCatalog(const UGirlSaviorExpeditionAssemblyCatalog* Catalog) const;
 
     UPROPERTY(Transient)

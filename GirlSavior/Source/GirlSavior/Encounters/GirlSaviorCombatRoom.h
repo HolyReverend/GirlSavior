@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Enemies/GirlSaviorEnemyDefinition.h"
 #include "GameFramework/Actor.h"
 #include "NavModifierComponent.h"
 #include "GirlSaviorCombatRoom.generated.h"
@@ -119,6 +120,10 @@ public:
     TObjectPtr<UGirlSaviorWaveProfile> Profile;
 
     int32 GeneratedMaximumGroupSize = 0;
+    int32 GeneratedFiniteRoomCapacity = 0;
+
+    UPROPERTY(Transient)
+    TArray<EGirlSaviorEnemyRole> FiniteEncounterRoles;
     double GeneratedEnemyHealthScale = 1.0;
     double GeneratedEnemyDamageScale = 1.0;
 

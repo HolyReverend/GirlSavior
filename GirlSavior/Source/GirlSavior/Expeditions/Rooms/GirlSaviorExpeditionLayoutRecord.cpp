@@ -19,6 +19,7 @@ namespace GirlSavior::ExpeditionAssembly
 namespace
 {
 constexpr int32 LegacyLayoutRecordSchemaVersion = 1;
+constexpr int32 MaxFiniteEncounterMembers = 6;
 
 // Keep the field names, types and bounds shared between reading and writing.
 template<bool bReading>
@@ -162,13 +163,18 @@ public:
         }
     }
 
-    void OrderedIds(const TCHAR* Field, TArray<FName>& Ids)
+    void OrderedIds(const TCHAR* Field, TArray<FName>& Ids, int32 MaximumCount = MAX_int32)
     {
         if constexpr (bReading)
         {
             const auto Node = ReadField(Field, EJson::Array);
             if (!Node)
             {
+                return;
+            }
+            if (Node->AsArray().Num() > MaximumCount)
+            {
+                Reject(Field, TEXT("too many IDs"));
                 return;
             }
             for (const auto& Item : Node->AsArray())
@@ -183,6 +189,11 @@ public:
         }
         else
         {
+            if (Ids.Num() > MaximumCount)
+            {
+                Reject(Field, TEXT("too many IDs"));
+                return;
+            }
             FJsonArray Array;
             for (FName Id : Ids)
             {
@@ -419,9 +430,10 @@ void TransferPuzzle(TJson& Json, FGirlSaviorResolvedExpeditionPuzzle& Puzzle)
     });
 }
 
-template<typename TJson>
-void TransferRoom(TJson& Json, FGirlSaviorResolvedExpeditionRoom& Room)
+template<bool bReading>
+void TransferRoom(TLayoutRecordJson<bReading>& Json, FGirlSaviorResolvedExpeditionRoom& Room, bool bFiniteAlgorithm)
 {
+    using TJson = TLayoutRecordJson<bReading>;
     Json.Id(TEXT("slotId"), Room.SlotId);
     Json.Id(TEXT("templateId"), Room.TemplateId);
     Json.Id(TEXT("variantId"), Room.VariantId);
@@ -445,6 +457,44 @@ void TransferRoom(TJson& Json, FGirlSaviorResolvedExpeditionRoom& Room)
         Row.Number(TEXT("enemyHealthScale"), Settings.EnemyHealthScale, 0.0);
         Row.Number(TEXT("enemyDamageScale"), Settings.EnemyDamageScale, 0.0);
     });
+    constexpr TCHAR RolesField[] = TEXT("finiteEncounterRoles");
+    if (!bFiniteAlgorithm)
+    {
+        if (Json.HasField(RolesField) || !Room.FiniteEncounterRoles.IsEmpty())
+        {
+            Json.Reject(RolesField, TEXT("finite recipes require schema 4"));
+        }
+        return;
+    }
+
+    const auto* RoleEnum = StaticEnum<EGirlSaviorEnemyRole>();
+    TArray<FName> Roles;
+    if constexpr (!bReading)
+    {
+        for (const auto Role : Room.FiniteEncounterRoles)
+        {
+            if (Role > EGirlSaviorEnemyRole::Charger)
+            {
+                Json.Reject(RolesField, TEXT("unsupported finite enemy role"));
+                return;
+            }
+            Roles.Emplace(*RoleEnum->GetNameStringByValue(static_cast<int64>(Role)));
+        }
+    }
+    Json.OrderedIds(RolesField, Roles, MaxFiniteEncounterMembers);
+    if constexpr (bReading)
+    {
+        for (const FName Role : Roles)
+        {
+            const int64 Value = RoleEnum->GetValueByNameString(Role.ToString());
+            if (Value < 0 || Value > static_cast<int64>(EGirlSaviorEnemyRole::Charger))
+            {
+                Json.Reject(RolesField, TEXT("unsupported finite enemy role"));
+                return;
+            }
+            Room.FiniteEncounterRoles.Add(static_cast<EGirlSaviorEnemyRole>(Value));
+        }
+    }
 }
 
 template<bool bReading>
@@ -457,7 +507,7 @@ void TransferRequest(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionAss
     Json.Row(TEXT("budget"), Request.Budget, [Version](TJson& Row, FGirlSaviorExpeditionLaunchBudget& Budget)
     {
         Row.Enum(TEXT("profile"), Budget.Profile, EGirlSaviorExpeditionSelectionProfile::Rescue);
-        const bool bHasTypeField = Version >= 3;
+        const bool bHasTypeField = Version >= FGirlSaviorExpeditionLayoutRecord::TypeSnapshotSchemaVersion;
         Row.Number(TEXT("missionMultiplier"), Budget.MissionMultiplier, 1.0, bHasTypeField ? 3.0 : 2.0);
         Row.Number(TEXT("progressFraction"), Budget.ProgressFraction, 0.0, 1.0);
         Row.Number(TEXT("difficultyBudget"), Budget.DifficultyBudget, 1.0, bHasTypeField ? 6.0 : 2.7);
@@ -507,8 +557,10 @@ void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayo
     using TJson = TLayoutRecordJson<bReading>;
 
     constexpr int32 LastSchemaWithoutTypeSnapshot = 2;
-    int32 Version = Record.Layout.Request.Budget.TypeSnapshot.IsSet()
-        ? FGirlSaviorExpeditionLayoutRecord::CurrentSchemaVersion : LastSchemaWithoutTypeSnapshot;
+    using FRecord = FGirlSaviorExpeditionLayoutRecord;
+    constexpr int32 FiniteAlgorithm = FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision;
+    int32 Version = Record.Layout.AlgorithmRevision == FiniteAlgorithm ? FRecord::FiniteEncounterSchemaVersion
+        : Record.Layout.Request.Budget.TypeSnapshot.IsSet() ? FRecord::TypeSnapshotSchemaVersion : LastSchemaWithoutTypeSnapshot;
     Json.Integer(TEXT("schemaVersion"), Version, LegacyLayoutRecordSchemaVersion,
         FGirlSaviorExpeditionLayoutRecord::CurrentSchemaVersion);
     if (Json.HasError())
@@ -545,10 +597,17 @@ void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayo
         Row.Id(TEXT("kind"), Source.Kind);
         Row.Id(TEXT("sourceId"), Source.SourceId);
     });
-    Json.Row(TEXT("layout"), Record.Layout, [Version](TJson& Row, FGirlSaviorResolvedExpeditionLayout& Layout)
+    Json.Row(TEXT("layout"), Record.Layout, [Version, bAuthoredFallback = Record.bAuthoredFallback](
+        TJson& Row, FGirlSaviorResolvedExpeditionLayout& Layout)
     {
         Row.Integer(TEXT("catalogRevision"), Layout.CatalogRevision, 1);
-        Row.Integer(TEXT("algorithmRevision"), Layout.AlgorithmRevision, 1);
+        Row.Integer(TEXT("algorithmRevision"), Layout.AlgorithmRevision, 1, FiniteAlgorithm);
+        const bool bFiniteSchema = Version == FRecord::FiniteEncounterSchemaVersion;
+        if (bFiniteSchema != (Layout.AlgorithmRevision == FiniteAlgorithm) || (bFiniteSchema && bAuthoredFallback))
+        {
+            Row.Reject(TEXT("algorithmRevision"), TEXT("schema 4 and the finite room algorithm require a generated route"));
+            return;
+        }
         Row.Row(TEXT("request"), Layout.Request, [Version](TJson& RequestJson, FGirlSaviorExpeditionAssemblyRequest& Request)
         {
             TransferRequest(RequestJson, Request, Version);
@@ -559,7 +618,10 @@ void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayo
         Row.Integer(TEXT("secondBranchRoomCount"), Layout.SecondBranchRoomCount, 0);
         Row.Boolean(TEXT("pocketRequested"), Layout.bPocketRequested);
         Row.Boolean(TEXT("hasPocket"), Layout.bHasPocket);
-        Row.Rows(TEXT("rooms"), Layout.Rooms, TransferRoom<TJson>);
+        Row.Rows(TEXT("rooms"), Layout.Rooms, [bFiniteSchema](TJson& RoomJson, FGirlSaviorResolvedExpeditionRoom& Room)
+        {
+            TransferRoom(RoomJson, Room, bFiniteSchema);
+        });
         Row.Rows(TEXT("connections"), Layout.Connections, [Version](TJson& LinkJson, auto& Connection)
         {
             TransferConnection(LinkJson, Connection, Version);
@@ -715,6 +777,13 @@ bool ValidateLayoutRecordStructure(const FGirlSaviorExpeditionLayoutRecord& Reco
         if (RoomIds.Contains(Room.SlotId))
         {
             OutError = FString::Printf(TEXT("layout.rooms: duplicate room ID %s"), *Room.SlotId.ToString());
+            return false;
+        }
+        if (!Room.FiniteEncounterRoles.IsEmpty() && (Room.FiniteEncounterRoles.Num() < 3
+            || !Room.FiniteEncounterRoles.Contains(EGirlSaviorEnemyRole::Pursuer)
+            || Room.WaveProfile.IsNull() || !Room.ActiveRescueWaveProfile.IsNull()))
+        {
+            OutError = FString::Printf(TEXT("layout.rooms: invalid finite recipe for room %s"), *Room.SlotId.ToString());
             return false;
         }
         RoomIds.Add(Room.SlotId);

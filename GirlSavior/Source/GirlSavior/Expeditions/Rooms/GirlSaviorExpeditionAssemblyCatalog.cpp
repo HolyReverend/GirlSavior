@@ -111,6 +111,18 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyMetadataErrors(
             Errors.Add(FString::Printf(TEXT("Shape %s (%s): %s"), *Shape.ShapeId.ToString(), *SlotId.ToString(),
                 Reason.IsEmpty() ? TEXT("Duplicate shape ID or invalid core metadata.") : *Reason));
         }
+        for (const auto& Slot : Shape.Slots)
+        {
+            if ((Slot.bReinforcedEncounter && !Slot.bFiniteEncounter)
+                || (Slot.bFiniteEncounter && (!bUseFiniteEncounters || !Slot.ObjectiveId.IsNone()
+                    || !Slot.TeachingThreatId.IsNone() || Slot.bRequiresBlockingPuzzle
+                    || Slot.MaximumFootprint.X * Standard->GridStepCm != 2400
+                    || Slot.MaximumFootprint.Y * Standard->GridStepCm != 2400)))
+            {
+                Errors.Add(FString::Printf(TEXT("Invalid finite encounter slot %s/%s."),
+                    *Shape.ShapeId.ToString(), *Slot.SlotId.ToString()));
+            }
+        }
         if (!Shape.OptionalSupplyRoomId.IsNone()
             && (Profile != EGirlSaviorExpeditionSelectionProfile::WeaponSearch
                 || !Shape.PrimaryPath.Contains(Shape.OptionalSupplyRoomId)
@@ -170,6 +182,11 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyMetadataErrors(
             || Variant.ClosedGateApproaches < 0 || Variant.ClosedGateApproaches > Variant.UsableApproaches
             || Variant.TemplateIds.ContainsByPredicate([&TemplateIds](FName Id) { return !TemplateIds.Contains(Id); })
             || Variant.AllowedYawQuarterTurns.ContainsByPredicate([](int32 Turn) { return Turn < 0 || Turn > 3; })
+            || (Variant.bFiniteEncounter && (!bUseFiniteEncounters
+                || Variant.Type != EGirlSaviorExpeditionRoomContentType::Ordinary
+                || Variant.WaveProfile.IsNull() || !Variant.ActiveRescueWaveProfile.IsNull()
+                || Variant.RoomCapacity < 1 || Variant.ApproachCapacity < 1 || Variant.UsableApproaches < 1
+                || Variant.bMissionTarget || Variant.bBoss))
             || (Variant.Type == EGirlSaviorExpeditionRoomContentType::Puzzle) != bPuzzle
             || (bPuzzle && (Variant.PuzzleDefinition.IsNull() || Variant.PuzzleId.IsNone() || Variant.PuzzleCacheId.IsNone()
                 || Variant.WaveMode != EGirlSaviorExpeditionWaveMode::Authored || !Variant.WaveProfile.IsNull()

@@ -151,7 +151,8 @@ FVector ToWorld(FIntPoint GridPoint, double GridStepCm)
 }
 
 TArray<FGirlSaviorWaveEntrance> MakeEntrances(const AGirlSaviorExpeditionRoomModule& Module,
-    const FGirlSaviorResolvedExpeditionRoom& Placement, const FVector2D& RoomHalfExtent, double SpawnCenterHeightCm)
+    const FGirlSaviorResolvedExpeditionRoom& Placement, const FVector2D& RoomHalfExtent, double SpawnCenterHeightCm,
+    double FiniteSlotSpacingCm)
 {
     const FIntPoint SideAxes[] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
     constexpr const TCHAR* SideNames[] = {TEXT("East"), TEXT("North"), TEXT("West"), TEXT("South")};
@@ -172,7 +173,17 @@ TArray<FGirlSaviorWaveEntrance> MakeEntrances(const AGirlSaviorExpeditionRoomMod
 
     // The witness banks leave the landing clear. The early hub has two separate banks around its hearth.
     const bool bEarlyExit = Placement.RoleId == EarlyRole;
+    const bool bFinite = !Placement.FiniteEncounterRoles.IsEmpty();
+    const auto FiniteCorner = [&](int32 Side, double Sign)
+    {
+        const FIntPoint Axis = SideAxes[Side];
+        const double Depth = (Axis.X != 0 ? RoomHalfExtent.X : RoomHalfExtent.Y) - 270.0;
+        const double TangentExtent = Axis.X != 0 ? RoomHalfExtent.Y : RoomHalfExtent.X;
+        const double Offset = Sign * (TangentExtent - 260.0);
+        return FVector(Axis.X * Depth - Axis.Y * Offset, Axis.Y * Depth + Axis.X * Offset, 0.0);
+    };
     TArray<FGirlSaviorWaveEntrance> Entrances;
+    FVector FirstFiniteCorner = FVector::ZeroVector;
     for (int32 BankIndex = 0; BankIndex < 2; ++BankIndex)
     {
         const int32 Side = bEarlyExit ? (BankIndex == 0 ? 2 : 3)
@@ -180,8 +191,34 @@ TArray<FGirlSaviorWaveEntrance> MakeEntrances(const AGirlSaviorExpeditionRoomMod
         const FIntPoint Axis = SideAxes[Side];
         const double SideDepth = (Axis.X != 0 ? RoomHalfExtent.X : RoomHalfExtent.Y) - 270.0;
         FGirlSaviorWaveEntrance& Bank = Entrances.AddDefaulted_GetRef();
-        Bank.EntranceId = FName(*FString::Printf(TEXT("%sBank%d"), SideNames[Side], BankIndex + 1));
+        Bank.EntranceId = FName(*FString::Printf(TEXT("%s%sBank%d"), bFinite ? TEXT("Finite") : TEXT(""),
+            SideNames[Side], BankIndex + 1));
         Bank.ApproachDirection = FVector(-Axis.X, -Axis.Y, 0.0);
+        if (bFinite)
+        {
+            const FVector NegativeCorner = FiniteCorner(Side, -1.0);
+            const FVector PositiveCorner = FiniteCorner(Side, 1.0);
+            const double BankSign = BankIndex == 0
+                || FVector::DistSquared(FirstFiniteCorner, NegativeCorner) > FVector::DistSquared(FirstFiniteCorner, PositiveCorner)
+                ? -1.0 : 1.0;
+            if (BankIndex == 0)
+            {
+                FirstFiniteCorner = NegativeCorner;
+            }
+            const double TangentExtent = Axis.X != 0 ? RoomHalfExtent.Y : RoomHalfExtent.X;
+            const double CornerOffset = TangentExtent - 260.0;
+            for (int32 Row = 0; Row < 2; ++Row)
+            {
+                for (int32 Column = 0; Column < 3; ++Column)
+                {
+                    const double Depth = SideDepth - Row * FiniteSlotSpacingCm;
+                    const double Offset = BankSign * (CornerOffset - Column * FiniteSlotSpacingCm);
+                    const FVector Position(Axis.X * Depth - Axis.Y * Offset, Axis.Y * Depth + Axis.X * Offset, SpawnCenterHeightCm);
+                    Bank.Slots.Emplace(FRotator(0.0, Side * 90.0 + 180.0, 0.0), Position);
+                }
+            }
+            continue;
+        }
         for (const double Offset : bEarlyExit ? EarlyExitBankOffsets[BankIndex] : StandardBankOffsets[BankIndex])
         {
             const FVector LocalPosition(Axis.X * SideDepth - Axis.Y * Offset, Axis.Y * SideDepth + Axis.X * Offset, SpawnCenterHeightCm);
@@ -258,6 +295,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     bWeaponSearch = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch;
     bHunt = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Hunt;
     bReconnaissance = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Reconnaissance;
+    const bool bFiniteLayout = Layout.AlgorithmRevision == FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision;
     if (!World || !Level || Route.GetLevel() != Level || Encounter.ExpeditionRoute != &Route
         || Route.MissionId != Layout.Request.MissionId || !Encounter.Rooms.IsEmpty() || Encounter.bWavesEnabled
         || Route.FixedPuzzle || Route.FixedSidePuzzle || Route.SidePuzzleEntrancePreview
@@ -271,7 +309,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         || (bReconnaissance && (Layout.Puzzle.IsSet() || Route.RescuePortal || Route.Campfire || Route.WeaponPickup
             || Route.ActiveRescueWaveProfile || Route.FixedReconnaissanceRoute.Layout
             || !Encounter.PlacedEnemies.IsEmpty() || !Route.LootCaches.IsEmpty()))
-        || (!bWeaponSearch && !IsValid(Encounter.WaveSettings))
+        || ((!bWeaponSearch || bFiniteLayout) && !IsValid(Encounter.WaveSettings))
         || !IsValid(Encounter.FirstRoomVolume) || !IsValid(Encounter.ExitVolume))
     {
         return Fail(OutError, TEXT("Invalid generated expedition shell bindings."));
@@ -284,7 +322,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         return Fail(OutError, TEXT("The generated shell requires dynamic Recast navigation."));
     }
     double TallestWaveHalfHeightCm = 0.0;
-    if (!bWeaponSearch)
+    double WidestWaveRadiusCm = 0.0;
+    if (!bWeaponSearch || bFiniteLayout)
     {
         for (const EGirlSaviorEnemyRole Role : WaveRoles)
         {
@@ -294,6 +333,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
                 return Fail(OutError, FString::Printf(TEXT("Generated wave has no valid enemy class for role %d."), int32(Role)));
             }
             TallestWaveHalfHeightCm = FMath::Max(TallestWaveHalfHeightCm, double(Defaults->Definition->CapsuleHalfHeight));
+            WidestWaveRadiusCm = FMath::Max(WidestWaveRadiusCm, double(Defaults->Definition->CapsuleRadius));
         }
     }
     const double SpawnCenterHeightCm = TallestWaveHalfHeightCm + WaveSpawnFloorGapCm;
@@ -372,6 +412,16 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         Combat->Volume->SetBoxExtent(FVector(RoomHalfExtent.X - 1.0, RoomHalfExtent.Y - 1.0, 320.0));
         Camera->MembershipBox->SetBoxExtent(FVector(RoomHalfExtent.X - 1.0, RoomHalfExtent.Y - 1.0, 360.0));
         Combat->bAllowsReinforcements = !Placement.WaveProfile.IsNull();
+        Combat->FiniteEncounterRoles = Placement.FiniteEncounterRoles;
+        if (!Combat->FiniteEncounterRoles.IsEmpty())
+        {
+            const auto* Variant = Catalog.Variants.FindByPredicate([&Placement](const auto& Row) { return Row.VariantId == Placement.VariantId; });
+            if (!Variant)
+            {
+                return Fail(OutError, FString::Printf(TEXT("Missing finite encounter variant for %s."), *Placement.SlotId.ToString()));
+            }
+            Combat->GeneratedFiniteRoomCapacity = Variant->RoomCapacity;
+        }
         if (Combat->bAllowsReinforcements)
         {
             const auto* Source = Cast<UGirlSaviorWaveProfile>(Placement.WaveProfile.TryLoad());
@@ -389,8 +439,11 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             Combat->GeneratedEnemyHealthScale = Wave.EnemyHealthScale;
             Combat->GeneratedEnemyDamageScale = Wave.EnemyDamageScale;
             Combat->Profile = RuntimeProfile;
-            Combat->Entrances = MakeEntrances(*Module, Placement, RoomHalfExtent, SpawnCenterHeightCm);
-            if (Combat->Entrances.IsEmpty() || !RuntimeProfile->IsConfigurationValid(Encounter.WaveSettings))
+            const double FiniteSlotSpacingCm = FMath::Max(130.0, WidestWaveRadiusCm * 2.0 + 20.0);
+            Combat->Entrances = MakeEntrances(*Module, Placement, RoomHalfExtent, SpawnCenterHeightCm, FiniteSlotSpacingCm);
+            const bool bFinite = !Combat->FiniteEncounterRoles.IsEmpty();
+            if (Combat->Entrances.IsEmpty()
+                || !RuntimeProfile->IsConfigurationValid(bFinite ? nullptr : Encounter.WaveSettings.Get()))
             {
                 return Fail(OutError, FString::Printf(TEXT("Invalid runtime wave profile for %s."), *Placement.SlotId.ToString()));
             }
@@ -486,6 +539,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         }
         if (Placement.RoleId == TeachShooterRole || Placement.RoleId == RepeatShooterRole || Placement.RoleId == ArenaRole
             || ((bHunt || bReconnaissance) && Combat->bAllowsReinforcements)
+            || Combat->FiniteEncounterRoles.Contains(EGirlSaviorEnemyRole::Shooter)
             || Placement.RoleId == WeaponIntroductionRole || Placement.RoleId == WeaponRequiredRole)
         {
             // These are the two cover positions checked in the 14B witness.
@@ -690,7 +744,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         }
         Route.GeneratedRoomLayout = Manifest;
         Route.GeneratedObjectiveGate = FinalGate;
-        Encounter.bWavesEnabled = bHunt || bReconnaissance;
+        Encounter.bWavesEnabled = bHunt || bReconnaissance || bFiniteLayout;
         if (bReconnaissance)
         {
             const auto* FinalConnection = Layout.Connections.FindByPredicate([](const auto& Connection)
@@ -1916,35 +1970,57 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
             }
         }
         int32 ClearBanks = 0;
-        int32 UsableBanks = 0;
-        const int32 RequiredSlots = FMath::Max(1, Combat.GeneratedMaximumGroupSize);
+        const bool bFinite = !Combat.FiniteEncounterRoles.IsEmpty();
+        const int32 RequiredSlots = bFinite ? 1 : FMath::Max(1, Combat.GeneratedMaximumGroupSize);
+        const TConstArrayView<EGirlSaviorEnemyRole> ClearanceRoles = bFinite
+            ? TConstArrayView<EGirlSaviorEnemyRole>(Combat.FiniteEncounterRoles) : MakeArrayView(WaveRoles);
+        const TConstArrayView<FVector> ApproachLandings = bFinite && !Room.OpenLandingFloors.IsEmpty()
+            ? TConstArrayView<FVector>(Room.OpenLandingFloors) : MakeArrayView(&Destination, 1);
+        TArray<int32, TInlineAllocator<4>> UsableBanksPerLanding;
+        UsableBanksPerLanding.Init(0, ApproachLandings.Num());
         for (const FGirlSaviorWaveEntrance& Bank : Combat.Entrances)
         {
             int32 ClearSlots = 0;
-            int32 UsableSlots = 0;
+            TArray<int32, TInlineAllocator<4>> UsableSlotsPerLanding;
+            UsableSlotsPerLanding.Init(0, ApproachLandings.Num());
             for (const FTransform& Slot : Bank.Slots)
             {
                 const FTransform SpawnTransform = Slot * Combat.GetActorTransform();
                 const FVector Center = SpawnTransform.GetLocation();
                 const FVector Floor(Center.X, Center.Y, Combat.GetActorLocation().Z);
-                const bool bWaveCapsulesClear = Algo::AllOf(WaveRoles, [&](const EGirlSaviorEnemyRole Role)
+                const bool bWaveCapsulesClear = Algo::AllOf(ClearanceRoles, [&](const EGirlSaviorEnemyRole Role)
                 {
                     const auto* Defaults = Encounter->GetEnemyDefaults(Role);
                     return Defaults && GirlSaviorWaveSpatial::IsSlotClear(*Encounter, *Defaults, SpawnTransform);
                 });
-                ClearSlots += bWaveCapsulesClear ? 1 : 0;
-                UsableSlots += bWaveCapsulesClear && PathBothWays(Floor, Destination) ? 1 : 0;
+                if (!bWaveCapsulesClear)
+                {
+                    continue;
+                }
+                ++ClearSlots;
+                for (int32 Index = 0; Index < ApproachLandings.Num(); ++Index)
+                {
+                    const FVector& Landing = ApproachLandings[Index];
+                    if ((!bFinite || FVector::Dist2D(Floor, Landing) >= Encounter->WaveSettings->MinimumApproachDistance)
+                        && PathBothWays(Floor, Landing))
+                    {
+                        ++UsableSlotsPerLanding[Index];
+                    }
+                }
             }
             ClearBanks += ClearSlots >= RequiredSlots ? 1 : 0;
-            UsableBanks += UsableSlots >= RequiredSlots ? 1 : 0;
+            for (int32 Index = 0; Index < ApproachLandings.Num(); ++Index)
+            {
+                UsableBanksPerLanding[Index] += UsableSlotsPerLanding[Index] >= RequiredSlots ? 1 : 0;
+            }
         }
-        const int32 RequiredBanks = bWeaponSearch ? 0
+        const int32 RequiredBanks = bWeaponSearch && !bFinite ? 0
             : FMath::Max(Room.RequiredClosedGateApproaches, Combat.bAllowsReinforcements ? 1 : 0);
         if (ClearBanks < RequiredBanks)
         {
             return Failed(FString::Printf(TEXT("Enemy capsules lack spawn clearance or floor support in %s."), *Combat.RoomId.ToString()));
         }
-        if (UsableBanks < RequiredBanks)
+        if (UsableBanksPerLanding.ContainsByPredicate([RequiredBanks](int32 Count) { return Count < RequiredBanks; }))
         {
             return NavFailure(Combat.RoomId.ToString());
         }

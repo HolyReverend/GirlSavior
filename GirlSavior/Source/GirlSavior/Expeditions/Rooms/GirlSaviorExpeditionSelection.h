@@ -41,5 +41,7 @@ GIRLSAVIOR_API TOptional<FGirlSaviorExpeditionRoomChoice> SelectExpeditionRoom(
 GIRLSAVIOR_API int32 ResolveExpeditionContentTier(const FGirlSaviorExpeditionLaunchBudget& Budget, bool bRiskBranch);
 GIRLSAVIOR_API FGirlSaviorResolvedWaveSettings ResolveExpeditionWaveSettings(const FGirlSaviorExpeditionLaunchBudget& Budget,
     bool bRiskBranch, const FGirlSaviorExpeditionWaveLimits& Limits);
+GIRLSAVIOR_API FGirlSaviorResolvedWaveSettings ResolveFiniteEncounterWaveSettings(const FGirlSaviorExpeditionLaunchBudget& Budget,
+    bool bRiskBranch, bool bReinforced, double IntervalSeconds);
 GIRLSAVIOR_API double ResolveExpeditionTrapIntervalSeconds(double BaseIntervalSeconds, double SafeMinimumSeconds, int32 ContentTier);
 }

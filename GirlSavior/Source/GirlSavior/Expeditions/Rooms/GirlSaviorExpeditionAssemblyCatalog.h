@@ -95,6 +95,14 @@ struct FGirlSaviorExpeditionAssemblySlot
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     bool bLateStage = false;
 
+    // Зал получает один выбранный при сборке отряд, если здесь нет допущенного испытания.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    bool bFiniteEncounter = false;
+
+    // После безопасного подхода зал принимает один отряд из пяти или шести врагов.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    bool bReinforcedEncounter = false;
+
     // Тяжёлая встреча разрешена, если рядом есть достаточно места для передышки.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     bool bAllowsHeavyContent = false;
@@ -341,6 +349,10 @@ struct FGirlSaviorExpeditionAssemblyVariant
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     EGirlSaviorExpeditionWaveMode WaveMode = EGirlSaviorExpeditionWaveMode::Authored;
 
+    // Профиль хранит полные составы для единственной группы свободного боевого зала.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    bool bFiniteEncounter = false;
+
     // Тяжёлая встреча требует предусмотренной схемой передышки.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     bool bHeavy = false;
@@ -421,6 +433,10 @@ public:
     // Увеличивается при несовместимой правке схемы, модулей или вариантов.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
     int32 Revision = 1;
+
+    // Включает выбор конечных отрядов только для подготовленной ревизии каталога.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
+    bool bUseFiniteEncounters = false;
 
     // Общий формат проёмов и шаг сетки.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")

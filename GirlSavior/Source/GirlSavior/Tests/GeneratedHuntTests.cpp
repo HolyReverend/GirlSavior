@@ -25,6 +25,7 @@ const FName HuntTargetId(TEXT("Hunt.Stonebreaker.Target"));
 const FName HuntTargetRoomRole(TEXT("HuntTarget"));
 const FName FinalExitRoomRole(TEXT("FinalExit"));
 const FSoftObjectPath HuntCatalogPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreakerRoomFormation.DA_ExpeditionAssembly_HuntStonebreakerRoomFormation"));
+const FSoftObjectPath HuntEncounterCatalogPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreakerEncounterRebalance.DA_ExpeditionAssembly_HuntStonebreakerEncounterRebalance"));
 const FSoftObjectPath LegacyHuntCatalogPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_HuntStonebreakerMediumRooms.DA_ExpeditionAssembly_HuntStonebreakerMediumRooms"));
 const FSoftObjectPath HuntShellPath(TEXT("/Game/Maps/TestMaps/HuntStonebreakerGenerated.HuntStonebreakerGenerated"));
 
@@ -45,13 +46,14 @@ struct FGeneratedHuntFixture
         if (!Test.TestNotNull(TEXT("The saved Table lists the exact Hunt card"), Card)
             || !Test.TestNotNull(TEXT("Camp progression rules load"), Camp->ProgressionRules.Get())
             || !Test.TestTrue(TEXT("The card uses Generated policy"), Card->LaunchPolicy.Policy == EGirlSaviorExpeditionLaunchPolicy::Generated)
-            || !Test.TestTrue(TEXT("The card references the registered Hunt catalog"), Card->LaunchPolicy.AssemblyCatalog.ToSoftObjectPath() == HuntCatalogPath))
+            || !Test.TestTrue(TEXT("The card references the current registered Hunt catalog"),
+                Card->LaunchPolicy.AssemblyCatalog.ToSoftObjectPath() == HuntEncounterCatalogPath))
         {
             return false;
         }
 
-        Catalog = Card->LaunchPolicy.AssemblyCatalog.LoadSynchronous();
-        if (!Test.TestNotNull(TEXT("The saved assembly catalog loads"), Catalog))
+        Catalog = Cast<UGirlSaviorExpeditionAssemblyCatalog>(HuntCatalogPath.TryLoad());
+        if (!Test.TestNotNull(TEXT("The Step 36 assembly catalog still loads"), Catalog))
         {
             return false;
         }
@@ -72,7 +74,8 @@ struct FGeneratedHuntFixture
     bool Prepare(int32 Seed, FGirlSaviorExpeditionLaunch& Launch, FText& Error) const
     {
         Launch = CardLaunch;
-        return TryPrepareGeneratedExpeditionLaunch(Card->LaunchPolicy.AssemblyCatalog, Campaign, Seed, Launch, Error);
+        return TryPrepareGeneratedExpeditionLaunch(TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog>(HuntCatalogPath),
+            Campaign, Seed, Launch, Error);
     }
 };
 }

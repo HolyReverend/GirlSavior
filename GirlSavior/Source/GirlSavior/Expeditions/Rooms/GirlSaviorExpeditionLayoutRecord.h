@@ -12,9 +12,11 @@ struct FGirlSaviorExpeditionLayoutSource
 
 struct FGirlSaviorExpeditionLayoutRecord
 {
-    static constexpr int32 CurrentSchemaVersion = 3;
+    static constexpr int32 TypeSnapshotSchemaVersion = 3;
+    static constexpr int32 FiniteEncounterSchemaVersion = 4;
+    static constexpr int32 CurrentSchemaVersion = FiniteEncounterSchemaVersion;
 
-    // Wire version observed when decoding. An export uses schema 3 when it carries type settings.
+    // Wire version observed when decoding. Exports choose the version from the payload and algorithm.
     int32 SchemaVersion = CurrentSchemaVersion;
     FGuid RunId;
     FSoftObjectPath Destination;

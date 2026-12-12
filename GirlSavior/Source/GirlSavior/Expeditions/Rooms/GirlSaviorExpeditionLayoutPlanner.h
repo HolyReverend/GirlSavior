@@ -29,6 +29,7 @@ struct FGirlSaviorResolvedExpeditionRoom
     FSoftObjectPath ActiveRescueWaveProfile;
     int32 ClosedGateApproaches = 0;
     FGirlSaviorResolvedWaveSettings WaveSettings;
+    TArray<EGirlSaviorEnemyRole> FiniteEncounterRoles;
     bool operator==(const FGirlSaviorResolvedExpeditionRoom&) const = default;
 };
 
@@ -60,6 +61,8 @@ struct FGirlSaviorResolvedExpeditionPuzzle
 
 struct FGirlSaviorResolvedExpeditionLayout
 {
+    static constexpr int32 FiniteEncounterAlgorithmRevision = 3;
+
     int32 CatalogRevision = 0;
     int32 AlgorithmRevision = 1;
     FGirlSaviorExpeditionAssemblyRequest Request;

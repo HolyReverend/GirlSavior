@@ -23,6 +23,7 @@ bool FGirlSaviorExpeditionTypeSnapshotCheckpointTest::RunTest(const FString& Par
     }
 
     FGirlSaviorExpeditionCheckpoint Current;
+    Current.RecordVersion = FGirlSaviorExpeditionCheckpoint::TypeSnapshotRecordVersion;
     Current.TypeSnapshot.ProfileId = GetExpeditionTypeProfileId(EGirlSaviorExpeditionSelectionProfile::Rescue);
     Current.TypeSnapshot.Revision = 1;
     Current.TypeSnapshot.Tuning = MakeLegacyExpeditionTypeTuning(EGirlSaviorExpeditionSelectionProfile::Rescue);
@@ -53,6 +54,7 @@ bool FGirlSaviorExpeditionTypeSnapshotCheckpointTest::RunTest(const FString& Par
         && Decoded.MatchesIntent(Legacy) && !Decoded.TypeSnapshot.IsSet());
 
     FGirlSaviorExpeditionCheckpoint EmptyCurrent;
+    EmptyCurrent.RecordVersion = FGirlSaviorExpeditionCheckpoint::TypeSnapshotRecordVersion;
     TArray<uint8> EmptyCurrentBytes;
     FMemoryWriter EmptyCurrentWriter(EmptyCurrentBytes, true);
     if (!TestTrue(TEXT("Version 8 writes an empty snapshot for a continued legacy run"),

@@ -1978,6 +1978,7 @@ void AGirlSaviorCombatEncounter::EndPlay(const EEndPlayReason::Type EndPlayReaso
     CurrentRoom.Reset();
     RouteDoors.Reset();
     ServedIntroductions.Reset();
+    FiniteEncounterSpawnedMembers.Reset();
     LastOutsideApproach.Reset();
     LastCommittedGroupTime.Reset();
     DangerousAttackId = 0;

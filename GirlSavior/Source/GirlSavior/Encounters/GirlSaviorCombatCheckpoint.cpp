@@ -51,9 +51,11 @@ AGirlSaviorCombatRoom* AGirlSaviorCombatEncounter::FindCheckpointRoom(FName Room
 
 bool AGirlSaviorCombatEncounter::CaptureCheckpointWaves(FGirlSaviorExpeditionCheckpoint& Checkpoint, double Now) const
 {
+    if (bCommittingFiniteWave) { return false; }
     auto& Saved = Checkpoint.Combat.Wave;
     Saved.NextGroupId = LastGroupId + 1;
     Saved.GroupsCommitted = CommittedWaveGroups;
+    Saved.FiniteEncounterSpawnedMembers = FiniteEncounterSpawnedMembers;
     Saved.GroupsRetired = RetiredWaveMembers;
     Saved.ServedIntroductionRoomIds = ServedIntroductions;
     Saved.PressureRoomId = CurrentRoom.IsValid() ? CurrentRoom->RoomId : NAME_None;
@@ -84,6 +86,7 @@ bool AGirlSaviorCombatEncounter::CaptureCheckpointWaves(FGirlSaviorExpeditionChe
         auto& Value = Saved.PendingMembers.AddDefaulted_GetRef();
         Value.Role = Member.Role;
         Value.EntranceSlotIndex = Member.SlotIndex;
+        Value.FiniteRecipeMemberIndex = Member.FiniteRecipeMemberIndex;
         Value.Location = Member.Transform.GetLocation();
         Value.Rotation = Member.Transform.Rotator();
     }
@@ -92,6 +95,20 @@ bool AGirlSaviorCombatEncounter::CaptureCheckpointWaves(FGirlSaviorExpeditionChe
 
 bool AGirlSaviorCombatEncounter::RestoreCheckpointWaves(const FGirlSaviorExpeditionCheckpoint& Checkpoint, double Now)
 {
+    if (!Checkpoint.HasValidFiniteEncounterState()) { return false; }
+    for (const auto& SavedRoom : Checkpoint.Route.Rooms)
+    {
+        if (SavedRoom.FiniteEncounterRoles.IsEmpty()) { continue; }
+        const auto* Room = FindCheckpointRoom(SavedRoom.RoomId);
+        if (!bWavesEnabled || !Room || Room->FiniteEncounterRoles != SavedRoom.FiniteEncounterRoles) { return false; }
+    }
+    for (const auto& Room : Rooms)
+    {
+        if (!IsValid(Room) || Room->FiniteEncounterRoles.IsEmpty()) { continue; }
+        const auto* SavedRoom = Checkpoint.Route.Rooms.FindByPredicate([&Room](const auto& Value)
+            { return Value.RoomId == Room->RoomId; });
+        if (!SavedRoom || SavedRoom->FiniteEncounterRoles != Room->FiniteEncounterRoles) { return false; }
+    }
     const auto& Saved = Checkpoint.Combat.Wave;
     TOptional<FWaveReservation> Restored;
     if (Saved.PendingGroupId > 0)
@@ -104,20 +121,36 @@ bool AGirlSaviorCombatEncounter::RestoreCheckpointWaves(const FGirlSaviorExpedit
             || ResolveCheckpointProfile(Checkpoint.Route, *Room, *Profile) != Saved.PendingProfile) { return false; }
         Restored = FWaveReservation{Saved.PendingGroupId, Room, Profile, Saved.PendingEntranceId,
             {}, Now, Now + Saved.PendingDelaySeconds, Saved.bPendingIntroduction};
-        for (const auto& Member : Saved.PendingMembers)
+        const bool bLegacyFiniteGroup = Checkpoint.RecordVersion == FGirlSaviorExpeditionCheckpoint::FiniteEncounterRecordVersion
+            && !Room->FiniteEncounterRoles.IsEmpty();
+        for (int32 Index = 0; Index < Saved.PendingMembers.Num(); ++Index)
         {
+            const auto& Member = Saved.PendingMembers[Index];
             const FTransform Placement(Member.Rotation, Member.Location);
             if (!Entrance->Slots.IsValidIndex(Member.EntranceSlotIndex)
                 || !(Entrance->Slots[Member.EntranceSlotIndex] * Room->GetActorTransform()).Equals(Placement, 0.01))
             {
                 return false;
             }
-            Restored->Members.Add({Member.Role, Member.EntranceSlotIndex, Placement});
+            Restored->Members.Add({Member.Role, Member.EntranceSlotIndex, Placement,
+                bLegacyFiniteGroup ? Index : Member.FiniteRecipeMemberIndex});
         }
     }
     Reservation = MoveTemp(Restored);
     LastGroupId = Saved.NextGroupId - 1;
     CommittedWaveGroups = Saved.GroupsCommitted;
+    FiniteEncounterSpawnedMembers = Saved.FiniteEncounterSpawnedMembers;
+    if (!Saved.CommittedFiniteWaveGroups.IsEmpty())
+    {
+        for (const auto& SavedRoom : Checkpoint.Route.Rooms)
+        {
+            if (Saved.CommittedFiniteWaveGroups.Contains(SavedRoom.RoomId))
+            {
+                const uint8 AllMembersSpawned = uint8((1u << SavedRoom.FiniteEncounterRoles.Num()) - 1u);
+                FiniteEncounterSpawnedMembers.Add(SavedRoom.RoomId, AllMembersSpawned);
+            }
+        }
+    }
     RetiredWaveMembers = Saved.GroupsRetired;
     ServedIntroductions = Saved.ServedIntroductionRoomIds;
     LastOutsideApproach.Reset();
@@ -136,7 +169,7 @@ bool AGirlSaviorCombatEncounter::StageCombatCheckpoint(FGirlSaviorExpeditionChec
     const auto* Session = GetExpeditionSession();
     const auto* Admitted = Session ? Session->GetAdmittedLaunch(*GetWorld(), CampRunId) : nullptr;
     const auto* Movement = Pawn ? Cast<UGirlSaviorCharacterMovementComponent>(Pawn->GetCharacterMovement()) : nullptr;
-    if (!Pawn || !Route || !Admitted || !Movement || !Pawn->GetDamageReceiver()->IsAlive() || bCheckpointCombatHeld
+    if (!Pawn || !Route || !Admitted || !Movement || !Pawn->GetDamageReceiver()->IsAlive() || bCheckpointCombatHeld || bCommittingFiniteWave
         || Checkpoint.RunId != CampRunId || (RunState != EGirlSaviorRunState::Waiting && RunState != EGirlSaviorRunState::Active)
         || !PendingRetirements.IsEmpty())
     {

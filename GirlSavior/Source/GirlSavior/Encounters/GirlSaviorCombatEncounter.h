@@ -261,6 +261,7 @@ private:
     friend class FGirlSaviorRescueExpeditionRouteTest;
     friend class FGirlSaviorRescueWaveRouteTest;
     friend class FGirlSaviorCheckpointWaveReservationTest;
+    friend class FGirlSaviorFiniteWaveCheckpointTest;
     friend class FGirlSaviorExpeditionTypeWaveTest;
     friend class FGirlSaviorExpeditionLootKillCreditTest;
     friend class FGirlSaviorExpeditionCampfireLifecycleTest;
@@ -293,6 +294,7 @@ private:
         EGirlSaviorEnemyRole Role;
         int32 SlotIndex;
         FTransform Transform;
+        int32 FiniteRecipeMemberIndex = INDEX_NONE;
     };
 
     struct FWaveReservation
@@ -371,9 +373,9 @@ private:
     void ReleaseExtractionPause();
     void CloseRun(EGirlSaviorRunState TerminalState);
     bool RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy, AGirlSaviorCombatRoom* Room, FName LootRoomId,
-        bool bFixture, int64 GroupId, int32 GroupMemberIndex = INDEX_NONE);
+        bool bFixture, int64 GroupId, int32 GroupMemberIndex = INDEX_NONE, bool bStageFiniteWave = false);
     AGirlSaviorEnemyCharacter* SpawnWaveMember(const FWaveMember& Member, const AGirlSaviorCombatRoom& SourceRoom,
-        bool bUseGeneratedRoomSettings, ESpawnActorCollisionHandlingMethod CollisionHandling);
+        bool bUseGeneratedRoomSettings, ESpawnActorCollisionHandlingMethod CollisionHandling, bool bStageFiniteWave = false);
     FName GetCheckpointEnemyId(const FEnemyRecord& Enemy) const;
     AGirlSaviorCombatRoom* FindCheckpointRoom(FName RoomId) const;
     bool CaptureCheckpointWaves(FGirlSaviorExpeditionCheckpoint& Checkpoint, double Now) const;
@@ -393,7 +395,15 @@ private:
     void UpdateEnemyRoomsAndRetire();
     void RecordVisibleArrivals(double Now);
     void TryReserveGroup(double Now, AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile);
+    void TryReserveFiniteGroup(double Now, AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile);
+    int32 GetLiveEnemyCountInRoom(const AGirlSaviorCombatRoom& Room) const;
+    int32 GetFiniteBatchLimit(const AGirlSaviorCombatRoom& Room) const;
+    bool FiniteBatchTimingAllows(const AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile, double Now) const;
     void RevalidateAndCommit(double Now);
+    void RevalidateAndCommitFiniteGroup(double Now, AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile);
+    void CommitFiniteGroup(double Now, AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile,
+        const FWaveReservation& Group);
+    bool AreWaveSlotsSeparated(const FWaveMember& First, const FWaveMember& Second) const;
     void CancelReservation(const TCHAR* Reason);
     void RevalidateReservationForCampfire();
     void LogGroup(const FWaveReservation& Group, const TCHAR* Action, const TCHAR* Reason, int32 Actual = 0) const;
@@ -478,6 +488,7 @@ private:
     TWeakObjectPtr<AGirlSaviorCombatRoom> CurrentRoom;
     TArray<TWeakObjectPtr<const AGirlSaviorCombatDoor>> RouteDoors;
     TSet<FName> ServedIntroductions;
+    TMap<FName, uint8> FiniteEncounterSpawnedMembers;
     TOptional<FVector> LastOutsideApproach;
     TOptional<FWaveReservation> Reservation;
     TOptional<double> LastCommittedGroupTime;
@@ -485,6 +496,7 @@ private:
     int64 LastGroupId = 0;
     int32 CommittedWaveGroups = 0;
     int32 RetiredWaveMembers = 0;
+    bool bCommittingFiniteWave = false;
     bool bCheckpointCombatHeld = false;
     bool bCheckpointCombatRestored = false;
     bool bRestoredCombatActive = false;

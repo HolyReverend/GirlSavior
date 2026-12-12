@@ -460,8 +460,14 @@ bool FGirlSaviorGeneratedExpeditionLaunchTest::RunTest(const FString& Parameters
     FallbackCandidate.MissionSpec = Rescue->MakeSpec();
     FallbackCandidate.ExpeditionMap = FallbackCandidate.MissionSpec.DestinationMap;
     FallbackCandidate.PermanentBuild.ExperienceRules = CampDefinition->ProgressionRules->ExperienceRules;
+    if (!TestTrue(TEXT("Resolve the departure type snapshot used by the Table"),
+        CampDefinition->ExpeditionCatalog->TryResolveDepartureType(FallbackCandidate.MissionSpec.Mode,
+            FallbackCandidate.TypeSnapshot, Error)))
+    {
+        return false;
+    }
     auto StandardCandidate = FallbackCandidate;
-    TestTrue(TEXT("The saved policy can prepare the puzzle catalog through the runtime planner without test overrides"),
+    TestTrue(TEXT("The saved policy can prepare a finite encounter catalog through the runtime planner without test overrides"),
         GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(Rescue->LaunchPolicy.AssemblyCatalog,
             *VerifiedState, 17, StandardCandidate, Error) && StandardCandidate.ExpeditionMap == Shell
         && StandardCandidate.AssemblyRecord.IsValid() && !StandardCandidate.AssemblyRecord->bAuthoredFallback

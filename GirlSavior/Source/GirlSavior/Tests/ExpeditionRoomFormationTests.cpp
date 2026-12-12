@@ -21,8 +21,9 @@ void FGirlSaviorRoomFormationTest::GetTests(TArray<FString>& OutNames, TArray<FS
 {
     OutNames = {TEXT("StartingGathering"), TEXT("BorderlandGathering"), TEXT("Shotgun"), TEXT("AssaultRifle"),
         TEXT("Stonebreaker"), TEXT("Reconnaissance")};
-    OutCommands = {TEXT("ResourceGathering.Weapon"), TEXT("ResourceGathering.Borderland"), TEXT("WeaponSearch.Shotgun"),
-        TEXT("WeaponSearch.AssaultRifle"), TEXT("Hunt.Stonebreaker"), TEXT("Reconnaissance.Borderland")};
+    OutCommands = {TEXT("ResourceGathering.Weapon ResourceGathering"), TEXT("ResourceGathering.Borderland ResourceGatheringBorderland"),
+        TEXT("WeaponSearch.Shotgun SupplyVault"), TEXT("WeaponSearch.AssaultRifle AbandonedGuardroom"),
+        TEXT("Hunt.Stonebreaker HuntStonebreaker"), TEXT("Reconnaissance.Borderland ReconnaissanceBorderland")};
 }
 
 bool FGirlSaviorRoomFormationTest::RunTest(const FString& Parameters)
@@ -31,11 +32,22 @@ bool FGirlSaviorRoomFormationTest::RunTest(const FString& Parameters)
     const auto* Camp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
         TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
     FText Error;
+    FString MissionId;
+    FString CatalogStem;
+    if (!Parameters.Split(TEXT(" "), &MissionId, &CatalogStem))
+    {
+        AddError(TEXT("Expected the mission ID and historical catalog stem"));
+        return false;
+    }
+    const FString CatalogPath = FString::Printf(
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_%sRoomFormation.DA_ExpeditionAssembly_%sRoomFormation"),
+        *CatalogStem, *CatalogStem);
+    const TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> HistoricalCatalog{FSoftObjectPath(CatalogPath)};
     const auto* Definition = Camp && Camp->ExpeditionCatalog
-        ? Camp->ExpeditionCatalog->FindUniqueExpedition(FName(*Parameters), Error) : nullptr;
-    const auto* Catalog = Definition ? Definition->LaunchPolicy.AssemblyCatalog.LoadSynchronous() : nullptr;
-    if (!TestTrue(TEXT("The ordinary card uses the saved room formation catalog"),
-        Catalog && Catalog->GetName().EndsWith(TEXT("RoomFormation")) && Camp->ProgressionRules))
+        ? Camp->ExpeditionCatalog->FindUniqueExpedition(FName(*MissionId), Error) : nullptr;
+    const auto* Catalog = Definition ? HistoricalCatalog.LoadSynchronous() : nullptr;
+    if (!TestTrue(TEXT("The historical room formation catalog is loadable for this mission"),
+        Catalog && Catalog->MissionId == Definition->MissionId && !Catalog->bUseFiniteEncounters && Camp->ProgressionRules))
     {
         return false;
     }
@@ -135,6 +147,7 @@ bool FGirlSaviorRoomFormationTest::RunTest(const FString& Parameters)
     BaseLaunch.MissionId = Definition->MissionId;
     BaseLaunch.MissionDefinition = FSoftObjectPath(Definition);
     BaseLaunch.MissionSpec = Definition->MakeSpec();
+    BaseLaunch.MissionSpec.LaunchPolicy.AssemblyCatalog = HistoricalCatalog;
     BaseLaunch.ExpeditionMap = BaseLaunch.MissionSpec.DestinationMap;
     BaseLaunch.CampMap = Camp->CampMap;
     BaseLaunch.WeaponTable = Camp->WeaponTable;
@@ -158,14 +171,14 @@ bool FGirlSaviorRoomFormationTest::RunTest(const FString& Parameters)
             Launch.RunId = FGuid::NewGuid();
             Launch.bReplayForResources = Mode == 1;
             if (!TestTrue(FString::Printf(TEXT("Mode %d seed %d fits the generated shell"), Mode, Seed),
-                TryPrepareGeneratedExpeditionLaunch(Definition->LaunchPolicy.AssemblyCatalog, Campaign, Seed, Launch, Error)
+                TryPrepareGeneratedExpeditionLaunch(HistoricalCatalog, Campaign, Seed, Launch, Error)
                 && Launch.IsGeneratedLayout() && Launch.ValidateMission(Error)))
             {
                 AddError(Error.ToString());
                 return false;
             }
             const auto& Record = *Launch.AssemblyRecord;
-            TestEqual(TEXT("The recorded catalog is the exact current departure catalog"), Record.Catalog, FSoftObjectPath(Catalog));
+            TestEqual(TEXT("The recorded catalog is the exact historical departure catalog"), Record.Catalog, FSoftObjectPath(Catalog));
             TestTrue(TEXT("The recorded length is physical"), Record.Layout.PathLength >= 14);
         }
     }
