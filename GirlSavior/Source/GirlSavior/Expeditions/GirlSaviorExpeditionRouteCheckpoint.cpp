@@ -466,18 +466,7 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         }
         else if (Launch.IsGeneratedLayout())
         {
-            const FName ShapeId = Launch.AssemblyRecord->Layout.ShapeId;
-            const auto* Shape = IsValid(Launch.AssemblyCatalog)
-                ? Launch.AssemblyCatalog->Shapes.FindByPredicate([ShapeId](const auto& Entry) { return Entry.ShapeId == ShapeId; })
-                : nullptr;
-            if (!Shape) { return false; }
-            for (const auto& Slot : Shape->Slots)
-            {
-                if (Slot.bSkipEntryCheckpoint && Rooms.Contains(Slot.SlotId))
-                {
-                    Binding->RoomsWithoutEntryCheckpoint.Add(Slot.SlotId);
-                }
-            }
+            return false;
         }
         FGirlSaviorExpeditionCheckpoint GeneratedCheckpoint;
         GeneratedCheckpoint.RunId = Launch.RunId;
@@ -658,22 +647,6 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         if (PreviousSignature == Launch.ResumeCheckpoint->Route.BindingSignature)
         {
             Route.BindingSignature = PreviousSignature;
-        }
-    }
-    if (Launch.ResumeCheckpoint.IsValid() && Launch.IsGeneratedLayout() && MissionId == TEXT("Rescue.Liora")
-        && Route.Assembly.CatalogRevision == 1
-        && Route.Assembly.Catalog.GetAssetFName() == TEXT("DA_ExpeditionAssembly_RescueLiora")
-        && !AuthoredGoal && ObjectiveTransformOffset != INDEX_NONE
-        && Launch.ResumeCheckpoint->Route.BindingSignature != Route.BindingSignature)
-    {
-        // The original rescue signer rebuilt the fallback objective transform from its rotation and location.
-        // Keep that signature for the whole resumed run when the complete historical hash matches.
-        Writer.Seek(ObjectiveTransformOffset);
-        WriteTransform(FTransform(GoalPoint->GetActorRotation(), GoalLocation));
-        const uint64 HistoricalSignature = HashBindings();
-        if (HistoricalSignature == Launch.ResumeCheckpoint->Route.BindingSignature)
-        {
-            Route.BindingSignature = HistoricalSignature;
         }
     }
     auto* StartRoom = Route.Rooms.FindByPredicate([this](const auto& Room) { return Room.RoomId == EntryRoom->RoomId; });

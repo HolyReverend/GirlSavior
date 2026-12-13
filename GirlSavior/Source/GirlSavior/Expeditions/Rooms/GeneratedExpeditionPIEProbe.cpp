@@ -58,7 +58,6 @@ namespace
 {
 const TCHAR CampMap[] = TEXT("/Game/Maps/TestMaps/CampPrototype");
 const TCHAR GeneratedMap[] = TEXT("/Game/Maps/TestMaps/RescueLioraGenerated");
-const TCHAR AuthoredMap[] = TEXT("/Game/Maps/TestMaps/RescueLiora");
 const TCHAR PuzzleGateMap[] = TEXT("/Game/Maps/TestMaps/RescueLioraPuzzleGate");
 const TCHAR PuzzleSideMap[] = TEXT("/Game/Maps/TestMaps/RescueLioraPuzzleSide");
 const TCHAR CheckpointRoundTripFlag[] = TEXT("GirlSaviorWitnessCheckpointRoundTrip");
@@ -900,10 +899,10 @@ struct FTableLaunchProbe
             return bSawRecovery && State ? Finish(true, TEXT("ready failure returned to Camp with no settlement")) : true;
         }
 
-        const bool bPuzzleFallback = Expected == TEXT("PuzzleFallback");
+        const bool bGateWitness = Expected == TEXT("PuzzleFallback");
         const bool bSideWitness = Expected == TEXT("PuzzleSideWitness");
-        const bool bExpectedGenerated = Expected != TEXT("Fallback") && Expected != TEXT("Authored") && !bPuzzleFallback && !bSideWitness;
-        const TCHAR* ExpectedMap = bPuzzleFallback ? PuzzleGateMap : bSideWitness ? PuzzleSideMap : bExpectedGenerated ? GeneratedMap : AuthoredMap;
+        const bool bExpectedGenerated = !bGateWitness && !bSideWitness;
+        const TCHAR* ExpectedMap = bGateWitness ? PuzzleGateMap : bSideWitness ? PuzzleSideMap : GeneratedMap;
         if (MissionId == ReconMission)
         {
             ExpectedMap = bExpectedGenerated ? TEXT("/Game/Maps/TestMaps/ReconnaissanceBorderlandGenerated")
@@ -1015,16 +1014,6 @@ struct FTableLaunchProbe
                 *RunId.ToString(EGuidFormats::Digits), Checkpoint.RecordVersion, Checkpoint.Hero.Health,
                 Checkpoint.Hero.WeaponSlots.Num(), Checkpoint.SupportSlots.Num(), Checkpoint.Combat.Enemies.Num());
         }
-        if (Expected == TEXT("Authored"))
-        {
-            const bool bAuthoredRouteAdmitted = Route && Route->GetEntryRoom() && Encounter->Rooms.Num() == 13
-                && Controller->GetGameplayInputAvailable();
-            if (bAuthoredRouteAdmitted && bCheckpointRoundTrip)
-            {
-                return StartCheckpointRoundTrip(*World, *Session, *Campaign, *Encounter, *Controller, RunId);
-            }
-            return Finish(bAuthoredRouteAdmitted, TEXT("default authored Liora route admitted through the Table"));
-        }
         const auto* Launch = Session->GetAdmittedLaunch(*World, RunId);
         const auto* AdmittedRoute = Launch ? Launch->AssemblyRecord.Get() : nullptr;
         const bool bRuntimeRoute = AdmittedRoute && AdmittedRoute->RuntimePlan.IsValid();
@@ -1035,19 +1024,15 @@ struct FTableLaunchProbe
         {
             return TickSideChallenges(*Encounter, *Route, *Campaign, *Checkpoint);
         }
-        FGirlSaviorExpeditionLayoutRecord LegacyRecord;
-        FString Json;
-        FString Error;
         if (!Route || !Route->GetEntryRoom() || !Controller->GetGameplayInputAvailable()
             || (bExpectedGenerated && !bSawInitialHold)
+            || !AdmittedRoute || (bExpectedGenerated && !bRuntimeRoute)
             || (bRuntimeRoute && (!Checkpoint || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
-                || !MatchesLiveRuntimeRoute(*AdmittedRoute, *Checkpoint, *Route)))
-            || (!bRuntimeRoute && (!FFileHelper::LoadFileToString(Json, *GirlSavior::ExpeditionAssembly::GetDevelopmentLayoutRecordPath(RunId))
-                || !GirlSavior::ExpeditionAssembly::TryDeserializeLayoutRecord(Json, LegacyRecord, Error))))
+                || !MatchesLiveRuntimeRoute(*AdmittedRoute, *Checkpoint, *Route))))
         {
-            return Finish(false, FString::Printf(TEXT("Missing admitted route, input release or record. %s"), *Error));
+            return Finish(false, TEXT("Missing admitted route, input release or initial checkpoint."));
         }
-        const auto& Record = bRuntimeRoute ? *AdmittedRoute : LegacyRecord;
+        const auto& Record = *AdmittedRoute;
         int32 SmallRooms = 0;
         if (bCheckSmallReturns && (!bRuntimeRoute || !CheckLiveSmallReturnRooms(Record, *Route, SmallRooms)))
         {
@@ -1071,10 +1056,10 @@ struct FTableLaunchProbe
         const auto PuzzleRole = Record.Layout.Puzzle.IsSet() ? Record.Layout.Puzzle->Role : EGirlSaviorExpeditionPuzzleRole::None;
         const FString PuzzleRoleName = StaticEnum<EGirlSaviorExpeditionPuzzleRole>()->GetNameStringByValue(int64(PuzzleRole));
         const bool bRecordMatches = Record.RunId == RunId && Record.EntryRoomId == Route->GetEntryRoom()->RoomId
-            && Record.Layout.Rooms.Num() == Encounter->Rooms.Num() && Record.bAuthoredFallback != bExpectedGenerated
+            && Record.Layout.Rooms.Num() == Encounter->Rooms.Num() && Record.bFixedPuzzleFixture != bExpectedGenerated
             && (ExpectedPathLength == 0 || Record.Layout.PathLength == ExpectedPathLength)
             && (ExpectedPuzzleRole.IsEmpty() || ExpectedPuzzleRole == PuzzleRoleName)
-            && (!bPuzzleFallback || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Blocking && IsValid(Route->FixedPuzzle.Get())))
+            && (!bGateWitness || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Blocking && IsValid(Route->FixedPuzzle.Get())))
             && (!bSideWitness || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Side && IsValid(Route->FixedSidePuzzle.Get())));
         if (bRecordMatches && bRuntimeRoute && Campaign->UsesIsolatedCampaignStorage()
             && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessCombat")))
@@ -1147,9 +1132,9 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
     Probe->ExpectedPathLength = Args.IsValidIndex(1) ? FCString::Atoi(*Args[1]) : 0;
     Probe->bCheckpointRoundTrip = FParse::Param(FCommandLine::Get(), CheckpointRoundTripFlag)
         || Args.Contains(TEXT("CheckpointRoundTrip"));
-    if (Probe->bCheckpointRoundTrip && Probe->Expected != TEXT("Authored") && Probe->Expected != TEXT("Generated"))
+    if (Probe->bCheckpointRoundTrip && Probe->Expected != TEXT("Generated"))
     {
-        Finish(false, TEXT("Checkpoint round trip requires the Authored or Generated Table scenario."));
+        Finish(false, TEXT("Checkpoint round trip requires the Generated Table scenario."));
         return;
     }
     FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbePuzzle="), Probe->ExpectedPuzzleRole);
@@ -1310,7 +1295,7 @@ const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopIni
         return;
     }
     const bool bColdResume = Scenario == TEXT("ResumeTable") || Scenario == TEXT("ResumeMenu");
-    if (!bColdResume && Scenario != TEXT("Generated") && Scenario != TEXT("Authored") && Scenario != TEXT("Fallback")
+    if (!bColdResume && Scenario != TEXT("Generated")
         && Scenario != TEXT("PuzzleFallback") && Scenario != TEXT("PuzzleSideWitness")
         && Scenario != TEXT("Reject") && Scenario != TEXT("Recovery") && Scenario != TEXT("Timeout")
         && Scenario != TEXT("InitialWrite"))

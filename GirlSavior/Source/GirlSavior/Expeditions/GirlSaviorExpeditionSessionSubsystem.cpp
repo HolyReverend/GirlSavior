@@ -382,7 +382,7 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         || AssemblyRecord->RunId != RunId || AssemblyRecord->Destination != ExpeditionMap.ToSoftObjectPath()
         || AssemblyRecord->Layout.Request.MissionId != MissionId
         || AssemblyRecord->Layout.Request.ObjectiveId != GirlSavior::ExpeditionAssembly::GetGeneratedExpeditionObjectiveId(MissionSpec)
-        || (!AssemblyRecord->bAuthoredFallback && ExpeditionMap != AssemblyCatalog->DestinationMap)))
+        || (!AssemblyRecord->bFixedPuzzleFixture && ExpeditionMap != AssemblyCatalog->DestinationMap)))
     {
         OutError = LOCTEXT("InvalidAssemblySnapshot", "Данные сборки выбранной вылазки недоступны.");
         return false;
@@ -400,16 +400,10 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
 
 bool FGirlSaviorExpeditionLaunch::IsGeneratedLayout() const
 {
-    return AssemblyRecord.IsValid() && !AssemblyRecord->bAuthoredFallback;
+    return AssemblyRecord.IsValid() && !AssemblyRecord->bFixedPuzzleFixture;
 }
 
 #if WITH_EDITOR
-void UGirlSaviorExpeditionSessionSubsystem::SetGeneratedLaunchForTest(int32 Seed, EGirlSaviorGeneratedLaunchFault Fault)
-{
-    GeneratedSeedForTest = Seed;
-    GeneratedFaultForTest = Fault;
-}
-
 void UGirlSaviorExpeditionSessionSubsystem::SetWeaponProfileForTest(UGirlSaviorWeaponProfileSubsystem* Profile)
 {
     check(!Profile || Profile->GetOuter() == GetGameInstance());
@@ -710,7 +704,6 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     if (Launch.MissionId == TEXT("Rescue.Liora") && Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue)
     {
-        bool bGenerate = false;
         TArray<FString> CommandLineTokens;
         TArray<FString> CommandLineSwitches;
         FCommandLine::Parse(FCommandLine::Get(), CommandLineTokens, CommandLineSwitches);
@@ -728,23 +721,11 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
                 FixedPuzzleOption.TrimQuotesInline();
             }
         }
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-        TOptional<int32> TestSeed;
-        auto Fault = EGirlSaviorGeneratedLaunchFault::None;
-        if (GeneratedSeedForTest.IsSet())
-        {
-            bGenerate = true;
-            TestSeed = GeneratedSeedForTest;
-            GeneratedSeedForTest.Reset();
-            Fault = GeneratedFaultForTest;
-            GeneratedFaultForTest = EGirlSaviorGeneratedLaunchFault::None;
-        }
-#endif
         if (FixedPuzzleSwitchCount > 0)
         {
             const int32 SideTier = FixedPuzzleOption == TEXT("SideI") ? 1 : FixedPuzzleOption == TEXT("SideIII") ? 3 : 0;
             const bool bGateFixture = FixedPuzzleOption == TEXT("GateI");
-            const auto* Fixture = FixedPuzzleSwitchCount == 1 && !bGenerate
+            const auto* Fixture = FixedPuzzleSwitchCount == 1
                 && (bGateFixture || SideTier > 0) && Campaign->UsesIsolatedCampaignStorage()
                 ? LoadObject<UGirlSaviorExpeditionDefinition>(nullptr, bGateFixture
                     ? TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Expedition_RescueLioraPuzzleGate.DA_Expedition_RescueLioraPuzzleGate")
@@ -808,15 +789,6 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
                 return false;
             }
         }
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-        if (TestSeed.IsSet() && Campaign->UsesIsolatedCampaignStorage()
-            && !GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedCampaign,
-                TestSeed.GetValue(), {}, Fault, Launch, OutError))
-        {
-            ClearRun();
-            return false;
-        }
-#endif
     }
 #endif
     using ELaunchPolicy = EGirlSaviorExpeditionLaunchPolicy;
@@ -843,7 +815,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
                 using EF = EGirlSaviorGeneratedLaunchFault;
                 EF Fault = EF::None;
                 if (FaultText == TEXT("Geometry")) { Fault = EF::ImpossibleGeometry; }
-                else if (FaultText == TEXT("GeometryNoFallback")) { Fault = EF::ImpossibleGeometryWithoutFallback; }
+                else if (FaultText == TEXT("GeometryNoFallback")) { Fault = EF::ImpossibleGeometry; }
                 else if (FaultText == TEXT("MissingGate")) { Fault = EF::MissingGateRegistration; }
                 else if (FaultText == TEXT("Readiness")) { Fault = EF::FailReadiness; }
                 if ((bHasSeed && !LexTryParseString(Seed, *SeedText)) || (bHasFault && Fault == EF::None))
@@ -1142,13 +1114,6 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
     OriginWorld.Reset();
     UE_LOG(LogGirlSaviorExpeditionSession, Display, TEXT("Launch committed RunId=%s Map=%s"),
         *RunId.ToString(), *GirlSavior::ExpeditionTravel::MapPackage(World));
-    if (Launch.AssemblyRecord.IsValid())
-    {
-        if (!Launch.AssemblyRecord->RuntimePlan)
-        {
-            GirlSavior::ExpeditionAssembly::ExportDevelopmentLayoutRecord(*Launch.AssemblyRecord);
-        }
-    }
     return true;
 }
 
@@ -1333,11 +1298,6 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
             bHasGeometry = GirlSavior::ExpeditionAssembly::ValidateRuntimeExpeditionPlan(
                 *Record.RuntimePlan, *Record.RuntimeContent, Diagnostics);
             Departure.Geometry = MoveTemp(Diagnostics.Geometry);
-        }
-        else if (!Record.RuntimePlan)
-        {
-            bHasGeometry = GirlSavior::ExpeditionAssembly::TryDescribeExpeditionRouteGeometry(
-                Record.Layout, *Launch.AssemblyCatalog, Departure.Geometry);
         }
         if (!bHasGeometry)
         {

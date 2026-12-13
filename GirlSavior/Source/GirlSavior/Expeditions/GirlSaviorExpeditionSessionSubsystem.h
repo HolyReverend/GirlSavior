@@ -31,13 +31,9 @@ enum class EGirlSaviorExpeditionClaim : uint8
 enum class EGirlSaviorGeneratedLaunchFault : uint8
 {
     None,
-    UseFallback,
-    RejectPreflight,
     FailReadiness,
     TimeoutReadiness,
     ImpossibleGeometry,
-    ImpossibleGeometryWithoutFallback,
-    MissingShellPackage,
     MissingGateRegistration
 };
 
@@ -115,7 +111,6 @@ public:
     void SetNextDispatchForTest(FDispatchForTest Dispatch) { NextDispatchForTest = MoveTemp(Dispatch); }
     void SetWeaponProfileForTest(UGirlSaviorWeaponProfileSubsystem* Profile);
     void InjectSurvivingOriginTravelFailureForTest(UWorld& World);
-    void SetGeneratedLaunchForTest(int32 Seed, EGirlSaviorGeneratedLaunchFault Fault);
 #endif
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     void SetNextHuntRunIdForTest(FGuid RunId) { NextHuntRunIdForTest = RunId; }
@@ -191,8 +186,6 @@ private:
 #if WITH_EDITOR
     FDispatchForTest NextDispatchForTest;
     TWeakObjectPtr<UGirlSaviorWeaponProfileSubsystem> WeaponProfileForTest;
-    TOptional<int32> GeneratedSeedForTest;
-    EGirlSaviorGeneratedLaunchFault GeneratedFaultForTest = EGirlSaviorGeneratedLaunchFault::None;
 #endif
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     FGuid NextHuntRunIdForTest;

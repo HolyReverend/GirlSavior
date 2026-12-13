@@ -51,11 +51,6 @@ bool FGirlSaviorSavedExpeditionTypeProfiles::RunTest(const FString& Parameters)
             const auto Before = ResolveExpeditionLaunchBudget(*Type, Inputs);
             const auto After = ResolveExpeditionLaunchBudget(Snapshot, Inputs);
             TestEqual(TEXT("Budget"), After.DifficultyBudget, Before.DifficultyBudget);
-            for (int32 Delta : {-1, 0, 1})
-            {
-                TestEqual(TEXT("Main path length"), ResolveExpeditionPathLength(After, 9, Delta),
-                    ResolveExpeditionPathLength(Before, 9, Delta));
-            }
             for (bool bRisk : {false, true})
             {
                 TestEqual(TEXT("Tier"), ResolveExpeditionContentTier(After, bRisk), ResolveExpeditionContentTier(Before, bRisk));
@@ -70,7 +65,7 @@ bool FGirlSaviorSavedExpeditionTypeProfiles::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionTypeProfileEdit,
-    "GirlSavior.ExpeditionTypeProfiles.EditAndRecordedLayout", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+    "GirlSavior.ExpeditionTypeProfiles.EditAndFrozenBudget", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FGirlSaviorExpeditionTypeProfileEdit::RunTest(const FString& Parameters)
 {
@@ -92,61 +87,18 @@ bool FGirlSaviorExpeditionTypeProfileEdit::RunTest(const FString& Parameters)
     Profile->Settings.Tuning.LateWaveIntervalSeconds += 2.0;
     TestTrue(TEXT("Edited type is valid"), Profile->Settings.IsValid());
 
-    const TCHAR* AssemblyPaths[] = {
-        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLiora.DA_ExpeditionAssembly_RescueLiora"),
-        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraPuzzles.DA_ExpeditionAssembly_RescueLioraPuzzles"),
-    };
-    for (const TCHAR* Path : AssemblyPaths)
+    const auto Before = ResolveExpeditionLaunchBudget(Original, {});
+    const auto After = ResolveExpeditionLaunchBudget(Profile->Settings, {});
+    TestTrue(TEXT("An issued budget keeps the original tuning"), Before.TypeSnapshot == Original);
+    TestTrue(TEXT("New budgets use the edited settings"), After.TypeSnapshot == Profile->Settings);
+    const auto ResolveOrdinaryInterval = [](const FGirlSaviorExpeditionLaunchBudget& Budget)
     {
-        const auto* Assembly = LoadObject<UGirlSaviorExpeditionAssemblyCatalog>(nullptr, Path);
-        if (!TestNotNull(FString(Path), Assembly))
-        {
-            continue;
-        }
-        FString Reason;
-        Invalid = Original;
-        Invalid.Tuning.MaximumPathLength = 10;
-        TestFalse(TEXT("Profile cannot exclude the shortest mandatory Rescue route"),
-            ValidateExpeditionTypeForAssembly(Invalid, *Assembly, Reason));
-        Invalid = Original;
-        Invalid.Tuning.MaximumGroupSize = 1;
-        TestFalse(TEXT("The mandatory repeat must fit Pursuer plus the introduced role"),
-            ValidateExpeditionTypeForAssembly(Invalid, *Assembly, Reason));
-        TestTrue(TEXT("Saved profile compatible with this saved assembly catalog"),
-            ValidateExpeditionTypeForAssembly(Original, *Assembly, Reason));
-        bool bSawAdjustedWave = false;
-        for (const int32 Seed : {2, 7, 11, 24})
-        {
-            FGirlSaviorExpeditionAssemblyRequest Request;
-            Request.MissionId = Assembly->MissionId;
-            Request.ObjectiveId = Assembly->ObjectiveId;
-            Request.Seed = Seed;
-            Request.Budget = ResolveExpeditionLaunchBudget(Assembly->Profile, {});
-            FGirlSaviorResolvedExpeditionLayout Legacy, Recorded, Edited;
-            FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
-            if (!TryBuildExpeditionLayout(Request, *Assembly, Legacy, Diagnostics))
-            {
-                continue;
-            }
-            Request.Budget = ResolveExpeditionLaunchBudget(Original, {});
-            if (!TestTrue(TEXT("Baseline type builds same seed"), TryBuildExpeditionLayout(Request, *Assembly, Recorded, Diagnostics)))
-            {
-                continue;
-            }
-            TestTrue(TEXT("Identical baseline room and connection records"), Recorded.Rooms == Legacy.Rooms
-                && Recorded.Connections == Legacy.Connections && Recorded.Puzzle == Legacy.Puzzle);
-            Request.Budget = ResolveExpeditionLaunchBudget(Profile->Settings, {});
-            if (!TestTrue(TEXT("Edited profile admits a fresh run"), TryBuildExpeditionLayout(Request, *Assembly, Edited, Diagnostics)))
-            {
-                continue;
-            }
-            TestTrue(TEXT("Recorded layout admits using frozen settings"), ValidateResolvedExpeditionLayout(Recorded, *Assembly, Diagnostics));
-            TestEqual(TEXT("Recorded revision remains 1"), Recorded.Request.Budget.TypeSnapshot.Revision, 1);
-            TestEqual(TEXT("New run uses edited revision"), Edited.Request.Budget.TypeSnapshot.Revision, 2);
-            bSawAdjustedWave |= Edited.Rooms != Recorded.Rooms;
-        }
-        TestTrue(TEXT("The edit affects at least one resolved wave"), bSawAdjustedWave);
-    }
+        FGirlSaviorExpeditionWaveLimits Limits;
+        Limits.BaseIntervalSeconds = Budget.GetTypeTuning().EarlyWaveIntervalSeconds;
+        return ResolveExpeditionWaveSettings(Budget, false, Limits).IntervalSeconds;
+    };
+    TestEqual(TEXT("Only new waves use the edited interval"),
+        ResolveOrdinaryInterval(After), ResolveOrdinaryInterval(Before) + 2.0);
     return true;
 }
 

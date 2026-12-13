@@ -23,9 +23,6 @@ using FContent = FGirlSaviorRuntimeExpeditionContent;
 
 const FName LioraProfileId(TEXT("Runtime.Compact.Liora"));
 const FName ReconProfileId(TEXT("Runtime.Compact.BorderlandReconnaissance"));
-const FName LioraPocket(TEXT("Rescue.Liora.Pocket"));
-const FName LioraBlocker(TEXT("Rescue.Liora.SharedVariable"));
-const FName LioraPuzzleGate(TEXT("Rescue.Liora.Connection.SharedVariableToApproach"));
 const TCHAR* ReconPrefix = TEXT("Reconnaissance.Borderland.Generated.");
 constexpr int32 CompactRevision = 3;
 constexpr int32 TableRevision = 4;
@@ -34,10 +31,6 @@ const FName QuietPassageVariant(TEXT("Runtime.QuietPassage"));
 const FName HearthVariant(TEXT("Runtime.Compact.QuietPassage"));
 const FName EarlyReturnVariant(TEXT("Runtime.Return.Early"));
 const FName FinalReturnVariant(TEXT("Runtime.Return.Final"));
-
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-#include "../../../../../Archive/Expeditions/PreTableGeneration/CompactCounts.inl"
-#endif
 
 struct FRuntimeCardRegistration
 {
@@ -154,17 +147,12 @@ FSlotRecipe& AddSlot(FTableRecipe& Recipe, TArray<FGirlSaviorRuntimeExpeditionSl
     Row.Slot.SlotId = RoomId;
     Row.Slot.RoleId = RoleId;
     Row.Slot.ObjectiveId = ObjectiveId;
-    Row.Slot.bSkipEntryCheckpoint = bSkipCheckpoint;
     if (!VariantId.IsNone())
     {
         Row.VariantIds.Add(VariantId);
     }
     return Row;
 }
-
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-#include "../../../../../Archive/Expeditions/PreTableGeneration/CompactPilots.inl"
-#endif
 
 FGirlSaviorRuntimeExpeditionMilestones GetCardMilestones(const FRuntimeCardRegistration& Card)
 {
@@ -191,10 +179,6 @@ FGirlSaviorRuntimeExpeditionMilestones GetCardMilestones(const FRuntimeCardRegis
     const FName Target(Card.Objective);
     return {{Target}, Room(TEXT("Start")), Room(TEXT("EarlyExit")), Target, Room(TEXT("FinalExit")), Room(TEXT("Gate.Final"))};
 }
-
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-#include "../../../../../Archive/Expeditions/PreTableGeneration/CompactCards.inl"
-#endif
 
 // A long route needs clear lanes for the dead ends and a closed fork before fitting modules.
 // The solver still chooses concrete rooms, orientations, seams and payloads.
@@ -298,7 +282,7 @@ void FTableRecipe::AddFight(TArray<FGirlSaviorRuntimeExpeditionSlotRule>& Sectio
 }
 
 // Only the mandatory mission beats and compatible module roles depend on the objective.
-FTableRecipe MakeMissionRequirements(const FRuntimeCardRegistration& Card, int32 RoomCount)
+FTableRecipe MakeMissionRequirements(const FRuntimeCardRegistration& Card, int32 RoomCount, FName RequiredEncounterId)
 {
     FTableRecipe Recipe;
     auto& Profile = Recipe.Profile;
@@ -362,8 +346,7 @@ FTableRecipe MakeMissionRequirements(const FRuntimeCardRegistration& Card, int32
     else if (bWeapon)
     {
         Recipe.AddFight(Main, Room(TEXT("Passage2")));
-        const FName Clear(*Room(TEXT("RequiredEncounter")).ToString().Replace(TEXT(".Generated."), TEXT(".")));
-        AddSlot(Recipe, End, Room(TEXT("RequiredEncounter")), TEXT("RequiredEncounter"), NAME_None, Clear, false, Clear);
+        AddSlot(Recipe, End, Room(TEXT("RequiredEncounter")), TEXT("RequiredEncounter"), NAME_None, RequiredEncounterId, false, RequiredEncounterId);
         AddSlot(Recipe, End, Mission.ObjectiveSourceId, TEXT("WeaponFind"), NAME_None, FName(Card.Objective));
     }
     else if (Card.Mode == EMode::Hunt)
@@ -744,8 +727,7 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
 bool TryInitializeContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FRuntimeCardRegistration& Card, FContent& Content)
 {
     const FSoftObjectPath CatalogPath(&Catalog);
-    const FString AssetName = FString::Printf(TEXT("DA_ExpeditionAssembly_%s"), Card.CatalogStem);
-    const FSoftObjectPath ExpectedCatalog(FString::Printf(TEXT("/Game/Data/DataAssets/Expeditions/%s.%s"), *AssetName, *AssetName));
+    const FSoftObjectPath ExpectedCatalog = GetRuntimeTableCatalogPath(Catalog.MissionId);
     const FString ShellName = FString::Printf(TEXT("%sGenerated"), Card.ShellStem);
     const FSoftObjectPath ExpectedShell(FString::Printf(TEXT("/Game/Maps/TestMaps/%s.%s"), *ShellName, *ShellName));
     if (CatalogPath != ExpectedCatalog || Catalog.DestinationMap.ToSoftObjectPath() != ExpectedShell
@@ -934,10 +916,6 @@ bool TryProjectPuzzle(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const
     return Recipe.Profile.PuzzleGateId.IsNone() || OutPuzzle.IsSet();
 }
 
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-#include "../../../../../Archive/Expeditions/PreTableGeneration/CompactLength.inl"
-#endif
-
 bool IsCompatibleSavedWave(const FSoftObjectPath& Path)
 {
     if (Path.IsNull())
@@ -1102,16 +1080,25 @@ FTableRouteTurns MeasureTableRouteTurns(const FGirlSaviorRuntimeExpeditionPlan& 
     return Turns;
 }
 
+FSoftObjectPath GetRuntimeTableCatalogPath(FName MissionId)
+{
+    for (const auto& Card : RuntimeCards)
+    {
+        if (MissionId == Card.Mission)
+        {
+            const FString AssetName = FString::Printf(TEXT("DA_ExpeditionAssembly_%s"), Card.CatalogStem);
+            return FSoftObjectPath(FString::Printf(TEXT("/Game/Data/DataAssets/Expeditions/%s.%s"), *AssetName, *AssetName));
+        }
+    }
+    return {};
+}
+
 bool IsSupportedRuntimeTableCatalog(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, EGirlSaviorExpeditionMode Mode)
 {
     const auto* Card = FindRuntimeCard(Catalog);
     FContent Content;
     return Card && Card->Mode == Mode && TryInitializeContent(Catalog, *Card, Content);
 }
-
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-#include "../../../../../Archive/Expeditions/PreTableGeneration/CompactBuilder.inl"
-#endif
 
 bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
@@ -1169,7 +1156,13 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
     {
         return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("No supported physical budget"), Catalog.MissionId);
     }
-    const auto Requirements = MakeMissionRequirements(*Card, Target);
+    const bool bWeaponSearch = Card->Mode == EMode::WeaponSearch;
+    if (bWeaponSearch && (Catalog.RequiredWeaponEncounterIds.Num() != 1 || Catalog.RequiredWeaponEncounterIds[0].IsNone()))
+    {
+        return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("Missing required encounter"), Catalog.MissionId);
+    }
+    const auto Requirements = MakeMissionRequirements(*Card, Target,
+        bWeaponSearch ? Catalog.RequiredWeaponEncounterIds[0] : NAME_None);
     const auto Pool = ResolveFreeRoomPool(Catalog, Request, Requirements);
     const auto SelectionBudget = bReplayForResources
         ? GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(ESelection::ResourceGathering, Request.Budget.Progress)

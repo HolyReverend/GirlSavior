@@ -7,7 +7,7 @@
 
 #define LOCTEXT_NAMESPACE "GirlSaviorSideChallenge"
 
-using EPhase = EGirlSaviorRuntimeCheckpointSideContentPhase;
+using ESideChallengePhase = EGirlSaviorRuntimeCheckpointSideContentPhase;
 
 bool FGirlSaviorSideChallenge::IsBattle(FName RoleId)
 {
@@ -146,7 +146,7 @@ bool FGirlSaviorSideChallenge::Capture(FGirlSaviorExpeditionCheckpointRoute& Rou
     {
         auto* Side = Route.Runtime.SideContent.FindByPredicate([this](const auto& Row) { return Row.RoomId == RoomId; });
         if (!Side || (!bSolved && !Guardian.IsValid())) { return false; }
-        Side->Phase = bSolved ? EPhase::Resolved : EPhase::Active;
+        Side->Phase = bSolved ? ESideChallengePhase::Resolved : ESideChallengePhase::Active;
         Side->bRewardClaimed = Chest->bOpened;
     }
     else
@@ -166,8 +166,8 @@ bool FGirlSaviorSideChallenge::Read(const FGirlSaviorExpeditionCheckpointRoute& 
     if (IsBattle())
     {
         const auto* Side = Route.Runtime.SideContent.FindByPredicate([this](const auto& Row) { return Row.RoomId == RoomId; });
-        if (!Side || Side->Phase == EPhase::Ready) { return false; }
-        bSolved = Side->Phase == EPhase::Resolved;
+        if (!Side || Side->Phase == ESideChallengePhase::Ready) { return false; }
+        bSolved = Side->Phase == ESideChallengePhase::Resolved;
     }
     else
     {

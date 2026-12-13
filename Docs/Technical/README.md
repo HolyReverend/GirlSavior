@@ -27,7 +27,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Fixed two-branch rescue and retreat | [Fixed two-branch rescue](FixedTwoBranchRescue/ImplementationPlan.md) |
 | Mixed room sizes across generated Table expeditions | [Expedition room formation](ExpeditionRoomFormation/ImplementationPlan.md) |
 | Finite encounter groups and comparable route workload | [Step 37 implementation plan](ExpeditionEncounterRebalance/ImplementationPlan.md) |
-| Procedural generation at the Table, route checks and exact Continue | [Steps 38–42 implementation plan](RuntimeExpeditionGeneration/ImplementationPlan.md) · [Current Table policy and evidence](RuntimeExpeditionGeneration/Execution.md#table-generation-revision) · [Checkpoint contract](RuntimeExpeditionGeneration/CheckpointAndContinue.md) |
+| Procedural generation at the Table, route checks and exact Continue | [Steps 38–42 implementation plan](RuntimeExpeditionGeneration/ImplementationPlan.md) · [Active cards and catalogs](Architecture/EntryPoints.md#table-catalogs) · [Cleanup and verification](RuntimeExpeditionGeneration/Execution.md#catalog-consolidation-13-december-2026) · [Checkpoint contract](RuntimeExpeditionGeneration/CheckpointAndContinue.md) |
 | Step 35 medium interaction rooms, metric grid and quiet junctions | [Medium expedition rooms](MediumExpeditionRooms/ImplementationPlan.md) |
 | Step 34 small transitions, mixed-size fitting and entry checkpoints | [Small expedition rooms](SmallExpeditionRooms/ImplementationPlan.md) |
 | Expedition type profiles, new departures and versioned tuning | [Step 26 implementation](ExpeditionTypeProfiles/ImplementationPlan.md) |

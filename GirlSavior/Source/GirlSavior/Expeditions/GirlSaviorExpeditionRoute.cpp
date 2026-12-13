@@ -171,10 +171,7 @@ AGirlSaviorExpeditionRoute::AGirlSaviorExpeditionRoute()
 
 bool AGirlSaviorExpeditionRoute::SupportsGeneratedCatalog(const UGirlSaviorExpeditionAssemblyCatalog* Catalog) const
 {
-    return IsValid(Catalog) && (GeneratedAssemblyCatalog.Get() == Catalog || GeneratedPuzzleAssemblyCatalog.Get() == Catalog
-        || GeneratedSmallRoomAssemblyCatalog.Get() == Catalog || GeneratedMediumRoomAssemblyCatalog.Get() == Catalog
-        || GeneratedRoomFormationAssemblyCatalog.Get() == Catalog || GeneratedEncounterRebalanceAssemblyCatalog.Get() == Catalog
-        || GeneratedEncounterRebalancePacingAssemblyCatalog.Get() == Catalog);
+    return IsValid(Catalog) && GeneratedAssemblyCatalog.Get() == Catalog;
 }
 
 bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
@@ -195,10 +192,8 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     const bool bInCombatClear = Spec.Mode == EGirlSaviorExpeditionMode::CombatClear;
     const bool bInWeaponSearch = Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
     const bool bGeneratedWeaponSearch = bInWeaponSearch && GeneratedLayout;
-    const bool bFiniteWeaponSearch = bGeneratedWeaponSearch && IsValid(AdmittedCatalog)
-        && AdmittedCatalog == GeneratedEncounterRebalanceAssemblyCatalog.Get() && AdmittedCatalog->bUseFiniteEncounters
-        && (GeneratedRecord->RuntimePlan.IsValid()
-            || GeneratedLayout->AlgorithmRevision == FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision);
+    const bool bFiniteWeaponSearch = bGeneratedWeaponSearch && GeneratedRecord->RuntimePlan.IsValid()
+        && SupportsGeneratedCatalog(AdmittedCatalog) && AdmittedCatalog->bUseFiniteEncounters;
     const bool bInHunt = Spec.Mode == EGirlSaviorExpeditionMode::Hunt;
     const bool bGeneratedHunt = bInHunt && GeneratedLayout;
     if (Encounter.IsValid() || InEncounter.GetWorld() != World
@@ -214,8 +209,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         || (!bInHunt && MarkedHuntTarget)
         || ((bInResourceGathering || bInReconnaissance)
             && (RescuePortal || ActiveRescueWaveProfile || Campfire
-                || ((GeneratedAssemblyCatalog || GeneratedRoomFormationAssemblyCatalog || GeneratedEncounterRebalanceAssemblyCatalog
-                    || GeneratedEncounterRebalancePacingAssemblyCatalog)
+                || (GeneratedAssemblyCatalog
                     && !bGeneratedGathering && !bGeneratedReconnaissance)))
         || (!bInReconnaissance && (FixedReconnaissanceRoute.Layout || FixedReconnaissanceRoute.FirstLandmark
             || FixedReconnaissanceRoute.SecondLandmark))
@@ -372,11 +366,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     if (bGeneratedReconnaissance)
     {
         const auto* RuntimePlan = GeneratedRecord->RuntimePlan.Get();
-        const auto* Shape = !RuntimePlan && SupportsGeneratedCatalog(AdmittedCatalog)
-            ? AdmittedCatalog->Shapes.FindByPredicate(
-                [GeneratedLayout](const auto& Row) { return Row.ShapeId == GeneratedLayout->ShapeId; }) : nullptr;
-        const auto* PrimaryPath = RuntimePlan ? &RuntimePlan->PrimaryPath : Shape ? &Shape->PrimaryPath : nullptr;
-        const auto* AlternatePath = RuntimePlan ? &RuntimePlan->AlternatePath : Shape ? &Shape->AlternatePath : nullptr;
+        const auto* PrimaryPath = RuntimePlan ? &RuntimePlan->PrimaryPath : nullptr;
         const auto MatchesLandmark = [GeneratedLayout](FName RoomId, FName ObjectiveId)
         {
             const auto* Row = GeneratedLayout->Rooms.FindByPredicate([RoomId](const auto& Placement)
@@ -385,7 +375,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             });
             return Row && Row->RoleId == TEXT("ReconLandmark") && Row->ObjectiveId == ObjectiveId;
         };
-        bool bMatchesPath = SupportsGeneratedCatalog(AdmittedCatalog) && PrimaryPath && AlternatePath->IsEmpty()
+        bool bMatchesPath = SupportsGeneratedCatalog(AdmittedCatalog) && PrimaryPath && RuntimePlan->AlternatePath.IsEmpty()
             && PrimaryPath->Num() == RoomsInSpecOrder.Num();
         for (int32 Index = 0; bMatchesPath && Index < RoomsInSpecOrder.Num(); ++Index)
         {

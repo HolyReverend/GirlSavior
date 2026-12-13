@@ -1,6 +1,6 @@
 # Route planning and admission
 
-**Current Table policy, 13 December 2026.** [Revision 4 and its evidence](Execution.md#table-generation-revision) supersede the compact rollout and fixture-only size restrictions in this stage plan. All generated cards use level-scaled maps and one to four detours that the player may skip on fresh departure. Saved layouts keep their original profile.
+**Current Table policy, 13 December 2026.** [Revision 4 and its evidence](Execution.md#table-generation-revision) supersede the compact rollout and fixture-only size restrictions in this stage plan. All generated cards use level-scaled maps and one to four detours that the player may skip on fresh departure. Procedural checkpoints keep their original profile. [Active catalog ownership](../Architecture/EntryPoints.md#table-catalogs) supersedes references to prebuilt catalogs and comparison tests in the original stage plan.
 
 [Step 38](ImplementationPlan.md#step-38) · [Step 41 extension](ImplementationPlan.md#step-41) · [GDD generation rules](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md)
 
@@ -10,14 +10,14 @@ The planner uses `FGirlSaviorRuntimeExpeditionRequest`, `FGirlSaviorRuntimeExped
 
 ## Source responsibilities
 
-Use the existing `GirlSavior/Source/GirlSavior/Expeditions/Rooms/` module for the following files. Existing room descriptors, `FGirlSaviorExpeditionAssemblyRequest`, `FGirlSaviorResolvedExpeditionLayout`, connection fit and layout diagnostics are the starting point. The old shape-based planner selected `Shapes` before fitting and validated the resolved record against that choice. Historical readers still use the recorded shape dependencies. The runtime Table path fits a newly composed route. [Existing planner API](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h) · [Legacy replay validation](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.cpp#L989)
+The [Table profile](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableProfile.cpp) owns the seven registered catalogs, role assignment and generation settings. It builds the route requirements and passes them to the fitter. [Slot payload API](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h) · [Active catalogs](../Architecture/EntryPoints.md#table-catalogs)
 
 | File in `Expeditions/Rooms/` | Responsibility |
 | --- | --- |
 | `GirlSaviorGeneratedExpeditionLaunch.*` | Resolve the trusted mission, Table profile, room-size envelope and compatible catalog before passing the immutable request to native planning. |
 | `GirlSaviorRuntimeExpeditionPlanner.*`, `GirlSaviorRuntimeExpeditionFit.*`, `GirlSaviorRuntimeExpeditionAdmission.*` | Compose a linear or split itinerary, fit concrete modules and admit a runtime plan. Extend the itinerary with separately enumerated returnable branches for the long profile. Keep the topology and world materialization in separate layers. |
-| Existing `GirlSaviorExpeditionLayoutPlanner.*`, `GirlSaviorExpeditionAssemblyGraph.*`, `GirlSaviorRoomConnectionValidation.*`, `GirlSaviorExpeditionRouteGeometry.*` | Reuse the resolved module/connection structures, extract shared checks where both formats need them and preserve the legacy Shape validator. Geometry comparison reads the common itinerary projection. |
-| `GirlSavior/Source/GirlSavior/Tests/RuntimeExpeditionPlannerTests.cpp` and `RuntimeExpeditionRouteSizeTests.cpp` | Check pure input, topology, fit, admission and seeded determinism under `GirlSavior.ExpeditionRuntimeGeneration`. Reuse the earlier legacy tests as controls. |
+| `GirlSaviorExpeditionLayoutPlanner.*`, `GirlSaviorRoomConnectionValidation.*`, `GirlSaviorExpeditionRouteGeometry.*` | Resolve payloads per slot, verify openings and compare the placed itineraries. |
+| `GirlSavior/Source/GirlSavior/Tests/RuntimeExpeditionPlannerTests.cpp` and `RuntimeExpeditionRouteSizeTests.cpp` | Check pure input, topology, fit, admission and seeded determinism under `GirlSavior.ExpeditionRuntimeGeneration`. Use `RuntimeExpeditionTableLaunchTests.cpp` for the real card matrix. |
 
 The runtime plan crosses the next two boundaries as a resolved value. The bank reader owns format and historical compatibility. The launch adapter resolves trusted authored assets and policy, builds the snapshot and owns admission to the destination world. [Record boundary](CheckpointAndContinue.md) · [Content bindings](ContentProfiles.md)
 

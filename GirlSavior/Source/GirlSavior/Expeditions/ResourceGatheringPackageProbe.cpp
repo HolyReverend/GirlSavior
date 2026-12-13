@@ -432,7 +432,7 @@ private:
         if (!Admitted || !IsValid(Admitted->AssemblyCatalog)
             || Assembly.Catalog != FSoftObjectPath(Admitted->AssemblyCatalog)
             || Assembly.Profile != EGirlSaviorExpeditionSelectionProfile::ResourceGathering || Assembly.bAuthoredFallback
-            || Assembly.ShapeId.IsNone() || Assembly.GridStepCm <= 0.0 || Route.Rooms.Num() != Layout.Rooms.Num()
+            || !Route.IsRuntimeGenerated() || !Assembly.ShapeId.IsNone() || Assembly.GridStepCm <= 0.0 || Route.Rooms.Num() != Layout.Rooms.Num()
             || Route.Connections.Num() != Layout.Connections.Num())
         {
             return false;
@@ -460,9 +460,9 @@ private:
     void LogLayout(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const AGirlSaviorRoomConnectionLayout& Layout) const
     {
         const auto& Assembly = Checkpoint.Route.Assembly;
-        Log(FString::Printf(TEXT("ADMITTED_LAYOUT kind=%s run=%s seed=%d shape=%s requested=%d actual=%d rooms=%d marker=%s room=%s connection=%s catalog=%s catalogRevision=%d"),
+        Log(FString::Printf(TEXT("ADMITTED_LAYOUT kind=%s run=%s seed=%d profile=%s requested=%d actual=%d rooms=%d marker=%s room=%s connection=%s catalog=%s catalogRevision=%d"),
             bGenerated ? TEXT("generated") : TEXT("authored"), *Checkpoint.RunId.ToString(), Assembly.Seed,
-            *Assembly.ShapeId.ToString(), Assembly.RequestedPathLength, Assembly.PathLength, Layout.Rooms.Num(),
+            *Checkpoint.Route.Runtime.ProfileId.ToString(), Assembly.RequestedPathLength, Assembly.PathLength, Layout.Rooms.Num(),
             *Checkpoint.Marker.MarkerId.ToString(), *Checkpoint.Marker.RoomId.ToString(), *Checkpoint.Marker.ConnectionId.ToString(),
             *Assembly.Catalog.ToString(), Assembly.CatalogRevision));
         for (const AGirlSaviorExpeditionRoomModule* Module : Layout.Rooms)
@@ -910,33 +910,8 @@ private:
         case EGatheringStep::BeforeFork:
         {
             ApproachCheckpointRoomId = Bindings.ForkRoomId;
-            const auto* Catalog = Checkpoint ? Cast<UGirlSaviorExpeditionAssemblyCatalog>(Checkpoint->Route.Assembly.Catalog.ResolveObject()) : nullptr;
-            if (Catalog)
-            {
-                const auto* Shape = Catalog->Shapes.FindByPredicate([Checkpoint](const auto& Candidate)
-                    { return Candidate.ShapeId == Checkpoint->Route.Assembly.ShapeId; });
-                if (!Shape)
-                {
-                    return Fail(TEXT("ADMITTED_APPROACH_SHAPE_MISSING"));
-                }
-                if (!Shape->SmallTransitionCheckpointSlotId.IsNone())
-                {
-                    ApproachCheckpointRoomId = Shape->SmallTransitionCheckpointSlotId;
-                }
-            }
             FVector Sides[2];
             const auto* Seam = FindConnection(*Layout, Bindings.EarlyHubRoomId, ApproachCheckpointRoomId);
-            if (ApproachCheckpointRoomId != Bindings.ForkRoomId)
-            {
-                FVector TailSides[2];
-                const auto* Tail = FindConnection(*Layout, ApproachCheckpointRoomId, Bindings.ForkRoomId);
-                if (!Tail || !GetSeamLocations(*Layout, *Tail, ApproachCheckpointRoomId, TailSides)
-                    || !CheckSeamSweeps(Hero, TailSides, nullptr))
-                {
-                    return Fail(TEXT("FORK_APPROACH_TAIL_BLOCKED"));
-                }
-                Log(FString::Printf(TEXT("Capsule sweep clear both ways on approach tail seam=%s"), *Tail->ConnectionId.ToString()));
-            }
             if (!Seam || !GetSeamLocations(*Layout, *Seam, Bindings.EarlyHubRoomId, Sides)
                 || !CheckSeamSweeps(Hero, Sides, nullptr)
                 || !StagePawn(Hero, Sides[0]))

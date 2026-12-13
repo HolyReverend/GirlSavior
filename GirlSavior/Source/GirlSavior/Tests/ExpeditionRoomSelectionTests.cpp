@@ -11,11 +11,9 @@ using EType = EGirlSaviorExpeditionRoomContentType;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionBudgetTest, "GirlSavior.ExpeditionRoomSelection.Budget",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionLengthTest, "GirlSavior.ExpeditionRoomSelection.Length",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionFilteredWeightsTest, "GirlSavior.ExpeditionRoomSelection.FilteredWeights",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionRepeatCapsTest, "GirlSavior.ExpeditionRoomSelection.RepeatAndCaps",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionContentCapsTest, "GirlSavior.ExpeditionRoomSelection.ContentCaps",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionWaveSettingsTest, "GirlSavior.ExpeditionRoomSelection.WaveSettings",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -26,18 +24,16 @@ bool FGirlSaviorExpeditionBudgetTest::RunTest(const FString& Parameters)
     {
         EProfile Profile;
         double Multiplier;
-        int32 PathLength;
-        int32 TotalRooms;
         int32 Target;
         double Interval;
         int32 Tier;
     };
     const FExample Examples[] = {
-        { EProfile::ResourceGathering, 1.00, 9, 10, 6, 5.0, 1 },
-        { EProfile::Reconnaissance, 1.25, 10, 11, 6, 4.5, 1 },
-        { EProfile::Hunt, 1.50, 10, 11, 7, 4.5, 2 },
-        { EProfile::WeaponSearch, 1.75, 11, 13, 7, 4.0, 2 },
-        { EProfile::Rescue, 2.00, 11, 13, 7, 4.0, 3 },
+        { EProfile::ResourceGathering, 1.00, 6, 5.0, 1 },
+        { EProfile::Reconnaissance, 1.25, 6, 4.5, 1 },
+        { EProfile::Hunt, 1.50, 7, 4.5, 2 },
+        { EProfile::WeaponSearch, 1.75, 7, 4.0, 2 },
+        { EProfile::Rescue, 2.00, 7, 4.0, 3 },
     };
     for (const FExample& Example : Examples)
     {
@@ -46,9 +42,6 @@ bool FGirlSaviorExpeditionBudgetTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Weighted progression"), FMath::IsNearlyEqual(Budget.ProgressFraction, 11.0 / 30.0));
         TestTrue(TEXT("Multiplier is applied once"), FMath::IsNearlyEqual(
             Budget.DifficultyBudget, Example.Multiplier * (1.0 + 0.35 * 11.0 / 30.0)));
-        const auto Length = ResolveExpeditionRouteLength(Budget, 9, 0, true, false);
-        TestEqual(TEXT("Full path length"), Length.PathLength, Example.PathLength);
-        TestEqual(TEXT("Total placements before pocket"), Length.GetTotalRoomCount(), Example.TotalRooms);
         FGirlSaviorExpeditionWaveLimits Late;
         Late.BaseTargetCount = 6;
         Late.BaseIntervalSeconds = 5.0;
@@ -153,34 +146,6 @@ bool FGirlSaviorExpeditionBudgetTest::RunTest(const FString& Parameters)
     return true;
 }
 
-bool FGirlSaviorExpeditionLengthTest::RunTest(const FString& Parameters)
-{
-    const auto Fresh = ResolveExpeditionLaunchBudget(EProfile::ResourceGathering, {});
-    TestEqual(TEXT("Lower bound folds negative delta"), ResolveExpeditionPathLength(Fresh, 9, -1), 9);
-    TestEqual(TEXT("Positive delta adds a room"), ResolveExpeditionPathLength(Fresh, 9, 1), 10);
-    TestEqual(TEXT("Reject impossible minimum"), ResolveExpeditionPathLength(Fresh, 13, 0), 0);
-    TestEqual(TEXT("Half rounds up"), ResolveExpeditionLaunchBudget(EProfile::Reconnaissance, {}).BasePathLength, 10);
-    const auto Rescue = ResolveExpeditionLaunchBudget(EProfile::Rescue, {});
-    TestEqual(TEXT("Short rescue starts at 11"), ResolveExpeditionPathLength(Rescue, 11, -1), 11);
-    TestEqual(TEXT("Long rescue has 12"), ResolveExpeditionPathLength(Rescue, 11, 1), 12);
-    TestEqual(TEXT("Long linear route and pocket"), ResolveExpeditionRouteLength(Rescue, 11, 1, false, true).GetTotalRoomCount(), 13);
-    TestEqual(TEXT("Sample below first threshold"), ResolveExpeditionLengthDelta(0.199), -1);
-    TestEqual(TEXT("First threshold belongs to middle interval"), ResolveExpeditionLengthDelta(0.20), 0);
-    TestEqual(TEXT("Second threshold belongs to upper interval"), ResolveExpeditionLengthDelta(0.80), 1);
-    TestEqual(TEXT("Fresh pocket chance"), ResolveExpeditionPocketChance(Fresh), 0.20);
-    TestEqual(TEXT("Fully progressed pocket chance"), ResolveExpeditionPocketChance(
-        ResolveExpeditionLaunchBudget(EProfile::Rescue, { 10, 3, 3, 18, 18, 12 })), 0.50);
-    const auto LengthStream = MakeExpeditionSelectionStream(381, EGirlSaviorExpeditionRandomPurpose::Length);
-    const auto PocketStream = MakeExpeditionSelectionStream(381, EGirlSaviorExpeditionRandomPurpose::Pocket);
-    const auto LayoutStream = MakeExpeditionSelectionStream(381, EGirlSaviorExpeditionRandomPurpose::Layout, 0);
-    TestNotEqual(TEXT("Length and pocket use separate streams"), LengthStream.GetInitialSeed(), PocketStream.GetInitialSeed());
-    TestNotEqual(TEXT("Retry has its own stream"), LayoutStream.GetInitialSeed(),
-        MakeExpeditionSelectionStream(381, EGirlSaviorExpeditionRandomPurpose::Layout, 1).GetInitialSeed());
-    TestEqual(TEXT("Pinned seed reproduces the layout stream"), LayoutStream.GetFraction(),
-        MakeExpeditionSelectionStream(381, EGirlSaviorExpeditionRandomPurpose::Layout, 0).GetFraction());
-    return true;
-}
-
 namespace
 {
 FGirlSaviorExpeditionRoomVariant MakeVariant(EType Type, FName Template, FName Variant)
@@ -220,46 +185,15 @@ bool FGirlSaviorExpeditionFilteredWeightsTest::RunTest(const FString& Parameters
     Ordinary.UsableApproachCount = 2;
     const TArray Compatible = { Quiet, Ordinary };
     TestEqual(TEXT("Equal budget with unknown threat remains filtered"), CollectEligibleExpeditionRoomVariants(Compatible, Slot).Num(), 1);
-    const TArray<TSet<FName>> BranchLessons = { { TEXT("Shooter"), TEXT("Charger") }, { TEXT("Charger") } };
-    Slot.Eligibility.KnownThreatIds = ResolveGuaranteedExpeditionThreats({}, BranchLessons);
-    TestEqual(TEXT("A lesson from only one branch is filtered at the merge"),
-        CollectEligibleExpeditionRoomVariants(Compatible, Slot).Num(), 1);
     Slot.Eligibility.KnownThreatIds.Add(TEXT("Shooter"));
     TestEqual(TEXT("Both eligible after obtaining required facts"), CollectEligibleExpeditionRoomVariants(Compatible, Slot).Num(), 2);
     Slot.RoleId = TEXT("Start");
     TestEqual(TEXT("Incompatible slot role removes ordinary"), CollectEligibleExpeditionRoomVariants(Compatible, Slot).Num(), 1);
-    Slot.RoleId = TEXT("Mid");
-
-    auto SecondQuiet = Quiet;
-    SecondQuiet.VariantId = TEXT("Quiet.B");
-    auto ExtraHall = Ordinary;
-    ExtraHall.TemplateId = TEXT("ExtraHall");
-    const TArray Expanded = { ExtraHall, SecondQuiet, Ordinary, Quiet };
-    const TArray Shuffled = { Ordinary, Quiet, ExtraHall, SecondQuiet };
-    int32 QuietCount = 0;
-    for (int32 Seed = 0; Seed < 1000; ++Seed)
-    {
-        auto FirstStream = MakeExpeditionSelectionStream(Seed, EGirlSaviorExpeditionRandomPurpose::Layout);
-        auto SecondStream = FirstStream;
-        auto ThirdStream = FirstStream;
-        const auto First = SelectExpeditionRoom(Budget, Compatible, Slot, {}, FirstStream);
-        const auto Extra = SelectExpeditionRoom(Budget, Expanded, Slot, {}, SecondStream);
-        const auto Reordered = SelectExpeditionRoom(Budget, Shuffled, Slot, {}, ThirdStream);
-        if (!First.IsSet() || !Extra.IsSet() || !Reordered.IsSet() || First->Type != Extra->Type || *Extra != *Reordered)
-        {
-            AddError(FString::Printf(TEXT("Inconsistent draw for seed %d"), Seed));
-            return false;
-        }
-        QuietCount += First->Type == EType::Quiet;
-    }
-    TestTrue(TEXT("Seed samples exercise both eligible types"), QuietCount > 400 && QuietCount < 510);
     return true;
 }
 
-bool FGirlSaviorExpeditionRepeatCapsTest::RunTest(const FString& Parameters)
+bool FGirlSaviorExpeditionContentCapsTest::RunTest(const FString& Parameters)
 {
-    TestEqual(TEXT("Repeated template penalty"), ResolveExpeditionTemplateWeight(1.0, true), 0.25);
-    TestEqual(TEXT("Unseen template retains base weight"), ResolveExpeditionTemplateWeight(2.0, false), 2.0);
     FGirlSaviorExpeditionRoomSlot Slot;
     Slot.MaximumTier = 3;
     Slot.bAllowsSidePuzzle = true;
@@ -315,50 +249,6 @@ bool FGirlSaviorExpeditionRepeatCapsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Blocking puzzle is restricted to tier I"), CollectEligibleExpeditionRoomVariants(TArray{ Blocking }, Slot).IsEmpty());
     Mixed.ActiveTrapAreaCount = 2;
     TestTrue(TEXT("A mixed variant cannot bring two active trap areas"), CollectEligibleExpeditionRoomVariants(TArray{ Mixed }, Slot).IsEmpty());
-    return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionPuzzleFamilyWeightsTest, "GirlSavior.ExpeditionRoomSelection.PuzzleFamilyWeights",
-    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FGirlSaviorExpeditionPuzzleFamilyWeightsTest::RunTest(const FString& Parameters)
-{
-    const auto Budget = ResolveExpeditionLaunchBudget(EProfile::Rescue, {});
-    FGirlSaviorExpeditionRoomSlot Slot;
-    Slot.bAllowsSidePuzzle = true;
-    auto Plates = MakeVariant(EType::Puzzle, TEXT("Plates"), TEXT("Plates.I"));
-    Plates.FamilyId = TEXT("Plates");
-    Plates.PuzzleRole = EGirlSaviorExpeditionPuzzleRole::Side;
-    auto SecondFamily = Plates;
-    SecondFamily.TemplateId = TEXT("OtherRoom");
-    SecondFamily.VariantId = TEXT("Other.I");
-    SecondFamily.FamilyId = TEXT("Other");
-    const TArray Baseline = { Plates, SecondFamily };
-    TArray Expanded = Baseline;
-    for (int32 Index = 0; Index < 12; ++Index)
-    {
-        auto ExtraPlates = Plates;
-        ExtraPlates.TemplateId = FName(*FString::Printf(TEXT("PlateRoom.%d"), Index));
-        ExtraPlates.VariantId = FName(*FString::Printf(TEXT("Plates.I.%d"), Index));
-        Expanded.Add(ExtraPlates);
-        Expanded.Add(ExtraPlates); // Two compatible poses still represent one variant ticket.
-    }
-
-    int32 OtherFamilyCount = 0;
-    for (int32 Seed = 0; Seed < 600; ++Seed)
-    {
-        auto OriginalStream = MakeExpeditionSelectionStream(Seed, EGirlSaviorExpeditionRandomPurpose::Layout);
-        auto ExpandedStream = OriginalStream;
-        const auto Original = SelectExpeditionRoom(Budget, Baseline, Slot, {}, OriginalStream);
-        const auto Draw = SelectExpeditionRoom(Budget, Expanded, Slot, {}, ExpandedStream);
-        if (!Original.IsSet() || !Draw.IsSet() || (Original->VariantId == SecondFamily.VariantId) != (Draw->VariantId == SecondFamily.VariantId))
-        {
-            AddError(FString::Printf(TEXT("Additional puzzle templates or poses altered the family ticket for seed %d."), Seed));
-            return false;
-        }
-        OtherFamilyCount += Draw->VariantId == SecondFamily.VariantId;
-    }
-    TestTrue(TEXT("Both eligible puzzle families retain comparable chances"), OtherFamilyCount > 240 && OtherFamilyCount < 360);
     return true;
 }
 

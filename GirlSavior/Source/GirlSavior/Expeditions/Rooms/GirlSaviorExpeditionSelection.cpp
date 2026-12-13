@@ -96,8 +96,7 @@ bool IsVariantEligible(const FGirlSaviorExpeditionRoomVariant& Variant, const FG
     {
         return false;
     }
-    const double* BaseWeight = Slot.TemplateBaseWeights.Find(Variant.TemplateId);
-    return (!BaseWeight || ResolveExpeditionTemplateWeight(*BaseWeight, false) > 0.0) && FitsCaps(Cost, Slot);
+    return FitsCaps(Cost, Slot);
 }
 
 bool UsesHighestEligibleTier(const FGirlSaviorExpeditionRoomVariant& Variant)
@@ -107,24 +106,6 @@ bool UsesHighestEligibleTier(const FGirlSaviorExpeditionRoomVariant& Variant)
         || Variant.Type == EType::Trap || Variant.Type == EType::Mixed;
 }
 
-int32 DrawWeightedIndex(TConstArrayView<double> Weights, FRandomStream& Random)
-{
-    double Total = 0.0;
-    for (double Weight : Weights)
-    {
-        Total += Weight;
-    }
-    double Sample = static_cast<double>(Random.GetFraction()) * Total;
-    for (int32 Index = 0; Index < Weights.Num() - 1; ++Index)
-    {
-        if (Sample < Weights[Index])
-        {
-            return Index;
-        }
-        Sample -= Weights[Index];
-    }
-    return Weights.Num() - 1;
-}
 }
 
 bool TryCaptureExpeditionProgress(const FGirlSaviorCampaignState& VerifiedCampaignState,
@@ -213,61 +194,6 @@ FRandomStream MakeExpeditionSelectionStream(int32 Seed, EGirlSaviorExpeditionRan
         ^ MixSeed(static_cast<uint32>(Purpose)) ^ MixSeed(AttemptOrdinal + 0x9e3779b9u))));
 }
 
-int32 ResolveExpeditionLengthDelta(double UnitSample)
-{
-    return ResolveExpeditionLengthDelta(UnitSample, FGirlSaviorExpeditionLaunchBudget{}.GetTypeTuning());
-}
-
-int32 ResolveExpeditionLengthDelta(double UnitSample, const FGirlSaviorExpeditionTypeTuning& Tuning)
-{
-    return UnitSample < Tuning.ShortLengthChance ? -1 : (UnitSample < Tuning.LongLengthThreshold ? 0 : 1);
-}
-
-double ResolveExpeditionPocketChance(const FGirlSaviorExpeditionLaunchBudget& Budget)
-{
-    const auto& Tuning = Budget.GetTypeTuning();
-    return Tuning.PocketBaseChance + Tuning.PocketProgressGain * Budget.ProgressFraction;
-}
-
-int32 ResolveExpeditionPathLength(const FGirlSaviorExpeditionLaunchBudget& Budget, int32 MinimumPathLength, int32 LengthDelta)
-{
-    const auto& Tuning = Budget.GetTypeTuning();
-    if (MinimumPathLength > Tuning.MaximumPathLength || LengthDelta < -1 || LengthDelta > 1)
-    {
-        return 0;
-    }
-    return FMath::Clamp(Budget.BasePathLength + LengthDelta, FMath::Max(Tuning.MinimumPathLength, MinimumPathLength),
-        Tuning.MaximumPathLength);
-}
-
-FGirlSaviorExpeditionRouteLength ResolveExpeditionRouteLength(const FGirlSaviorExpeditionLaunchBudget& Budget,
-    int32 MinimumPathLength, int32 LengthDelta, bool bHasSecondBranch, bool bHasPocket)
-{
-    const int32 PathLength = ResolveExpeditionPathLength(Budget, MinimumPathLength, LengthDelta);
-    if (PathLength == 0)
-    {
-        return {};
-    }
-    const int32 SecondBranchRoomCount = bHasSecondBranch ? (PathLength <= 10 ? 1 : 2) : 0;
-    return { PathLength, SecondBranchRoomCount, bHasPocket };
-}
-
-TSet<FName> ResolveGuaranteedExpeditionThreats(const TSet<FName>& InitiallyKnown, TConstArrayView<TSet<FName>> LessonsByPath)
-{
-    TSet<FName> Guaranteed = InitiallyKnown;
-    if (!LessonsByPath.IsEmpty())
-    {
-        for (FName Id : LessonsByPath[0])
-        {
-            if (Algo::AllOf(LessonsByPath, [Id](const TSet<FName>& Lessons) { return Lessons.Contains(Id); }))
-            {
-                Guaranteed.Add(Id);
-            }
-        }
-    }
-    return Guaranteed;
-}
-
 FGirlSaviorExpeditionContentCounts GetExpeditionContentCost(const FGirlSaviorExpeditionRoomVariant& Variant)
 {
     return { (Variant.Type == EType::Elite && !Variant.bMissionTarget && !Variant.bBoss) || Variant.bContainsExtraElite,
@@ -323,87 +249,6 @@ TArray<FGirlSaviorExpeditionRoomTypeWeight> ResolveExpeditionRoomTypeWeights(con
         Entry.Probability /= Total;
     }
     return Weights;
-}
-
-double ResolveExpeditionTemplateWeight(double BaseWeight, bool bAlreadyPlaced)
-{
-    return FMath::IsFinite(BaseWeight) && BaseWeight > 0.0
-        ? BaseWeight * (bAlreadyPlaced ? FGirlSaviorExpeditionLaunchBudget{}.GetTypeTuning().RepeatTemplateWeight : 1.0) : 0.0;
-}
-
-TOptional<FGirlSaviorExpeditionRoomChoice> SelectExpeditionRoom(const FGirlSaviorExpeditionLaunchBudget& Budget,
-    TConstArrayView<FGirlSaviorExpeditionRoomVariant> Variants, const FGirlSaviorExpeditionRoomSlot& Slot,
-    const TSet<FName>& UsedTemplateIds, FRandomStream& Random)
-{
-    const auto Eligible = CollectEligibleExpeditionRoomVariants(Variants, Slot);
-    TSet<EType> EligibleTypes;
-    for (int32 Index : Eligible)
-    {
-        EligibleTypes.Add(Variants[Index].Type);
-    }
-    const auto TypeWeights = ResolveExpeditionRoomTypeWeights(Budget, EligibleTypes);
-    if (TypeWeights.IsEmpty())
-    {
-        return {};
-    }
-    TArray<double> Weights;
-    for (const auto& Entry : TypeWeights)
-    {
-        Weights.Add(Entry.Probability);
-    }
-    const EType ChosenType = TypeWeights[DrawWeightedIndex(Weights, Random)].Type;
-
-    FName ChosenPuzzleFamily;
-    if (ChosenType == EType::Puzzle)
-    {
-        TArray<FName> Families;
-        for (int32 Index : Eligible)
-        {
-            if (Variants[Index].Type == EType::Puzzle)
-            {
-                Families.AddUnique(Variants[Index].FamilyId);
-            }
-        }
-        Families.Sort(FNameLexicalLess());
-        ChosenPuzzleFamily = Families[Random.RandHelper(Families.Num())];
-    }
-
-    TMap<FName, TArray<FName>> VariantsByTemplate;
-    for (int32 Index : Eligible)
-    {
-        const auto& Variant = Variants[Index];
-        if (Variant.Type == ChosenType && (ChosenPuzzleFamily.IsNone() || Variant.FamilyId == ChosenPuzzleFamily))
-        {
-            VariantsByTemplate.FindOrAdd(Variant.TemplateId).AddUnique(Variant.VariantId);
-        }
-    }
-    TArray<FName> Templates;
-    VariantsByTemplate.GetKeys(Templates);
-    Templates.Sort(FNameLexicalLess());
-
-    // Scale finite authoring weights before summing them, including when a catalog has very large weights.
-    double MaxTemplateWeight = 0.0;
-    Weights.Reset(Templates.Num());
-    for (FName Template : Templates)
-    {
-        const double* BaseWeight = Slot.TemplateBaseWeights.Find(Template);
-        const double Weight = ResolveExpeditionTemplateWeight(BaseWeight ? *BaseWeight : 1.0, false)
-            * (UsedTemplateIds.Contains(Template) ? Budget.GetTypeTuning().RepeatTemplateWeight : 1.0);
-        MaxTemplateWeight = FMath::Max(MaxTemplateWeight, Weight);
-        Weights.Add(Weight);
-    }
-    if (MaxTemplateWeight <= 0.0)
-    {
-        return {};
-    }
-    for (double& Weight : Weights)
-    {
-        Weight /= MaxTemplateWeight;
-    }
-    const FName Template = Templates[DrawWeightedIndex(Weights, Random)];
-    auto& VariantIds = VariantsByTemplate.FindChecked(Template);
-    VariantIds.Sort(FNameLexicalLess());
-    return FGirlSaviorExpeditionRoomChoice{ ChosenType, Template, VariantIds[Random.RandHelper(VariantIds.Num())] };
 }
 
 int32 ResolveExpeditionContentTier(const FGirlSaviorExpeditionLaunchBudget& Budget, bool bRiskBranch)

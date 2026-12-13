@@ -1,10 +1,8 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 
 #include "Encounters/GirlSaviorWaveSettings.h"
-#include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzleDefinition.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDefinition.h"
-#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyGraph.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Misc/PackageName.h"
 #if WITH_EDITOR
@@ -87,52 +85,18 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyMetadataErrors(
     TArray<FString> Errors;
     if (MissionId.IsNone() || ObjectiveId.IsNone() || RegionId.IsNone() || Revision < 1
         || !IsValid(Standard) || !Standard->IsConfigurationValid()
-        || Shapes.IsEmpty() || Templates.IsEmpty() || Variants.IsEmpty())
+        || !bUseFiniteEncounters || !TableSettings.IsValid() || Templates.IsEmpty() || Variants.IsEmpty()
+        || (Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch && !ReplaySettings.IsValid()))
     {
-        Errors.Add(TEXT("Catalog requires mission, objective, region, revision, connection standard, shapes, templates and variants."));
+        Errors.Add(TEXT("A Table catalog requires valid mission, objective, region, revision, connection standard, generation settings, templates and variants."));
         return Errors;
     }
 
-    TSet<FName> ShapeIds;
-    for (const auto& Shape : Shapes)
+    if (Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch
+        ? RequiredWeaponEncounterIds.Num() != 1 || RequiredWeaponEncounterIds[0].IsNone()
+        : !RequiredWeaponEncounterIds.IsEmpty())
     {
-        FName SlotId;
-        FString Reason;
-        using namespace GirlSavior::ExpeditionAssembly;
-        const bool bValidGraph = Shape.CoreShapeId.IsNone()
-            ? !Shape.Slots.ContainsByPredicate([](const auto& Slot)
-                { return IsSmallTransitionRole(Slot.RoleId) || Slot.bSkipEntryCheckpoint; })
-                && Shape.PocketApproachSlotId.IsNone() && Shape.SmallTransitionCheckpointSlotId.IsNone()
-                && Shape.SmallRoomExpansion == EGirlSaviorExpeditionSmallRoomExpansion::None
-                && ValidateAssemblyGraph(Shape, Profile, ObjectiveId, SlotId, Reason, RequiredWeaponEncounterIds)
-            : ValidateExpandedAssemblyGraph(Shape, *this, SlotId, Reason);
-        if (ShapeIds.Contains(Shape.ShapeId) || !bValidGraph)
-        {
-            Errors.Add(FString::Printf(TEXT("Shape %s (%s): %s"), *Shape.ShapeId.ToString(), *SlotId.ToString(),
-                Reason.IsEmpty() ? TEXT("Duplicate shape ID or invalid core metadata.") : *Reason));
-        }
-        for (const auto& Slot : Shape.Slots)
-        {
-            if ((Slot.bReinforcedEncounter && !Slot.bFiniteEncounter)
-                || (Slot.bFiniteEncounter && (!bUseFiniteEncounters || !Slot.ObjectiveId.IsNone()
-                    || !Slot.TeachingThreatId.IsNone() || Slot.bRequiresBlockingPuzzle
-                    || Slot.MaximumFootprint.X * Standard->GridStepCm != 2400
-                    || Slot.MaximumFootprint.Y * Standard->GridStepCm != 2400)))
-            {
-                Errors.Add(FString::Printf(TEXT("Invalid finite encounter slot %s/%s."),
-                    *Shape.ShapeId.ToString(), *Slot.SlotId.ToString()));
-            }
-        }
-        if (!Shape.OptionalSupplyRoomId.IsNone()
-            && (Profile != EGirlSaviorExpeditionSelectionProfile::WeaponSearch
-                || !Shape.PrimaryPath.Contains(Shape.OptionalSupplyRoomId)
-                || !Shape.Slots.ContainsByPredicate([&Shape](const auto& Slot)
-                    { return Slot.SlotId == Shape.OptionalSupplyRoomId && Slot.RoleId == TEXT("Passage"); })))
-        {
-            Errors.Add(FString::Printf(TEXT("Shape %s must place optional supplies in a weapon route passage."),
-                *Shape.ShapeId.ToString()));
-        }
-        ShapeIds.Add(Shape.ShapeId);
+        Errors.Add(TEXT("Only a weapon location must bind exactly one required encounter."));
     }
 
     TSet<FName> TemplateIds;
@@ -199,16 +163,6 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyMetadataErrors(
         }
         VariantIds.Add(Variant.VariantId);
     }
-    const auto* BlockingFallbackVariant = Variants.FindByPredicate([this](const auto& Variant)
-    {
-        return Variant.VariantId == BlockingPuzzleFallbackVariantId;
-    });
-    if (BlockingPuzzleFallbackDefinition.IsNull() != BlockingPuzzleFallbackVariantId.IsNone()
-        || (!BlockingPuzzleFallbackDefinition.IsNull() && (!BlockingFallbackVariant
-            || BlockingFallbackVariant->PuzzleRole != EGirlSaviorExpeditionPuzzleRole::Blocking || BlockingFallbackVariant->Tier != 1)))
-    {
-        Errors.Add(TEXT("A blocking fallback needs both an authored definition and a compatible blocking variant ID."));
-    }
     return Errors;
 }
 
@@ -218,55 +172,6 @@ TArray<FString> UGirlSaviorExpeditionAssemblyCatalog::GetAssemblyValidationError
     if (DestinationMap.IsNull() || !FPackageName::DoesPackageExist(DestinationMap.ToSoftObjectPath().GetLongPackageName()))
     {
         Errors.Add(TEXT("Generated destination map is unavailable."));
-    }
-    for (const auto* FallbackReference : { &FallbackDefinition, &BlockingPuzzleFallbackDefinition })
-    {
-        if (FallbackReference->IsNull())
-        {
-            continue;
-        }
-        const auto* Fallback = FallbackReference->LoadSynchronous();
-        if (!Fallback || Fallback->MissionId != MissionId || Fallback->DestinationMap.IsNull()
-            || Fallback->DestinationMap == DestinationMap
-            || !FPackageName::DoesPackageExist(Fallback->DestinationMap.ToSoftObjectPath().GetLongPackageName())
-            || (Profile == EGirlSaviorExpeditionSelectionProfile::Rescue
-                && (Fallback->Mode != EGirlSaviorExpeditionMode::HeroineRescue || Fallback->RescuedHeroineId != ObjectiveId)))
-        {
-            Errors.Add(TEXT("Fallback must be an available authored definition for the same mission and objective."));
-        }
-    }
-    if (Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch)
-    {
-        const auto* Definition = FallbackDefinition.LoadSynchronous();
-        const auto Spec = Definition ? Definition->MakeSpec() : FGirlSaviorExpeditionSpec{};
-        if (Spec.Mode != EGirlSaviorExpeditionMode::WeaponSearch || Spec.RouteTopology != EGirlSaviorExpeditionRouteTopology::Linear
-            || (!Spec.RegionId.IsNone() && Spec.RegionId != RegionId) || Spec.MissionId != MissionId
-            || Spec.RewardWeaponId != ObjectiveId || !BlockingPuzzleFallbackDefinition.IsNull())
-        {
-            Errors.Add(TEXT("A weapon search needs its own authored fallback and exact weapon reward."));
-        }
-    }
-    if (Profile == EGirlSaviorExpeditionSelectionProfile::ResourceGathering)
-    {
-        const auto* Definition = FallbackDefinition.LoadSynchronous();
-        const auto Spec = Definition ? Definition->MakeSpec() : FGirlSaviorExpeditionSpec{};
-        if (Spec.Mode != EGirlSaviorExpeditionMode::ResourceGathering || Spec.RegionId != RegionId
-            || Spec.MissionId != MissionId || Spec.ResourceGathering.ObjectiveId != ObjectiveId)
-        {
-            Errors.Add(TEXT("Gathering needs its own regional authored definition as a fallback."));
-        }
-        else
-        {
-            for (const auto& Shape : Shapes)
-            {
-                if (!GirlSavior::ExpeditionAssembly::HasGatheringRouteBindings(Shape,
-                    Spec.ResourceGathering.EarlyTargetCacheId, Spec.ResourceGathering.SharedTargetCacheId))
-                {
-                    Errors.Add(FString::Printf(TEXT("Invalid Gathering objective, branches or final gate in shape %s."),
-                        *Shape.ShapeId.ToString()));
-                }
-            }
-        }
     }
     for (const auto& Entry : Templates)
     {

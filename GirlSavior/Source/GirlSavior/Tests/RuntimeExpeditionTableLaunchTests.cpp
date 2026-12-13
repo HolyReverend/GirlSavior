@@ -20,7 +20,7 @@ namespace
 using namespace GirlSavior::ExpeditionAssembly;
 using namespace GirlSavior::ExpeditionSelection;
 
-struct FCompactLaunchFixture
+struct FTableLaunchFixture
 {
     const UGirlSaviorExpeditionDefinition* Card = nullptr;
     FGirlSaviorExpeditionLaunch Launch;
@@ -93,146 +93,6 @@ bool CheckFrozenModuleBindings(const FGirlSaviorExpeditionLaunch& Launch)
 }
 }
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FGirlSaviorRuntimeExpeditionCompactLaunchTest,
-    "GirlSavior.ExpeditionRuntimeGeneration.CompactLaunch", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-void FGirlSaviorRuntimeExpeditionCompactLaunchTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
-{
-    OutBeautifiedNames = {TEXT("Borderland"), TEXT("Liora")};
-    OutTestCommands = {TEXT("Reconnaissance.Borderland"), TEXT("Rescue.Liora")};
-}
-
-bool FGirlSaviorRuntimeExpeditionCompactLaunchTest::RunTest(const FString& Parameters)
-{
-    FCompactLaunchFixture Fixture;
-    if (!Fixture.Load(FName(*Parameters), *this))
-    {
-        return false;
-    }
-
-    const bool bReconnaissance = Parameters == TEXT("Reconnaissance.Borderland");
-    const int32 MinimumBaseLength = bReconnaissance ? 9 : 11;
-    TSet<int32> VerifiedLengths;
-    bool bSawLioraSidePocket = false;
-    for (int32 ProgressionFixture = 0; ProgressionFixture < 2; ++ProgressionFixture)
-    {
-        if (ProgressionFixture == 1)
-        {
-            Fixture.SetHighProgression();
-        }
-        FGirlSaviorExpeditionProgressInputs Progress;
-        if (!TestTrue(TEXT("Read progression for the normal length selector"),
-            TryCaptureExpeditionProgress(Fixture.Campaign, Fixture.Launch.PermanentBuild.ExperienceRules, Progress)))
-        {
-            return false;
-        }
-        const auto Budget = ResolveExpeditionLaunchBudget(Fixture.Launch.TypeSnapshot, Progress);
-        for (int32 Seed = 0; Seed < 64; ++Seed)
-        {
-            const auto LengthRandom = MakeExpeditionSelectionStream(Seed, EGirlSaviorExpeditionRandomPurpose::Length);
-            const int32 BaseLength = ResolveExpeditionPathLength(Budget, MinimumBaseLength,
-                ResolveExpeditionLengthDelta(LengthRandom.GetFraction(), Budget.GetTypeTuning()));
-            const bool bCheckSidePocket = !bReconnaissance && BaseLength == 11 && !bSawLioraSidePocket
-                && MakeExpeditionSelectionStream(Seed, EGirlSaviorExpeditionRandomPurpose::Pocket).GetFraction()
-                    < ResolveExpeditionPocketChance(Budget);
-            if (VerifiedLengths.Contains(BaseLength) && !bCheckSidePocket)
-            {
-                continue;
-            }
-
-            auto Launch = Fixture.Launch;
-            FText Error;
-            if (!TestTrue(FString::Printf(TEXT("Base length %d seed %d admits the saved compact profile"), BaseLength, Seed),
-                TryPrepareGeneratedExpeditionLaunch(Fixture.Card->LaunchPolicy.AssemblyCatalog, Fixture.Campaign, Seed, Launch, Error)
-                && Launch.IsGeneratedLayout() && Launch.AssemblyRecord->RuntimePlan.IsValid()
-                && Launch.AssemblyRecord->RuntimeContent.IsValid() && Launch.ValidateMission(Error)))
-            {
-                AddInfo(Error.ToString());
-                return false;
-            }
-
-            const auto& Record = *Launch.AssemblyRecord;
-            const auto& Layout = Record.Layout;
-            const auto& Plan = *Record.RuntimePlan;
-            const int32 OrdinaryPathRoomCounts[] = {14, 15, 17, 18};
-            const int32 PhysicalPathLength = OrdinaryPathRoomCounts[BaseLength - 9];
-            TestTrue(TEXT("The exact saved catalog and shell own the native plan"),
-                Record.Catalog == Fixture.Card->LaunchPolicy.AssemblyCatalog.ToSoftObjectPath()
-                && Record.Catalog == Plan.Catalog && Launch.ExpeditionMap == Launch.AssemblyCatalog->DestinationMap
-                && Layout.ShapeId.IsNone() && Plan.Layout.ShapeId.IsNone() && !Record.bAuthoredFallback);
-            TestTrue(TEXT("The projected rooms retain their exact selected module classes"), CheckFrozenModuleBindings(Launch));
-            TestTrue(TEXT("The native projection preserves rooms, connections and the saved entry"),
-                Record.RequestedPathLength == BaseLength && Layout.Rooms == Plan.Layout.Rooms
-                && Layout.Connections == Plan.Layout.Connections && Layout.WallCaps == Plan.Layout.WallCaps
-                && Plan.PrimaryPath.Num() == PhysicalPathLength && Record.EntryRoomId == Plan.PrimaryPath[0]
-                && Record.EntryMarkerId == TEXT("Start.SafePocket"));
-            const auto* FinalGate = Layout.Connections.FindByPredicate([&Plan](const auto& Link)
-                { return Link.ConnectionId == Plan.Milestones.FinalGateId; });
-            TestTrue(TEXT("The plan identifies the separate final objective gate"),
-                FinalGate && FinalGate->InsertKind == EGirlSaviorRoomInsert::Gate
-                && FinalGate->GatePurpose == EGirlSaviorExpeditionGatePurpose::Objective
-                && !Plan.PuzzleGateIds.Contains(FinalGate->ConnectionId));
-
-            if (bReconnaissance)
-            {
-                TestTrue(TEXT("Reconnaissance has one itinerary and no side payload"),
-                    Plan.AlternatePath.IsEmpty() && Plan.Spurs.IsEmpty() && Plan.PuzzleGateIds.IsEmpty()
-                    && !Layout.Puzzle.IsSet() && Layout.Rooms.Num() == PhysicalPathLength
-                    && Layout.Connections.Num() == PhysicalPathLength - 1);
-                TestTrue(TEXT("The survey retains both ordered landmark sources"),
-                    Plan.Milestones.OrderedMilestoneSourceIds == TArray<FName>{
-                        TEXT("Reconnaissance.Borderland.Marker.First"), TEXT("Reconnaissance.Borderland.Marker.Second")});
-            }
-            else
-            {
-                TestTrue(TEXT("Liora's two paths share entry and exit and differ between them"),
-                    Plan.AlternatePath.Num() == PhysicalPathLength && Plan.AlternatePath[0] == Plan.PrimaryPath[0]
-                    && Plan.AlternatePath.Last() == Plan.PrimaryPath.Last() && Plan.AlternatePath != Plan.PrimaryPath);
-                if (BaseLength == 11)
-                {
-                    const bool bHasSidePocket = Plan.Spurs.Num() == 1;
-                    bSawLioraSidePocket |= Layout.Puzzle.IsSet();
-                    TestEqual(TEXT("The short route fits 20 rooms plus its optional side pocket"),
-                        Layout.Rooms.Num(), bHasSidePocket ? 21 : 20);
-                    TestTrue(TEXT("A short-route puzzle binds only its side pocket"),
-                        Plan.PuzzleGateIds.IsEmpty() && Plan.Spurs.Num() <= 1 && (!Layout.Puzzle.IsSet()
-                            || (bHasSidePocket && Layout.Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Side
-                                && Plan.Spurs[0].RoomIds == TArray<FName>{Layout.Puzzle->RoomId})));
-                }
-                else
-                {
-                    TestEqual(TEXT("The long Liora pilot fits 21 physical rooms"), Layout.Rooms.Num(), 21);
-                    TestTrue(TEXT("The long route binds an independent blocking puzzle"),
-                        Layout.Puzzle.IsSet() && Layout.Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Blocking && Plan.Spurs.IsEmpty()
-                        && Plan.PuzzleGateIds.Num() == 1 && Plan.PuzzleGateIds.Contains(Layout.Puzzle->GateConnectionId));
-                }
-            }
-            VerifiedLengths.Add(BaseLength);
-        }
-    }
-    TestTrue(TEXT("Exercise every accepted length, including the short Liora pocket"),
-        bReconnaissance ? VerifiedLengths.Num() == 4 && VerifiedLengths.Contains(9) && VerifiedLengths.Contains(10)
-            && VerifiedLengths.Contains(11) && VerifiedLengths.Contains(12)
-            : VerifiedLengths.Num() == 2 && VerifiedLengths.Contains(11) && VerifiedLengths.Contains(12) && bSawLioraSidePocket);
-
-    auto FallbackLaunch = Fixture.Launch;
-    FText Error;
-    TestTrue(TEXT("Rejected compact geometry uses only the verified authored fallback for this card"),
-        TryPrepareCompactRuntimeExpeditionLaunchForTests(Fixture.Card->LaunchPolicy.AssemblyCatalog, Fixture.Campaign, 0,
-            EGirlSaviorGeneratedLaunchFault::ImpossibleGeometry, FallbackLaunch, Error)
-        && !FallbackLaunch.IsGeneratedLayout() && FallbackLaunch.MissionId == Fixture.Launch.MissionId
-        && FallbackLaunch.ExpeditionMap == Fixture.Card->DestinationMap);
-    auto RefusedLaunch = Fixture.Launch;
-    TestFalse(TEXT("Rejected geometry without fallback refuses departure"),
-        TryPrepareCompactRuntimeExpeditionLaunchForTests(Fixture.Card->LaunchPolicy.AssemblyCatalog, Fixture.Campaign, 0,
-            EGirlSaviorGeneratedLaunchFault::ImpossibleGeometryWithoutFallback, RefusedLaunch, Error));
-    TestTrue(TEXT("Refusal leaves the selected card, type, and destination intact"),
-        !Error.IsEmpty() && RefusedLaunch.RunId == Fixture.Launch.RunId && RefusedLaunch.MissionId == Fixture.Launch.MissionId
-        && RefusedLaunch.TypeSnapshot == Fixture.Launch.TypeSnapshot && RefusedLaunch.ExpeditionMap == Fixture.Launch.ExpeditionMap
-        && !RefusedLaunch.AssemblyRecord.IsValid());
-    return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorTableLoadTest,
     "GirlSavior.ExpeditionRuntimeGeneration.TableLoad", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -292,7 +152,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
     FString WeaponMode;
     Parameters.Split(TEXT(" "), &MissionName, &WeaponMode);
     const bool bReplay = WeaponMode == TEXT("Replay");
-    FCompactLaunchFixture Fixture;
+    FTableLaunchFixture Fixture;
     if (!Fixture.Load(FName(MissionName), *this))
     {
         return false;
@@ -414,6 +274,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
             AddInfo(Error.ToString());
             return false;
         }
+        TestTrue(TEXT("Each Table room retains its admitted module class"), CheckFrozenModuleBindings(Launch));
         const auto& Record = *Launch.AssemblyRecord;
         TestTrue(TEXT("The Table assembly record has no catalog shape"), Record.Layout.ShapeId.IsNone());
         CheckRoomSizes(*Record.RuntimePlan);

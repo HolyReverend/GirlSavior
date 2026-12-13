@@ -16,10 +16,12 @@ Table profile revision 4 builds routes at departure on all seven procedural card
 
 | Policy | New departure | Continue |
 | --- | --- | --- |
-| Authored lesson or fixed mission | The card selects the prepared map. Liora's saved introductions determine eligibility for procedural departures. | Restore the authored checkpoint. |
-| Procedural card | Select the physical budget by hero level and mission type. Generate the route, fit modules and bind mission roles. Both returns use 12 × 12 m rooms. If the route cannot be admitted, preserve the draft at the Table. | Restore the recorded graph, concrete layout and mutable state. Legacy shape records use their compatible recorded assets. |
+| Separate fixed mission | The card selects its authored map. | Restore the authored checkpoint. |
+| Procedural card | Select the physical budget by hero level and mission type. Generate the route, fit modules and bind mission roles. Both returns use 12 × 12 m rooms. If the route cannot be admitted, preserve the draft at the Table. | Restore the recorded graph, concrete layout and mutable state. Only procedural assembly records are supported for Table missions. |
 
-The delivery order records the original native, compact, long-route and packaged validation gates. [Initial rollout policy](../../../Archive/OldDocs/Expeditions/ShapeCatalog/InitialRuntimeRollout.md) · [Checkpoint contract](CheckpointAndContinue.md) · [Authored policy](../StandardExpeditionLaunch/LaunchPolicy.md)
+Liora starts on the procedural route from the first outing. Her ordered lessons teach enemy roles. [Active catalog list](../Architecture/EntryPoints.md#table-catalogs) · [Cleanup and retirement of prebuilt routes](Execution.md#catalog-consolidation-13-december-2026)
+
+The delivery order below records the original native, compact, long-route and packaged validation gates. Historical JSON, prebuilt save and fallback checks were retired after acceptance. [Initial rollout policy](../../../Archive/OldDocs/Expeditions/ShapeCatalog/InitialRuntimeRollout.md) · [Checkpoint contract](CheckpointAndContinue.md) · [Authored policy](../StandardExpeditionLaunch/LaunchPolicy.md)
 
 ## Delivery order
 

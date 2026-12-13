@@ -7,7 +7,6 @@
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionCardSettings.h"
 #include "GirlSaviorExpeditionAssemblyCatalog.generated.h"
 
-class UGirlSaviorExpeditionDefinition;
 class UGirlSaviorRoomConnectionStandard;
 class UGirlSaviorWaveProfile;
 
@@ -17,14 +16,6 @@ enum class EGirlSaviorExpeditionGatePurpose : uint8
     None,
     Objective,
     Puzzle,
-};
-
-UENUM(BlueprintType)
-enum class EGirlSaviorExpeditionSmallRoomExpansion : uint8
-{
-    None,
-    TwoTransitionPilot,
-    Full,
 };
 
 USTRUCT(BlueprintType)
@@ -72,14 +63,6 @@ struct FGirlSaviorExpeditionAssemblySlot
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     FName ObjectiveId;
 
-    // Центр комнаты в шагах общей сетки относительно начала карты.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FIntPoint GridCenter = FIntPoint::ZeroValue;
-
-    // Максимальные габариты места с учётом уже применённого поворота.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FIntPoint MaximumFootprint = FIntPoint(12, 12);
-
     // Вариант, обязательный для этого места. Пустое значение разрешает выбор по роли.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     FName RequiredVariantId;
@@ -123,108 +106,6 @@ struct FGirlSaviorExpeditionAssemblySlot
     // ID выходного проёма: обычная арка становится запертыми воротами при выборе блокировки.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
     FName PuzzleGateConnectionId;
-
-    // Вход отмечает посещение комнаты без записи отдельной контрольной точки.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    bool bSkipEntryCheckpoint = false;
-};
-
-USTRUCT(BlueprintType)
-struct FGirlSaviorExpeditionAssemblyLink
-{
-    GENERATED_BODY()
-
-    // Постоянный ID общего прохода или ворот.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FName ConnectionId;
-
-    // Первый конец связи ссылается на ID места.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FName FirstSlotId;
-
-    // Второй конец связи ссылается на другое место.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FName SecondSlotId;
-
-    // Вставка обычного прохода или общих ворот цели.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    EGirlSaviorRoomInsert InsertKind = EGirlSaviorRoomInsert::Arch;
-
-    // Назначение ворот. У старых схем сохранённые ворота с пустым полем ведут к финалу.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    EGirlSaviorExpeditionGatePurpose GatePurpose = EGirlSaviorExpeditionGatePurpose::None;
-
-    EGirlSaviorExpeditionGatePurpose GetGatePurpose() const
-    {
-        return InsertKind == EGirlSaviorRoomInsert::Gate && GatePurpose == EGirlSaviorExpeditionGatePurpose::None
-            ? EGirlSaviorExpeditionGatePurpose::Objective : GatePurpose;
-    }
-};
-
-USTRUCT(BlueprintType)
-struct FGirlSaviorExpeditionAssemblyShape
-{
-    GENERATED_BODY()
-
-    // Стабильный ID авторской схемы.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FName ShapeId;
-
-    // Число комнат на одном пути, включая старт и финал.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    int32 PathLength = 9;
-
-    // Все места схемы, включая обе ветки и возможный карман.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    TArray<FGirlSaviorExpeditionAssemblySlot> Slots;
-
-    // Допустимые связи между местами. Проходы вне списка запрещены.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    TArray<FGirlSaviorExpeditionAssemblyLink> Links;
-
-    // Порядок мест на первом полном пути от старта до финала.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    TArray<FName> PrimaryPath;
-
-    // Порядок мест на втором пути. Пустой список означает линейную схему.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    TArray<FName> AlternatePath;
-
-    // ID необязательного тупика с одним входом.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FName PocketSlotId;
-
-    // Участвует ли схема в новых отправлениях. Сохранённые вылазки всё равно читают её по ID.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    bool bAllowNewDepartures = true;
-
-    // Тихий проход поиска оружия с дополнительным тайником. Пустое значение убирает тайник.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FName OptionalSupplyRoomId;
-
-    // Исходная схема, чьи роли, порядок и ворота проверяются отдельно от вставок.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FName CoreShapeId;
-
-    // Правило числа вставок относительно исходной схемы.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    EGirlSaviorExpeditionSmallRoomExpansion SmallRoomExpansion = EGirlSaviorExpeditionSmallRoomExpansion::None;
-
-    // Малый проход перед необязательным тупиком. Оба места исключаются вместе.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FName PocketApproachSlotId;
-
-    // ID малого прохода на общем пути, где первый допустимый вход сохраняет маркер порога.
-    // У прежних схем спасения маркер определяется по проходу перед Жертвенником.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Assembly")
-    FName SmallTransitionCheckpointSlotId;
-
-    int32 GetPhysicalPathLength() const { return CoreShapeId.IsNone() ? PathLength : PrimaryPath.Num(); }
-
-    bool IsPocketSlot(FName SlotId) const
-    {
-        return !SlotId.IsNone() && (SlotId == PocketSlotId || SlotId == PocketApproachSlotId);
-    }
 };
 
 USTRUCT(BlueprintType)
@@ -434,11 +315,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
     FName RegionId;
 
-    // Упорядоченные ID обязательных боёв оружейной карточки для всех её схем.
+    // ID обязательного боя на маршруте поиска оружия и при повторном посещении. Для остальных карточек список пуст.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
     TArray<FName> RequiredWeaponEncounterIds;
 
-    // Увеличивается при несовместимой правке схемы, модулей или вариантов.
+    // Увеличивается при несовместимой правке модулей или вариантов.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
     int32 Revision = 1;
 
@@ -453,22 +334,6 @@ public:
     // Карта, которая принимает выбранную сборку.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
     TSoftObjectPtr<UWorld> DestinationMap;
-
-    // Проверенная авторская карточка той же миссии для резерва.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
-    TSoftObjectPtr<UGirlSaviorExpeditionDefinition> FallbackDefinition;
-
-    // Разрешённый авторский маршрут, который сохраняет обязательные ворота загадки.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
-    TSoftObjectPtr<UGirlSaviorExpeditionDefinition> BlockingPuzzleFallbackDefinition;
-
-    // Вариант загадки, которому должна соответствовать раскладка резервного маршрута.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
-    FName BlockingPuzzleFallbackVariantId;
-
-    // Авторские схемы по длинам, допустимым при запуске.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
-    TArray<FGirlSaviorExpeditionAssemblyShape> Shapes;
 
     // Геометрия и классы модулей для подбора.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")

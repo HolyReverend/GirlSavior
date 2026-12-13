@@ -2,6 +2,8 @@
 
 #if !UE_BUILD_SHIPPING
 
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableProfile.h"
+
 #include "Characters/GirlSaviorCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
@@ -20,7 +22,6 @@ namespace
 using FSlot = FGirlSaviorRuntimeExpeditionSlotRule;
 using EStatus = ERuntimeExpeditionLongProfileStatus;
 
-constexpr TCHAR CatalogPath[] = TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraEncounterRebalancePacing.DA_ExpeditionAssembly_RescueLioraEncounterRebalancePacing");
 
 struct FGeometryModuleRecipe
 {
@@ -228,10 +229,11 @@ ERuntimeExpeditionLongProfileStatus BuildRuntimeExpeditionLongGeometryWitness(in
         OutFailureReason = FString::Printf(TEXT("No saved-module geometry witness for %d physical rooms"), PhysicalRoomCount);
         return EStatus::UnsupportedRoomCount;
     }
-    const auto* Catalog = Cast<UGirlSaviorExpeditionAssemblyCatalog>(FSoftObjectPath(CatalogPath).TryLoad());
+    const auto CatalogPath = GirlSavior::ExpeditionAssembly::GetRuntimeTableCatalogPath(TEXT("Rescue.Liora"));
+    const auto* Catalog = Cast<UGirlSaviorExpeditionAssemblyCatalog>(CatalogPath.TryLoad());
     if (!Catalog || !Catalog->Standard || Catalog->Standard->GridStepCm != 100.0)
     {
-        OutFailureReason = FString::Printf(TEXT("The saved one-meter module catalog is unavailable: %s"), CatalogPath);
+        OutFailureReason = FString::Printf(TEXT("The saved one-meter module catalog is unavailable: %s"), *CatalogPath.ToString());
         return EStatus::CatalogUnavailable;
     }
 

@@ -37,6 +37,7 @@
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
@@ -1308,16 +1309,15 @@ private:
         const FName FixedCacheRoom = bShotgun ? FName(TEXT("Supply.Cache")) : FName(TEXT("Guard.Armory"));
         const auto* FinalCache = FindRouteCache(Route, GetFinalCacheId(Search));
         const auto* TrainingCache = FindRouteCache(Route, TrainingCacheId);
-        const auto* Shape = Record && Launch && Launch->AssemblyCatalog
-            ? Launch->AssemblyCatalog->Shapes.FindByPredicate([Record](const auto& Row) { return Row.ShapeId == Record->Layout.ShapeId; })
-            : nullptr;
-        const auto* SupplyCache = Shape && !Shape->OptionalSupplyRoomId.IsNone()
-            ? FindRouteCache(Route, FName(*(Shape->OptionalSupplyRoomId.ToString() + TEXT(".SupplyCache"))))
-            : nullptr;
+        const FName PassageSourceId = bShotgun ? FName(TEXT("SupplyVault.Generated.Passage2"))
+            : FName(TEXT("AbandonedGuardroom.Generated.Passage2"));
+        const auto* Supply = Record && Record->RuntimePlan
+            ? Record->RuntimePlan->RoomBindings.FindByPredicate([PassageSourceId](const auto& Binding)
+                { return Binding.SourceId == PassageSourceId; }) : nullptr;
+        const auto* SupplyCache = Supply ? FindRouteCache(Route, FName(*(PassageSourceId.ToString() + TEXT(".SupplyCache")))) : nullptr;
         return Check(Route.GetRequiredEnemyCount() == 3 && (!Search.bGenerated || !RequiredCombatRoomId.IsNone())
             && Route.LootCaches.Num() == (bShotgun ? 2 : 1) + int32(SupplyCache != nullptr)
-            && (!Shape || Shape->OptionalSupplyRoomId.IsNone()
-                || (SupplyCache && !SupplyCache->bRequiresObjective && SupplyCache->RequiredRoomId == Shape->OptionalSupplyRoomId))
+            && (!Supply || (SupplyCache && !SupplyCache->bRequiresObjective && SupplyCache->RequiredRoomId == Supply->RoomId))
             && FinalCache && FinalCache->RequiredRoomId == (Search.bGenerated ? FindPlanRoom(TEXT("FinalExit")) : FixedCacheRoom)
             && (bShotgun ? (TrainingCache && TrainingCache->RequiredRoomId ==
                 (Search.bGenerated ? FindPlanRoom(TEXT("WeaponFind")) : FixedCacheRoom)) : !TrainingCache),

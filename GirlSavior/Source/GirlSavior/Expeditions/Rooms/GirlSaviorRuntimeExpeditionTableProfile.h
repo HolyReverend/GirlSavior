@@ -40,6 +40,7 @@ FGirlSaviorRouteLoad MeasureTableRouteLoad(const FGirlSaviorRuntimeExpeditionPla
 
 FTableRouteTurns MeasureTableRouteTurns(const FGirlSaviorRuntimeExpeditionPlan& Plan);
 
+FSoftObjectPath GetRuntimeTableCatalogPath(FName MissionId);
 bool IsSupportedRuntimeTableCatalog(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, EGirlSaviorExpeditionMode Mode);
 
 bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
@@ -47,15 +48,6 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
     FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
     FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics);
-
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-bool TryBuildCompactRuntimeExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
-    const FGirlSaviorExpeditionAssemblyRequest& Request, int32 RequestedPathLength,
-    const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
-    FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
-    FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics);
-
-#endif
 
 bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
     const FGirlSaviorExpeditionCheckpoint& Checkpoint, FGirlSaviorRuntimeExpeditionContent& OutContent,

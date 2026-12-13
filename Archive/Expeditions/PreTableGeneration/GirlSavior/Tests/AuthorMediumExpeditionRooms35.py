@@ -7,6 +7,7 @@ import unreal as ue
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())) / "Tests"))
 import AuthorSmallExpeditionRoomModules34 as rooms
 from AuthorLioraRouteVariety33 import props
 

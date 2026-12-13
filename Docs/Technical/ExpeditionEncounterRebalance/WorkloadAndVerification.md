@@ -1,12 +1,14 @@
 # Paired workload and gameplay verification
 
+> **Historical authoring reference.** The prebuilt routes and their comparison tools were retired on 13 December 2026. Use the [current catalogs](../Architecture/EntryPoints.md#table-catalogs) and [Table verification](../RuntimeExpeditionGeneration/Verification.md) for new work. Archived scripts expect the former asset schema.
+
 ## Workload accounting
 
 Use the [GDD point rules](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md#вес-наполнения). Count each resolved room once by its stable placement ID. Add one point per assigned ordinary enemy. Assign pursuing enemies to their group source. A puzzle adds one plus its actual tier. A trap adds its actual tier once, and a mixed room adds each valid component once. A special encounter uses a fixed authored package value shared by both halves of a comparison. Separate optional points by challenge source so a bypassable puzzle on the main path adds only optional workload. Count quiet and protected transit as zero. Keep planned workload and measured spawn counts in different fields.
 
 For each retained shape and selected short/long control, report the ordered early-exit prefix, each ordered full path, optional additions and the union of all distinct rooms. Use the accepted frozen type snapshot, seed, mission, progress, loadout, gate states and geometry on both halves. Include Liora using the separate Step 36 ordinary witness or a fresh generated control on the accepted medium catalog. The [Step 36 fixture manifest](../../../GirlSavior/Saved/ExpeditionRoomFormation/36/Step37ControlRoutes.json) has the eight other ordinary Table modes. Record old room profile, first successful group size and all committed members observed during a paired playthrough. Old repeatable waves have no finite total. Use measured old ordinary spawns for the workload comparison and identify clear, bypass and wait policy so a long farming run does not pose as a comparable path. Measure each shared room once per actual run. Keep the final exit and optional branch runs distinct.
 
-Use the [workload tool](../../../GirlSavior/Tests/MeasureExpeditionWorkload37.py) with the retained `Before/BeforeIndex.json`, schema-4 development layout exports and a cases JSON file. The tool reports planned workload when matched observed play is still missing. A paired growth verdict requires the same case and path and complete comparable traversal evidence. Keep the case file and generated report together with the captures.
+Use the [workload tool](../../../Archive/Expeditions/PreTableGeneration/GirlSavior/Tests/MeasureExpeditionWorkload37.py) with the retained `Before/BeforeIndex.json`, schema-4 development layout exports and a cases JSON file. The tool reports planned workload when matched observed play is still missing. A paired growth verdict requires the same case and path and complete comparable traversal evidence. Keep the case file and generated report together with the captures.
 
 ## Verification matrix
 

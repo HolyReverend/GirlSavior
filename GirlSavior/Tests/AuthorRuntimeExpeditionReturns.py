@@ -97,7 +97,7 @@ def prepare_catalog(card, standard):
             allowed_slot_roles=[role], template_ids=ids, room_capacity=0, approach_capacity=0)
         append_missing(variants, "variant_id", variant, added)
     old_rows = {}
-    for key in ("templates", "variants", "shapes"):
+    for key in ("templates", "variants"):
         rows = list(getattr(catalog, key))
         old_rows[key] = (len(rows), row_digest(rows))
     if added:
@@ -126,7 +126,8 @@ def run():
         if MODE == "VerifySaved":
             baseline = saved["catalogs"][card]
             assert catalog.revision == baseline["revision"]
-            for key, (count, digest) in baseline["original_rows"].items():
+            for key in ("templates", "variants"):
+                count, digest = baseline["original_rows"][key]
                 assert row_digest(list(getattr(catalog, key))[:count]) == digest, (card, key)
             report["preserved_original_rows"] = True
         evidence["catalogs"][card] = report

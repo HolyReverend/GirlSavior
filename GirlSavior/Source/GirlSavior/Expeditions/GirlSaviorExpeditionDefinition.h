@@ -69,15 +69,15 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunchPolicySpec
 {
     GENERATED_BODY()
 
-    // Определяет маршрут новой вылазки: авторский, собранный или авторский до прохождения вводных боёв.
+    // Определяет способ запуска. Оба режима генерации собирают маршрут при отправлении, включая первый урок Лиоры.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Launch")
     EGirlSaviorExpeditionLaunchPolicy Policy = EGirlSaviorExpeditionLaunchPolicy::Authored;
 
-    // Каталог комнат, собранная карта и проверенные запасные маршруты для этой миссии.
+    // Каталог модулей, вариантов и параметров процедурной сборки этой миссии.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Launch")
     TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> AssemblyCatalog;
 
-    // Комнаты авторского урока в порядке прохождения. В каждой должна появиться вводная волна.
+    // Комнаты вводного урока в порядке прохождения. В каждой должна появиться вводная волна.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Launch")
     TArray<FName> TeachingRoomIds;
 };

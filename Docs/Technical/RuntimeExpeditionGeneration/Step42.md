@@ -1,6 +1,6 @@
 # Step 42 packaged verification and staged rollout
 
-**Current Table policy, 13 December 2026.** [Revision 4 and its evidence](Execution.md#table-generation-revision) supersede the compact rollout and fixture-only size restrictions in this stage plan. All generated cards use level-scaled maps and one to four detours that the player may skip on fresh departure. Saved layouts keep their original profile.
+**Current Table policy, 13 December 2026.** [Revision 4 and its evidence](Execution.md#table-generation-revision) supersede the compact rollout and fixture-only size restrictions in this stage plan. All generated cards use level-scaled maps and one to four detours that the player may skip on fresh departure. Procedural checkpoints keep their original profile. [Active catalog ownership](../Architecture/EntryPoints.md#table-catalogs) supersedes references to prebuilt catalogs and comparison tests in the original stage plan.
 
 [Roadmap](../Roadmap/RuntimeExpeditionGeneration.md#step-42) · [Block plan](ImplementationPlan.md) · [Rollout matrix](Verification.md#rollout-and-closeout)
 

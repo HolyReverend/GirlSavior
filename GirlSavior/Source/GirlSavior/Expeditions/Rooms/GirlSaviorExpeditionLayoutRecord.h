@@ -15,17 +15,11 @@ struct FGirlSaviorExpeditionLayoutSource
 
 struct FGirlSaviorExpeditionLayoutRecord
 {
-    static constexpr int32 TypeSnapshotSchemaVersion = 3;
-    static constexpr int32 FiniteEncounterSchemaVersion = 4;
-    static constexpr int32 CurrentSchemaVersion = FiniteEncounterSchemaVersion;
-
-    // Wire version observed when decoding. Exports choose the version from the payload and algorithm.
-    int32 SchemaVersion = CurrentSchemaVersion;
     FGuid RunId;
     FSoftObjectPath Destination;
     FSoftObjectPath Catalog;
-    bool bAuthoredFallback = false;
-    FString FallbackReason;
+    bool bFixedPuzzleFixture = false;
+    FString FixtureReason;
     int32 RequestedPathLength = 0;
     FName EntryRoomId;
     FName EntryMarkerId;
@@ -36,15 +30,3 @@ struct FGirlSaviorExpeditionLayoutRecord
     TSharedPtr<const FGirlSaviorRuntimeExpeditionPlan> RuntimePlan;
     TSharedPtr<const FGirlSaviorRuntimeExpeditionContent> RuntimeContent;
 };
-
-namespace GirlSavior::ExpeditionAssembly
-{
-GIRLSAVIOR_API bool TrySerializeLayoutRecord(const FGirlSaviorExpeditionLayoutRecord& Record, FString& OutJson, FString& OutError);
-GIRLSAVIOR_API bool TryDeserializeLayoutRecord(const FString& Json, FGirlSaviorExpeditionLayoutRecord& OutRecord, FString& OutError);
-GIRLSAVIOR_API void ExportDevelopmentLayoutRecord(const FGirlSaviorExpeditionLayoutRecord& Record);
-
-#if !UE_BUILD_SHIPPING
-GIRLSAVIOR_API FString GetDevelopmentLayoutRecordPath(FGuid RunId);
-GIRLSAVIOR_API bool TryImportDevelopmentLayoutRecord(const FString& Path, FGirlSaviorExpeditionLayoutRecord& OutRecord, FString& OutError);
-#endif
-}

@@ -28,6 +28,7 @@
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "Support/GirlSaviorSupportTypes.h"
 #include "Save/RuntimeExpeditionCheckpointFixture.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableProfile.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Weapons/GirlSaviorPistol.h"
 #include "Save/GirlSaviorWeaponSaveGame.h"
@@ -418,20 +419,18 @@ bool FGirlSaviorGeneratedDepartureCommitTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Schema 18 campaign has empty history"), Campaign->GetCommittedCampaignState()->LatestGeneratedDepartures.IsEmpty());
 
-    auto Launch = MakeRescueCheckpoint();
-    auto& Assembly = Launch.Route.Assembly;
-    Assembly.Catalog = FSoftObjectPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraPuzzles.DA_ExpeditionAssembly_RescueLioraPuzzles"));
-    Assembly.CatalogRevision = Assembly.AlgorithmRevision = 1;
-    Assembly.ShapeId = TEXT("Fixture.Shape");
-    Assembly.GridStepCm = 200.0;
-    Assembly.RequestedPathLength = Assembly.PathLength = 1;
-    Assembly.EntryOpening = {Launch.Marker.RoomId, TEXT("Entry")};
-    auto& Room = Launch.Route.Rooms[0];
-    Room.TemplateId = TEXT("Fixture.Template");
-    Room.VariantId = TEXT("Fixture.Variant");
-    Room.RoleId = TEXT("Start");
-    Room.ActiveOpeningIds = {Assembly.EntryOpening.OpeningId};
-    const FGirlSaviorGeneratedDepartureGeometry Departure{Launch.MissionId, TEXT("Abyss.Start"), Launch.RunId,
+    using namespace GirlSavior::ExpeditionAssembly;
+    GirlSavior::ExpeditionAssembly::Tests::FRuntimeCheckpointFixture RuntimeFixture;
+    FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
+    if (!TestTrue(TEXT("Prepare a runtime departure with history"),
+        GirlSavior::ExpeditionAssembly::Tests::TryMakeRuntimeCheckpointFixture(50, RuntimeFixture, Diagnostics)))
+    {
+        AddInfo(Diagnostics.Reason);
+        return false;
+    }
+    auto& Launch = RuntimeFixture.Checkpoint;
+    Launch.Route.Assembly.Catalog = GetRuntimeTableCatalogPath(Launch.MissionId);
+    const FGirlSaviorGeneratedDepartureGeometry Departure{Launch.MissionId, Launch.Route.Runtime.RegionId, Launch.RunId,
         {TEXT("0,0,6,0,1,0|12,0,|"), TEXT("0,0,6,0,1,0|12,0,|")}};
     const int64 BeforeLaunch = Campaign->GetGeneration();
     const FGuid CampaignId = Campaign->GetCampaignId();
@@ -469,7 +468,7 @@ bool FGirlSaviorGeneratedDepartureCommitTest::RunTest(const FString& Parameters)
         GetCommittedCheckpoint(*Reopened) && GetCommittedCheckpoint(*Reopened)->RunId == Launch.RunId
         && Stored && *Stored == Departure && Reopened->GetGeneration() == BeforeLaunch + 1);
     TestNull(TEXT("Other region history is independent"),
-        ReopenedState->FindLatestGeneratedDeparture(Departure.MissionId, TEXT("Abyss.Borderland")));
+        ReopenedState->FindLatestGeneratedDeparture(Departure.MissionId, TEXT("Abyss.Start")));
     TestNull(TEXT("Other card history is independent"),
         ReopenedState->FindLatestGeneratedDeparture(TEXT("Hunt.Stonebreaker"), Departure.RegionId));
     TestEqual(TEXT("Exact retry verifies the same write"), Commit(Launch, &Departure), ECommit::Applied);
@@ -483,7 +482,7 @@ bool FGirlSaviorGeneratedDepartureCommitTest::RunTest(const FString& Parameters)
     auto PriorInRegion = Departure;
     PriorInRegion.RunId = FGuid::NewGuid();
     auto PriorOtherRegion = Departure;
-    PriorOtherRegion.RegionId = TEXT("Abyss.Borderland");
+    PriorOtherRegion.RegionId = TEXT("Abyss.Start");
     PriorOtherRegion.RunId = FGuid::NewGuid();
     Previous.State.LatestGeneratedDepartures = {PriorInRegion, PriorOtherRegion};
     if (!TestTrue(TEXT("Encode two populated region histories"), EncodeCampaignBank(Previous)))
@@ -530,7 +529,7 @@ bool FGirlSaviorRuntimeCheckpointAtomicBanksTest::RunTest(const FString& Paramet
     }
     auto& Launch = RuntimeFixture.Checkpoint;
     // The bank validates that the catalog package exists. The fixture supplies the in-memory room content.
-    Launch.Route.Assembly.Catalog = FSoftObjectPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLiora.DA_ExpeditionAssembly_RescueLiora"));
+    Launch.Route.Assembly.Catalog = GetRuntimeTableCatalogPath(Launch.MissionId);
     const FGirlSaviorGeneratedDepartureGeometry Departure{Launch.MissionId, Launch.Route.Runtime.RegionId, Launch.RunId,
         {TEXT("0,0,6,0,1,0|12,0,|"), TEXT("0,0,6,0,1,0|12,0,|")}};
 

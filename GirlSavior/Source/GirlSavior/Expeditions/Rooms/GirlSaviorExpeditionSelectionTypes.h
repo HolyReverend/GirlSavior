@@ -30,21 +30,8 @@ struct FGirlSaviorExpeditionLaunchBudget
 
 enum class EGirlSaviorExpeditionRandomPurpose : uint32
 {
-    Length = 1,
-    Pocket = 2,
-    Layout = 3,
-    Shape = 4,
+    // Keep the original value so existing seeds produce the same finite encounters.
     EncounterRecipe = 5,
-    PassageFootprint = 6,
-};
-
-struct FGirlSaviorExpeditionRouteLength
-{
-    int32 PathLength = 0;
-    int32 SecondBranchRoomCount = 0;
-    bool bHasPocket = false;
-
-    int32 GetTotalRoomCount() const { return PathLength + SecondBranchRoomCount + int32(bHasPocket); }
 };
 
 struct FGirlSaviorExpeditionRoomTypeWeight
@@ -111,16 +98,6 @@ struct FGirlSaviorExpeditionRoomSlot
     bool bAllowsSidePuzzle = false;
     FGirlSaviorExpeditionContentCounts UsedContent;
     FGirlSaviorExpeditionContentCounts ContentCaps{ 1, 1, 1, 1 };
-    TMap<FName, double> TemplateBaseWeights;
-};
-
-struct FGirlSaviorExpeditionRoomChoice
-{
-    EGirlSaviorExpeditionRoomContentType Type;
-    FName TemplateId;
-    FName VariantId;
-
-    bool operator==(const FGirlSaviorExpeditionRoomChoice&) const = default;
 };
 
 UENUM(BlueprintType)

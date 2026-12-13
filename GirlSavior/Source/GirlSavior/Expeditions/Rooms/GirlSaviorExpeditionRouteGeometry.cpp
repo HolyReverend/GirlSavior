@@ -25,37 +25,6 @@ bool IsGeometryTextValid(const FString& Value, int32 MaximumLength)
     return true;
 }
 
-bool TryReadPassage(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
-    const FGirlSaviorResolvedExpeditionRoom& From, FName Toward, FOpeningGeometry& OutOpening)
-{
-    const FGirlSaviorRoomOpeningRef* ResolvedOpening = nullptr;
-    for (const auto& Connection : Layout.Connections)
-    {
-        if (Connection.First.RoomInstanceId == From.SlotId && Connection.Second.RoomInstanceId == Toward)
-        {
-            ResolvedOpening = &Connection.First;
-        }
-        else if (Connection.Second.RoomInstanceId == From.SlotId && Connection.First.RoomInstanceId == Toward)
-        {
-            ResolvedOpening = &Connection.Second;
-        }
-        if (ResolvedOpening)
-        {
-            break;
-        }
-    }
-    const auto* Template = Catalog.Templates.FindByPredicate([&From](const auto& Entry)
-    {
-        return Entry.TemplateId == From.TemplateId;
-    });
-    const auto* Opening = Template && ResolvedOpening ? Template->Openings.FindByPredicate([ResolvedOpening](const auto& Entry)
-    {
-        return Entry.OpeningId == ResolvedOpening->OpeningId;
-    }) : nullptr;
-    return Opening && GirlSavior::RoomConnection::TryResolveOpeningGeometry(Template->FootprintInGridSteps,
-        From.GridCenter, From.YawQuarterTurns, *Opening, *Catalog.Standard, OutOpening);
-}
-
 FInt64Point NormalizePoint(FInt64Point Offset, FIntPoint FirstDirection)
 {
     return {Offset.X * FirstDirection.X + Offset.Y * FirstDirection.Y,
@@ -138,22 +107,6 @@ bool FGirlSaviorExpeditionRouteGeometry::IsValid() const
 bool FGirlSaviorGeneratedDepartureGeometry::IsValid() const
 {
     return !MissionId.IsNone() && !RegionId.IsNone() && RunId.IsValid() && Geometry.IsValid();
-}
-
-bool GirlSavior::ExpeditionAssembly::TryDescribeExpeditionRouteGeometry(const FGirlSaviorResolvedExpeditionLayout& Layout,
-    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorExpeditionRouteGeometry& OutGeometry)
-{
-    OutGeometry = {};
-    const auto* Shape = Catalog.Shapes.FindByPredicate([&Layout](const auto& Entry) { return Entry.ShapeId == Layout.ShapeId; });
-    if (!Shape || !Catalog.Standard)
-    {
-        return false;
-    }
-    return TryDescribeExpeditionItineraryGeometry(Layout, Shape->PrimaryPath, Shape->AlternatePath, Catalog.Standard->GridStepCm,
-        [&Layout, &Catalog](const FGirlSaviorResolvedExpeditionRoom& From, FName Toward, FOpeningGeometry& OutOpening)
-        {
-            return TryReadPassage(Layout, Catalog, From, Toward, OutOpening);
-        }, OutGeometry);
 }
 
 bool GirlSavior::ExpeditionAssembly::TryDescribeExpeditionItineraryGeometry(

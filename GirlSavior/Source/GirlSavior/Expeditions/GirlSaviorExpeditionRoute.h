@@ -238,27 +238,8 @@ public:
     TObjectPtr<AGirlSaviorMusicalPlatesDisplay> SidePuzzleEntrancePreview;
 
     // Каталог, из которого создаются комнаты этой карты.
-    UPROPERTY(EditInstanceOnly, Category = "Expedition|Rescue")
+    UPROPERTY(EditInstanceOnly, Category = "Expedition|Generation")
     TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedAssemblyCatalog;
-
-    UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
-    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedPuzzleAssemblyCatalog;
-
-    UPROPERTY(EditInstanceOnly, Category = "Expedition")
-    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedSmallRoomAssemblyCatalog;
-
-    UPROPERTY(EditInstanceOnly, Category = "Expedition")
-    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedMediumRoomAssemblyCatalog;
-
-    UPROPERTY(EditInstanceOnly, Category = "Expedition")
-    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedRoomFormationAssemblyCatalog;
-
-    UPROPERTY(EditInstanceOnly, Category = "Expedition")
-    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedEncounterRebalanceAssemblyCatalog;
-
-    // Активный каталог с уточнённым темпом боёв. Прежний каталог нужен для Continue сохранённых вылазок.
-    UPROPERTY(EditInstanceOnly, Category = "Expedition")
-    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedEncounterRebalancePacingAssemblyCatalog;
 
     bool SupportsGeneratedCatalog(const UGirlSaviorExpeditionAssemblyCatalog* Catalog) const;
 

@@ -6,6 +6,8 @@
 
 13 декабря 2026 года игрок [принял этапы 38–42](../Technical/RuntimeExpeditionGeneration/Execution.md#player-acceptance-and-cleanup). Карточка остаётся открытой для оценки темпа, повторов комнат и сложности боёв.
 
+После приёмки у каждой из семи карточек остался [один каталог сборки](../Technical/Architecture/EntryPoints.md#table-catalogs). Повторы используют настройки той же локации. Для проверки темпа и разнообразия начинайте вылазку со Стола. «Продолжить» восстанавливает уже выбранный маршрут. [Проверка после очистки](../Technical/RuntimeExpeditionGeneration/Execution.md#catalog-consolidation-13-december-2026)
+
 ## Что открыто
 
 ### Проверка разнообразия после настройки карточек

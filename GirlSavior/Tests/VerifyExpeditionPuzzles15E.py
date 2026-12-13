@@ -131,16 +131,12 @@ def run():
 
     load_map("RescueLioraGenerated")
     route = one(unreal.GirlSaviorExpeditionRoute)
-    for suffix, revision, binding in (("", 1, "generated_assembly_catalog"),
-                                      ("Puzzles", 2, "generated_puzzle_assembly_catalog")):
-        catalog = unreal.EditorAssetLibrary.load_asset(f"{DATA}/DA_ExpeditionAssembly_RescueLiora{suffix}")
-        assert catalog and catalog.revision == revision and route.get_editor_property(binding) == catalog
-        assert not list(catalog.get_assembly_validation_errors())
-        assert {shape.path_length for shape in catalog.shapes} == {11, 12}
-        if revision == 2:
-            assert {str(variant.puzzle_id) for variant in catalog.variants if str(variant.puzzle_id) != "None"} == {
-                "Rescue.Liora.MusicalPlates", "Rescue.Liora.CapriciousDoor.Vase.I"}
-    unreal.log("15E_SAVED_CONTENT_PASS catalogs=2 shapes=11,12 fixed=2")
+    catalog = route.get_editor_property("generated_assembly_catalog")
+    assert catalog and str(catalog.mission_id) == "Rescue.Liora"
+    assert not list(catalog.get_assembly_validation_errors())
+    assert {"Rescue.Liora.MusicalPlates", "Rescue.Liora.CapriciousDoor.Vase.I"} <= {
+        str(variant.puzzle_id) for variant in catalog.variants}
+    unreal.log("15E_SAVED_CONTENT_PASS table_catalog=1 fixed=2")
 
 
 check = run()

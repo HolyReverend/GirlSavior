@@ -33,7 +33,11 @@ When a profile controls values used by route admission and wave runtime, verify 
 
 When replacing a generation design, trace every admission and test invariant to the governing design page. The old insertion formula for Steps 34–36 was reused as a footprint quota in Step 42. A suite that asserted the same formula passed while the active design allowed different counts of small modules. Verify physical map size, each path and role-specific footprints independently. Include two admitted plans with the same room count and different footprints. [Current generation correction](../RuntimeExpeditionGeneration/Step42.md#current-generation-design-correction)
 
-When replacing a picker, test the actual departure command for every card and replay mode. A standalone 50-room fixture passed while the Table still selected compact profiles. Count live openings, terminal rooms, returns and hearths, then enter a detour, change its state and cold-load both Continue paths. Check the original save banks and the return to the same host. Keep archived comparisons outside the game target so no fallback can silently mask a failure. [Table verification](../RuntimeExpeditionGeneration/Execution.md#table-generation-revision)
+When replacing a picker, test the actual departure command for every card and replay mode. A standalone 50-room fixture passed while the Table still selected compact profiles. Count live openings, terminal rooms, returns and hearths, then enter a detour, change its state and cold-load both Continue paths. Check the original save banks and the return to the same host. [Table verification](../RuntimeExpeditionGeneration/Execution.md#table-generation-revision)
+
+### Retiring a generator
+
+When retiring a generator, check the Editor target for includes from the archive as well. A map can retain obsolete catalogs through serialized actor properties. Check hard and soft referencers, compare the live catalog rows, reopen the saved map and run the same seeds before and after the change. Verify both Continue entry points on cooked content. [Catalog cleanup](../RuntimeExpeditionGeneration/Execution.md#catalog-consolidation-13-december-2026)
 
 When a room role gains a second legal location, test an action that commits a checkpoint at that location. Loading the initial route alone missed a terminal-only marker rule for a through-room puzzle. Validate the marker against the recorded role and path, then verify the action, claim and two cold reloads. [Card variety checks](../RuntimeExpeditionGeneration/Execution.md#card-variety)
 

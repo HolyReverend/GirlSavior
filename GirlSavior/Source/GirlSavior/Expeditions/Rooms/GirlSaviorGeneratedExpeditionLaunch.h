@@ -24,16 +24,6 @@ bool TryPrepareRuntimeTableDeparture(const TSoftObjectPtr<UGirlSaviorExpeditionA
     , EGirlSaviorGeneratedLaunchFault Fault = static_cast<EGirlSaviorGeneratedLaunchFault>(0)
 #endif
 );
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-bool TryPrepareGeneratedExpeditionLaunch(const TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog>& Catalog,
-    const FGirlSaviorCampaignState& VerifiedCampaignState, int32 Seed, FGirlSaviorExpeditionLaunch& Launch, FText& OutError);
-bool TryPrepareCompactRuntimeExpeditionLaunchForTests(const TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog>& Catalog,
-    const FGirlSaviorCampaignState& VerifiedCampaignState, int32 Seed, EGirlSaviorGeneratedLaunchFault Fault,
-    FGirlSaviorExpeditionLaunch& Launch, FText& OutError);
-bool TryPrepareGeneratedExpeditionLaunch(const FGirlSaviorCampaignState& VerifiedCampaignState, int32 Seed,
-    FGuid ReplayRunId, EGirlSaviorGeneratedLaunchFault Fault, FGirlSaviorExpeditionLaunch& Launch, FText& OutError,
-    bool bUsePuzzleCatalog = false, bool bRaisePuzzleBudget = false, FName SmallRoomComparisonShapeId = NAME_None);
-#endif
 bool TryRecordFixedPuzzleWitness(const UGirlSaviorExpeditionDefinition& Definition, const FGirlSaviorExpeditionLaunchBudget& Budget,
     FGirlSaviorExpeditionLaunch& Launch, FText& OutError);
 bool IsGeneratedExpeditionShell(const UWorld& World);

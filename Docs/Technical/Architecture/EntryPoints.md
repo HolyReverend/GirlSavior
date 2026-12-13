@@ -44,19 +44,37 @@ The expedition pawn uses `DA_ExpeditionTorchSettings`. The bound light and alter
 
 `DA_CampPrototype` owns the ordered roster and references `DA_ExpeditionCatalog`. The heroine assets provide portraits, active and passive skill references. The Table uses `WBP_CampPreparation` with `WBP_ExpeditionCard`. The campaign query gates support cards, Camp actors and their attached visual actors. Development probes can provide rescued IDs through an isolated campaign namespace. The saved `CombatPrototypeRoute` reference supports the legacy regression path. [Support selection](../HeroineSupport/SelectionAndTravel.md)
 
+## Table catalogs
+
+Start at `DA_CampPrototype → DA_ExpeditionCatalog → DA_Expedition_<card>`. A mission definition owns the card, eligibility, rewards and objectives. Its `LaunchPolicy.AssemblyCatalog` and the generated map's `GeneratedAssemblyCatalog` must resolve to the **same asset**. The assembly catalog owns the room kit, payload variants, `TableSettings`, optional `ReplaySettings` and the generated destination. Five type profiles supply shared tuning. These assets have different responsibilities.
+
+The table lists the exact suffix after `DA_ExpeditionAssembly_` in `/Game/Data/DataAssets/Expeditions`. Keep these package names stable for procedural Continue. The suffixes reflect their authoring history. Registration lives in [RuntimeCards](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableProfile.cpp).
+
+| Mission | Catalog suffix | Map in /Game/Maps/TestMaps |
+| --- | --- | --- |
+| Rescue.Liora | RescueLioraEncounterRebalancePacing | RescueLioraGenerated |
+| Hunt.Stonebreaker | HuntStonebreakerEncounterRebalance | HuntStonebreakerGenerated |
+| Reconnaissance.Borderland | ReconnaissanceBorderlandEncounterRebalance | ReconnaissanceBorderlandGenerated |
+| ResourceGathering.Weapon | ResourceGatheringEncounterRebalancePacing | ResourceGatheringGenerated |
+| ResourceGathering.Borderland | ResourceGatheringBorderlandEncounterRebalance | ResourceGatheringBorderlandGenerated |
+| WeaponSearch.Shotgun | SupplyVaultEncounterRebalance | SupplyVaultGenerated |
+| WeaponSearch.AssaultRifle | AbandonedGuardroomEncounterRebalance | AbandonedGuardroomGenerated |
+
+An owned weapon uses the same location's replay settings. The level provides persistent actors and a holding area. Room positions, gates and payloads come from the admitted plan. [Consolidation and checks](../RuntimeExpeditionGeneration/Execution.md#catalog-consolidation-13-december-2026)
+
 ## Reconnaissance and neighboring Gathering
 
-`DA_Expedition_ReconnaissanceBorderland` uses `DA_ExpeditionAssembly_ReconnaissanceBorderland` for eligible Table II departures from `Abyss.Start`. The generated shell `/Game/Maps/TestMaps/ReconnaissanceBorderlandGenerated` supplies the ward, exits and both saved landmark groups. The assembly places the early retreat before both landmarks and the final gate immediately after the second. The seven-room `/Game/Maps/TestMaps/ReconnaissanceBorderland` remains the authored fallback and destination for its saved runs. Both routes use the same landmark sources, confirmation feedback and map delivery contract. [Generated rooms and assets](../GeneratedReconnaissance/RoomsAndAuthoring.md) · [Authored route](../RegionsAndReconnaissance/RouteAndPresentation.md)
+Reconnaissance starts in `Abyss.Start` at Table II. The generated shell supplies both saved landmark groups. The early retreat precedes both landmarks and the final gate follows the second. [Landmark sources](../RegionsAndReconnaissance/RouteAndPresentation.md)
 
-`DA_Expedition_ResourceGatheringBorderland` points to `/Game/Maps/TestMaps/ResourceGatheringBorderland`. The new mission shares the accepted Gathering room kit, cache definitions and tuning. Its world owns its own room, cache and gate actor references. Both maps are listed in `DefaultGame.ini` for cooking. [Camp and region presentation](../RegionsAndReconnaissance/CampAndRegions.md#20c--table-and-results)
+Borderland Gathering shares the room kit and cache definitions with Starting Gathering. Its shell owns the regional interaction actors. [Camp and region presentation](../RegionsAndReconnaissance/CampAndRegions.md#20c--table-and-results)
 
 ## Liora rescue and weapon expeditions
 
-The ordinary Table launches `/Game/Maps/TestMaps/RescueLiora` from `DA_Expedition_RescueLiora`. Arena `Supply.Storage` serves the `EvacuateHeroine` objective. The 13-room assembly uses the four `BP_RescueRoom*` templates and single native gate from the 13B draft. [Saved blockout](../FixedTwoBranchRescue/RoomLayout.md#13b-saved-blockout) · [Rescue gate, portal and cache bindings](../HeroineRescue/UnrealAuthoringAndInterface.md) · [Route cache and wave readback](../FixedTwoBranchRescue/EncountersAndRewards.md)
+The first Liora rescue uses the same generator as later departures. The three ordered teaching encounters use stable IDs. The authored rescue, fixed puzzle worlds and separate Development test expedition retain their own actor bindings. [Rescue bindings](../HeroineRescue/UnrealAuthoringAndInterface.md) · [Fixed test expedition](../FixedTestExpedition/ImplementationPlan.md)
 
 `DA_ExpeditionCatalog` references `DA_Expedition_SupplyVault` and `DA_Expedition_AbandonedGuardroom`. Each entry owns its card content, destination, three ordered room rules and reward weapon ID. `SupplyVault` rewards `Shotgun` and `AbandonedGuardroom` rewards `AssaultRifle`. Both `TestMaps` worlds use the shared combat GameMode, HUD and enemies, and bind a local route, gate, pickup and two exits. Both maps are listed in `DefaultGame.ini` for cooking. [Weapon expedition stages](../WeaponExpeditions/ImplementationPlan.md)
 
-For new searches, `DA_ExpeditionAssembly_SupplyVault` and `DA_ExpeditionAssembly_AbandonedGuardroom` point to `SupplyVaultGenerated` and `AbandonedGuardroomGenerated`. Each shell has persistent card-specific encounter and interaction actors staged outside the assembly area until the runtime places them in the admitted route. All four weapon maps remain on the cook list. [Generated weapon content](../GeneratedWeaponSearches/RoomsAndContent.md)
+The generated locations bind each encounter, pickup and exit to its admitted room. The catalog supplies the mandatory encounter ID for both first visits and resource replays. The authored and generated maps remain on the cook list. [Generated weapon content](../GeneratedWeaponSearches/RoomsAndContent.md)
 
 Both weapon searches use `DA_CombatLoot_Weapon`. Liora uses `DA_CombatLoot_Support` and a fixed objective award. Both profiles use `DT_UpgradeMaterials`, including the two construction resources. [Combat material catalog](../ExpeditionLoot/Stage01-CombatMaterials.md) · [Rescue reward batch](../HeroineRescue/PersistenceAndLoot.md#configure-and-apply-the-bag-award)
 
@@ -64,7 +82,7 @@ Both weapon searches use `DA_CombatLoot_Weapon`. Liora uses `DA_CombatLoot_Suppo
 
 ## Hunt and optional test missions
 
-`DA_Expedition_HuntStonebreaker` uses `DA_ExpeditionAssembly_HuntStonebreaker` for new Table departures. The catalog offers two linear shapes per admitted length from 9 to 12 rooms. `/Game/Maps/TestMaps/HuntStonebreakerGenerated` supplies the placed Stonebreaker and its authored cover and floor markings, protected start, retreat point, two caches and final exit. Both Hunt maps are cooked. The five-room `HuntStonebreaker` remains the verified authored fallback and destination for its existing checkpoints. [Generated Hunt rooms](../GeneratedHunt/RoomsAndEncounters.md)
+The generated Hunt shell supplies Stonebreaker, cover, floor markings, protected start, retreat point, two caches and final exit. Both Hunt maps are cooked. [Generated Hunt rooms](../GeneratedHunt/RoomsAndEncounters.md)
 
 The Table and travel session check the active campaign's committed Liora rescue receipt. The route cross-checks its placed target reference, actor tag, role and arena. A credited kill commits the elite and objective awards to the run bag as one operation. Route completion opens the forward gate and enables the final cache and exit. The elite supplies the run's one upgrade check using the existing card queue and pause flow. Camp settles the Hunt through the campaign receipt with the marked target and objective count. [Hunt route](../EliteHunt/HuntRoute.md) · [Rewards and settlement](../EliteHunt/RewardsAndSettlement.md)
 

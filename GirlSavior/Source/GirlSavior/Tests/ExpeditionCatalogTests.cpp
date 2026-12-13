@@ -229,6 +229,18 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         FGirlSaviorExpeditionSpec Spec;
         if (TestTrue(TEXT("Saved card resolves its launch policy"), SavedCamp->ResolveExpedition(MissionId, Spec, Error)))
         {
+            const auto* Modules = Spec.LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+            if (!TestNotNull(TEXT("Load the card's Table catalog"), Modules)) { continue; }
+            TestTrue(MissionId.ToString(), Modules->MissionId == MissionId && Modules->GetAssemblyValidationErrors().IsEmpty());
+            const UWorld* Shell = Modules->DestinationMap.LoadSynchronous();
+            if (!TestTrue(TEXT("Load the card's destination shell"), Shell && Shell->PersistentLevel)) { continue; }
+            int32 MatchingRoutes = 0;
+            for (const AActor* Actor : Shell->PersistentLevel->Actors)
+            {
+                const auto* Route = Cast<AGirlSaviorExpeditionRoute>(Actor);
+                if (Route && Route->MissionId == MissionId && Route->SupportsGeneratedCatalog(Modules)) { ++MatchingRoutes; }
+            }
+            TestEqual(TEXT("Exactly one shell route binds this card's catalog"), MatchingRoutes, 1);
             const bool bTeaching = MissionId == RescueMission;
             const auto ExpectedPolicy = bTeaching ? EPolicy::AuthoredTeachingThenGenerated : EPolicy::Generated;
             TestEqual(FString::Printf(TEXT("Saved rollout policy for %s"), *MissionId.ToString()), Spec.LaunchPolicy.Policy, ExpectedPolicy);
@@ -317,10 +329,8 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         {
             TestEqual(TEXT("The saved catalog belongs to the exact card"), Catalog->MissionId, Search->MissionId);
             TestEqual(TEXT("The saved catalog targets the card's weapon row"), Catalog->ObjectiveId, Search->RewardWeaponId);
-            TestEqual(TEXT("The fallback targets the original weapon map"),
-                Catalog->FallbackDefinition.IsNull() ? FSoftObjectPath() : Catalog->FallbackDefinition.LoadSynchronous()
-                    ? Catalog->FallbackDefinition.Get()->DestinationMap.ToSoftObjectPath() : FSoftObjectPath(),
-                Search->DestinationMap.ToSoftObjectPath());
+            TestTrue(TEXT("Weapon searches have valid first and replay settings"),
+                Catalog->TableSettings.IsValid() && Catalog->ReplaySettings.IsValid());
             TestTrue(TEXT("Saved weapon catalog passes assembly validation"), Catalog->GetAssemblyValidationErrors().IsEmpty());
             const auto* Shell = Catalog->DestinationMap.LoadSynchronous();
             if (TestNotNull(TEXT("Load the generated weapon shell"), Shell) && Shell->PersistentLevel)

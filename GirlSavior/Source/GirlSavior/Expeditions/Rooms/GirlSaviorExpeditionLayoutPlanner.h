@@ -61,8 +61,6 @@ struct FGirlSaviorResolvedExpeditionPuzzle
 
 struct FGirlSaviorResolvedExpeditionLayout
 {
-    static constexpr int32 FiniteEncounterAlgorithmRevision = 3;
-
     int32 CatalogRevision = 0;
     int32 AlgorithmRevision = 1;
     FGirlSaviorExpeditionAssemblyRequest Request;
@@ -78,36 +76,8 @@ struct FGirlSaviorResolvedExpeditionLayout
     TOptional<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
 };
 
-enum class EGirlSaviorExpeditionAssemblyFailure : uint8
-{
-    None,
-    Catalog,
-    NoShapeForLength,
-    NoCompatiblePlacement,
-    AttemptLimit,
-    ResolvedRecord,
-};
-
-struct FGirlSaviorExpeditionAssemblyDiagnostics
-{
-    EGirlSaviorExpeditionAssemblyFailure Failure = EGirlSaviorExpeditionAssemblyFailure::None;
-    FName ShapeId;
-    FName SlotId;
-    FString Reason;
-    int32 RequestedPathLength = 0;
-    int32 Attempts = 0;
-    int32 ExaminedPlacements = 0;
-    int32 Backtracks = 0;
-    FGirlSaviorExpeditionRouteGeometry Geometry;
-    bool bLimitedVariety = false;
-};
-
 namespace GirlSavior::ExpeditionAssembly
 {
-bool ValidateExpeditionTypeForAssembly(const FGirlSaviorExpeditionTypeSnapshot& TypeSnapshot,
-    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FString& OutReason);
-int32 ResolveRequestedExpeditionPathLength(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
-    const FGirlSaviorExpeditionAssemblyRequest& Request);
 bool TryResolveRuntimeSlotPayload(const FGirlSaviorExpeditionAssemblyRequest& Request,
     const FGirlSaviorExpeditionAssemblySlot& Slot, const FGirlSaviorExpeditionAssemblyVariant& Variant,
     const FGirlSaviorExpeditionAssemblyTemplate& Module, FGirlSaviorResolvedExpeditionRoom& OutRoom);
@@ -115,15 +85,4 @@ bool TryResolveRuntimeSlotPuzzle(const UGirlSaviorRoomConnectionStandard& Standa
     const FGirlSaviorExpeditionAssemblySlot& Slot, const FGirlSaviorExpeditionAssemblyVariant& Variant,
     const FGirlSaviorExpeditionAssemblyTemplate& Module, const FGirlSaviorResolvedExpeditionRoom& Room,
     TConstArrayView<FGirlSaviorResolvedExpeditionConnection> Links, FGirlSaviorResolvedExpeditionPuzzle& OutPuzzle);
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-GIRLSAVIOR_API bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Request,
-    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorResolvedExpeditionLayout& OutLayout,
-    FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics);
-GIRLSAVIOR_API bool TryBuildExpeditionLayout(const FGirlSaviorExpeditionAssemblyRequest& Request,
-    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorResolvedExpeditionLayout& OutLayout,
-    FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics, const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry,
-    TFunctionRef<bool(const FGirlSaviorResolvedExpeditionLayout&)> IsAdmissible);
-#endif
-GIRLSAVIOR_API bool ValidateResolvedExpeditionLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
-    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorExpeditionAssemblyDiagnostics& OutDiagnostics);
 }
