@@ -1,0 +1,62 @@
+        if (bGenerate)
+        {
+            FString SeedText;
+            FString ReplayText;
+            FString FaultText;
+            const bool bHasSeed = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionSeed="), SeedText);
+            const bool bHasReplay = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionReplay="), ReplayText);
+            const bool bHasFault = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionFault="), FaultText);
+            if ((bHasSeed || bHasReplay || bHasFault || bHighPuzzleBudget || TestSeed.IsSet() || bCompareSmallRooms)
+                && !Campaign->UsesIsolatedCampaignStorage())
+            {
+                ClearRun();
+                OutError = LOCTEXT("GenerationRequiresTestProfile", "Для заданной раскладки используйте отдельное тестовое сохранение.");
+                return false;
+            }
+            int32 Seed = TestSeed.IsSet() ? TestSeed.GetValue() : static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
+            FGuid ReplayRunId;
+            if (bHasFault)
+            {
+                if (FaultText == TEXT("Fallback")) { Fault = EGirlSaviorGeneratedLaunchFault::UseFallback; }
+                if (FaultText == TEXT("Reject")) { Fault = EGirlSaviorGeneratedLaunchFault::RejectPreflight; }
+                if (FaultText == TEXT("Readiness")) { Fault = EGirlSaviorGeneratedLaunchFault::FailReadiness; }
+                if (FaultText == TEXT("Timeout")) { Fault = EGirlSaviorGeneratedLaunchFault::TimeoutReadiness; }
+                if (FaultText == TEXT("Geometry")) { Fault = EGirlSaviorGeneratedLaunchFault::ImpossibleGeometry; }
+                if (FaultText == TEXT("GeometryNoFallback")) { Fault = EGirlSaviorGeneratedLaunchFault::ImpossibleGeometryWithoutFallback; }
+                if (FaultText == TEXT("MissingPackage")) { Fault = EGirlSaviorGeneratedLaunchFault::MissingShellPackage; }
+                if (FaultText == TEXT("MissingGate")) { Fault = EGirlSaviorGeneratedLaunchFault::MissingGateRegistration; }
+            }
+            FName SmallRoomComparisonShapeId;
+            if (bCompareSmallRooms
+                && (SmallRoomComparison == TEXT("Baseline") || SmallRoomComparison == TEXT("TwoTransitions")
+                    || SmallRoomComparison == TEXT("Full")))
+            {
+                SmallRoomComparisonShapeId = FName(*(TEXT("SmallRooms34.Comparison.") + SmallRoomComparison));
+            }
+            if (bCompareSmallRooms && SmallRoomComparison == TEXT("LargeJunctions"))
+            {
+                SmallRoomComparisonShapeId = TEXT("MediumRooms35.Comparison.EastArcLargeJunctions");
+            }
+            if ((bHasSeed && !LexTryParseString(Seed, *SeedText))
+                || (bHasReplay && (!FGuid::ParseExact(ReplayText, EGuidFormats::Digits, ReplayRunId) || !ReplayRunId.IsValid()))
+                || (bHasFault && Fault == EGirlSaviorGeneratedLaunchFault::None) || (bHasReplay && bHasFault)
+                || (bHighPuzzleBudget && !bGeneratePuzzles)
+                || (bCompareSmallRooms && (SmallRoomComparisonShapeId.IsNone() || !bHasSeed || bHasReplay || bHasFault
+                    || bGeneratePuzzles || bHighPuzzleBudget || Fault != EGirlSaviorGeneratedLaunchFault::None)))
+            {
+                ClearRun();
+                OutError = LOCTEXT("InvalidAssemblyFixture", "Проверьте параметры тестового маршрута.");
+                return false;
+            }
+            if (!GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedCampaign, Seed, ReplayRunId, Fault,
+                    Launch, OutError, bGeneratePuzzles, bHighPuzzleBudget, SmallRoomComparisonShapeId)
+                || !CanOpenMap(Launch.ExpeditionMap))
+            {
+                ClearRun();
+                if (OutError.IsEmpty())
+                {
+                    OutError = LOCTEXT("GeneratedMapUnavailable", "Карта собранного маршрута недоступна.");
+                }
+                return false;
+            }
+        }

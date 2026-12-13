@@ -4,6 +4,7 @@
 #include "Engine/DataAsset.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionRoomModule.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelectionTypes.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionCardSettings.h"
 #include "GirlSaviorExpeditionAssemblyCatalog.generated.h"
 
 class UGirlSaviorExpeditionDefinition;
@@ -410,6 +411,13 @@ class GIRLSAVIOR_API UGirlSaviorExpeditionAssemblyCatalog : public UDataAsset
     GENERATED_BODY()
 
 public:
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Table generation")
+    FGirlSaviorTableCardSettings TableSettings;
+
+    // Weapon cards retain their own required milestones on resource replays.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Table generation")
+    FGirlSaviorTableCardSettings ReplaySettings;
+
     // ID карточки миссии, которой разрешена сборка.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
     FName MissionId;

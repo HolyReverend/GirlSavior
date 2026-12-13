@@ -27,6 +27,7 @@
 #include "Story/GirlSaviorRelationshipProgression.h"
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "Support/GirlSaviorSupportTypes.h"
+#include "Save/RuntimeExpeditionCheckpointFixture.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Weapons/GirlSaviorPistol.h"
 #include "Save/GirlSaviorWeaponSaveGame.h"
@@ -505,6 +506,212 @@ bool FGirlSaviorGeneratedDepartureCommitTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("The new entry replaces the selected history and preserves the other region"),
         UpdatedState->LatestGeneratedDepartures.Num() == 2 && UpdatedMatch && *UpdatedMatch == Conflict
         && UpdatedOther && *UpdatedOther == PriorOtherRegion);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorRuntimeCheckpointAtomicBanksTest,
+    "GirlSavior.ExpeditionRuntimeGeneration.Checkpoint.AtomicBanks",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorRuntimeCheckpointAtomicBanksTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionAssembly;
+    using namespace GirlSavior::ExpeditionAssembly::Tests;
+    using ELoad = EGirlSaviorCampaignLoadStatus;
+    using ECommit = EGirlSaviorCampaignCommitResult;
+
+    FRuntimeCheckpointFixture RuntimeFixture;
+    FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
+    if (!TestTrue(TEXT("Prepare a 50-room runtime checkpoint"),
+        TryMakeRuntimeCheckpointFixture(50, RuntimeFixture, Diagnostics)))
+    {
+        AddInfo(Diagnostics.Reason);
+        return false;
+    }
+    auto& Launch = RuntimeFixture.Checkpoint;
+    // The bank validates that the catalog package exists. The fixture supplies the in-memory room content.
+    Launch.Route.Assembly.Catalog = FSoftObjectPath(TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLiora.DA_ExpeditionAssembly_RescueLiora"));
+    const FGirlSaviorGeneratedDepartureGeometry Departure{Launch.MissionId, Launch.Route.Runtime.RegionId, Launch.RunId,
+        {TEXT("0,0,6,0,1,0|12,0,|"), TEXT("0,0,6,0,1,0|12,0,|")}};
+
+    FCampaignSaveFixture Fixture;
+    auto* Campaign = Fixture.NewCampaign();
+    FText Error;
+    if (!TestEqual(TEXT("Campaign is ready"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    const FGuid CampaignId = Campaign->GetCampaignId();
+    const int64 BeforeLaunch = Campaign->GetGeneration();
+    const auto CommitLaunch = [&](const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+        const FGirlSaviorGeneratedDepartureGeometry* History)
+    {
+        return Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, BeforeLaunch, Checkpoint,
+            Error, false, History);
+    };
+    const auto LaunchIsUnpublished = [&]()
+    {
+        return Campaign->GetGeneration() == BeforeLaunch && !GetCommittedCheckpoint(*Campaign)
+            && Campaign->GetCommittedCampaignState()->LatestGeneratedDepartures.IsEmpty();
+    };
+    const auto HasExactCheckpointAndHistory = [&](const UGirlSaviorCampaignSaveSubsystem& Loaded,
+        const FGirlSaviorExpeditionCheckpoint& Expected, int64 Generation)
+    {
+        const auto* SavedCheckpoint = GetCommittedCheckpoint(Loaded);
+        const auto* State = Loaded.GetCommittedCampaignState();
+        const auto* SavedDeparture = State ? State->FindLatestGeneratedDeparture(Departure.MissionId, Departure.RegionId) : nullptr;
+        return Loaded.GetGeneration() == Generation && SavedCheckpoint && SavedCheckpoint->MatchesIntent(Expected)
+            && SavedDeparture && *SavedDeparture == Departure;
+    };
+
+    auto ForeignDeparture = Departure;
+    ForeignDeparture.RegionId = TEXT("RuntimeFixture.ForeignRegion");
+    TestEqual(TEXT("Runtime launch requires departure history"), CommitLaunch(Launch, nullptr), ECommit::Rejected);
+    TestEqual(TEXT("Runtime launch rejects history from another region"),
+        CommitLaunch(Launch, &ForeignDeparture), ECommit::Rejected);
+    TestEqual(TEXT("Rejected preparations attempt no writes"), Fixture.Banks->WriteAttempts, 0);
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::KeepPriorBytes;
+    TestEqual(TEXT("Unchanged bank fails without publishing"),
+        CommitLaunch(Launch, &Departure), ECommit::FailedUnchanged);
+    TestTrue(TEXT("Failed write leaves the initial campaign view intact"), LaunchIsUnpublished());
+
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::LoseReadback;
+    if (!TestEqual(TEXT("Lost bank readback makes the full write uncertain"),
+        CommitLaunch(Launch, &Departure), ECommit::Uncertain))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("A pending bank holds back both checkpoint and departure"),
+        LaunchIsUnpublished() && Campaign->HasUncertainWrite());
+    TestTrue(TEXT("The complete unverified launch bank exists in storage"),
+        Fixture.Banks->BytesBySlot.FindRef(Fixture.SlotName(false, TEXT('A'))).Num() > 1);
+    const int32 AttemptsAfterLostReadback = Fixture.Banks->WriteAttempts;
+    auto ConflictingLaunch = Launch;
+    ++ConflictingLaunch.Route.Runtime.ProfileRevision;
+    TestTrue(TEXT("Changed profile revision still describes a structurally valid checkpoint"),
+        ConflictingLaunch.IsStructurallyValid());
+    TestEqual(TEXT("The pending operation rejects a different frozen profile"),
+        CommitLaunch(ConflictingLaunch, &Departure), ECommit::Rejected);
+
+    Fixture.Banks->UnavailableSlots.Reset();
+    Fixture.Banks->WriteFault = ECampaignTestWriteFault::None;
+    if (!TestEqual(TEXT("Exact retry verifies the installed bank"),
+        CommitLaunch(Launch, &Departure), ECommit::Applied))
+    {
+        return false;
+    }
+    TestEqual(TEXT("A verified operation is idempotent"), CommitLaunch(Launch, &Departure), ECommit::AlreadyApplied);
+    TestEqual(TEXT("A verified operation rejects a different frozen profile"),
+        CommitLaunch(ConflictingLaunch, &Departure), ECommit::Rejected);
+    TestEqual(TEXT("Retry and conflicts never write another bank"), Fixture.Banks->WriteAttempts, AttemptsAfterLostReadback);
+    TestTrue(TEXT("One new generation publishes both exact records"),
+        HasExactCheckpointAndHistory(*Campaign, Launch, BeforeLaunch + 1));
+
+    const auto LaunchBanks = Fixture.Banks->BytesBySlot;
+    auto* Reopened = Fixture.NewCampaign();
+    if (!TestEqual(TEXT("Cold load reads the verified runtime bank"),
+        Reopened->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::Ready))
+    {
+        return false;
+    }
+    TestTrue(TEXT("Cold load keeps the exact intent and bank bytes"),
+        HasExactCheckpointAndHistory(*Reopened, Launch, BeforeLaunch + 1)
+        && Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(LaunchBanks)
+        && Fixture.Banks->WriteAttempts == AttemptsAfterLostReadback);
+
+    auto Arrival = Launch;
+    const FName StartRoomId = Arrival.Route.Runtime.PrimaryPath[0];
+    const FName NextRoomId = Arrival.Route.Runtime.PrimaryPath[1];
+    const auto* Entrance = Arrival.Route.Connections.FindByPredicate([&](const auto& Connection)
+    {
+        return (Connection.First.RoomInstanceId == StartRoomId && Connection.Second.RoomInstanceId == NextRoomId)
+            || (Connection.Second.RoomInstanceId == StartRoomId && Connection.First.RoomInstanceId == NextRoomId);
+    });
+    auto* ArrivalRoom = Arrival.Route.Rooms.FindByPredicate([&](const auto& Room) { return Room.RoomId == NextRoomId; });
+    if (!TestNotNull(TEXT("The next room has a saved connection"), Entrance)
+        || !TestNotNull(TEXT("The next room has a saved placement"), ArrivalRoom))
+    {
+        return false;
+    }
+    const auto& ReceivingOpening = Entrance->First.RoomInstanceId == NextRoomId ? Entrance->First : Entrance->Second;
+    Arrival.OperationId = FGuid::NewGuid();
+    Arrival.Trigger = EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry;
+    Arrival.Marker.RoomId = NextRoomId;
+    Arrival.Marker.MarkerId = TEXT("RuntimeFixture.Arrival");
+    Arrival.Marker.DisplayLabelKey = TEXT("Arrival");
+    Arrival.Marker.ConnectionId = Entrance->ConnectionId;
+    Arrival.Marker.OpeningId = ReceivingOpening.OpeningId;
+    ArrivalRoom->bVisited = true;
+    ArrivalRoom->bEntryCheckpointHandled = true;
+    auto* SolvedPuzzle = Arrival.Route.Runtime.Puzzles.FindByPredicate([](const auto& Puzzle)
+    {
+        return Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Side;
+    });
+    if (!TestNotNull(TEXT("The long route includes a side puzzle"), SolvedPuzzle))
+    {
+        return false;
+    }
+    SolvedPuzzle->bSolved = true;
+    const auto CommitArrival = [&](const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+    {
+        return Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, BeforeLaunch + 1, Checkpoint, Error);
+    };
+    auto ChangedRoute = Arrival;
+    ++ChangedRoute.Route.Runtime.ProfileRevision;
+    TestTrue(TEXT("Changed arrival is structurally valid before comparison"), ChangedRoute.IsStructurallyValid());
+    TestEqual(TEXT("New arrival cannot change the frozen plan"), CommitArrival(ChangedRoute), ECommit::Rejected);
+    TestTrue(TEXT("Rejected advancement retains the original bank"),
+        Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(LaunchBanks)
+        && HasExactCheckpointAndHistory(*Campaign, Launch, BeforeLaunch + 1));
+    if (!TestEqual(TEXT("Valid arrival advances mutable state"), CommitArrival(Arrival), ECommit::Applied))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("Arrival advances one generation and preserves departure history"),
+        HasExactCheckpointAndHistory(*Campaign, Arrival, BeforeLaunch + 2));
+    TestEqual(TEXT("Committed arrival rejects a different frozen plan under the same operation"),
+        CommitArrival(ChangedRoute), ECommit::Rejected);
+
+    auto RevertedPuzzle = Arrival;
+    RevertedPuzzle.OperationId = FGuid::NewGuid();
+    auto* RevertedPuzzleRow = RevertedPuzzle.Route.Runtime.Puzzles.FindByPredicate([&](const auto& Puzzle)
+        { return Puzzle.PuzzleId == SolvedPuzzle->PuzzleId; });
+    RevertedPuzzleRow->bSolved = false;
+    const auto ArrivalBanks = Fixture.Banks->BytesBySlot;
+    TestTrue(TEXT("The solved puzzle cache remains unopened"), !Arrival.Loot.Caches.FindChecked(SolvedPuzzle->CacheId).bOpened);
+    TestTrue(TEXT("Puzzle rollback is structurally valid in isolation"), RevertedPuzzle.IsStructurallyValid());
+    TestEqual(TEXT("A later checkpoint cannot revert a solved puzzle with an unopened cache"),
+        Campaign->TryCommitExpeditionCheckpoint(*Fixture.Table, CampaignId, BeforeLaunch + 2, RevertedPuzzle, Error),
+        ECommit::Rejected);
+    TestTrue(TEXT("A rejected rollback preserves the saved puzzle and both banks"),
+        HasExactCheckpointAndHistory(*Campaign, Arrival, BeforeLaunch + 2)
+        && Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(ArrivalBanks));
+
+    auto DamagedBanks = MakeShared<FCampaignTestBanks>(*Fixture.Banks);
+    const FString NewestSlot = Fixture.SlotName(false, TEXT('B'));
+    auto* NewestBytes = DamagedBanks->BytesBySlot.Find(NewestSlot);
+    if (!TestNotNull(TEXT("The later checkpoint rotated to the second bank"), NewestBytes))
+    {
+        return false;
+    }
+    NewestBytes->SetNum(1);
+    auto* RecoveryCampaign = NewObject<UGirlSaviorCampaignSaveSubsystem>(NewObject<UGameInstance>());
+    RecoveryCampaign->SetStorageForTests(MakeUnique<FCampaignTestStorage>(DamagedBanks), Fixture.Namespace);
+    const int32 AttemptsBeforeRecovery = DamagedBanks->WriteAttempts;
+    if (!TestEqual(TEXT("Corrupt newest bank offers the previous checkpoint"),
+        RecoveryCampaign->EnsureCampaignLoaded(*Fixture.Table, Error), ELoad::RecoveryRequired)
+        || !TestNotNull(TEXT("Explicit recovery is available"), RecoveryCampaign->GetRecoveryOffer()))
+    {
+        return false;
+    }
+    const auto Offer = *RecoveryCampaign->GetRecoveryOffer();
+    TestTrue(TEXT("Recovery confirms the prior verified checkpoint"),
+        RecoveryCampaign->ConfirmCampaignRecovery(*Fixture.Table, Offer, Error)
+        && HasExactCheckpointAndHistory(*RecoveryCampaign, Launch, BeforeLaunch + 1));
+    TestEqual(TEXT("Recovery never mutates the copied store"), DamagedBanks->WriteAttempts, AttemptsBeforeRecovery);
     return true;
 }
 

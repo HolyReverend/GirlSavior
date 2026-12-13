@@ -5,6 +5,8 @@
 
 class UGirlSaviorExpeditionAssemblyCatalog;
 struct FGirlSaviorResolvedExpeditionLayout;
+struct FGirlSaviorResolvedExpeditionRoom;
+struct FGirlSaviorRoomOpeningGeometry;
 
 USTRUCT()
 struct GIRLSAVIOR_API FGirlSaviorExpeditionRouteGeometry
@@ -48,4 +50,8 @@ namespace GirlSavior::ExpeditionAssembly
 {
 GIRLSAVIOR_API bool TryDescribeExpeditionRouteGeometry(const FGirlSaviorResolvedExpeditionLayout& Layout,
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FGirlSaviorExpeditionRouteGeometry& OutGeometry);
+bool TryDescribeExpeditionItineraryGeometry(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    TConstArrayView<FName> PrimaryPath, TConstArrayView<FName> AlternatePath, double GridStepCm,
+    TFunctionRef<bool(const FGirlSaviorResolvedExpeditionRoom&, FName, FGirlSaviorRoomOpeningGeometry&)> ReadPassage,
+    FGirlSaviorExpeditionRouteGeometry& OutGeometry);
 }

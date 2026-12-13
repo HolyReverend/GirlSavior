@@ -1,6 +1,6 @@
 # Step 32 · Launch, survey and checkpoint contract
 
-[Plan](ImplementationPlan.md) · [Launch policy](../ExpeditionRoomSelection/LaunchAndReplay.md) · [Existing Reconnaissance transaction](../RegionsAndReconnaissance/Persistence.md)
+[Plan](ImplementationPlan.md) · [Launch policy](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/LaunchAndReplay.md) · [Existing Reconnaissance transaction](../RegionsAndReconnaissance/Persistence.md)
 
 ## Normal departure and fallback
 

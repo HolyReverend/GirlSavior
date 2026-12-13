@@ -104,6 +104,9 @@ struct FGirlSaviorRunLootInit
     TArray<FGirlSaviorMaterialAward> HuntObjectiveAwards;
     FName PuzzleCacheId;
     TArray<FGirlSaviorMaterialAward> PuzzleCacheAwards;
+    TMap<FName, TArray<FGirlSaviorMaterialAward>> RuntimePuzzleCacheAwards;
+    TSet<FName> RestoredUnlockedPuzzleCacheIds;
+    TMap<FName, TArray<FGirlSaviorMaterialAward>> RestoredRuntimeEncounterAwards;
     FGirlSaviorResourceGatheringSpec ResourceGathering;
     FName ResourceGatheringFinalCacheId;
     FGirlSaviorReconnaissanceSpec Reconnaissance;

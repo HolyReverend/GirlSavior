@@ -8,7 +8,7 @@ scenario after a content edit.
 [Accepted roadmap scope](../Roadmap/PlayableBaseline.md#step-27) ·
 [Accepted authored route](../FixedTwoBranchRescue/Acceptance.md) ·
 [Campaign and expedition architecture](../Architecture/CampaignAndExpeditions.md) ·
-[Route assembly design](../../GameDesign/Mechanics/Expeditions/ExpeditionRouteAssembly.md)
+[Route assembly design](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRouteAssembly.md)
 
 ## Scope and implementation choices
 

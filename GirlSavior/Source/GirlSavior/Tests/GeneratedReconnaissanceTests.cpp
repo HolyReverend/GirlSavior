@@ -25,6 +25,8 @@ const FName SecondLandmark(TEXT("Reconnaissance.Borderland.Marker.Second"));
 const FName FinalGate(TEXT("Reconnaissance.Borderland.Gate.Final"));
 const FName LandmarkSourceKind(TEXT("ReconnaissanceLandmark"));
 const FSoftObjectPath SurveyShell(TEXT("/Game/Maps/TestMaps/ReconnaissanceBorderlandGenerated.ReconnaissanceBorderlandGenerated"));
+const FSoftObjectPath HistoricalSurveyCatalog(
+    TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_ReconnaissanceBorderlandRoomFormation.DA_ExpeditionAssembly_ReconnaissanceBorderlandRoomFormation"));
 
 struct FGeneratedSurveyFixture
 {
@@ -33,7 +35,7 @@ struct FGeneratedSurveyFixture
     FGirlSaviorExpeditionLaunch CardLaunch;
     FGirlSaviorCampaignState Campaign;
 
-    bool Load(FAutomationTestBase& Test)
+    bool Load(FAutomationTestBase& Test, bool bUseHistoricalCatalog = false)
     {
         const auto* Camp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
             TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
@@ -46,7 +48,8 @@ struct FGeneratedSurveyFixture
         {
             return false;
         }
-        Catalog = Card->LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+        Catalog = bUseHistoricalCatalog ? TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog>(HistoricalSurveyCatalog).LoadSynchronous()
+            : Card->LaunchPolicy.AssemblyCatalog.LoadSynchronous();
         if (!Test.TestNotNull(TEXT("The saved survey assembly catalog loads"), Catalog))
         {
             return false;
@@ -68,7 +71,8 @@ struct FGeneratedSurveyFixture
     bool Prepare(int32 Seed, FGirlSaviorExpeditionLaunch& Launch, FText& Error) const
     {
         Launch = CardLaunch;
-        return TryPrepareGeneratedExpeditionLaunch(Card->LaunchPolicy.AssemblyCatalog, Campaign, Seed, Launch, Error);
+        return TryPrepareGeneratedExpeditionLaunch(TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog>(Catalog),
+            Campaign, Seed, Launch, Error);
     }
 };
 }
@@ -120,7 +124,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGeneratedSurveyShapeTest, "GirlSavio
 bool FGirlSaviorGeneratedSurveyShapeTest::RunTest(const FString& Parameters)
 {
     FGeneratedSurveyFixture Fixture;
-    if (!Fixture.Load(*this))
+    if (!Fixture.Load(*this, true))
     {
         return false;
     }
@@ -151,7 +155,8 @@ bool FGirlSaviorGeneratedSurveyShapeTest::RunTest(const FString& Parameters)
         FText Error;
         FGirlSaviorExpeditionLaunch Launch;
         if (!TestTrue(FString::Printf(TEXT("Sample %d admits a generated survey"), Sample),
-            Fixture.Prepare(Sample % SeedsPerProgressionState, Launch, Error) && Launch.IsGeneratedLayout() && Launch.ValidateMission(Error)))
+            Fixture.Prepare(Sample % SeedsPerProgressionState, Launch, Error) && Launch.IsGeneratedLayout()
+            && !Launch.AssemblyRecord->RuntimePlan.IsValid() && Launch.ValidateMission(Error)))
         {
             AddInfo(Error.ToString());
             return false;
@@ -207,13 +212,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorGeneratedSurveyRestoreTest, "GirlSav
 bool FGirlSaviorGeneratedSurveyRestoreTest::RunTest(const FString& Parameters)
 {
     FGeneratedSurveyFixture Fixture;
-    if (!Fixture.Load(*this))
+    if (!Fixture.Load(*this, true))
     {
         return false;
     }
     FText Error;
     FGirlSaviorExpeditionLaunch Launch;
-    if (!TestTrue(TEXT("A survey is generated before saving its layout"), Fixture.Prepare(0, Launch, Error) && Launch.IsGeneratedLayout()))
+    if (!TestTrue(TEXT("The historical catalog prepares a survey in the legacy layout format"),
+        Fixture.Prepare(0, Launch, Error) && Launch.IsGeneratedLayout() && !Launch.AssemblyRecord->RuntimePlan.IsValid()))
     {
         AddInfo(Error.ToString());
         return false;

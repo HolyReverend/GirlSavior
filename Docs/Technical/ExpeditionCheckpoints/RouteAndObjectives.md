@@ -1,6 +1,6 @@
 # Route, puzzle, loot and objective state
 
-[Step 17 plan](ImplementationPlan.md) · [Layout records and replay](../ExpeditionRoomSelection/LaunchAndReplay.md) · [Puzzle state](../ExpeditionPuzzles/RewardsAndState.md#step-17-state-handoff) · [Rescue persistence](../HeroineRescue/PersistenceAndLoot.md)
+[Step 17 plan](ImplementationPlan.md) · [Layout records and replay](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/LaunchAndReplay.md) · [Puzzle state](../ExpeditionPuzzles/RewardsAndState.md#step-17-state-handoff) · [Rescue persistence](../HeroineRescue/PersistenceAndLoot.md)
 
 ## Route identity and entry markers
 

@@ -12,19 +12,32 @@
 #include "Components/CapsuleComponent.h"
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
+#include "Core/GirlSaviorMainMenu.h"
 #include "Core/GirlSaviorPlayerController.h"
+#include "Core/UI/GirlSaviorSessionMenuWidget.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/GirlSaviorExpeditionCampfire.h"
+#include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
+#include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
+#include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
+#include "Expeditions/GirlSaviorExpeditionNavigationCue.h"
+#include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableProfile.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
@@ -37,6 +50,7 @@
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "Save/GirlSaviorWeaponProfileSubsystem.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGeneratedExpeditionProbe, Log, All);
 
@@ -48,6 +62,141 @@ const TCHAR AuthoredMap[] = TEXT("/Game/Maps/TestMaps/RescueLiora");
 const TCHAR PuzzleGateMap[] = TEXT("/Game/Maps/TestMaps/RescueLioraPuzzleGate");
 const TCHAR PuzzleSideMap[] = TEXT("/Game/Maps/TestMaps/RescueLioraPuzzleSide");
 const TCHAR CheckpointRoundTripFlag[] = TEXT("GirlSaviorWitnessCheckpointRoundTrip");
+const FName LioraMission(TEXT("Rescue.Liora"));
+const FName ReconMission(TEXT("Reconnaissance.Borderland"));
+
+FName GetProbeMission()
+{
+    FString Mission;
+    return FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbeMission="), Mission) ? FName(*Mission) : LioraMission;
+}
+
+bool MatchesLiveRuntimeRoute(const FGirlSaviorExpeditionLayoutRecord& Record, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
+    const AGirlSaviorExpeditionRoute& Route)
+{
+    const auto* Manifest = Route.GeneratedRoomLayout.Get();
+    const auto& Saved = Checkpoint.Route;
+    const auto& Layout = Record.Layout;
+    if (!Record.RuntimePlan || !Manifest || !Checkpoint.IsStructurallyValid() || !Saved.IsRuntimeGenerated()
+        || Checkpoint.RecordVersion != FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion
+        || Checkpoint.RunId != Record.RunId || Checkpoint.DestinationMap != Record.Destination
+        || Saved.Assembly.EntryMarkerId != Record.EntryMarkerId || Saved.Assembly.GridStepCm != Layout.GridStepCm
+        || Saved.Runtime.PrimaryPath != Record.RuntimePlan->PrimaryPath || Saved.Runtime.AlternatePath != Record.RuntimePlan->AlternatePath
+        || Saved.Rooms.Num() != Layout.Rooms.Num() || Saved.Rooms.Num() != Manifest->Rooms.Num()
+        || Saved.Connections.Num() != Layout.Connections.Num() || Saved.Connections.Num() != Manifest->Connections.Num())
+    {
+        return false;
+    }
+    for (const auto& Room : Saved.Rooms)
+    {
+        const auto* Placement = Layout.Rooms.FindByPredicate([&Room](const auto& Row) { return Row.SlotId == Room.RoomId; });
+        const auto* Module = Manifest->Rooms.FindByPredicate([&Room](const auto& Actor)
+            { return IsValid(Actor.Get()) && Actor->RoomInstanceId == Room.RoomId; });
+        const FVector Center(Room.GridCenter.X * Layout.GridStepCm, Room.GridCenter.Y * Layout.GridStepCm, 0.0);
+        const FQuat Rotation = FRotator(0.0, Room.YawQuarterTurns * 90.0, 0.0).Quaternion();
+        if (!Placement || !Module || Placement->VariantId != Room.VariantId || Placement->GridCenter != Room.GridCenter
+            || Placement->YawQuarterTurns != Room.YawQuarterTurns || !(*Module)->GetActorLocation().Equals(Center)
+            || !(*Module)->GetActorQuat().Equals(Rotation))
+        {
+            return false;
+        }
+    }
+    for (const auto& Link : Saved.Connections)
+    {
+        const auto* Placed = Layout.Connections.FindByPredicate([&Link](const auto& Row) { return Row.ConnectionId == Link.ConnectionId; });
+        const auto* Live = Manifest->Connections.FindByPredicate([&Link](const auto& Row) { return Row.ConnectionId == Link.ConnectionId; });
+        if (!Placed || !Live || Placed->GatePurpose != Link.GatePurpose || Live->First != Link.First || Live->Second != Link.Second
+            || Live->InsertKind != Link.InsertKind || !IsValid(Live->InsertActor.Get()))
+        {
+            return false;
+        }
+        if (Link.InsertKind == EGirlSaviorRoomInsert::Gate)
+        {
+            const auto* Door = Cast<AGirlSaviorCombatDoor>(Live->InsertActor.Get());
+            if (!Door || Door->IsOpen() != Link.bGateOpen) { return false; }
+        }
+    }
+    return true;
+}
+
+bool CheckLiveSmallReturnRooms(const FGirlSaviorExpeditionLayoutRecord& Record, const AGirlSaviorExpeditionRoute& Route,
+    int32& OutSmallRooms)
+{
+    const auto* Plan = Record.RuntimePlan.Get();
+    const auto* Manifest = Route.GeneratedRoomLayout.Get();
+    if (!Plan || Plan->ProfileRevision < 2 || !Manifest || !Record.Layout.ShapeId.IsNone())
+    {
+        return false;
+    }
+    const auto IsSmall = [](const AGirlSaviorExpeditionRoomModule& Module)
+    {
+        return Module.FootprintInGridSteps == FIntPoint(12, 12);
+    };
+    const auto HasReturnPoint = [&](FName SourceId, const AGirlSaviorExpeditionInteractionPoint* Point)
+    {
+        const auto* Binding = Plan->RoomBindings.FindByPredicate([SourceId](const auto& Entry) { return Entry.SourceId == SourceId; });
+        const auto* Module = Binding ? Manifest->Rooms.FindByPredicate([&Binding](const auto& Room)
+            { return IsValid(Room.Get()) && Room->RoomInstanceId == Binding->RoomId; }) : nullptr;
+        if (!Module || !IsSmall(**Module) || !IsValid(Point)) { return false; }
+        const FVector Offset = (*Module)->GetActorTransform().InverseTransformPosition(Point->GetActorLocation());
+        return FMath::Abs(Offset.X) < 600.0 && FMath::Abs(Offset.Y) < 600.0;
+    };
+    OutSmallRooms = 0;
+    for (const auto& Room : Manifest->Rooms)
+    {
+        if (IsValid(Room.Get()) && IsSmall(*Room)) { ++OutSmallRooms; }
+    }
+    if (Plan->ProfileRevision == 4)
+    {
+        const int32 Count = Plan->SelectedPhysicalRoomCount;
+        int32 Guardians = 0;
+        int32 Actions = 0;
+        for (const auto& Challenge : Route.SideChallenges)
+        {
+            if (!Challenge.Reward.IsValid() || Challenge.Reward->RequiredRoomId != Challenge.RoomId
+                || !Challenge.Reward->IsHidden() || (Challenge.IsBattle() != Challenge.Guardian.IsValid())
+                || Challenge.Actions.Num() != (Challenge.IsBattle() ? 0 : Challenge.Role == TEXT("MagicMirrors") ? 2 : 3))
+            {
+                return false;
+            }
+            Guardians += int32(Challenge.IsBattle());
+            Actions += Challenge.Actions.Num();
+        }
+        const auto& Layout = Plan->Layout;
+        int32 Bends = 0;
+        for (const auto& Spur : Plan->Spurs)
+        {
+            const auto* Host = Layout.Rooms.FindByPredicate([&Spur](const auto& Room) { return Room.SlotId == Spur.HostRoomId; });
+            if (!Host) { return false; }
+            bool bBent = false;
+            for (const auto Id : Spur.RoomIds)
+            {
+                const auto* Found = Manifest->Rooms.FindByPredicate([Id](const auto& Entry) { return Entry && Entry->RoomInstanceId == Id; });
+                if (!Found || !(*Found)->CombatRoom || (*Found)->CombatRoom->Neighbors.Num() != (Id == Spur.RoomIds.Last() ? 1 : 2))
+                {
+                    return false;
+                }
+                const FVector Delta = (*Found)->GetActorLocation() - FVector(Host->GridCenter.X * Layout.GridStepCm, Host->GridCenter.Y * Layout.GridStepCm, 0);
+                bBent |= FMath::Abs(Delta.X) > 1 && FMath::Abs(Delta.Y) > 1;
+            }
+            Bends += int32(bBent);
+        }
+        const auto Turns = GirlSavior::ExpeditionAssembly::MeasureTableRouteTurns(*Plan);
+        UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("Table turns main=%d alternate=%d junctions=%d"),
+            Turns.Main, Turns.Alternate, Turns.Junctions);
+        if (!Turns.SupportsRoute(*Plan) || Turns.BentSpurs != Bends) { return false; }
+        UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("Table detours bent=%d straight=%d"), Bends, Plan->Spurs.Num() - Bends);
+        UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("Table world rooms=%d spurs=%d hearths=%d guardians=%d actions=%d floors=%d"),
+            Count, Plan->Spurs.Num(), Route.GetCampfires().Num(), Guardians, Actions, Route.RuntimeFloor.IsValid());
+        if (Plan->Spurs.Num() != FMath::Max(1, (Count - 1) / 10) || Plan->Spurs.Num() != 1 + Route.SideChallenges.FilterByPredicate([Plan](const auto& Row)
+                { return Plan->Spurs.ContainsByPredicate([&Row](const auto& Spur) { return Spur.RoomIds.Last() == Row.RoomId; }); }).Num()
+            || Route.GetCampfires().Num() != (Count >= 37 ? 2 : 1)
+            || (Count <= 20 && (OutSmallRooms < 3 || OutSmallRooms > 4))) { return false; }
+    }
+    return Manifest->Rooms.Num() == Plan->SelectedPhysicalRoomCount
+        && HasReturnPoint(Plan->Milestones.EarlyExitSourceId, Route.EarlyExtraction)
+        && HasReturnPoint(Plan->Milestones.FinalExitSourceId, Route.FinalExtraction);
+}
 
 bool MatchesMap(const UWorld& World, const TCHAR* Package)
 {
@@ -85,6 +234,15 @@ bool ReadCheckpointBanks(TArray<uint8>& BankA, TArray<uint8>& BankB)
     const bool bReadA = FFileHelper::LoadFileToArray(BankA, *(Base + TEXT("_A.sav")), FILEREAD_Silent);
     const bool bReadB = FFileHelper::LoadFileToArray(BankB, *(Base + TEXT("_B.sav")), FILEREAD_Silent);
     return bReadA || bReadB;
+}
+
+bool SetInitialWriteFault(UGirlSaviorCampaignSaveSubsystem& Campaign, FGuid CampaignId, bool bFail)
+{
+#if WITH_DEV_AUTOMATION_TESTS || UE_BUILD_DEVELOPMENT
+    return Campaign.SetBankWriteFailureForTests(CampaignId, bFail);
+#else
+    return false;
+#endif
 }
 
 bool MoveWitnessOutOfShelter(UWorld& World, AGirlSaviorCombatEncounter& Encounter, AGirlSaviorCharacter& Hero,
@@ -141,6 +299,7 @@ struct FTableLaunchProbe
     TWeakObjectPtr<UWorld> FreshExpedition;
     TWeakObjectPtr<UWorld> ResumedExpedition;
     FString Expected;
+    FName MissionId;
     double DeadlineSeconds = 0.0;
     double RejectCheckSeconds = 0.0;
     double GeneratedHoldSinceSeconds = 0.0;
@@ -148,6 +307,8 @@ struct FTableLaunchProbe
     bool bSawInitialHold = false;
     int32 ExpectedPathLength = 0;
     FString ExpectedPuzzleRole;
+    FString ExpectedDestination;
+    bool bCheckSmallReturns = false;
     TArray<FName> DraftAbilities;
     TArray<FName> UnlockedWeapons;
     TArray<FName> RescuedHeroines;
@@ -167,6 +328,21 @@ struct FTableLaunchProbe
     TArray<uint8> InitialBankA;
     TArray<uint8> InitialBankB;
     bool bSawInvalidContentRejection = false;
+    bool bRetriedInitialWrite = false;
+    bool bInitialWriteFaultArmed = false;
+    TArray<FGirlSaviorGeneratedDepartureGeometry> InitialDepartureHistory;
+
+    ~FTableLaunchProbe()
+    {
+        if (bInitialWriteFaultArmed && Instance.IsValid())
+        {
+            const auto* Profile = Instance->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
+            if (auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr)
+            {
+                SetInitialWriteFault(*Campaign, CheckpointCampaignId, false);
+            }
+        }
+    }
 
     bool CampaignProgressMatches(const FGirlSaviorCampaignState& State) const
     {
@@ -181,9 +357,13 @@ struct FTableLaunchProbe
     {
         const auto* State = Campaign.GetCommittedCampaignState();
         const auto* Checkpoint = State ? State->GetActiveExpeditionCheckpoint() : nullptr;
+        const auto* Launch = Session.GetAdmittedLaunch(World, RunId);
+        const bool bRuntimeRoute = Launch && Launch->AssemblyRecord && Launch->AssemblyRecord->RuntimePlan.IsValid();
+        const int32 ExpectedVersion = bRuntimeRoute ? FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion
+            : FGirlSaviorExpeditionCheckpoint::CurrentRecordVersion;
         auto* Hero = Encounter.GetHero();
         if (!Checkpoint || !Checkpoint->IsStructurallyValid() || Checkpoint->RunId != RunId
-            || Checkpoint->RecordVersion != FGirlSaviorExpeditionCheckpoint::CurrentRecordVersion
+            || Checkpoint->RecordVersion != ExpectedVersion
             || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
             || Checkpoint->Marker.MarkerId.IsNone() || Session.GetVerifiedCheckpoint(World) != Checkpoint
             || !Hero || Controller.GetPawn() != Hero || Campaign.GetGeneration() <= 0)
@@ -357,6 +537,328 @@ struct FTableLaunchProbe
         return Finish(true, Details);
     }
 
+    int32 CombatStep = 0;
+    double PreviousCommit = -1;
+    FName WitnessRoom;
+
+    bool TickCombatWitness(AGirlSaviorCombatEncounter& Encounter, const FGirlSaviorExpeditionLayoutRecord& Record,
+        const FGirlSaviorCampaignState& State)
+    {
+        auto* Hero = Encounter.GetHero();
+        if (!Hero || !Record.RuntimePlan) { return Finish(false, TEXT("Missing combat witness hero or route")); }
+        if (!CombatStep)
+        {
+            ++CombatStep;
+            return MoveWitnessOutOfShelter(*Encounter.GetWorld(), Encounter, *Hero, Hero->GetActorLocation())
+                || Finish(false, TEXT("Could not leave shelter for combat test"));
+        }
+        if (Encounter.GetRunState() != EGirlSaviorRunState::Active) { return true; }
+        const auto& Plan = *Record.RuntimePlan;
+        const bool bLesson = MissionId == TEXT("Rescue.Liora");
+        const int32 IntroductionCount = bLesson ? 3 : 0;
+        if (!WitnessRoom.IsNone())
+        {
+            if (!Encounter.GetCurrentRoom() || Encounter.GetCurrentRoom()->RoomId != WitnessRoom
+                || Encounter.GetLastCommittedGroupTime() <= PreviousCommit) { return true; }
+            if (CombatStep > IntroductionCount)
+            {
+                const bool bLearned = State.CompletedExpeditionTeachingMissionIds.Contains(MissionId);
+                return Finish(!bLesson || bLearned, FString::Printf(TEXT("scenario=Combat room=%s lesson=%d"),
+                    *WitnessRoom.ToString(), bLearned));
+            }
+            // Clear each lesson before moving on. Living pursuers share the next room's cap.
+            for (TActorIterator<AGirlSaviorEnemyCharacter> It(Encounter.GetWorld()); It; ++It)
+            {
+                if (!It->GetDamageReceiver() || !It->GetDamageReceiver()->HasVitals()
+                    || It->GetDamageReceiver()->GetHealth() <= 0) { continue; }
+                FGirlSaviorDamageSpec Spec;
+                Spec.Magical = 50000;
+                Spec.SourceFaction = EGirlSaviorFaction::Hero;
+                Spec.Delivery = EGirlSaviorDamageDelivery::FloorHazard;
+                Spec.SourceId = TEXT("Teaching.Fixture");
+                Spec.Cause = FText::FromString(TEXT("Development lesson check"));
+                It->GetDamageReceiver()->ResolveDamage(Spec);
+            }
+            ++CombatStep;
+            WitnessRoom = NAME_None;
+            // Align with the next doorway even when the lesson turns at this room.
+            FVector Center = Encounter.GetCurrentRoom()->GetActorLocation();
+            Center.Z = Hero->GetActorLocation().Z;
+            return Hero->SetActorLocation(Center, false, nullptr, ETeleportType::TeleportPhysics)
+                || Finish(false, TEXT("Could not approach next lesson doorway"));
+        }
+        if (bLesson && CombatStep == IntroductionCount + 1)
+        {
+            const auto* Hearth = Record.Layout.Rooms.FindByPredicate([&](const auto& Row)
+            {
+                return Row.SlotId == Plan.PrimaryPath[CombatStep] && Row.RoleId == TEXT("QuietPassage");
+            });
+            if (!Hearth) { return Finish(false, TEXT("The teaching route is missing its separate hearth")); }
+            ++CombatStep;
+            const FVector Center(Hearth->GridCenter.X * Record.Layout.GridStepCm,
+                Hearth->GridCenter.Y * Record.Layout.GridStepCm, Hero->GetActorLocation().Z);
+            return Hero->SetActorLocation(Center, false, nullptr, ETeleportType::TeleportPhysics)
+                || Finish(false, TEXT("Could not cross the hearth threshold"));
+        }
+        if (bLesson && !State.CompletedExpeditionTeachingMissionIds.Contains(MissionId) && CombatStep > IntroductionCount)
+        {
+            return true;
+        }
+        const auto* Target = Record.Layout.Rooms.FindByPredicate([&](const auto& Row)
+        {
+            return CombatStep <= IntroductionCount ? Row.SlotId == Plan.PrimaryPath[CombatStep]
+                : !Row.FiniteEncounterRoles.IsEmpty() && Plan.PrimaryPath.Contains(Row.SlotId);
+        });
+        if (!Target) { return Finish(false, TEXT("Missing ordinary combat on the main path")); }
+        WitnessRoom = Target->SlotId;
+        PreviousCommit = Encounter.GetLastCommittedGroupTime();
+        FVector Location(Target->GridCenter.X * Record.Layout.GridStepCm,
+            Target->GridCenter.Y * Record.Layout.GridStepCm, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.0);
+        // Place the hero just inside the entry, leaving the far bank outside the view.
+        const int32 Index = Plan.PrimaryPath.IndexOfByKey(WitnessRoom);
+        const auto* Previous = Record.Layout.Rooms.FindByPredicate([&](const auto& Row)
+        {
+            return Index > 0 && Row.SlotId == Plan.PrimaryPath[Index - 1];
+        });
+        if (!Previous) { return Finish(false, TEXT("Missing combat approach")); }
+        Location += FVector(Previous->GridCenter.X - Target->GridCenter.X,
+            Previous->GridCenter.Y - Target->GridCenter.Y, 0).GetSafeNormal() * 850;
+        return Hero->SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics)
+            || Finish(false, TEXT("Could not enter combat room"));
+    }
+
+    int32 NavigationStep = 0;
+    bool TickWeaponNavigation(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, bool bReplay)
+    {
+        using EKind = EGirlSaviorNavigationCueKind;
+        auto* Hero = Encounter.GetHero();
+        auto* World = Encounter.GetWorld();
+        const auto Shows = [&](EKind Kind, bool bDestination, bool bAvailable)
+        {
+            for (TActorIterator<AGirlSaviorExpeditionNavigationCue> Cue(World); Cue; ++Cue)
+            {
+                if (Cue->GetOwner() == &Route && Cue->ShowsDestination(Kind, bDestination, bAvailable)) { return true; }
+            }
+            return false;
+        };
+        if (!Hero || !Route.WeaponPickup || !Route.GeneratedObjectiveGate) { return Finish(false, TEXT("Missing weapon route")); }
+        if (NavigationStep == 0)
+        {
+            if (!Shows(EKind::EarlyExit, true, true) || !Shows(EKind::EarlyExit, false, true)
+                || !Shows(EKind::WeaponFind, false, true) || !Shows(EKind::FinalExit, true, false)
+                || Shows(EKind::WeaponFind, true, false) == bReplay)
+            {
+                return Finish(false, TEXT("Missing approach or locked destination cue"));
+            }
+            ++NavigationStep;
+            return MoveWitnessOutOfShelter(*World, Encounter, *Hero, Hero->GetActorLocation())
+                || Finish(false, TEXT("Could not leave shelter for navigation test"));
+        }
+        if (Encounter.GetRunState() != EGirlSaviorRunState::Active) { return true; }
+        if (NavigationStep == 1)
+        {
+            TArray<AGirlSaviorEnemyCharacter*> Required;
+            for (TActorIterator<AGirlSaviorEnemyCharacter> It(World); It; ++It)
+            {
+                if (Route.IsRequiredEnemy(**It)) { Required.Add(*It); }
+            }
+            if (Required.IsEmpty()) { return Finish(false, TEXT("Missing gate encounter")); }
+            for (auto* Enemy : Required)
+            {
+                FGirlSaviorDamageSpec Spec;
+                Spec.Magical = 50000;
+                Spec.SourceFaction = EGirlSaviorFaction::Hero;
+                Spec.Delivery = EGirlSaviorDamageDelivery::FloorHazard;
+                Spec.SourceId = TEXT("Navigation.Fixture");
+                Spec.Cause = FText::FromString(TEXT("Development route check"));
+                if (!Enemy->GetDamageReceiver()->ResolveDamage(Spec).bKilled) { return Finish(false, TEXT("Gate did not clear")); }
+            }
+            ++NavigationStep;
+            return true;
+        }
+        if (!Route.GeneratedObjectiveGate->IsOpen()) { return Finish(false, TEXT("Weapon gate stayed closed")); }
+        if (!bReplay && NavigationStep == 2)
+        {
+            if (!Shows(EKind::WeaponFind, true, true) || !Shows(EKind::WeaponFind, false, true))
+            {
+                return Finish(false, TEXT("Missing pickup cue"));
+            }
+            FVector Location = Route.WeaponPickup->GetActorLocation();
+            Location.Z = Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2;
+            ++NavigationStep;
+            return Hero->SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics)
+                || Finish(false, TEXT("Could not reach pickup"));
+        }
+        if (!bReplay && NavigationStep == 3)
+        {
+            FText Error;
+            ++NavigationStep;
+            return Route.TryInteract(*Hero, Error) || Finish(false, Error.ToString());
+        }
+        const bool bReady = Route.IsObjectiveComplete() && Shows(EKind::FinalExit, true, true)
+            && Shows(EKind::FinalExit, false, true) && !Shows(EKind::WeaponFind, true, true)
+            && !Shows(EKind::WeaponFind, false, true);
+        return Finish(bReady, FString::Printf(TEXT("scenario=WeaponNavigation replay=%d final=%d"), bReplay, bReady));
+    }
+
+    bool bSideRunStarted = false;
+    int32 SideIndex = 0;
+    int32 SideStep = 0;
+    int64 SideGeneration = -1;
+    bool bMovedForAction = false;
+
+    int32 GatheringStep = 0;
+    FName ConfirmedUpgrade;
+
+    bool TickGathering(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        AGirlSaviorCharacter& Hero, const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+    {
+        auto& Loot = Encounter.GetExpeditionLoot();
+        const auto Fires = Route.GetCampfires();
+        const auto* Run = Encounter.GetExpeditionUpgradeRun();
+        auto* Puzzle = Route.FixedSidePuzzle.Get();
+        if (!Run || Fires.IsEmpty() || !Puzzle || !Puzzle->RewardCache) { return Finish(false, TEXT("Missing gathering fixture")); }
+        FText Error;
+        if (GatheringStep == 1)
+        {
+            const auto* Offer = Run->GetPendingOffer();
+            if (!Offer || !Hero.GetWorld()->IsPaused()) { return true; }
+            if (Offer->CardIds.Num() != 3 || Offer->Source.InstanceId != Fires[0]->SourceId)
+            {
+                return Finish(false, TEXT("Wrong hearth offer"));
+            }
+            ConfirmedUpgrade = Offer->CardIds[0];
+            const auto Source = Offer->Source;
+            if (!Encounter.TryConfirmExpeditionUpgrade(*CastChecked<AGirlSaviorPlayerController>(Hero.GetController()),
+                Checkpoint.RunId, Source, ConfirmedUpgrade, Error) || !Run->GetAcquiredCardIds().Contains(ConfirmedUpgrade))
+            {
+                return Finish(false, TEXT("Campfire choice not applied"));
+            }
+            // Set up the live primary unlock that is stored only on the puzzle row when serialized.
+            Puzzle->ApplySolvedState(true);
+            if (!Loot.TryUnlockPuzzleCache(Puzzle->RewardCache->CacheId)) { return Finish(false, TEXT("Missing primary unlock")); }
+            ++GatheringStep;
+            return true;
+        }
+        if (GatheringStep == 5)
+        {
+            if (!Checkpoint.Objective.bCompleted) { return true; }
+            const auto Live = Loot.CaptureRunLoot();
+            const auto Verified = Checkpoint.MakeLiveLootSnapshot();
+            if (!Route.IsObjectiveComplete() || !Checkpoint.Upgrades.AcquiredCardIds.Contains(ConfirmedUpgrade)
+                || !Loot.IsCacheOpened(Checkpoint.ResourceGatheringSharedTargetCacheId)
+                || !FGirlSaviorRunLootSnapshot::StaticStruct()->CompareScriptStruct(&Live, &Verified, 0)
+                || Checkpoint.Marker.RoomId != Route.FixedResourceGatheringRoute.SharedCacheRoomId)
+            {
+                return Finish(false, TEXT("Gathering reward or location mismatch"));
+            }
+            UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("Gathering verified card=%s targets=2 room=%s"),
+                *ConfirmedUpgrade.ToString(), *Checkpoint.Marker.RoomId.ToString());
+            ++GatheringStep;
+            return true;
+        }
+        AGirlSaviorExpeditionInteractionPoint* Point = Fires[0];
+        if (GatheringStep == 2) { Point = Puzzle->RewardCache; }
+        if (GatheringStep >= 3)
+        {
+            const FName Id = GatheringStep == 3 ? Checkpoint.ResourceGatheringEarlyTargetCacheId : Checkpoint.ResourceGatheringSharedTargetCacheId;
+            const auto* Found = Route.LootCaches.FindByPredicate([Id](const auto& Cache) { return Cache && Cache->CacheId == Id; });
+            if (!Found) { return Finish(false, TEXT("Missing objective cache")); }
+            Point = Found->Get();
+        }
+        if (!bMovedForAction)
+        {
+            FVector Position = Point->GetActorLocation();
+            Position.Z = Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2;
+            bMovedForAction = Hero.SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+            return bMovedForAction || Finish(false, TEXT("Gathering move failed"));
+        }
+        if (!Route.TryInteract(Hero, Error)) { return Finish(false, FString::Printf(TEXT("Gathering step %d: %s"), GatheringStep, *Error.ToString())); }
+        bMovedForAction = false;
+        ++GatheringStep;
+        return true;
+    }
+
+    bool TickSideChallenges(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        const UGirlSaviorCampaignSaveSubsystem& Campaign, const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+    {
+        auto* Hero = Encounter.GetHero();
+        if (!Hero || Route.SideChallenges.IsEmpty()) { return Finish(false, TEXT("Missing side fixtures")); }
+        if (!bSideRunStarted)
+        {
+            bSideRunStarted = MoveWitnessOutOfShelter(*Encounter.GetWorld(), Encounter, *Hero, Hero->GetActorLocation());
+            return bSideRunStarted || Finish(false, TEXT("Could not leave shelter"));
+        }
+        if (Encounter.GetRunState() != EGirlSaviorRunState::Active) { return true; }
+        if (!Route.SideChallenges.IsValidIndex(SideIndex))
+        {
+            if (GatheringStep < 6 && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessGathering")))
+            {
+                return TickGathering(Encounter, Route, *Hero, Checkpoint);
+            }
+            return Finish(true, FString::Printf(TEXT("scenario=SideChallenges run=%s rooms=%d checked=%d generation=%lld marker=%s"),
+                *Checkpoint.RunId.ToString(EGuidFormats::Digits), Checkpoint.Route.Rooms.Num(), SideIndex, Campaign.GetGeneration(), *Checkpoint.Marker.MarkerId.ToString()));
+        }
+        const auto& Row = Route.SideChallenges[SideIndex];
+        if (SideGeneration >= 0)
+        {
+            if (Campaign.GetGeneration() == SideGeneration) { return true; }
+            if (Checkpoint.Trigger != EGirlSaviorExpeditionCheckpointTrigger::SideChallengeUpdated
+                || Checkpoint.Marker.RoomId != Row.RoomId || !Checkpoint.IsStructurallyValid())
+            {
+                return Finish(false, TEXT("A side action did not publish the matching durable marker"));
+            }
+            SideGeneration = -1;
+            const auto* Chest = Checkpoint.Loot.Caches.Find(FGirlSaviorSideChallenge::Cache(Row.RoomId));
+            UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("Side checkpoint role=%s step=%d solved=%d claimed=%d generation=%lld"),
+                *Row.Role.ToString(), SideStep, Row.bSolved, Chest && Chest->bOpened, Campaign.GetGeneration());
+            if (!Chest || (Chest->bOpened && !Row.bSolved)) { return Finish(false, TEXT("Invalid reward")); }
+            if (Row.Role == TEXT("SpurElite") && (!Chest->bOpened || !Row.Reward->IsHidden() || Row.Reward->GetActorEnableCollision()))
+            {
+                return Finish(false, TEXT("Elite did not auto-credit invisibly"));
+            }
+            if (Chest->bOpened)
+            {
+                ++SideIndex;
+                SideStep = 0;
+                return true;
+            }
+        }
+        const bool bGuardian = Row.IsBattle() && !Row.bSolved;
+        auto* Point = Row.bSolved ? static_cast<AGirlSaviorExpeditionInteractionPoint*>(Row.Reward.Get())
+            : Row.Actions.IsValidIndex(SideStep) ? Row.Actions[SideStep].Get() : nullptr;
+        if (!Point && !(bGuardian && Row.Guardian.IsValid())) { return Finish(false, TEXT("Missing live side action")); }
+        if (!bMovedForAction)
+        {
+            FVector Position = Point ? Point->GetActorLocation() : Row.Guardian->GetActorLocation() + FVector(0, -450, 0);
+            Position.Z = Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2;
+            bMovedForAction = Hero->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+            return bMovedForAction || Finish(false, TEXT("Failed side fixture move"));
+        }
+        FText Error;
+        SideGeneration = Campaign.GetGeneration();
+        if (bGuardian)
+        {
+            FGirlSaviorDamageSpec Spec;
+            Spec.Magical = 50000;
+            Spec.SourceFaction = EGirlSaviorFaction::Hero;
+            Spec.Delivery = EGirlSaviorDamageDelivery::FloorHazard;
+            Spec.SourceId = TEXT("Side.Fixture");
+            Spec.Cause = FText::FromString(TEXT("Development side encounter"));
+            if (!Row.Guardian->GetDamageReceiver()->ResolveDamage(Spec).bKilled || !Row.bSolved)
+            {
+                return Finish(false, TEXT("Optional guardian defeat not credited"));
+            }
+        }
+        else if (!Route.TryInteract(*Hero, Error))
+        {
+            return Finish(false, FString::Printf(TEXT("Action %s step %d failed: %s"), *Row.Role.ToString(), SideStep, *Error.ToString()));
+        }
+        ++SideStep;
+        bMovedForAction = false;
+        return true;
+    }
+
     bool Tick()
     {
         if (!Instance.IsValid() || FPlatformTime::Seconds() >= DeadlineSeconds)
@@ -370,7 +872,7 @@ struct FTableLaunchProbe
         }
         auto* Session = Instance->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
         auto* Profile = Instance->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
-        const auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+        auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
         if (!Session || !Campaign || Campaign->GetPendingExpeditionResult())
         {
             return Finish(false, TEXT("Missing session/campaign or an unexpected settlement."));
@@ -389,7 +891,7 @@ struct FTableLaunchProbe
             if (FPlatformTime::Seconds() < RejectCheckSeconds) { return true; }
             const auto* Controller = Cast<AGirlSaviorCampPlayerController>(World->GetFirstPlayerController());
             return Finish(World == OriginalCamp.Get() && Controller && Controller->GetCurrentPage() == EGirlSaviorCampPage::Preparation
-                && State && Controller->GetDraft().GetMissionId() == TEXT("Rescue.Liora") && Controller->GetModalWidget()
+                && State && Controller->GetDraft().GetMissionId() == MissionId && Controller->GetModalWidget()
                 && Algo::Compare(DraftAbilities, Controller->GetDraft().GetAbilityIds())
                 && !Session->IsLaunchPendingFrom(*World), TEXT("preflight rejection and retained preparation draft"));
         }
@@ -402,6 +904,15 @@ struct FTableLaunchProbe
         const bool bSideWitness = Expected == TEXT("PuzzleSideWitness");
         const bool bExpectedGenerated = Expected != TEXT("Fallback") && Expected != TEXT("Authored") && !bPuzzleFallback && !bSideWitness;
         const TCHAR* ExpectedMap = bPuzzleFallback ? PuzzleGateMap : bSideWitness ? PuzzleSideMap : bExpectedGenerated ? GeneratedMap : AuthoredMap;
+        if (MissionId == ReconMission)
+        {
+            ExpectedMap = bExpectedGenerated ? TEXT("/Game/Maps/TestMaps/ReconnaissanceBorderlandGenerated")
+                : TEXT("/Game/Maps/TestMaps/ReconnaissanceBorderland");
+        }
+        if (!ExpectedDestination.IsEmpty())
+        {
+            ExpectedMap = *ExpectedDestination;
+        }
         if (!MatchesMap(*World, ExpectedMap))
         {
             return Finish(false, TEXT("Destination does not match the test scenario."));
@@ -450,6 +961,33 @@ struct FTableLaunchProbe
             return Finish(false, TEXT("The claimant reached setup recovery instead of gameplay."));
         }
         if (!RunId.IsValid() || !Session->IsExpeditionActive(*World, RunId)) { return true; }
+        if (Expected == TEXT("InitialWrite") && !bRetriedInitialWrite)
+        {
+            const auto* Launch = Session->GetAdmittedLaunch(*World, RunId);
+            const auto* Route = Encounter->GetBoundExpeditionRoute();
+            TArray<uint8> BankA;
+            TArray<uint8> BankB;
+            if (!State || !Launch || !Launch->AssemblyRecord || !Launch->AssemblyRecord->RuntimePlan.IsValid()
+                || !Route || !Route->GeneratedRoomLayout || Encounter->Rooms.IsEmpty()
+                || !World->IsPaused() || Controller->GetGameplayInputAvailable()
+                || Campaign->GetCampaignId() != CheckpointCampaignId || Campaign->GetGeneration() != CheckpointGeneration
+                || State->GetActiveExpeditionCheckpoint() || State->LatestGeneratedDepartures != InitialDepartureHistory
+                || !ReadCheckpointBanks(BankA, BankB) || BankA != InitialBankA || BankB != InitialBankB)
+            {
+                return Finish(false, TEXT("Initial write failure did not retain the bank, history and held generated route."));
+            }
+            if (!SetInitialWriteFault(*Campaign, CheckpointCampaignId, false))
+            {
+                return Finish(false, TEXT("Could not clear the isolated initial write fault for retry."));
+            }
+            bInitialWriteFaultArmed = false;
+            UE_LOG(LogGeneratedExpeditionProbe, Display,
+                TEXT("GIRLSAVIOR_40_INITIAL_WRITE_HELD run=%s generation=%lld rooms=%d banksUnchanged=1 historyUnchanged=1"),
+                *RunId.ToString(EGuidFormats::Digits), CheckpointGeneration, Encounter->Rooms.Num());
+            bRetriedInitialWrite = true;
+            Encounter->RetryCheckpointPause();
+            return true;
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessPermanentBuild")))
         {
             const auto* Hero = Encounter->GetHero();
@@ -487,15 +1025,48 @@ struct FTableLaunchProbe
             }
             return Finish(bAuthoredRouteAdmitted, TEXT("default authored Liora route admitted through the Table"));
         }
-        FGirlSaviorExpeditionLayoutRecord Record;
+        const auto* Launch = Session->GetAdmittedLaunch(*World, RunId);
+        const auto* AdmittedRoute = Launch ? Launch->AssemblyRecord.Get() : nullptr;
+        const bool bRuntimeRoute = AdmittedRoute && AdmittedRoute->RuntimePlan.IsValid();
+        const auto* Checkpoint = State ? State->GetActiveExpeditionCheckpoint() : nullptr;
+        if (CombatStep && bRuntimeRoute && State) { return TickCombatWitness(*Encounter, *AdmittedRoute, *State); }
+        if (NavigationStep && Route && Launch) { return TickWeaponNavigation(*Encounter, *Route, Launch->bReplayForResources); }
+        if (bSideRunStarted && Route && Checkpoint)
+        {
+            return TickSideChallenges(*Encounter, *Route, *Campaign, *Checkpoint);
+        }
+        FGirlSaviorExpeditionLayoutRecord LegacyRecord;
         FString Json;
         FString Error;
         if (!Route || !Route->GetEntryRoom() || !Controller->GetGameplayInputAvailable()
             || (bExpectedGenerated && !bSawInitialHold)
-            || !FFileHelper::LoadFileToString(Json, *GirlSavior::ExpeditionAssembly::GetDevelopmentLayoutRecordPath(RunId))
-            || !GirlSavior::ExpeditionAssembly::TryDeserializeLayoutRecord(Json, Record, Error))
+            || (bRuntimeRoute && (!Checkpoint || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
+                || !MatchesLiveRuntimeRoute(*AdmittedRoute, *Checkpoint, *Route)))
+            || (!bRuntimeRoute && (!FFileHelper::LoadFileToString(Json, *GirlSavior::ExpeditionAssembly::GetDevelopmentLayoutRecordPath(RunId))
+                || !GirlSavior::ExpeditionAssembly::TryDeserializeLayoutRecord(Json, LegacyRecord, Error))))
         {
             return Finish(false, FString::Printf(TEXT("Missing admitted route, input release or record. %s"), *Error));
+        }
+        const auto& Record = bRuntimeRoute ? *AdmittedRoute : LegacyRecord;
+        int32 SmallRooms = 0;
+        if (bCheckSmallReturns && (!bRuntimeRoute || !CheckLiveSmallReturnRooms(Record, *Route, SmallRooms)))
+        {
+            return Finish(false, FString::Printf(TEXT("The live Table route has incorrect return footprints or physical map size. small=%d"), SmallRooms));
+        }
+        if (Expected == TEXT("InitialWrite"))
+        {
+            const auto* Departure = bRuntimeRoute && State
+                ? State->FindLatestGeneratedDeparture(MissionId, Record.RuntimePlan->RegionId) : nullptr;
+            if (!bRuntimeRoute || !bRetriedInitialWrite || World->IsPaused() || Campaign->GetGeneration() != CheckpointGeneration + 1
+                || !Departure || Departure->RunId != RunId || !Departure->Geometry.IsValid())
+            {
+                return Finish(false, TEXT("Initial write retry did not publish exactly one generation with the run's route history."));
+            }
+            Encounter->RetryCheckpointPause();
+            if (Campaign->GetGeneration() != CheckpointGeneration + 1)
+            {
+                return Finish(false, TEXT("A duplicate initial write retry advanced the campaign generation."));
+            }
         }
         const auto PuzzleRole = Record.Layout.Puzzle.IsSet() ? Record.Layout.Puzzle->Role : EGirlSaviorExpeditionPuzzleRole::None;
         const FString PuzzleRoleName = StaticEnum<EGirlSaviorExpeditionPuzzleRole>()->GetNameStringByValue(int64(PuzzleRole));
@@ -505,13 +1076,31 @@ struct FTableLaunchProbe
             && (ExpectedPuzzleRole.IsEmpty() || ExpectedPuzzleRole == PuzzleRoleName)
             && (!bPuzzleFallback || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Blocking && IsValid(Route->FixedPuzzle.Get())))
             && (!bSideWitness || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Side && IsValid(Route->FixedSidePuzzle.Get())));
+        if (bRecordMatches && bRuntimeRoute && Campaign->UsesIsolatedCampaignStorage()
+            && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessCombat")))
+        {
+            return TickCombatWitness(*Encounter, Record, *State);
+        }
+        if (bRecordMatches && bRuntimeRoute && Campaign->UsesIsolatedCampaignStorage()
+            && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessWeaponNavigation")))
+        {
+            return TickWeaponNavigation(*Encounter, *Route, Launch->bReplayForResources);
+        }
+        if (bRecordMatches && bRuntimeRoute && Campaign->UsesIsolatedCampaignStorage()
+            && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessSideChallenges")))
+        {
+            return TickSideChallenges(*Encounter, *Route, *Campaign, *Checkpoint);
+        }
         if (bRecordMatches && bCheckpointRoundTrip)
         {
             return StartCheckpointRoundTrip(*World, *Session, *Campaign, *Encounter, *Controller, RunId);
         }
-        return Finish(bRecordMatches, FString::Printf(TEXT("scenario=%s run=%s path=%d rooms=%d heldBeforeCommit=%d currentWeapons=%d puzzle=%s"),
-            *Expected, *RunId.ToString(EGuidFormats::Digits), Record.Layout.PathLength, Record.Layout.Rooms.Num(), bSawInitialHold,
-            Profile->GetUnlockedWeaponIds().Num(), *PuzzleRoleName));
+        return Finish(bRecordMatches, FString::Printf(TEXT("scenario=%s mission=%s run=%s revision=%d generation=%lld marker=%s path=%d rooms=%d heldBeforeCommit=%d currentWeapons=%d puzzle=%s profileRevision=%d smallRoomsChecked=%d replay=%d"),
+            *Expected, *MissionId.ToString(), *RunId.ToString(EGuidFormats::Digits), Checkpoint ? Checkpoint->RecordVersion : 0,
+            Campaign->GetGeneration(), Checkpoint ? *Checkpoint->Marker.MarkerId.ToString() : TEXT("None"),
+            Record.Layout.PathLength, Record.Layout.Rooms.Num(), bSawInitialHold,
+            Profile->GetUnlockedWeaponIds().Num(), *PuzzleRoleName, bRuntimeRoute ? Record.RuntimePlan->ProfileRevision : 0,
+            SmallRooms, Launch && Launch->bReplayForResources));
     }
 };
 
@@ -520,7 +1109,7 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
     auto* Camp = World ? Cast<AGirlSaviorCampPlayerController>(World->GetFirstPlayerController()) : nullptr;
     auto* Instance = World ? World->GetGameInstance() : nullptr;
     auto* Profile = Instance ? Instance->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>() : nullptr;
-    const auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+    auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
     auto* Table = World ? FindExpeditionTable(*World) : nullptr;
     if (!Camp || !Table || !Campaign || !Campaign->UsesIsolatedCampaignStorage() || Campaign->GetPendingExpeditionResult()
         || !MatchesMap(*World, CampMap))
@@ -530,19 +1119,22 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
     }
     Table->Interact(*Camp);
     FText Error;
-    if (!Camp->TrySelectExpeditionMission(TEXT("Rescue.Liora"), Error))
+    const FName MissionId = GetProbeMission();
+    if ((MissionId == TEXT("ResourceGathering.Borderland") && !Camp->TrySelectExpeditionRegion(TEXT("Abyss.Borderland")))
+        || !Camp->TrySelectExpeditionMission(MissionId, Error))
     {
-        Finish(false, FString::Printf(TEXT("Cannot select the saved Liora card. %s"), *Error.ToString()));
+        Finish(false, FString::Printf(TEXT("Cannot select the saved expedition card %s. %s"), *MissionId.ToString(), *Error.ToString()));
         return;
     }
     Camp->OpenPreparationPage();
     const auto* State = Campaign->GetCommittedCampaignState();
     if (Camp->GetCurrentPage() != EGirlSaviorCampPage::Preparation || !State)
     {
-        Finish(false, TEXT("The saved Liora card did not reach Table preparation."));
+        Finish(false, TEXT("The saved expedition card did not reach Table preparation."));
         return;
     }
     auto Probe = MakeShared<FTableLaunchProbe>();
+    Probe->MissionId = MissionId;
     Probe->Instance = Instance;
     Probe->OriginalCamp = World;
     Probe->DraftAbilities.Append(Camp->GetDraft().GetAbilityIds().GetData(), Camp->GetDraft().GetAbilityIds().Num());
@@ -561,8 +1153,24 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
         return;
     }
     FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbePuzzle="), Probe->ExpectedPuzzleRole);
-    Probe->DeadlineSeconds = FPlatformTime::Seconds() + (Probe->bCheckpointRoundTrip ? 70.0 : 35.0);
+    FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbeMap="), Probe->ExpectedDestination);
+    Probe->bCheckSmallReturns = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorProbeSmallReturns"));
+    const bool bCombatWitness = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessCombat"));
+    Probe->DeadlineSeconds = FPlatformTime::Seconds() + (Probe->bCheckpointRoundTrip || bCombatWitness ? 70.0 : 35.0);
     Probe->RejectCheckSeconds = FPlatformTime::Seconds() + 0.25;
+    if (Probe->Expected == TEXT("InitialWrite"))
+    {
+        Probe->CheckpointCampaignId = Campaign->GetCampaignId();
+        Probe->CheckpointGeneration = Campaign->GetGeneration();
+        Probe->InitialDepartureHistory = State->LatestGeneratedDepartures;
+        if (State->GetActiveExpeditionCheckpoint() || !ReadCheckpointBanks(Probe->InitialBankA, Probe->InitialBankB)
+            || !SetInitialWriteFault(*Campaign, Probe->CheckpointCampaignId, true))
+        {
+            Finish(false, TEXT("Initial write fault requires a clean isolated departure with at least one saved campaign bank."));
+            return;
+        }
+        Probe->bInitialWriteFaultArmed = true;
+    }
     Camp->RequestLaunch();
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }));
 }
@@ -572,6 +1180,128 @@ FAutoConsoleCommandWithWorldAndArgs TestGeneratedExpedition(
     TEXT("Check an isolated Table launch. Usage: [scenario] [path length] [CheckpointRoundTrip]."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StartTableProbe));
 
+struct FRuntimeContinueProbe
+{
+    TWeakObjectPtr<UGameInstance> Instance;
+    TWeakObjectPtr<UWorld> Origin;
+    TArray<uint8> BankA;
+    TArray<uint8> BankB;
+    FGirlSaviorExpeditionCheckpoint Saved;
+    FGuid CampaignId;
+    int64 Generation = 0;
+    double DeadlineSeconds = 0.0;
+    double HeldSinceSeconds = 0.0;
+    double HeldWorldSeconds = 0.0;
+    FVector HeldLocation = FVector::ZeroVector;
+    bool bMenu = false;
+    bool bReleased = false;
+
+    bool Start(UWorld& World, UGirlSaviorExpeditionSessionSubsystem& Session,
+        const UGirlSaviorCampaignSaveSubsystem& Campaign, const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+    {
+        if (!Campaign.UsesIsolatedCampaignStorage() || !Checkpoint.IsStructurallyValid() || !Checkpoint.Route.IsRuntimeGenerated()
+            || Checkpoint.MissionId != GetProbeMission() || !ReadCheckpointBanks(BankA, BankB))
+        {
+            return Finish(false, TEXT("Read-only Continue requires a copied v11 bank in the selected isolated profile."));
+        }
+        Saved = Checkpoint;
+        CampaignId = Campaign.GetCampaignId();
+        Generation = Campaign.GetGeneration();
+        Origin = &World;
+        if (bMenu)
+        {
+            for (TObjectIterator<UGirlSaviorSessionMenuWidget> It; It; ++It)
+            {
+                if (It->GetWorld() == &World && It->IsInViewport())
+                {
+                    It->OnContinue.ExecuteIfBound();
+                    break;
+                }
+            }
+        }
+        else
+        {
+            auto* Camp = Cast<AGirlSaviorCampPlayerController>(World.GetFirstPlayerController());
+            auto* Table = FindExpeditionTable(World);
+            if (!Camp || !Table) { return Finish(false, TEXT("Cold Continue did not find the Camp Table.")); }
+            Table->Interact(*Camp);
+            if (Camp->GetCurrentPage() != EGirlSaviorCampPage::ContinueExpedition)
+            {
+                return Finish(false, TEXT("The Camp Table did not offer Continue."));
+            }
+            Camp->RequestResume();
+        }
+        return Session.IsLaunchPendingFrom(World) || Finish(false, TEXT("Continue did not schedule trusted travel."));
+    }
+
+    bool Tick()
+    {
+        if (FPlatformTime::Seconds() >= DeadlineSeconds || !Instance.IsValid())
+        {
+            return Finish(false, TEXT("Cold read-only Continue timed out."));
+        }
+        auto* World = Instance->GetWorld();
+        auto* Session = Instance->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>();
+        const auto* Profile = Instance->GetSubsystem<UGirlSaviorWeaponProfileSubsystem>();
+        const auto* Campaign = Profile ? Profile->GetCampaignSave() : nullptr;
+        const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+        const auto* Checkpoint = State ? State->GetActiveExpeditionCheckpoint() : nullptr;
+        if (!World || !Session || !Campaign || !Checkpoint) { return true; }
+        if (!Saved.RunId.IsValid()) { return Start(*World, *Session, *Campaign, *Checkpoint); }
+        if (Campaign->GetCampaignId() != CampaignId || Campaign->GetGeneration() != Generation || !Checkpoint->MatchesIntent(Saved))
+        {
+            return Finish(false, TEXT("Continue changed the committed campaign or the checkpoint."));
+        }
+        if (World == Origin.Get() || !Session->IsExpeditionActive(*World, Saved.RunId)) { return true; }
+        const auto* Controller = Cast<AGirlSaviorPlayerController>(World->GetFirstPlayerController());
+        const auto* Launch = Session->GetAdmittedLaunch(*World, Saved.RunId);
+        auto Encounter = TActorIterator<AGirlSaviorCombatEncounter>(World);
+        const auto* Hero = Encounter ? Encounter->GetHero() : nullptr;
+        const auto* Route = Encounter ? Encounter->GetBoundExpeditionRoute() : nullptr;
+        if (!Controller || !Launch || !Launch->AssemblyRecord || !Hero || !Route
+            || !MatchesMap(*World, *Saved.DestinationMap.GetLongPackageName())
+            || !MatchesLiveRuntimeRoute(*Launch->AssemblyRecord, Saved, *Route))
+        {
+            return Finish(false, TEXT("Continue did not reconstruct the exact recorded live route."));
+        }
+        const auto* MarkerRoom = Encounter->Rooms.FindByPredicate([this](const auto& Room)
+            { return IsValid(Room.Get()) && Room->RoomId == Saved.Marker.RoomId; });
+        if (!MarkerRoom || !(*MarkerRoom)->ContainsPoint(Hero->GetActorLocation())
+            || !FMath::IsNearlyEqual(Hero->GetDamageReceiver()->GetHealth(), Saved.Hero.Health))
+        {
+            return Finish(false, TEXT("Continue did not place the hero at the recorded room with the recorded health."));
+        }
+        if (HeldSinceSeconds == 0.0)
+        {
+            HeldSinceSeconds = FPlatformTime::Seconds();
+            HeldWorldSeconds = World->GetTimeSeconds();
+            HeldLocation = Hero->GetActorLocation();
+        }
+        if (!bReleased)
+        {
+            if (!World->IsPaused() || Controller->GetGameplayInputAvailable() || World->GetTimeSeconds() != HeldWorldSeconds
+                || !Hero->GetActorLocation().Equals(HeldLocation))
+            {
+                return Finish(false, TEXT("Continue did not hold the restored world at the recorded arrival."));
+            }
+            if (FPlatformTime::Seconds() - HeldSinceSeconds < 0.5) { return true; }
+            Encounter->ContinueCheckpointPause();
+            bReleased = true;
+            return true;
+        }
+        TArray<uint8> CurrentBankA;
+        TArray<uint8> CurrentBankB;
+        if (!ReadCheckpointBanks(CurrentBankA, CurrentBankB) || CurrentBankA != BankA || CurrentBankB != BankB
+            || World->IsPaused() || !Controller->GetGameplayInputAvailable())
+        {
+            return Finish(false, TEXT("Continue changed a bank or failed to release gameplay."));
+        }
+        return Finish(true, FString::Printf(TEXT("scenario=%s mission=%s run=%s revision=%d generation=%lld marker=%s rooms=%d connections=%d banksUnchanged=1"),
+            bMenu ? TEXT("ResumeMenu") : TEXT("ResumeTable"), *Saved.MissionId.ToString(), *Saved.RunId.ToString(EGuidFormats::Digits),
+            Saved.RecordVersion, Generation, *Saved.Marker.MarkerId.ToString(), Saved.Route.Rooms.Num(), Saved.Route.Connections.Num()));
+    }
+};
+
 const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([]
 {
     FString Scenario;
@@ -579,9 +1309,11 @@ const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopIni
     {
         return;
     }
-    if (Scenario != TEXT("Generated") && Scenario != TEXT("Authored") && Scenario != TEXT("Fallback")
+    const bool bColdResume = Scenario == TEXT("ResumeTable") || Scenario == TEXT("ResumeMenu");
+    if (!bColdResume && Scenario != TEXT("Generated") && Scenario != TEXT("Authored") && Scenario != TEXT("Fallback")
         && Scenario != TEXT("PuzzleFallback") && Scenario != TEXT("PuzzleSideWitness")
-        && Scenario != TEXT("Reject") && Scenario != TEXT("Recovery") && Scenario != TEXT("Timeout"))
+        && Scenario != TEXT("Reject") && Scenario != TEXT("Recovery") && Scenario != TEXT("Timeout")
+        && Scenario != TEXT("InitialWrite"))
     {
         Finish(false, FString::Printf(TEXT("Unknown generated Table scenario: %s"), *Scenario));
         return;
@@ -589,7 +1321,7 @@ const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopIni
     FString PathLength;
     FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbePath="), PathLength);
     const double Deadline = FPlatformTime::Seconds() + 35.0;
-    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Scenario, PathLength, Deadline](float)
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Scenario, PathLength, Deadline, bColdResume](float)
     {
         if (FPlatformTime::Seconds() >= Deadline)
         {
@@ -602,10 +1334,20 @@ const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopIni
         for (const FWorldContext& Context : GEngine->GetWorldContexts())
         {
             auto* World = Context.World();
-            if (!World || !World->IsGameWorld() || !MatchesMap(*World, CampMap) || World->GetTimeSeconds() < 0.5)
+            if (!World || !World->IsGameWorld() || World->GetTimeSeconds() < 0.5)
             {
                 continue;
             }
+            if (bColdResume && Scenario == TEXT("ResumeMenu") && GirlSavior::MainMenu::IsMenuWorld(*World))
+            {
+                auto Probe = MakeShared<FRuntimeContinueProbe>();
+                Probe->Instance = World->GetGameInstance();
+                Probe->DeadlineSeconds = Deadline + 35.0;
+                Probe->bMenu = true;
+                FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }));
+                return false;
+            }
+            if (!MatchesMap(*World, CampMap)) { continue; }
             auto* Camp = Cast<AGirlSaviorCampPlayerController>(World->GetFirstPlayerController());
             if (Camp && Camp->GetPawn() && Camp->GetCurrentPage() == EGirlSaviorCampPage::Walking)
             {
@@ -613,7 +1355,18 @@ const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopIni
                 UWidgetBlueprintLibrary::SetFocusToGameViewport();
                 if (Camp->CanUseGameplayInput())
                 {
-                    StartTableProbe({Scenario, PathLength}, World);
+                    if (bColdResume && Scenario == TEXT("ResumeTable"))
+                    {
+                        auto Probe = MakeShared<FRuntimeContinueProbe>();
+                        Probe->Instance = World->GetGameInstance();
+                        Probe->DeadlineSeconds = Deadline + 35.0;
+                        FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }));
+                    }
+                    else if (!bColdResume)
+                    {
+                        StartTableProbe({Scenario, PathLength}, World);
+                    }
+                    else { continue; }
                     return false;
                 }
             }

@@ -9,6 +9,7 @@
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionStandard.h"
 #include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
 #include "Misc/AutomationTest.h"
@@ -259,14 +260,36 @@ bool FGirlSaviorSavedEncounterRebalanceTest::RunTest(const FString& Parameters)
         return false;
     }
     const auto& Record = *Launch.AssemblyRecord;
-    const auto& Layout = Record.Layout;
     const auto& Repeated = RepeatedLaunch.AssemblyRecord->Layout;
     TestEqual(TEXT("The recorded catalog is the exact current Table catalog"), Record.Catalog, FSoftObjectPath(Catalog));
-    TestEqual(TEXT("Finite encounters use the versioned placement algorithm"), Layout.AlgorithmRevision,
-        FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision);
     TestTrue(TEXT("The repeated seed preserves every room, ordered roster, opening and puzzle"),
-        Repeated.ShapeId == Layout.ShapeId && Repeated.Rooms == Layout.Rooms && Repeated.Connections == Layout.Connections
-        && Repeated.WallCaps == Layout.WallCaps && Repeated.Puzzle == Layout.Puzzle);
+        Repeated.ShapeId == Record.Layout.ShapeId && Repeated.Rooms == Record.Layout.Rooms
+        && Repeated.Connections == Record.Layout.Connections && Repeated.WallCaps == Record.Layout.WallCaps
+        && Repeated.Puzzle == Record.Layout.Puzzle);
+    const bool bNativePilot = Definition->MissionId == TEXT("Rescue.Liora")
+        || Definition->MissionId == TEXT("Reconnaissance.Borderland");
+    if (!TestEqual(TEXT("The two compact pilots use the runtime itinerary"), Record.RuntimePlan.IsValid(), bNativePilot))
+    {
+        return false;
+    }
+
+    FGirlSaviorResolvedExpeditionLayout LegacyLayout;
+    if (bNativePilot)
+    {
+        TestTrue(TEXT("The native planner records its own algorithm revision without a legacy shape"),
+            Record.Layout.AlgorithmRevision == FGirlSaviorRuntimeExpeditionPlan::CurrentAlgorithmRevision
+            && Record.Layout.ShapeId.IsNone());
+        FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
+        if (!TestTrue(TEXT("The previous planner can still resolve the catalog's historical finite shapes"),
+            TryBuildExpeditionLayout(Record.Layout.Request, *Catalog, LegacyLayout, Diagnostics)))
+        {
+            AddInfo(Diagnostics.Reason);
+            return false;
+        }
+    }
+    const auto& Layout = bNativePilot ? LegacyLayout : Record.Layout;
+    TestEqual(TEXT("The historical finite shapes retain their algorithm revision"), Layout.AlgorithmRevision,
+        FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision);
 
     const auto MatchesShape = [&Layout](const FGirlSaviorExpeditionAssemblyShape& Shape)
     {
@@ -349,7 +372,7 @@ bool FGirlSaviorSavedEncounterRebalanceTest::RunTest(const FString& Parameters)
     if (Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Reconnaissance)
     {
         TSet<ERole> SelectedRoles;
-        for (const auto& Room : Layout.Rooms)
+        for (const auto& Room : Record.Layout.Rooms)
         {
             SelectedRoles.Append(Room.FiniteEncounterRoles);
         }

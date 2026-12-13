@@ -12,9 +12,9 @@ Native paths are relative to `GirlSavior/Source/GirlSavior/`. The managed launch
 
 ## 16D · Feed committed values to the selector
 
-- [x] Capture selector inputs from the same verified campaign. Count banked XP, saved roster identities, purchased passives and all purchased lines on owned weapons in the fixed reference catalog, regardless of current equipment. Support ranks contribute zero. Use the existing exact-unit budget formula. [Budget inputs and formula](../ExpeditionRoomSelection/BudgetAndSelection.md#progress-and-profiles)
+- [x] Capture selector inputs from the same verified campaign. Count banked XP, saved roster identities, purchased passives and all purchased lines on owned weapons in the fixed reference catalog, regardless of current equipment. Support ranks contribute zero. Use the existing exact-unit budget formula. [Budget inputs and formula](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/BudgetAndSelection.md#progress-and-profiles)
 - [x] Use those inputs for fresh generated requests. The Step 15 override remains explicit in Development fixtures. Normal authored variants retain their saved layouts and use the new combat build.
-- [x] With `-GirlSaviorExpeditionReplay=<RunId>`, use recorded progress, budget, roles, waves, puzzles, loot and package identities. Use current equipment and verified progression for the playable build and starting XP. Step 17 owns active-run continuation. [Replay contract](../ExpeditionRoomSelection/LaunchAndReplay.md#resolved-layout-record)
+- [x] With `-GirlSaviorExpeditionReplay=<RunId>`, use recorded progress, budget, roles, waves, puzzles, loot and package identities. Use current equipment and verified progression for the playable build and starting XP. Step 17 owns active-run continuation. [Replay contract](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/LaunchAndReplay.md#resolved-layout-record)
 - [x] Verify the rank contributions of 5/360 for Pistol I and 3/360 for Health I. In the Rescue profile these add about 0.009722 and 0.005833 to the budget. The tests cover a threshold where a rounded wave target rises and a same-seed case with the same wave settings. The pre-purchase record reproduces after purchase and is rejected if the catalog differs. [16D verification](Acceptance.md#16d-execution-record)
 
 ## Required skills

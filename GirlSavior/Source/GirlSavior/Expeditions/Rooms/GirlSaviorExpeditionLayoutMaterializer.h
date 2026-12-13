@@ -10,13 +10,16 @@ class AGirlSaviorCharacter;
 class AGirlSaviorCombatDoor;
 class AGirlSaviorCombatEncounter;
 class AGirlSaviorCombatRoom;
+class AGirlSaviorExpeditionCampfire;
 class AGirlSaviorExpeditionRoute;
 class AGirlSaviorExpeditionRoomModule;
 class AGirlSaviorLootCache;
 class AGirlSaviorRoomConnectionLayout;
+class UBoxComponent;
 class UGirlSaviorExpeditionAssemblyCatalog;
 class UGirlSaviorWaveProfile;
 struct FGirlSaviorResolvedExpeditionLayout;
+struct FGirlSaviorExpeditionLayoutRecord;
 
 enum class EGirlSaviorExpeditionLayoutReadiness : uint8
 {
@@ -33,7 +36,7 @@ public:
     FGirlSaviorExpeditionLayoutMaterializer(const FGirlSaviorExpeditionLayoutMaterializer&) = delete;
     FGirlSaviorExpeditionLayoutMaterializer& operator=(const FGirlSaviorExpeditionLayoutMaterializer&) = delete;
 
-    bool Begin(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    bool Begin(const FGirlSaviorExpeditionLayoutRecord& Record, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
         AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, FText& OutError);
     EGirlSaviorExpeditionLayoutReadiness Poll(const AGirlSaviorCharacter& Pawn, FText& OutError) const;
     FTransform GetEntryTransform() const { return EntryTransform; }
@@ -67,7 +70,7 @@ private:
         FTransform OriginalTransform;
     };
 
-    bool Build(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    bool Build(const FGirlSaviorExpeditionLayoutRecord& Record, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
         AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, FText& OutError);
     bool PlaceRescuePayloads(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         const AGirlSaviorCombatRoom& Start, const AGirlSaviorCombatRoom& Early, const AGirlSaviorCombatRoom& Arena,
@@ -90,6 +93,11 @@ private:
         const AGirlSaviorExpeditionRoomModule& Module, AGirlSaviorExpeditionRoute& Route, FText& OutError);
     bool MoveGroup(AActor& Anchor, TConstArrayView<AActor*> Companions, const FVector& Position,
         const FQuat& RelativeRotation = FQuat::Identity);
+    bool MoveRoomPayload(AActor& Anchor, TConstArrayView<AActor*> Companions, const AGirlSaviorCombatRoom& Room,
+        const FVector& LegacyOffset, const FVector& SmallRoomOffset, const FQuat& RelativeRotation = FQuat::Identity);
+    bool MoveHearth(AGirlSaviorExpeditionCampfire& Hearth, TConstArrayView<AActor*> Companions,
+        const AGirlSaviorCombatRoom& Early, const FVector& LegacyOffset);
+    void PlaceExitVolume(UBoxComponent& Exit, const AGirlSaviorCombatRoom& Final, const FVector& LegacyOffset);
 
     TWeakObjectPtr<AGirlSaviorCombatEncounter> BoundEncounter;
     TWeakObjectPtr<AGirlSaviorExpeditionRoute> BoundRoute;
@@ -112,6 +120,8 @@ private:
     FVector EntryLandingFloor = FVector::ZeroVector;
     FVector OriginalFirstRoomVolumeLocation = FVector::ZeroVector;
     FVector OriginalExitVolumeLocation = FVector::ZeroVector;
+    FVector OriginalExitVolumeExtent = FVector::ZeroVector;
+    TWeakObjectPtr<AGirlSaviorCombatRoom> SmallExitHearthRoom;
     TWeakObjectPtr<AGirlSaviorRoomConnectionLayout> OriginalReconnaissanceLayout;
     FName OriginalReconnaissanceEarlyRoomId;
     FName OriginalReconnaissanceFirstRoomId;
@@ -121,4 +131,5 @@ private:
     bool bReconnaissance = false;
     bool bWeaponSearch = false;
     bool bHunt = false;
+    bool bHasSmallReturnRooms = false;
 };

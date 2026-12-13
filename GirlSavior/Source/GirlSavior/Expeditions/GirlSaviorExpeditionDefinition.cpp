@@ -463,8 +463,9 @@ bool FGirlSaviorExpeditionSpec::ValidateResourceGathering(FText& OutError) const
         return false;
     }
     if (!GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(MissionId) || !RewardWeaponId.IsNone() || !RescuedHeroineId.IsNone()
-        || !RescueHeroineDisplayName.IsEmpty() || !RescueObjectiveAwards.IsEmpty() || !FixedPuzzleId.IsNone()
-        || FixedPlatesDefinition || !FixedPuzzleAwards.IsEmpty())
+        || !RescueHeroineDisplayName.IsEmpty() || !RescueObjectiveAwards.IsEmpty()
+        || (FixedPlatesDefinition ? FixedPuzzleId.IsNone() || FixedPuzzleAwards.IsEmpty()
+            : !FixedPuzzleId.IsNone() || !FixedPuzzleAwards.IsEmpty()))
     {
         OutError = LOCTEXT("InvalidGatheringMission", "Resource gathering needs a stable mission ID and settings for the gathering objective only.");
         return false;

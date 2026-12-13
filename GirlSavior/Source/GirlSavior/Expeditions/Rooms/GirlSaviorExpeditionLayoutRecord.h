@@ -2,6 +2,9 @@
 
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
 
+struct FGirlSaviorRuntimeExpeditionContent;
+struct FGirlSaviorRuntimeExpeditionPlan;
+
 struct FGirlSaviorExpeditionLayoutSource
 {
     FName RoomId;
@@ -30,6 +33,8 @@ struct FGirlSaviorExpeditionLayoutRecord
     FGirlSaviorRoomOpeningRef EntryOpening;
     TArray<FGirlSaviorExpeditionLayoutSource> Sources;
     FGirlSaviorResolvedExpeditionLayout Layout;
+    TSharedPtr<const FGirlSaviorRuntimeExpeditionPlan> RuntimePlan;
+    TSharedPtr<const FGirlSaviorRuntimeExpeditionContent> RuntimeContent;
 };
 
 namespace GirlSavior::ExpeditionAssembly
@@ -40,5 +45,6 @@ GIRLSAVIOR_API void ExportDevelopmentLayoutRecord(const FGirlSaviorExpeditionLay
 
 #if !UE_BUILD_SHIPPING
 GIRLSAVIOR_API FString GetDevelopmentLayoutRecordPath(FGuid RunId);
+GIRLSAVIOR_API bool TryImportDevelopmentLayoutRecord(const FString& Path, FGirlSaviorExpeditionLayoutRecord& OutRecord, FString& OutError);
 #endif
 }

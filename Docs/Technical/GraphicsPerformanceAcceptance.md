@@ -13,7 +13,7 @@ Planned measurements. Record the baseline in Win64 on the target hardware with m
 | Starter and occupied Camp | CampPrototype, then a test scene with planned buildings and three heroines | First ignition, expedition return, walking to the Table and under the canopy, dialogue entry and exit, first appearance of a portrait or CG. |
 | Long session | Table → generated expedition → return → dialogue, three cycles | Room relaunch, release of former assets, transition RAM/VRAM spikes and any accumulation of sources, effects or ticks. |
 
-Add missing content scenarios as their representative assets become available. Record active enemies, devices, VFX and visible rooms per segment to match load across runs. [14D generated route](ExpeditionRoomSelection/Acceptance.md#14d-execution-record) · [Elite Hunt plan](EliteHunt/ImplementationPlan.md) · [Lighting scenes](../GameDesign/Mechanics/Lighting/LightingAcceptance.md)
+Add missing content scenarios as their representative assets become available. Record active enemies, devices, VFX and visible rooms per segment to match load across runs. [14D generated route](../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/Acceptance.md#14d-execution-record) · [Elite Hunt plan](EliteHunt/ImplementationPlan.md) · [Lighting scenes](../GameDesign/Mechanics/Lighting/LightingAcceptance.md)
 
 ## Capture protocol
 

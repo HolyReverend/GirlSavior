@@ -1,9 +1,11 @@
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 #include "Containers/StringConv.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionRouteSize.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Misc/PackageName.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
+#include "Save/GirlSaviorRuntimeExpeditionCheckpoint.h"
 #include "Serialization/Archive.h"
 #include "Support/GirlSaviorSupportTypes.h"
 #include "UObject/Class.h"
@@ -70,6 +72,8 @@ namespace
 {
 // Current routes top out at 12 main-path rooms. Leave room for branches and authored variants.
 constexpr int32 MaxRooms = FGirlSaviorExpeditionCheckpointRoute::MaxRoomCount;
+constexpr int32 MaxRuntimeRooms = GirlSavior::ExpeditionAssembly::MaximumRuntimeExpeditionRooms;
+using FRuntimeRoute = FGirlSaviorRuntimeCheckpointRoute;
 constexpr int32 MaxConnections = 256;
 constexpr int32 MaxOpenings = 16;
 constexpr int32 MaxSources = 512;
@@ -199,32 +203,30 @@ void Transfer(FArchive& Ar, FGirlSaviorRunFind& Value);
 void Transfer(FArchive& Ar, FGirlSaviorRunBagState& Value);
 void Transfer(FArchive& Ar, FGirlSaviorRoomLootState& Value);
 void Transfer(FArchive& Ar, FGirlSaviorRunCacheState& Value);
-void Transfer(FArchive& Ar, FGirlSaviorRunLootSnapshot& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointMarker& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWaveSettings& Value);
-void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoom& Value);
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoom& Value, int32 MaximumOpenings);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointConnection& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoomSource& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointPuzzle& Value);
-void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointAssembly& Value);
-void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoute& Value);
+void Transfer(FArchive& Ar, FGirlSaviorRuntimeExpeditionSpur& Value);
+void Transfer(FArchive& Ar, FGirlSaviorRuntimeCheckpointRoomBinding& Value);
+void Transfer(FArchive& Ar, FGirlSaviorRuntimeCheckpointSideContent& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWeapon& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointLaunch& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointHero& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointAttack& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointEnemy& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWaveMember& Value);
-void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWave& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointProjectile& Value);
-void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointCombat& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointSupportSlow& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointSupportTurret& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointSupportSlot& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointCampfire& Value);
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointUpgrades& Value);
 
-template <typename ValueType>
-void Transfer(FArchive& Ar, TArray<ValueType>& Values, int32 Maximum)
+template <typename ValueType, typename... TransferArgs>
+void Transfer(FArchive& Ar, TArray<ValueType>& Values, int32 Maximum, TransferArgs... Args)
 {
     int32 Count = Values.Num();
     if (!TransferCount(Ar, Count, Maximum))
@@ -236,13 +238,13 @@ void Transfer(FArchive& Ar, TArray<ValueType>& Values, int32 Maximum)
         Values.Reset();
         for (int32 Index = 0; Index < Count && !Ar.IsError(); ++Index)
         {
-            Transfer(Ar, Values.AddDefaulted_GetRef());
+            Transfer(Ar, Values.AddDefaulted_GetRef(), Args...);
         }
         return;
     }
     for (ValueType& Value : Values)
     {
-        Transfer(Ar, Value);
+        Transfer(Ar, Value, Args...);
     }
 }
 
@@ -383,12 +385,12 @@ void Transfer(FArchive& Ar, FGirlSaviorRunCacheState& Value)
     Transfer(Ar, Value.bOpened);
 }
 
-void Transfer(FArchive& Ar, FGirlSaviorRunLootSnapshot& Value)
+void Transfer(FArchive& Ar, FGirlSaviorRunLootSnapshot& Value, int32 MaxRoomRows)
 {
     Transfer(Ar, Value.RunId);
     Transfer(Ar, Value.MissionId);
     Transfer(Ar, Value.Bag);
-    Transfer(Ar, Value.CombatByRoom, MaxRooms);
+    Transfer(Ar, Value.CombatByRoom, MaxRoomRows);
     Transfer(Ar, Value.Caches, MaxSources);
     Transfer(Ar, Value.AppliedRescueObjectiveId);
     Transfer(Ar, Value.AppliedHuntEliteId);
@@ -417,7 +419,7 @@ void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWaveSettings& Value)
     Transfer(Ar, Value.ClosedGateApproaches);
 }
 
-void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoom& Value)
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoom& Value, int32 MaximumOpenings)
 {
     Transfer(Ar, Value.RoomId);
     Transfer(Ar, Value.bVisited);
@@ -432,7 +434,7 @@ void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoom& Value)
     Transfer(Ar, Value.bRiskBranch);
     Transfer(Ar, Value.WaveProfile);
     Transfer(Ar, Value.ActiveRescueWaveProfile);
-    Transfer(Ar, Value.ActiveOpeningIds, MaxOpenings);
+    Transfer(Ar, Value.ActiveOpeningIds, MaximumOpenings);
     Transfer(Ar, Value.WaveSettings);
 }
 
@@ -472,7 +474,7 @@ void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointPuzzle& Value)
     Transfer(Ar, Value.bSolved);
 }
 
-void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointAssembly& Value)
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointAssembly& Value, int32 MaximumWallCaps)
 {
     Transfer(Ar, Value.Catalog);
     Transfer(Ar, Value.CatalogRevision);
@@ -489,7 +491,7 @@ void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointAssembly& Value)
     Transfer(Ar, Value.EntryMarkerId);
     Transfer(Ar, Value.EntryConnectionId);
     Transfer(Ar, Value.EntryOpening);
-    Transfer(Ar, Value.WallCaps, MaxConnections);
+    Transfer(Ar, Value.WallCaps, MaximumWallCaps);
     Transfer(Ar, Value.Profile);
     Transfer(Ar, Value.HeroLevel);
     Transfer(Ar, Value.UnlockedWeaponCount);
@@ -508,15 +510,74 @@ void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointAssembly& Value)
 
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointRoute& Value)
 {
+    const bool bRuntime = Value.IsRuntimeGenerated();
     Transfer(Ar, Value.Revision);
     Transfer(Ar, Value.BindingSignature);
-    Transfer(Ar, Value.Rooms, MaxRooms);
-    Transfer(Ar, Value.Connections, MaxConnections);
+    Transfer(Ar, Value.Rooms, bRuntime ? MaxRuntimeRooms : MaxRooms,
+        bRuntime ? FRuntimeRoute::MaxDeclaredOpeningsPerRoom : MaxOpenings);
+    Transfer(Ar, Value.Connections, bRuntime ? MaxRuntimeRooms : MaxConnections);
     Transfer(Ar, Value.Sources, MaxSources);
     Transfer(Ar, Value.ConsumedSources, MaxSources);
     Transfer(Ar, Value.RescuePhase);
-    Transfer(Ar, Value.Assembly);
+    Transfer(Ar, Value.Assembly, bRuntime ? FRuntimeRoute::MaxWallCaps : MaxConnections);
     Transfer(Ar, Value.Puzzle);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorRuntimeExpeditionSpur& Value)
+{
+    Transfer(Ar, Value.HostRoomId);
+    Transfer(Ar, Value.RoomIds, MaxRuntimeRooms);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorRuntimeCheckpointRoomBinding& Value)
+{
+    Transfer(Ar, Value.RoomId);
+    Transfer(Ar, Value.SourceId);
+    Transfer(Ar, Value.ModuleClass);
+    Transfer(Ar, Value.ModuleGeometrySignature);
+}
+
+void Transfer(FArchive& Ar, FGirlSaviorRuntimeCheckpointSideContent& Value)
+{
+    Transfer(Ar, Value.RoomId);
+    Transfer(Ar, Value.SourceId);
+    Transfer(Ar, Value.FamilyId);
+    Transfer(Ar, Value.VariantId);
+    Transfer(Ar, Value.Definition);
+    Transfer(Ar, Value.RewardCacheId);
+    Transfer(Ar, Value.Kind);
+    Transfer(Ar, Value.Phase);
+    Transfer(Ar, Value.bRewardClaimed);
+    Transfer(Ar, Value.MechanismStateId);
+    Transfer(Ar, Value.PhaseRemainingSeconds);
+}
+
+void Transfer(FArchive& Ar, FRuntimeRoute& Value)
+{
+    Transfer(Ar, Value.ProfileId);
+    Transfer(Ar, Value.ProfileRevision);
+    Transfer(Ar, Value.RegionId);
+    Transfer(Ar, Value.Mode);
+    Transfer(Ar, Value.ArchClass);
+    Transfer(Ar, Value.GateClass);
+    Transfer(Ar, Value.WallCapClass);
+    Transfer(Ar, Value.PrimaryPath, MaxRuntimeRooms);
+    Transfer(Ar, Value.AlternatePath, MaxRuntimeRooms);
+    Transfer(Ar, Value.Spurs, FRuntimeRoute::MaxSpurs);
+    Transfer(Ar, Value.OrderedMilestoneSourceIds, MaxRuntimeRooms);
+    Transfer(Ar, Value.StartSourceId);
+    Transfer(Ar, Value.EarlyExitSourceId);
+    Transfer(Ar, Value.ObjectiveSourceId);
+    Transfer(Ar, Value.FinalExitSourceId);
+    Transfer(Ar, Value.FinalGateId);
+    Transfer(Ar, Value.RoomBindings, MaxRuntimeRooms);
+    Transfer(Ar, Value.Puzzles, FRuntimeRoute::MaxPuzzles);
+    for (auto& Puzzle : Value.Puzzles)
+    {
+        Transfer(Ar, Puzzle.bHintRevealed);
+        if (Value.ProfileRevision >= 4) { Ar << Puzzle.SwitchMask; }
+    }
+    Transfer(Ar, Value.SideContent, FRuntimeRoute::MaxSideContent);
 }
 
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWeapon& Value)
@@ -605,7 +666,7 @@ void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWaveMember& Value)
     Transfer(Ar, Value.Rotation);
 }
 
-void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWave& Value)
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWave& Value, int32 MaxRoomRows)
 {
     Transfer(Ar, Value.PressureRoomId);
     Transfer(Ar, Value.LastApproachId);
@@ -615,7 +676,7 @@ void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWave& Value)
     Transfer(Ar, Value.GroupsRetired);
     Transfer(Ar, Value.LastCommitAgeSeconds);
     Transfer(Ar, Value.NextQueryDelaySeconds);
-    Transfer(Ar, Value.ServedIntroductionRoomIds, MaxRooms);
+    Transfer(Ar, Value.ServedIntroductionRoomIds, MaxRoomRows);
     Transfer(Ar, Value.PendingGroupId);
     Transfer(Ar, Value.PendingRoomId);
     Transfer(Ar, Value.PendingEntranceId);
@@ -650,12 +711,12 @@ void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointProjectile& Value)
     Transfer(Ar, Value.bHoldsDangerousAttackSlot);
 }
 
-void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointCombat& Value)
+void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointCombat& Value, int32 MaxRoomRows)
 {
     Transfer(Ar, Value.Enemies, MaxEnemies);
     Transfer(Ar, Value.DefeatedAuthoredSources, MaxSources);
     Transfer(Ar, Value.Projectiles, MaxProjectiles);
-    Transfer(Ar, Value.Wave);
+    Transfer(Ar, Value.Wave, MaxRoomRows);
 }
 
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointSupportSlow& Value)
@@ -844,7 +905,8 @@ bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
     const bool bHasDirectionalMarker = !Marker.ConnectionId.IsNone() && !Marker.OpeningId.IsNone();
     if (Marker.RoomId.IsNone() || Marker.MarkerId.IsNone() || Marker.DisplayLabelKey.IsNone()
         || Marker.ConnectionId.IsNone() != Marker.OpeningId.IsNone()
-        || bHasDirectionalMarker != (Checkpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry))
+        || bHasDirectionalMarker != (Checkpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry
+            || Checkpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::SideChallengeUpdated))
     {
         return false;
     }
@@ -853,6 +915,16 @@ bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
     {
     case EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch:
         return !Checkpoint.Objective.bCompleted;
+    case EGirlSaviorExpeditionCheckpointTrigger::SideChallengeUpdated:
+        return Checkpoint.Route.IsRuntimeGenerated() && Checkpoint.Route.Runtime.ProfileRevision == 4
+            && (Checkpoint.Route.Runtime.Spurs.ContainsByPredicate([&Marker](const auto& Spur)
+                { return !Spur.RoomIds.IsEmpty() && Spur.RoomIds.Last() == Marker.RoomId; })
+                || (Checkpoint.Route.Runtime.PrimaryPath.Contains(Marker.RoomId)
+                    && Checkpoint.Route.Runtime.Puzzles.ContainsByPredicate([&Marker](const auto& Puzzle)
+                    {
+                        return Puzzle.RoomId == Marker.RoomId && Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Side
+                            && Puzzle.VariantId.ToString().StartsWith(TEXT("Runtime.Transit."));
+                    })));
     case EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry:
         return true;
     case EGirlSaviorExpeditionCheckpointTrigger::BeforeRescueActivation:
@@ -952,6 +1024,7 @@ bool HasValidReconnaissanceState(const FGirlSaviorExpeditionCheckpoint& Checkpoi
         return Checkpoint.Marker.MarkerId == Survey.FirstLandmarkId;
     case FTrigger::ObjectiveCompleted:
         return Checkpoint.Marker.MarkerId == Survey.SecondLandmarkId;
+    case FTrigger::SideChallengeUpdated:
     case FTrigger::FirstRoomEntry:
         return true;
     default:
@@ -1095,24 +1168,38 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
 bool HasValidAssembly(const FGirlSaviorExpeditionCheckpointRoute& Route, const TSet<FGirlSaviorRoomOpeningRef>& Openings)
 {
     const auto& Assembly = Route.Assembly;
+    const bool bRuntime = Route.IsRuntimeGenerated();
     if (Assembly.Catalog.IsNull())
     {
         const FGirlSaviorExpeditionCheckpointAssembly EmptyAssembly;
-        return FGirlSaviorExpeditionCheckpointAssembly::StaticStruct()->CompareScriptStruct(&Assembly, &EmptyAssembly, 0);
+        return !bRuntime
+            && FGirlSaviorExpeditionCheckpointAssembly::StaticStruct()->CompareScriptStruct(&Assembly, &EmptyAssembly, 0);
     }
 
     const EGirlSaviorExpeditionSelectionProfile Profile = Assembly.Profile;
-    return IsAssetPath(Assembly.Catalog) && Assembly.CatalogRevision > 0 && Assembly.AlgorithmRevision > 0
+    const int32 MaxPathLength = bRuntime ? MaxRuntimeRooms : MaxRooms;
+    const bool bValidBudget = IsAssetPath(Assembly.Catalog) && Assembly.CatalogRevision > 0 && Assembly.AlgorithmRevision > 0
         && Profile <= EGirlSaviorExpeditionSelectionProfile::Rescue
         && Assembly.HeroLevel > 0 && Assembly.UnlockedWeaponCount > 0 && Assembly.RescuedHeroineCount >= 0
         && Assembly.WeaponRankSum >= 0 && Assembly.SupportRankSum >= 0 && Assembly.PassiveRankSum >= 0
         && IsPositive(Assembly.MissionMultiplier) && IsUnitFraction(Assembly.ProgressFraction)
         && IsPositive(Assembly.DifficultyBudget) && IsUnitFraction(Assembly.NormalizedDifficulty)
-        && Assembly.BasePathLength > 0 && Assembly.BasePathLength <= MaxRooms
-        && Assembly.RequestedPathLength > 0 && Assembly.RequestedPathLength <= MaxRooms
+        && Assembly.BasePathLength > 0 && Assembly.BasePathLength <= MaxPathLength
+        && Assembly.RequestedPathLength > 0 && Assembly.RequestedPathLength <= MaxPathLength
         && Assembly.UnlockIds.Num() <= MaxSources && !Assembly.UnlockIds.Contains(NAME_None)
-        && Assembly.KnownThreatIds.Num() <= MaxSources && !Assembly.KnownThreatIds.Contains(NAME_None)
-        && (Assembly.bAuthoredFallback || (!Assembly.ShapeId.IsNone() && IsPositive(Assembly.GridStepCm)
+        && Assembly.KnownThreatIds.Num() <= MaxSources && !Assembly.KnownThreatIds.Contains(NAME_None);
+    if (bRuntime)
+    {
+        return bValidBudget && !Assembly.bAuthoredFallback && Assembly.ShapeId.IsNone()
+            && !Assembly.bPocketRequested && !Assembly.bHasPocket && IsPositive(Assembly.GridStepCm)
+            && Assembly.PathLength > 0 && Assembly.PathLength <= MaxPathLength && Assembly.SecondBranchRoomCount >= 0
+            && Assembly.WallCaps.Num() <= FRuntimeRoute::MaxWallCaps
+            && (Assembly.EntryConnectionId.IsNone()
+                ? !Assembly.EntryOpening.RoomInstanceId.IsNone() && Assembly.EntryOpening.OpeningId.IsNone()
+                : Openings.Contains(Assembly.EntryOpening));
+    }
+
+    return bValidBudget && (Assembly.bAuthoredFallback || (!Assembly.ShapeId.IsNone() && IsPositive(Assembly.GridStepCm)
             && Assembly.PathLength > 0 && Assembly.SecondBranchRoomCount >= 0
             && int64(Assembly.PathLength) + Assembly.SecondBranchRoomCount + int32(Assembly.bHasPocket) == Route.Rooms.Num()
             && Openings.Contains(Assembly.EntryOpening)))
@@ -1147,11 +1234,12 @@ bool HasValidRoute(const FGirlSaviorExpeditionCheckpoint& Checkpoint, TSet<FName
     const auto& Route = Checkpoint.Route;
     const auto& Marker = Checkpoint.Marker;
     const auto& Loot = Checkpoint.Loot;
+    const bool bRuntime = Route.IsRuntimeGenerated();
     const bool bEvacuated = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::HeroineRescue
         && Checkpoint.Objective.bCompleted;
 
-    if (Route.Revision <= 0 || Route.Rooms.IsEmpty() || Route.Rooms.Num() > MaxRooms
-        || Route.Connections.Num() > MaxConnections
+    if (Route.Revision <= 0 || Route.Rooms.IsEmpty() || Route.Rooms.Num() > (bRuntime ? MaxRuntimeRooms : MaxRooms)
+        || Route.Connections.Num() > (bRuntime ? MaxRuntimeRooms : MaxConnections)
         || Route.RescuePhase != (bEvacuated ? EGirlSaviorExpeditionCheckpointRescuePhase::Evacuated
                                           : EGirlSaviorExpeditionCheckpointRescuePhase::Inactive))
     {
@@ -1170,7 +1258,8 @@ bool HasValidRoute(const FGirlSaviorExpeditionCheckpoint& Checkpoint, TSet<FName
             || (bGenerated && (Room.TemplateId.IsNone() || Room.VariantId.IsNone() || Room.RoleId.IsNone()))
             || (!Room.FiniteEncounterRoles.IsEmpty() && (!bGenerated || Room.WaveProfile.IsNull()
                 || !Room.ActiveRescueWaveProfile.IsNull()))
-            || !HasValidIds(Room.ActiveOpeningIds, MaxOpenings) || !IsAssetPath(Room.WaveProfile, true)
+            || !HasValidIds(Room.ActiveOpeningIds, bRuntime ? FRuntimeRoute::MaxDeclaredOpeningsPerRoom : MaxOpenings)
+            || !IsAssetPath(Room.WaveProfile, true)
             || !IsAssetPath(Room.ActiveRescueWaveProfile, true) || !IsNonnegative(Wave.IntervalSeconds)
             || Wave.TargetCount < 0 || Wave.RefillThreshold < 0 || Wave.MaximumGroupSize < 0 || Wave.ContentTier <= 0
             || Wave.ClosedGateApproaches < 0 || !IsPositive(Wave.EnemyHealthScale) || !IsPositive(Wave.EnemyDamageScale))
@@ -1227,7 +1316,7 @@ bool HasValidRoute(const FGirlSaviorExpeditionCheckpoint& Checkpoint, TSet<FName
                 return false;
             }
         }
-        if (Connection.GatePurpose == EGirlSaviorExpeditionGatePurpose::Puzzle)
+        if (!bRuntime && Connection.GatePurpose == EGirlSaviorExpeditionGatePurpose::Puzzle)
         {
             if (PuzzleGate || Connection.ConnectionId != Route.Puzzle.GateConnectionId)
             {
@@ -1243,6 +1332,14 @@ bool HasValidRoute(const FGirlSaviorExpeditionCheckpoint& Checkpoint, TSet<FName
     }
 
     const auto& Puzzle = Route.Puzzle;
+    if (bRuntime)
+    {
+        const FGirlSaviorExpeditionCheckpointPuzzle EmptyPuzzle;
+        return Loot.UnlockedPuzzleCacheId.IsNone()
+            && FGirlSaviorExpeditionCheckpointPuzzle::StaticStruct()->CompareScriptStruct(&Puzzle, &EmptyPuzzle, 0)
+            && GirlSavior::ExpeditionAssembly::HasValidRuntimeExpeditionCheckpointRoute(Checkpoint);
+    }
+
     if (Puzzle.PuzzleId.IsNone())
     {
         const FGirlSaviorExpeditionCheckpointPuzzle EmptyPuzzle;
@@ -1538,9 +1635,10 @@ bool HasValidSupport(TConstArrayView<FGirlSaviorExpeditionCheckpointSupportSlot>
     return true;
 }
 
-bool HasValidCampfires(TConstArrayView<FGirlSaviorExpeditionCheckpointCampfire> Campfires, const TSet<FName>& RoomIds)
+bool HasValidCampfires(TConstArrayView<FGirlSaviorExpeditionCheckpointCampfire> Campfires, const TSet<FName>& RoomIds,
+    int32 MaxRoomRows)
 {
-    if (Campfires.Num() > MaxRooms)
+    if (Campfires.Num() > MaxRoomRows)
     {
         return false;
     }
@@ -1558,6 +1656,28 @@ bool HasValidCampfires(TConstArrayView<FGirlSaviorExpeditionCheckpointCampfire> 
         SourceIds.Add(Campfire.SourceId);
     }
     return true;
+}
+
+bool MatchesRuntimeCampfireSources(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    if (!Checkpoint.Route.IsRuntimeGenerated())
+    {
+        return true;
+    }
+    int32 BoundCampfireCount = 0;
+    for (const auto& Source : Checkpoint.Route.Sources)
+    {
+        if (Source.Kind == TEXT("Campfire"))
+        {
+            if (!Checkpoint.Campfires.ContainsByPredicate([&Source](const auto& Campfire)
+                { return Campfire.RoomId == Source.RoomId && Campfire.SourceId == Source.SourceId; }))
+            {
+                return false;
+            }
+            ++BoundCampfireCount;
+        }
+    }
+    return BoundCampfireCount == Checkpoint.Campfires.Num();
 }
 
 bool HasValidUpgrades(const FGirlSaviorExpeditionCheckpointUpgrades& Upgrades)
@@ -1592,6 +1712,19 @@ bool HasValidUpgrades(const FGirlSaviorExpeditionCheckpointUpgrades& Upgrades)
     }
     return true;
 }
+
+bool HasValidRouteFormat(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    const auto& Route = Checkpoint.Route;
+    if (Checkpoint.RecordVersion == FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion)
+    {
+        return Route.IsRuntimeGenerated();
+    }
+
+    const FRuntimeRoute EmptyRuntime;
+    return Route.Format == EGirlSaviorExpeditionCheckpointRouteFormat::Legacy
+        && FRuntimeRoute::StaticStruct()->CompareScriptStruct(&Route.Runtime, &EmptyRuntime, 0);
+}
 }
 }
 
@@ -1618,7 +1751,7 @@ bool FGirlSaviorExpeditionCheckpoint::HasValidFiniteEncounterState() const
     const auto& Committed = Wave.CommittedFiniteWaveGroups;
     const auto& Spawned = Wave.FiniteEncounterSpawnedMembers;
     if (Committed.Num() > RecipesByRoom.Num() || Committed.Num() > MaxRooms
-        || Spawned.Num() > RecipesByRoom.Num() || Spawned.Num() > MaxRooms
+        || Spawned.Num() > RecipesByRoom.Num() || Spawned.Num() > (Route.IsRuntimeGenerated() ? MaxRuntimeRooms : MaxRooms)
         || (!Spawned.IsEmpty() && !bUsesBatches)
         || (!Committed.IsEmpty() && RecordVersion != FiniteEncounterRecordVersion))
     {
@@ -1728,6 +1861,17 @@ bool FGirlSaviorExpeditionCheckpoint::HasValidFiniteEncounterState() const
     return true;
 }
 
+FGirlSaviorRunLootSnapshot FGirlSaviorExpeditionCheckpoint::MakeLiveLootSnapshot() const
+{
+    // Runtime saves keep the primary unlock exclusively on the puzzle row.
+    auto LiveLoot = Loot;
+    if (Route.IsRuntimeGenerated() && !Route.Runtime.Puzzles.IsEmpty() && Route.Runtime.Puzzles[0].bSolved)
+    {
+        LiveLoot.UnlockedPuzzleCacheId = Route.Runtime.Puzzles[0].CacheId;
+    }
+    return LiveLoot;
+}
+
 bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
 {
     using namespace GirlSavior::ExpeditionCheckpoint;
@@ -1735,8 +1879,8 @@ bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
     int64 FinalExperience = 0;
     const bool bWeaponMission = RunType == EGirlSaviorExpeditionResultRunType::Weapon
         || RunType == EGirlSaviorExpeditionResultRunType::ResourceReplay;
-    if (RecordVersion < 1 || RecordVersion > CurrentRecordVersion
-        || !HasValidTypeSnapshot(*this)
+    if (RecordVersion < 1 || RecordVersion > LatestSupportedRecordVersion
+        || !HasValidRouteFormat(*this) || !HasValidTypeSnapshot(*this)
         || (!Launch.PersonalRequestId.IsNone()
             && (RecordVersion < PersonalRequestRecordVersion
                 || Launch.PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
@@ -1775,7 +1919,8 @@ bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
     return HasValidRoute(*this, RoomIds) && HasValidReconnaissanceState(*this) && HasValidLoot(*this, RoomIds)
         && HasValidCombat(Combat, RoomIds, EnemyIds) && HasValidFiniteEncounterState()
         && HasValidSupport(SupportSlots, RoomIds, EnemyIds)
-        && HasValidCampfires(Campfires, RoomIds);
+        && HasValidCampfires(Campfires, RoomIds, Route.IsRuntimeGenerated() ? MaxRuntimeRooms : MaxRooms)
+        && MatchesRuntimeCampfireSources(*this);
 }
 
 bool FGirlSaviorExpeditionCheckpoint::MatchesRescueReceipt(const FGirlSaviorRescueObjectiveReceipt& Receipt) const
@@ -1803,12 +1948,31 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
 
     // Only the active checkpoint uses this format. Its version comes before any collection.
     Ar << RecordVersion;
-    if (Ar.IsError() || RecordVersion < 1 || RecordVersion > CurrentRecordVersion
-        || (Ar.IsSaving() && (!HasValidTypeSnapshot(*this) || !HasValidFiniteEncounterState())))
+    if (Ar.IsError() || RecordVersion < 1 || RecordVersion > LatestSupportedRecordVersion
+        || (Ar.IsSaving() && (Route.IsRuntimeGenerated() ? !IsStructurallyValid()
+            : !HasValidRouteFormat(*this) || !HasValidTypeSnapshot(*this) || !HasValidFiniteEncounterState())))
     {
         Ar.SetError();
         return true;
     }
+    if (RecordVersion == RuntimeRouteRecordVersion)
+    {
+        uint8 Format = static_cast<uint8>(Route.Format);
+        Ar << Format;
+        if (Ar.IsError() || Format != static_cast<uint8>(EGirlSaviorExpeditionCheckpointRouteFormat::RuntimeGenerated))
+        {
+            Ar.SetError();
+            return true;
+        }
+        Route.Format = static_cast<EGirlSaviorExpeditionCheckpointRouteFormat>(Format);
+    }
+    else if (Ar.IsLoading())
+    {
+        Route.Format = EGirlSaviorExpeditionCheckpointRouteFormat::Legacy;
+        Route.Runtime = {};
+    }
+
+    const int32 MaxRoomRows = Route.IsRuntimeGenerated() ? MaxRuntimeRooms : MaxRooms;
     Transfer(Ar, RunId);
     Transfer(Ar, OperationId);
     Transfer(Ar, MissionId);
@@ -1820,11 +1984,11 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
     Transfer(Ar, Launch);
     Transfer(Ar, Objective);
     Transfer(Ar, Experience);
-    Transfer(Ar, Loot);
+    Transfer(Ar, Loot, MaxRoomRows);
     Transfer(Ar, Hero);
-    Transfer(Ar, Combat);
+    Transfer(Ar, Combat, MaxRoomRows);
     Transfer(Ar, SupportSlots, FGirlSaviorSupportLoadout::SlotCount);
-    Transfer(Ar, Campfires, MaxRooms);
+    Transfer(Ar, Campfires, MaxRoomRows);
     Transfer(Ar, Upgrades);
     Transfer(Ar, RescueObjectiveAwards, MaxAwards);
     if (RecordVersion >= 2)
@@ -1980,7 +2144,7 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
     }
     if (RecordVersion >= FiniteEncounterBatchRecordVersion)
     {
-        Transfer(Ar, Combat.Wave.FiniteEncounterSpawnedMembers, MaxRooms);
+        Transfer(Ar, Combat.Wave.FiniteEncounterSpawnedMembers, MaxRoomRows);
         for (auto& Member : Combat.Wave.PendingMembers)
         {
             Transfer(Ar, Member.FiniteRecipeMemberIndex);
@@ -1990,7 +2154,12 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
     {
         Combat.Wave.FiniteEncounterSpawnedMembers.Reset();
     }
-    if (Ar.IsLoading() && !Ar.IsError() && !HasValidFiniteEncounterState())
+    if (Route.IsRuntimeGenerated())
+    {
+        Transfer(Ar, Route.Runtime);
+    }
+    if (Ar.IsLoading() && !Ar.IsError()
+        && (Route.IsRuntimeGenerated() ? !IsStructurallyValid() : !HasValidFiniteEncounterState()))
     {
         Ar.SetError();
     }

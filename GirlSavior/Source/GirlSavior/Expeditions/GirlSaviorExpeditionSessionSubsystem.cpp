@@ -20,6 +20,7 @@
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDefinition.h"
@@ -709,11 +710,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     if (Launch.MissionId == TEXT("Rescue.Liora") && Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue)
     {
-        const bool bGeneratePuzzles = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzles"));
-        const bool bHighPuzzleBudget = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescuePuzzleProgressIII"));
-        FString SmallRoomComparison;
-        const bool bCompareSmallRooms = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorSmallRoomComparison="), SmallRoomComparison);
-        bool bGenerate = bGeneratePuzzles || bCompareSmallRooms || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorGeneratedRescue"));
+        bool bGenerate = false;
         TArray<FString> CommandLineTokens;
         TArray<FString> CommandLineSwitches;
         FCommandLine::Parse(FCommandLine::Get(), CommandLineTokens, CommandLineSwitches);
@@ -731,9 +728,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
                 FixedPuzzleOption.TrimQuotesInline();
             }
         }
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
         TOptional<int32> TestSeed;
         auto Fault = EGirlSaviorGeneratedLaunchFault::None;
-#if WITH_EDITOR
         if (GeneratedSeedForTest.IsSet())
         {
             bGenerate = true;
@@ -811,75 +808,22 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
                 return false;
             }
         }
-        if (bGenerate)
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+        if (TestSeed.IsSet() && Campaign->UsesIsolatedCampaignStorage()
+            && !GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedCampaign,
+                TestSeed.GetValue(), {}, Fault, Launch, OutError))
         {
-            FString SeedText;
-            FString ReplayText;
-            FString FaultText;
-            const bool bHasSeed = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionSeed="), SeedText);
-            const bool bHasReplay = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionReplay="), ReplayText);
-            const bool bHasFault = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpeditionFault="), FaultText);
-            if ((bHasSeed || bHasReplay || bHasFault || bHighPuzzleBudget || TestSeed.IsSet() || bCompareSmallRooms)
-                && !Campaign->UsesIsolatedCampaignStorage())
-            {
-                ClearRun();
-                OutError = LOCTEXT("GenerationRequiresTestProfile", "Для заданной раскладки используйте отдельное тестовое сохранение.");
-                return false;
-            }
-            int32 Seed = TestSeed.IsSet() ? TestSeed.GetValue() : static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
-            FGuid ReplayRunId;
-            if (bHasFault)
-            {
-                if (FaultText == TEXT("Fallback")) { Fault = EGirlSaviorGeneratedLaunchFault::UseFallback; }
-                if (FaultText == TEXT("Reject")) { Fault = EGirlSaviorGeneratedLaunchFault::RejectPreflight; }
-                if (FaultText == TEXT("Readiness")) { Fault = EGirlSaviorGeneratedLaunchFault::FailReadiness; }
-                if (FaultText == TEXT("Timeout")) { Fault = EGirlSaviorGeneratedLaunchFault::TimeoutReadiness; }
-                if (FaultText == TEXT("Geometry")) { Fault = EGirlSaviorGeneratedLaunchFault::ImpossibleGeometry; }
-                if (FaultText == TEXT("GeometryNoFallback")) { Fault = EGirlSaviorGeneratedLaunchFault::ImpossibleGeometryWithoutFallback; }
-                if (FaultText == TEXT("MissingPackage")) { Fault = EGirlSaviorGeneratedLaunchFault::MissingShellPackage; }
-                if (FaultText == TEXT("MissingGate")) { Fault = EGirlSaviorGeneratedLaunchFault::MissingGateRegistration; }
-            }
-            FName SmallRoomComparisonShapeId;
-            if (bCompareSmallRooms
-                && (SmallRoomComparison == TEXT("Baseline") || SmallRoomComparison == TEXT("TwoTransitions")
-                    || SmallRoomComparison == TEXT("Full")))
-            {
-                SmallRoomComparisonShapeId = FName(*(TEXT("SmallRooms34.Comparison.") + SmallRoomComparison));
-            }
-            if (bCompareSmallRooms && SmallRoomComparison == TEXT("LargeJunctions"))
-            {
-                SmallRoomComparisonShapeId = TEXT("MediumRooms35.Comparison.EastArcLargeJunctions");
-            }
-            if ((bHasSeed && !LexTryParseString(Seed, *SeedText))
-                || (bHasReplay && (!FGuid::ParseExact(ReplayText, EGuidFormats::Digits, ReplayRunId) || !ReplayRunId.IsValid()))
-                || (bHasFault && Fault == EGirlSaviorGeneratedLaunchFault::None) || (bHasReplay && bHasFault)
-                || (bHighPuzzleBudget && !bGeneratePuzzles)
-                || (bCompareSmallRooms && (SmallRoomComparisonShapeId.IsNone() || !bHasSeed || bHasReplay || bHasFault
-                    || bGeneratePuzzles || bHighPuzzleBudget || Fault != EGirlSaviorGeneratedLaunchFault::None)))
-            {
-                ClearRun();
-                OutError = LOCTEXT("InvalidAssemblyFixture", "Проверьте параметры тестового маршрута.");
-                return false;
-            }
-            if (!GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedCampaign, Seed, ReplayRunId, Fault,
-                    Launch, OutError, bGeneratePuzzles, bHighPuzzleBudget, SmallRoomComparisonShapeId)
-                || !CanOpenMap(Launch.ExpeditionMap))
-            {
-                ClearRun();
-                if (OutError.IsEmpty())
-                {
-                    OutError = LOCTEXT("GeneratedMapUnavailable", "Карта собранного маршрута недоступна.");
-                }
-                return false;
-            }
+            ClearRun();
+            return false;
         }
+#endif
     }
 #endif
     using ELaunchPolicy = EGirlSaviorExpeditionLaunchPolicy;
     const auto& Policy = Launch.MissionSpec.LaunchPolicy;
     const bool bUseStandardGeneration = Policy.Policy == ELaunchPolicy::Generated
-        || (Policy.Policy == ELaunchPolicy::AuthoredTeachingThenGenerated
-            && VerifiedCampaign->CompletedExpeditionTeachingMissionIds.Contains(Launch.MissionId));
+        // The serialized teaching policy now uses the same Table fitter from the first outing.
+        || Policy.Policy == ELaunchPolicy::AuthoredTeachingThenGenerated;
     if (!Launch.AssemblyRecord.IsValid() && bUseStandardGeneration)
     {
         int32 Seed = static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
@@ -887,19 +831,37 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
         if (Campaign->UsesIsolatedCampaignStorage() && Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt)
         {
             FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorHuntSeed="), Seed);
-            int32 WidthMeters = 0;
-            if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorHuntComparison="), WidthMeters)
-                && (WidthMeters == 18 || WidthMeters == 24)
-                && !GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(*VerifiedCampaign, Seed, FGuid(),
-                    EGirlSaviorGeneratedLaunchFault::None, Launch, OutError, false, false,
-                    WidthMeters == 18 ? FName(TEXT("Hunt18")) : FName(TEXT("Hunt24"))))
+        }
+        if (Campaign->UsesIsolatedCampaignStorage())
+        {
+            FString SeedText;
+            FString FaultText;
+            const bool bHasSeed = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorCompactSeed="), SeedText);
+            const bool bHasFault = FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorCompactFault="), FaultText);
+            if (bHasSeed || bHasFault)
             {
-                ClearRun();
-                return false;
+                using EF = EGirlSaviorGeneratedLaunchFault;
+                EF Fault = EF::None;
+                if (FaultText == TEXT("Geometry")) { Fault = EF::ImpossibleGeometry; }
+                else if (FaultText == TEXT("GeometryNoFallback")) { Fault = EF::ImpossibleGeometryWithoutFallback; }
+                else if (FaultText == TEXT("MissingGate")) { Fault = EF::MissingGateRegistration; }
+                else if (FaultText == TEXT("Readiness")) { Fault = EF::FailReadiness; }
+                if ((bHasSeed && !LexTryParseString(Seed, *SeedText)) || (bHasFault && Fault == EF::None))
+                {
+                    ClearRun();
+                    OutError = LOCTEXT("InvalidCompactAssemblyFixture", "Проверьте параметры тестового маршрута.");
+                    return false;
+                }
+                if (!GirlSavior::ExpeditionAssembly::TryPrepareRuntimeTableDeparture(
+                    Policy.AssemblyCatalog, *VerifiedCampaign, Seed, Launch, OutError, Fault))
+                {
+                    ClearRun();
+                    return false;
+                }
             }
         }
 #endif
-        if ((!Launch.AssemblyRecord.IsValid() && !GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(
+        if ((!Launch.AssemblyRecord.IsValid() && !GirlSavior::ExpeditionAssembly::TryPrepareRuntimeTableDeparture(
                 Policy.AssemblyCatalog, *VerifiedCampaign, Seed, Launch, OutError))
             || !CanOpenMap(Launch.ExpeditionMap))
         {
@@ -1182,7 +1144,10 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
         *RunId.ToString(), *GirlSavior::ExpeditionTravel::MapPackage(World));
     if (Launch.AssemblyRecord.IsValid())
     {
-        GirlSavior::ExpeditionAssembly::ExportDevelopmentLayoutRecord(*Launch.AssemblyRecord);
+        if (!Launch.AssemblyRecord->RuntimePlan)
+        {
+            GirlSavior::ExpeditionAssembly::ExportDevelopmentLayoutRecord(*Launch.AssemblyRecord);
+        }
     }
     return true;
 }
@@ -1344,8 +1309,9 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
     const auto& Policy = Launch.MissionSpec.LaunchPolicy;
     const auto& ServedIntroductions = Checkpoint.Combat.Wave.ServedIntroductionRoomIds;
     // Keep lesson evidence eligible when the card's future departure policy is temporarily rolled back.
-    const bool bCompletesAuthoredTeaching = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
-        && !Policy.TeachingRoomIds.IsEmpty() && !Launch.AssemblyRecord.IsValid()
+    const bool bCompletesExpeditionTeaching = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
+        && !Policy.TeachingRoomIds.IsEmpty()
+        && (!Launch.AssemblyRecord.IsValid() || (Checkpoint.Route.IsRuntimeGenerated() && Checkpoint.Route.Runtime.ProfileRevision == 4))
         && !GirlSavior::FixedTestExpedition::IsMission(Launch.MissionId)
         && Checkpoint.Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
         && Algo::AllOf(Policy.TeachingRoomIds, [&ServedIntroductions](FName RoomId)
@@ -1359,15 +1325,28 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
         Departure.MissionId = Launch.MissionId;
         Departure.RegionId = Launch.AssemblyCatalog->RegionId;
         Departure.RunId = Launch.RunId;
-        if (!GirlSavior::ExpeditionAssembly::TryDescribeExpeditionRouteGeometry(
-                Launch.AssemblyRecord->Layout, *Launch.AssemblyCatalog, Departure.Geometry))
+        const auto& Record = *Launch.AssemblyRecord;
+        bool bHasGeometry = false;
+        if (Record.RuntimePlan && Record.RuntimeContent)
+        {
+            FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
+            bHasGeometry = GirlSavior::ExpeditionAssembly::ValidateRuntimeExpeditionPlan(
+                *Record.RuntimePlan, *Record.RuntimeContent, Diagnostics);
+            Departure.Geometry = MoveTemp(Diagnostics.Geometry);
+        }
+        else if (!Record.RuntimePlan)
+        {
+            bHasGeometry = GirlSavior::ExpeditionAssembly::TryDescribeExpeditionRouteGeometry(
+                Record.Layout, *Launch.AssemblyCatalog, Departure.Geometry);
+        }
+        if (!bHasGeometry)
         {
             OutError = LOCTEXT("DepartureGeometryUnavailable", "Не удалось записать геометрию маршрута вылазки.");
             return FResult::Rejected;
         }
     }
     const auto Result = Campaign->TryCommitExpeditionCheckpoint(*Launch.WeaponTable, LaunchCampaignId,
-        ExpeditionGeneration, Checkpoint, OutError, bCompletesAuthoredTeaching, Departure.RunId.IsValid() ? &Departure : nullptr);
+        ExpeditionGeneration, Checkpoint, OutError, bCompletesExpeditionTeaching, Departure.RunId.IsValid() ? &Departure : nullptr);
     if (Result == FResult::Applied || Result == FResult::AlreadyApplied)
     {
         ExpeditionGeneration = Campaign->GetGeneration();

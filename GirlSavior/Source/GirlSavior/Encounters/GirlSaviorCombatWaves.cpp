@@ -338,7 +338,7 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
         return false;
     }
     const auto EnemyRole = Enemy.Definition->Role;
-    if (bWavesEnabled && !bCheckpointCombatHeld)
+    if (bWavesEnabled && !bCheckpointCombatHeld && !(bFixture && Enemy.ActorHasTag(TEXT("Runtime.SideGuardian"))))
     {
         const auto Live = GetLivePopulation();
         if (Live.Total >= WaveSettings->GlobalCap || Live.Get(EnemyRole) >= WaveSettings->GetRoleCap(EnemyRole))
@@ -399,7 +399,7 @@ FGirlSaviorWavePopulation AGirlSaviorCombatEncounter::GetLivePopulation() const
     {
         if (Entry.Key.IsValid() && Entry.Key->GetDamageReceiver()->IsAlive())
         {
-            Population.Add(Entry.Value.Role);
+            if (!Entry.Key->ActorHasTag(TEXT("Runtime.SideGuardian"))) { Population.Add(Entry.Value.Role); }
         }
     }
     return Population;

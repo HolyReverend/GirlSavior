@@ -1,4 +1,5 @@
 #include "Expeditions/Rooms/GirlSaviorFixedResourceGatheringRouteValidation.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 
 #include "Components/BoxComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
@@ -88,7 +89,8 @@ bool ValidateGraph(const FRoomGraph& Graph, const FGirlSaviorFixedResourceGather
 
 bool TryResolveFixedResourceGatheringRoute(const FGirlSaviorExpeditionSpec& Spec,
     const AGirlSaviorExpeditionRoute& Route, const AGirlSaviorCombatEncounter& Encounter,
-    FGirlSaviorResolvedFixedResourceGatheringRoute& OutRoute, FText& OutError)
+    FGirlSaviorResolvedFixedResourceGatheringRoute& OutRoute, FText& OutError,
+    const FGirlSaviorRuntimeExpeditionPlan* Itinerary)
 {
     OutRoute = {};
     if (Spec.Mode != EGirlSaviorExpeditionMode::ResourceGathering
@@ -160,6 +162,29 @@ bool TryResolveFixedResourceGatheringRoute(const FGirlSaviorExpeditionSpec& Spec
         const FName Second = Connection.Second.RoomInstanceId;
         Graph.FindChecked(First).Add(Second);
         Graph.FindChecked(Second).Add(First);
+    }
+    if (Itinerary)
+    {
+        for (const auto& Spur : Itinerary->Spurs)
+        {
+            if (Spur.RoomIds.IsEmpty() || !Graph.Contains(Spur.HostRoomId)) { return false; }
+            FName Previous = Spur.HostRoomId;
+            for (FName RoomId : Spur.RoomIds)
+            {
+                auto* Neighbors = Graph.Find(RoomId);
+                if (!Neighbors || !Neighbors->Contains(Previous) || Neighbors->Num() != (RoomId == Spur.RoomIds.Last() ? 1 : 2))
+                {
+                    OutError = LOCTEXT("InvalidGatheringSpur", "Нарушена связь комнат бокового пути.");
+                    return false;
+                }
+                Previous = RoomId;
+            }
+            Graph.FindChecked(Spur.HostRoomId).Remove(Spur.RoomIds[0]);
+            for (FName RoomId : Spur.RoomIds)
+            {
+                Graph.Remove(RoomId);
+            }
+        }
     }
     const auto* RewardRoom = Spec.Rooms.FindByPredicate([](const auto& Step)
     {

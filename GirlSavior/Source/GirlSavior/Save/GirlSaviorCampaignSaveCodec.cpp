@@ -33,8 +33,9 @@ constexpr uint32 PersonalRequestsSchemaVersion = 16;
 constexpr uint32 GameMenusSchemaVersion = 17;
 constexpr uint32 ExpeditionTeachingSchemaVersion = 18;
 constexpr uint32 GeneratedDepartureGeometrySchemaVersion = 19;
+constexpr uint32 RuntimeExpeditionCheckpointSchemaVersion = 20;
 constexpr int32 MaximumExpeditionTeachingMissions = 64;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == GeneratedDepartureGeometrySchemaVersion,
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == RuntimeExpeditionCheckpointSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -353,7 +354,8 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
 {
     const FGirlSaviorExpeditionCheckpoint* Checkpoint = State.GetActiveExpeditionCheckpoint();
     FGirlSaviorExpeditionCheckpoint EmptyCheckpoint;
-    if (SchemaVersion < PersonalRequestsSchemaVersion)
+    if (State.ActiveExpeditionCheckpoint.RecordVersion >= 1
+        && State.ActiveExpeditionCheckpoint.RecordVersion <= FGirlSaviorExpeditionCheckpoint::CurrentRecordVersion)
     {
         // An older Camp bank can contain its own version of the empty record.
         EmptyCheckpoint.RecordVersion = State.ActiveExpeditionCheckpoint.RecordVersion;
@@ -368,6 +370,13 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
         || (SchemaVersion < StoryCheckpointSchemaVersion ? !State.Story.IsEmpty() : !State.Story.IsStructurallyValid())
         || (SchemaVersion < RelationshipsSchemaVersion && State.Story.HasRelationshipProgress())
         || (Checkpoint && (SchemaVersion < ExpeditionCheckpointSchemaVersion
+            || (SchemaVersion < RuntimeExpeditionCheckpointSchemaVersion
+                && Checkpoint->RecordVersion >= FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion)
+            || (Checkpoint->Route.IsRuntimeGenerated() && !State.LatestGeneratedDepartures.ContainsByPredicate([Checkpoint](const auto& Row)
+                {
+                    return Row.RunId == Checkpoint->RunId && Row.MissionId == Checkpoint->MissionId
+                        && Row.RegionId == Checkpoint->Route.Runtime.RegionId;
+                }))
             || (SchemaVersion < PersonalRequestsSchemaVersion
                 && Checkpoint->RecordVersion >= FGirlSaviorExpeditionCheckpoint::PersonalRequestRecordVersion)
             || (SchemaVersion < ReconnaissanceSchemaVersion
@@ -997,6 +1006,7 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case GameMenusSchemaVersion:
     case ExpeditionTeachingSchemaVersion:
     case GeneratedDepartureGeometrySchemaVersion:
+    case RuntimeExpeditionCheckpointSchemaVersion:
         break;
     default:
         return Bank;

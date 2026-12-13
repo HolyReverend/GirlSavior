@@ -8,6 +8,8 @@
 
 #if !UE_BUILD_SHIPPING
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFile.h"
+#include "HAL/PlatformFileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -20,6 +22,91 @@ namespace
 {
 constexpr int32 LegacyLayoutRecordSchemaVersion = 1;
 constexpr int32 MaxFiniteEncounterMembers = 6;
+constexpr int32 MaxLegacyRooms = 32;
+constexpr int32 MaxLegacyConnections = 256;
+constexpr int32 MaxLegacyOpeningsPerRoom = 16;
+constexpr int32 MaxLegacySources = 512;
+constexpr int32 MaxLegacyEligibilityIds = 512;
+constexpr int32 MaxLegacyPuzzleInputs = 6;
+constexpr int32 MaxLegacyPuzzleAwards = 2;
+constexpr int32 MaxLegacyJsonNesting = 16;
+constexpr int32 MaxLegacyJsonStructuralTokens = 64 * 1024;
+constexpr int32 MaxLegacyJsonFreeTextCharacters = 16 * 1024;
+
+// Each bounded row can contain several NAME_SIZE spellings. Allow up to six
+// bytes per character for JSON escapes, plus markup and the type snapshot.
+constexpr int32 MaxLegacyJsonFileBytes = 32 * 1024 * 1024;
+constexpr int32 MaxLegacyJsonCharacters = MaxLegacyJsonFileBytes;
+
+bool CheckLegacyJsonEnvelope(FStringView Json, FString& OutError)
+{
+    if (Json.IsEmpty() || Json.Len() > MaxLegacyJsonCharacters)
+    {
+        OutError = TEXT("Expedition layout JSON character count outside its allowed range");
+        return false;
+    }
+
+    int32 Depth = 0;
+    int32 StructuralTokens = 0;
+    bool bInString = false;
+    bool bEscaped = false;
+    for (const TCHAR Character : Json)
+    {
+        if (Character == TCHAR(0))
+        {
+            OutError = TEXT("Expedition layout JSON contains a null character");
+            return false;
+        }
+        if (bInString)
+        {
+            if (bEscaped)
+            {
+                bEscaped = false;
+            }
+            else if (Character == TEXT('\\'))
+            {
+                bEscaped = true;
+            }
+            else if (Character == TEXT('"'))
+            {
+                bInString = false;
+            }
+            continue;
+        }
+        if (Character == TEXT('"'))
+        {
+            bInString = true;
+        }
+        else if (Character == TEXT('{') || Character == TEXT('['))
+        {
+            if (++Depth > MaxLegacyJsonNesting)
+            {
+                OutError = TEXT("Expedition layout JSON exceeds the nesting limit");
+                return false;
+            }
+            ++StructuralTokens;
+        }
+        else if (Character == TEXT('}') || Character == TEXT(']'))
+        {
+            if (--Depth < 0)
+            {
+                OutError = TEXT("Expedition layout JSON has an unmatched closing delimiter");
+                return false;
+            }
+        }
+        else if (Character == TEXT(',') || Character == TEXT(':'))
+        {
+            ++StructuralTokens;
+        }
+        if (StructuralTokens > MaxLegacyJsonStructuralTokens)
+        {
+            OutError = TEXT("Expedition layout JSON exceeds the structural token limit");
+            return false;
+        }
+    }
+    // Let the JSON reader validate syntax and matching delimiter types.
+    return true;
+}
 
 // Keep the field names, types and bounds shared between reading and writing.
 template<bool bReading>
@@ -33,13 +120,18 @@ public:
     {
     }
 
-    void String(const TCHAR* Field, FString& Value)
+    void String(const TCHAR* Field, FString& Value, int32 MaximumCharacters = NAME_SIZE - 1)
     {
         if constexpr (bReading)
         {
             const auto Node = ReadField(Field, EJson::String);
             if (Node)
             {
+                if (Node->AsString().Len() > MaximumCharacters)
+                {
+                    Reject(Field, TEXT("string exceeds its character limit"));
+                    return;
+                }
                 Value = Node->AsString();
             }
         }
@@ -163,7 +255,7 @@ public:
         }
     }
 
-    void OrderedIds(const TCHAR* Field, TArray<FName>& Ids, int32 MaximumCount = MAX_int32)
+    void OrderedIds(const TCHAR* Field, TArray<FName>& Ids, int32 MaximumCount)
     {
         if constexpr (bReading)
         {
@@ -185,6 +277,10 @@ public:
                     return;
                 }
                 DecodeId(Field, Item->AsString(), Ids.AddDefaulted_GetRef(), false);
+                if (HasError())
+                {
+                    return;
+                }
             }
         }
         else
@@ -205,13 +301,13 @@ public:
         }
     }
 
-    void Ids(const TCHAR* Field, TArray<FName>& Ids)
+    void Ids(const TCHAR* Field, TArray<FName>& Ids, int32 MaximumCount)
     {
         if constexpr (!bReading)
         {
             Ids.Sort(FNameLexicalLess());
         }
-        OrderedIds(Field, Ids);
+        OrderedIds(Field, Ids, bReading ? MaximumCount : MAX_int32);
         if constexpr (bReading)
         {
             Ids.Sort(FNameLexicalLess());
@@ -229,7 +325,7 @@ public:
     void IdSet(const TCHAR* Field, TSet<FName>& Set)
     {
         TArray<FName> SortedIds = Set.Array();
-        Ids(Field, SortedIds);
+        Ids(Field, SortedIds, MaxLegacyEligibilityIds);
         if constexpr (bReading)
         {
             Set.Append(SortedIds);
@@ -259,13 +355,18 @@ public:
     }
 
     template<typename RowType, typename Transfer>
-    void Rows(const TCHAR* Field, TArray<RowType>& Data, Transfer TransferFields)
+    void Rows(const TCHAR* Field, TArray<RowType>& Data, int32 MaximumCount, Transfer TransferFields)
     {
         if constexpr (bReading)
         {
             const auto Node = ReadField(Field, EJson::Array);
             if (!Node)
             {
+                return;
+            }
+            if (Node->AsArray().Num() > MaximumCount)
+            {
+                Reject(Field, TEXT("too many rows"));
                 return;
             }
             int32 Index = 0;
@@ -422,8 +523,8 @@ void TransferPuzzle(TJson& Json, FGirlSaviorResolvedExpeditionPuzzle& Puzzle)
     Json.AssetPath(TEXT("definition"), Puzzle.Definition);
     Json.Id(TEXT("gateConnectionId"), Puzzle.GateConnectionId, true);
     Json.Id(TEXT("cacheId"), Puzzle.CacheId);
-    Json.OrderedIds(TEXT("inputOrder"), Puzzle.InputOrder);
-    Json.Rows(TEXT("awards"), Puzzle.Awards, [](TJson& Row, FGirlSaviorMaterialAward& Award)
+    Json.OrderedIds(TEXT("inputOrder"), Puzzle.InputOrder, MaxLegacyPuzzleInputs);
+    Json.Rows(TEXT("awards"), Puzzle.Awards, MaxLegacyPuzzleAwards, [](TJson& Row, FGirlSaviorMaterialAward& Award)
     {
         Row.Id(TEXT("materialId"), Award.MaterialId);
         Row.Integer(TEXT("count"), Award.Count, 1);
@@ -443,7 +544,7 @@ void TransferRoom(TLayoutRecordJson<bReading>& Json, FGirlSaviorResolvedExpediti
     Json.Integer(TEXT("gridY"), Room.GridCenter.Y);
     Json.Integer(TEXT("yawQuarterTurns"), Room.YawQuarterTurns, 0, 3);
     Json.Boolean(TEXT("riskBranch"), Room.bRiskBranch);
-    Json.Ids(TEXT("activeOpeningIds"), Room.ActiveOpeningIds);
+    Json.Ids(TEXT("activeOpeningIds"), Room.ActiveOpeningIds, MaxLegacyOpeningsPerRoom);
     Json.AssetPath(TEXT("waveProfile"), Room.WaveProfile, true);
     Json.AssetPath(TEXT("activeRescueWaveProfile"), Room.ActiveRescueWaveProfile, true);
     Json.Integer(TEXT("closedGateApproaches"), Room.ClosedGateApproaches, 0);
@@ -524,10 +625,12 @@ void TransferRequest(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionAss
                     Row.Reject(TEXT("typeSnapshot"), TEXT("invalid type settings"));
                 }
             }
-            Row.String(TEXT("typeSnapshot"), SnapshotJson);
+            Row.String(TEXT("typeSnapshot"), SnapshotJson, MaxLegacyJsonFreeTextCharacters);
             if constexpr (bReading)
             {
-                if (!GirlSavior::ExpeditionSelection::TryDeserializeExpeditionTypeSnapshot(
+                FString SnapshotError;
+                if (!CheckLegacyJsonEnvelope(SnapshotJson, SnapshotError)
+                    || !GirlSavior::ExpeditionSelection::TryDeserializeExpeditionTypeSnapshot(
                         SnapshotJson, Budget.TypeSnapshot) || Budget.TypeSnapshot.Tuning.Type != Budget.Profile)
                 {
                     Row.Reject(TEXT("typeSnapshot"), TEXT("invalid settings or mismatched type"));
@@ -584,14 +687,14 @@ void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayo
     Json.AssetPath(TEXT("destination"), Record.Destination);
     Json.AssetPath(TEXT("catalog"), Record.Catalog);
     Json.Boolean(TEXT("authoredFallback"), Record.bAuthoredFallback);
-    Json.String(TEXT("fallbackReason"), Record.FallbackReason);
+    Json.String(TEXT("fallbackReason"), Record.FallbackReason, MaxLegacyJsonFreeTextCharacters);
     Json.Integer(TEXT("requestedPathLength"), Record.RequestedPathLength, 0);
     Json.Id(TEXT("entryRoomId"), Record.EntryRoomId, true);
     Json.Id(TEXT("entryMarkerId"), Record.EntryMarkerId, true);
     Json.Id(TEXT("entryConnectionId"), Record.EntryConnectionId, true);
     Json.Row(TEXT("entryOpening"), Record.EntryOpening,
         [](TJson& Row, auto& Opening) { TransferOpening(Row, Opening, true); });
-    Json.Rows(TEXT("sources"), Record.Sources, [](TJson& Row, auto& Source)
+    Json.Rows(TEXT("sources"), Record.Sources, MaxLegacySources, [](TJson& Row, auto& Source)
     {
         Row.Id(TEXT("roomId"), Source.RoomId);
         Row.Id(TEXT("kind"), Source.Kind);
@@ -618,15 +721,15 @@ void TransferRecord(TLayoutRecordJson<bReading>& Json, FGirlSaviorExpeditionLayo
         Row.Integer(TEXT("secondBranchRoomCount"), Layout.SecondBranchRoomCount, 0);
         Row.Boolean(TEXT("pocketRequested"), Layout.bPocketRequested);
         Row.Boolean(TEXT("hasPocket"), Layout.bHasPocket);
-        Row.Rows(TEXT("rooms"), Layout.Rooms, [bFiniteSchema](TJson& RoomJson, FGirlSaviorResolvedExpeditionRoom& Room)
+        Row.Rows(TEXT("rooms"), Layout.Rooms, MaxLegacyRooms, [bFiniteSchema](TJson& RoomJson, FGirlSaviorResolvedExpeditionRoom& Room)
         {
             TransferRoom(RoomJson, Room, bFiniteSchema);
         });
-        Row.Rows(TEXT("connections"), Layout.Connections, [Version](TJson& LinkJson, auto& Connection)
+        Row.Rows(TEXT("connections"), Layout.Connections, MaxLegacyConnections, [Version](TJson& LinkJson, auto& Connection)
         {
             TransferConnection(LinkJson, Connection, Version);
         });
-        Row.Rows(TEXT("wallCaps"), Layout.WallCaps,
+        Row.Rows(TEXT("wallCaps"), Layout.WallCaps, MaxLegacyConnections,
             [](TJson& CapJson, auto& Opening) { TransferOpening(CapJson, Opening); });
         if (Version > LegacyLayoutRecordSchemaVersion)
         {
@@ -903,6 +1006,10 @@ bool TrySerializeLayoutRecord(const FGirlSaviorExpeditionLayoutRecord& Record, F
 bool TryDeserializeLayoutRecord(const FString& Json, FGirlSaviorExpeditionLayoutRecord& OutRecord, FString& OutError)
 {
     OutError.Reset();
+    if (!CheckLegacyJsonEnvelope(Json, OutError))
+    {
+        return false;
+    }
     TSharedPtr<FJsonObject> Object;
     const auto Reader = TJsonReaderFactory<>::Create(Json);
     if (!FJsonSerializer::Deserialize(Reader, Object) || !Object)
@@ -927,6 +1034,36 @@ FString GetDevelopmentLayoutRecordPath(FGuid RunId)
 {
     return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("ExpeditionRoomSelection"), TEXT("14C"),
         RunId.ToString(EGuidFormats::Digits) + TEXT(".json"));
+}
+
+bool TryImportDevelopmentLayoutRecord(const FString& Path, FGirlSaviorExpeditionLayoutRecord& OutRecord, FString& OutError)
+{
+    TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Path));
+    if (!File)
+    {
+        OutError = TEXT("Could not open the expedition layout JSON file");
+        return false;
+    }
+    const int64 SizeBytes = File->Size();
+    if (SizeBytes <= 0 || SizeBytes > MaxLegacyJsonFileBytes)
+    {
+        OutError = TEXT("Expedition layout JSON file size outside its allowed range");
+        return false;
+    }
+
+    TArray<uint8> Bytes;
+    Bytes.SetNumUninitialized(static_cast<int32>(SizeBytes));
+    if (!File->Read(Bytes.GetData(), SizeBytes) || File->Tell() != SizeBytes || File->Size() != SizeBytes)
+    {
+        OutError = TEXT("Could not read the complete expedition layout JSON file");
+        return false;
+    }
+    File.Reset();
+
+    FString Json;
+    FFileHelper::BufferToString(Json, Bytes.GetData(), Bytes.Num());
+    Bytes.Empty();
+    return TryDeserializeLayoutRecord(Json, OutRecord, OutError);
 }
 #endif
 

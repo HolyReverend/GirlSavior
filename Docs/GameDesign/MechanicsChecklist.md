@@ -85,7 +85,7 @@
 На шагах 34–35 приняты переходы 12 × 12 м, залы 18 × 18 м и тихие узлы на пилотных маршрутах. На шаге 36 игрок принял смешанные размеры на остальных карточках. Шесть каталогов подключены к восьми режимам Стола. Технические прогоны проверили 96 раскладок, стыки, запуск, выходы и продолжение. [Приёмка пилотов](../Technical/Roadmap/PlayableBaseline.md#step-34) · [Приёмка шага 36](../Technical/ExpeditionRoomFormation/Execution.md#player-acceptance) · [GS-006](../OpenItems/GS-006-ExpeditionPacing.md) · [GS-036](../OpenItems/GS-036-ExpeditionRoomSelection.md)
 
 - [Структура маршрута](Mechanics/Expeditions/ExpeditionRouteVision.md) · [Стандарт сцепки](Mechanics/Expeditions/ExpeditionRoomConnections.md) · [Подбор комнат](Mechanics/Expeditions/ExpeditionRoomSelection.md)
-- [Сборка маршрута и наполнение комнат](Mechanics/Expeditions/ExpeditionRouteAssembly.md) · [Настройки наполнения](Mechanics/Expeditions/ExpeditionRoomTuning.md)
+- [Сборка маршрута и наполнение комнат](Mechanics/Expeditions/ExpeditionProceduralGeneration.md) · [Настройки наполнения](Mechanics/Expeditions/ExpeditionRoomTuning.md)
 - [Размеры и роли комнат, переходов и залов](Mechanics/Expeditions/ExpeditionRoomDimensions.md)
 - [Навигация в вылазке](Mechanics/Expeditions/ExpeditionNavigation.md) · [Разметка маршрута](Mechanics/Expeditions/ExpeditionNavigationLayout.md) · [Отклики окружения](Mechanics/Expeditions/ExpeditionNavigationFeedback.md)
 
@@ -167,7 +167,7 @@
 - [Художественное оформление комнат Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) · [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md)
 - [Генерация маршрута из модулей при отправлении](Mechanics/Expeditions/ExpeditionProceduralGeneration.md)
 
-Сейчас вылазка выбирает полную схему из каталога. Сборка топологии при отправлении по правилам миссии, с длинными картами и тупиками, запланирована на шаги 38–42. [Шаги 38–42](../Technical/Roadmap/RuntimeExpeditionGeneration.md)
+13 декабря 2026 года игрок принял [этапы 38–42](../Technical/RuntimeExpeditionGeneration/Execution.md#player-acceptance-and-cleanup). При отправлении от Стола общий генератор собирает маршрут по параметрам карточки, включая развилки, тупики и отдельные малые комнаты для обоих выходов. При продолжении восстанавливается сохранённая карта.
 
 ### Ловушки
 

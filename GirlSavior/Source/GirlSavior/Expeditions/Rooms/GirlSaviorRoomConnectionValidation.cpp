@@ -106,12 +106,7 @@ bool SharesLevel(const AActor& Owner, const AActor* Actor)
     return IsValid(Actor) && Actor->GetLevel() == Owner.GetLevel() && Actor->GetWorld() == Owner.GetWorld();
 }
 
-bool IsInsertTypeValid(EInsert Kind)
-{
-    return Kind == EInsert::Arch || Kind == EInsert::Gate || Kind == EInsert::Wall;
-}
-
-bool HasRoomForOpening(FIntPoint Footprint, FIntPoint Normal, const UGirlSaviorRoomConnectionStandard& Standard)
+bool HasRoomForOpening(FIntPoint Footprint, FIntPoint Normal, const FGirlSaviorRoomConnectionRules& Standard)
 {
     const bool bNormalAlongX = Normal.X != 0;
     const double SideSpanCm = (bNormalAlongX ? Footprint.Y : Footprint.X) * Standard.GridStepCm;
@@ -122,7 +117,7 @@ bool HasRoomForOpening(FIntPoint Footprint, FIntPoint Normal, const UGirlSaviorR
 }
 
 bool IsEntryMarkerValid(const FGirlSaviorRoomOpening& Opening, FIntPoint Footprint, FIntPoint Normal,
-                        const UGirlSaviorRoomConnectionStandard& Standard)
+                        const FGirlSaviorRoomConnectionRules& Standard)
 {
     const FTransform& Transform = Opening.EntryTransformLocal;
     int32 MarkerTurns = 0;
@@ -235,7 +230,7 @@ void FLayoutValidator::AddRoom(const AGirlSaviorExpeditionRoomModule* Module)
         FGirlSaviorRoomOpeningGeometry Geometry;
         if (Opening.OpeningId.IsNone() || Openings.Contains(Ref) || UsedSides.Contains(Opening.Side)
             || Opening.AllowedInserts.IsEmpty()
-            || Opening.AllowedInserts.ContainsByPredicate([](EInsert Kind) { return !IsInsertTypeValid(Kind); })
+            || Opening.AllowedInserts.ContainsByPredicate([](EInsert Kind) { return !GirlSavior::RoomConnection::IsSupportedInsert(Kind); })
             || !GirlSavior::RoomConnection::TryResolveOpeningGeometry(Module->FootprintInGridSteps, Placed.Center,
                 Placed.Yaw, Opening, Standard, Geometry))
         {
@@ -297,7 +292,7 @@ void FLayoutValidator::AddConnection(const FGirlSaviorRoomConnection& Connection
     const EInsert Kind = Connection.InsertKind;
     const auto IsCompatible = [Kind](const FPlacedOpening& End)
     {
-        return End.Opening->bAllowsEntry && End.Opening->bAllowsExit && End.Opening->AllowedInserts.Contains(Kind);
+        return GirlSavior::RoomConnection::AllowsTwoWayPassage(*End.Opening, Kind);
     };
     if ((Kind != EInsert::Arch && Kind != EInsert::Gate) || !IsCompatible(*First) || !IsCompatible(*Second)
         || First->Normal != Second->Normal * -1)
@@ -427,14 +422,23 @@ void FLayoutValidator::Validate()
 
 namespace GirlSavior::RoomConnection
 {
+bool IsSupportedInsert(EInsert Kind)
+{
+    return Kind == EInsert::Arch || Kind == EInsert::Gate || Kind == EInsert::Wall;
+}
+
+bool AllowsTwoWayPassage(const FGirlSaviorRoomOpening& Opening, EInsert Kind)
+{
+    return Opening.bAllowsEntry && Opening.bAllowsExit && Opening.AllowedInserts.Contains(Kind);
+}
+
 bool TryResolveOpeningGeometry(FIntPoint Footprint, FIntPoint GridCenter, int32 YawQuarterTurns,
-    const FGirlSaviorRoomOpening& Opening, const UGirlSaviorRoomConnectionStandard& Standard,
+    const FGirlSaviorRoomOpening& Opening, const FGirlSaviorRoomConnectionRules& Standard,
     FGirlSaviorRoomOpeningGeometry& OutGeometry)
 {
     const FIntPoint* Normal = FindSideNormal(Opening.Side);
     if (!Normal || !HasValidFootprint(Footprint) || YawQuarterTurns < 0 || YawQuarterTurns > 3
-        || GridCenter.X < -MaxGridMagnitude || GridCenter.X > MaxGridMagnitude
-        || GridCenter.Y < -MaxGridMagnitude || GridCenter.Y > MaxGridMagnitude
+        || !IsGridCenterSupported(GridCenter)
         || Opening.FormatId != Standard.FormatId || !HasRoomForOpening(Footprint, *Normal, Standard))
     {
         return false;
@@ -443,10 +447,30 @@ bool TryResolveOpeningGeometry(FIntPoint Footprint, FIntPoint GridCenter, int32 
     return true;
 }
 
-bool IsEntryMarkerValid(const FGirlSaviorRoomOpening& Opening, FIntPoint Footprint, const UGirlSaviorRoomConnectionStandard& Standard)
+bool IsEntryMarkerValid(const FGirlSaviorRoomOpening& Opening, FIntPoint Footprint, const FGirlSaviorRoomConnectionRules& Standard)
 {
     const FIntPoint* Normal = FindSideNormal(Opening.Side);
     return Normal && ::IsEntryMarkerValid(Opening, Footprint, *Normal, Standard);
+}
+
+bool TryResolveOpeningGeometry(FIntPoint Footprint, FIntPoint GridCenter, int32 YawQuarterTurns,
+    const FGirlSaviorRoomOpening& Opening, const UGirlSaviorRoomConnectionStandard& Standard,
+    FGirlSaviorRoomOpeningGeometry& OutGeometry)
+{
+    return TryResolveOpeningGeometry(Footprint, GridCenter, YawQuarterTurns, Opening,
+        FGirlSaviorRoomConnectionRules::FromStandard(Standard), OutGeometry);
+}
+
+bool IsEntryMarkerValid(const FGirlSaviorRoomOpening& Opening, FIntPoint Footprint,
+    const UGirlSaviorRoomConnectionStandard& Standard)
+{
+    return IsEntryMarkerValid(Opening, Footprint, FGirlSaviorRoomConnectionRules::FromStandard(Standard));
+}
+
+bool IsGridCenterSupported(FIntPoint GridCenter)
+{
+    return GridCenter.X >= -MaxGridMagnitude && GridCenter.X <= MaxGridMagnitude
+        && GridCenter.Y >= -MaxGridMagnitude && GridCenter.Y <= MaxGridMagnitude;
 }
 
 FIntPoint RotateFootprint(FIntPoint Footprint, int32 YawQuarterTurns)
@@ -463,7 +487,18 @@ bool FootprintsOverlap(FIntPoint FirstCenter, FIntPoint FirstWorldFootprint, FIn
 }
 }
 
+FGirlSaviorRoomConnectionRules FGirlSaviorRoomConnectionRules::FromStandard(const UGirlSaviorRoomConnectionStandard& Standard)
+{
+    return {Standard.FormatId, Standard.GridStepCm, Standard.ClearWidthCm, Standard.ClearHeightCm, Standard.LandingDepthCm,
+        Standard.InsertDepthPerSideCm, Standard.InsertJambReserveCm, Standard.InsertLintelReserveCm};
+}
+
 bool UGirlSaviorRoomConnectionStandard::IsConfigurationValid() const
+{
+    return FGirlSaviorRoomConnectionRules::FromStandard(*this).IsConfigurationValid();
+}
+
+bool FGirlSaviorRoomConnectionRules::IsConfigurationValid() const
 {
     return !FormatId.IsNone() && FMath::IsFinite(GridStepCm) && GridStepCm >= 1.0
         && FMath::IsFinite(ClearWidthCm) && ClearWidthCm > 0.0 && FMath::IsFinite(ClearHeightCm) && ClearHeightCm > 0.0

@@ -1,12 +1,14 @@
 # Runtime generation verification and acceptance
 
+**Current Table policy, 13 December 2026.** [Revision 4 and its evidence](Execution.md#table-generation-revision) supersede the compact rollout and fixture-only size restrictions in this stage plan. All generated cards use level-scaled maps and one to four detours that the player may skip on fresh departure. Saved layouts keep their original profile.
+
 [Implementation plan](ImplementationPlan.md) · [GDD checks](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md#критерии-проверки)
 
 ## Evidence and tools
 
 Use a fresh UE 5.9 Release Editor build. Follow the [project build and Automation commands](../../../Codex/UnrealMCP.md) for the actual engine association and the project's documented editor-state workflow. Run the new `GirlSavior.ExpeditionRuntimeGeneration` filter, then `GirlSavior.ExpeditionRoomSelection`, `GirlSavior.ExpeditionCheckpoints`, `GirlSavior.ExpeditionRouteVariety` and existing campaign and mission suites. Run full `GirlSavior.` before rollout. Capture a fresh Automation export and log per invocation, include succeeded-with-warnings, and verify that the expected tests ran to completion. Use a rendered run for collision, path and readability proof.
 
-For each packaged stage from the repository root use the documented `GirlSavior/Build/PackageGirlSaviorWin64.ps1 -Configuration Development -Phase Full -OutputRoot GirlSavior/Saved/RuntimeExpeditionGeneration/<step>/<attempt>` with unique paths. Record the engine/build fingerprint, effective policy and cooked dependency inventory. Use isolated campaigns and save roots, one clean frozen input per witness, and independent copies for any scenario that completes a one-time mission. Keep code revision, content revision, level/max, mission/region/mode, seed, accepted size, per-path counts, roles, failed attempts, fallback reason, plan/state digest, bank generations and entry point in every witness. [Current package script](../../../GirlSavior/Build/PackageGirlSaviorWin64.ps1) · [Known Step 33 evidence](../ExpeditionRouteVariety/Verification.md)
+For each packaged stage from the repository root use the documented `GirlSavior/Build/PackageGirlSaviorWin64.ps1 -Configuration Development -Phase Full -OutputRoot GirlSavior/Saved/RuntimeExpeditionGeneration/<step>/<attempt>` with unique paths. Record the engine/build fingerprint, effective policy and cooked dependency inventory. Use isolated campaigns and save roots, one clean frozen input per witness, and independent copies for any scenario that completes a one-time mission. Keep code revision, content revision, level/max, mission/region/mode, seed, accepted size, per-path counts, roles, failed attempts, fallback reason, plan/state digest, bank generations and entry point in every witness. [Current package script](../../../GirlSavior/Build/PackageGirlSaviorWin64.ps1) · [Known Step 33 evidence](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRouteVariety/Verification.md)
 
 <a id="native-and-catalog-gates"></a>
 

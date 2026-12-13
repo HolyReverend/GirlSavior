@@ -171,6 +171,15 @@ void AGirlSaviorExpeditionNavigationCue::UpdateCuePresentation_Implementation(EG
             AddStroke(DestinationCenter, RingCorners[Index], RingCorners[(Index + 1) % UE_ARRAY_COUNT(RingCorners)]);
         }
     }
+    else if (bShowDestinationCue && Kind == EGirlSaviorNavigationCueKind::WeaponFind)
+    {
+        // A diamond on a stand also marks the pickup in the destination room.
+        AddStroke(DestinationCenter, {-19, 0}, {8, -27});
+        AddStroke(DestinationCenter, {8, -27}, {35, 0});
+        AddStroke(DestinationCenter, {35, 0}, {8, 27});
+        AddStroke(DestinationCenter, {8, 27}, {-19, 0});
+        AddStroke(DestinationCenter, {-35, -31}, {-35, 31});
+    }
     else if (bShowDestinationCue && Kind == EGirlSaviorNavigationCueKind::PersonalRequest)
     {
         const FVector2D RingCorners[] = {{31, 0}, {16, 29}, {-16, 29}, {-31, 0}, {-16, -29}, {16, -29}};

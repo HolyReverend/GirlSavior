@@ -8,6 +8,7 @@
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionTypeProfile.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSpur.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "Progression/GirlSaviorExpeditionSettlementTypes.h"
 #include "GirlSaviorExpeditionCheckpoint.generated.h"
@@ -23,7 +24,8 @@ enum class EGirlSaviorExpeditionCheckpointTrigger : uint8
     BeforeRescueActivation,
     ObjectiveCompleted,
     ReconnaissanceLandmarkActivated,
-    PersonalRequestItemCollected
+    PersonalRequestItemCollected,
+    SideChallengeUpdated
 };
 
 // Charging and awaiting commit occur between durable capture boundaries.
@@ -181,6 +183,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointPuzzle
     UPROPERTY()
     bool bHintRevealed = false;
     UPROPERTY()
+    uint8 SwitchMask = 0;
+    UPROPERTY()
     bool bRequestRead = false;
     UPROPERTY()
     bool bSolved = false;
@@ -256,6 +260,125 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointAssembly
     TSet<FName> KnownThreatIds;
 };
 
+UENUM()
+enum class EGirlSaviorExpeditionCheckpointRouteFormat : uint8
+{
+    Legacy,
+    RuntimeGenerated
+};
+
+USTRUCT()
+struct FGirlSaviorRuntimeCheckpointRoomBinding
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FName RoomId;
+    UPROPERTY()
+    FName SourceId;
+    UPROPERTY()
+    FSoftObjectPath ModuleClass;
+    UPROPERTY()
+    uint64 ModuleGeometrySignature = 0;
+};
+
+UENUM()
+enum class EGirlSaviorRuntimeCheckpointSideContentKind : uint8
+{
+    Trap,
+    Elite,
+    MiniBoss
+};
+
+UENUM()
+enum class EGirlSaviorRuntimeCheckpointSideContentPhase : uint8
+{
+    Ready,
+    Active,
+    Resolved
+};
+
+USTRUCT()
+struct FGirlSaviorRuntimeCheckpointSideContent
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FName RoomId;
+    UPROPERTY()
+    FName SourceId;
+    UPROPERTY()
+    FName FamilyId;
+    UPROPERTY()
+    FName VariantId;
+    UPROPERTY()
+    FSoftObjectPath Definition;
+    UPROPERTY()
+    FName RewardCacheId;
+    UPROPERTY()
+    EGirlSaviorRuntimeCheckpointSideContentKind Kind = EGirlSaviorRuntimeCheckpointSideContentKind::Trap;
+    UPROPERTY()
+    EGirlSaviorRuntimeCheckpointSideContentPhase Phase = EGirlSaviorRuntimeCheckpointSideContentPhase::Ready;
+    UPROPERTY()
+    bool bRewardClaimed = false;
+    UPROPERTY()
+    FName MechanismStateId;
+    UPROPERTY()
+    double PhaseRemainingSeconds = 0.0;
+};
+
+USTRUCT()
+struct FGirlSaviorRuntimeCheckpointRoute
+{
+    GENERATED_BODY()
+
+    static constexpr int32 MaxSpurs = 4;
+    static constexpr int32 MaxDeclaredOpeningsPerRoom = 4;
+    static constexpr int32 MaxWallCaps = 102;
+    static constexpr int32 MaxPuzzles = MaxSpurs + 3;
+    static constexpr int32 MaxSideContent = 12;
+    static constexpr int32 MaxSourcesPerRoom = 10;
+
+    UPROPERTY()
+    FName ProfileId;
+    UPROPERTY()
+    int32 ProfileRevision = 0;
+    UPROPERTY()
+    FName RegionId;
+    UPROPERTY()
+    EGirlSaviorExpeditionMode Mode = EGirlSaviorExpeditionMode::LegacyCombat;
+    UPROPERTY()
+    FSoftObjectPath ArchClass;
+    UPROPERTY()
+    FSoftObjectPath GateClass;
+    UPROPERTY()
+    FSoftObjectPath WallCapClass;
+    UPROPERTY()
+    TArray<FName> PrimaryPath;
+    UPROPERTY()
+    TArray<FName> AlternatePath;
+    UPROPERTY()
+    TArray<FGirlSaviorRuntimeExpeditionSpur> Spurs;
+    UPROPERTY()
+    TArray<FName> OrderedMilestoneSourceIds;
+    UPROPERTY()
+    FName StartSourceId;
+    UPROPERTY()
+    FName EarlyExitSourceId;
+    UPROPERTY()
+    FName ObjectiveSourceId;
+    UPROPERTY()
+    FName FinalExitSourceId;
+    UPROPERTY()
+    FName FinalGateId;
+    UPROPERTY()
+    TArray<FGirlSaviorRuntimeCheckpointRoomBinding> RoomBindings;
+    UPROPERTY()
+    TArray<FGirlSaviorExpeditionCheckpointPuzzle> Puzzles;
+    UPROPERTY()
+    TArray<FGirlSaviorRuntimeCheckpointSideContent> SideContent;
+};
+
 USTRUCT()
 struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointRoute
 {
@@ -281,6 +404,14 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointRoute
     FGirlSaviorExpeditionCheckpointAssembly Assembly;
     UPROPERTY()
     FGirlSaviorExpeditionCheckpointPuzzle Puzzle;
+    UPROPERTY()
+    EGirlSaviorExpeditionCheckpointRouteFormat Format = EGirlSaviorExpeditionCheckpointRouteFormat::Legacy;
+    UPROPERTY()
+    FGirlSaviorRuntimeCheckpointRoute Runtime;
+
+    bool IsRuntimeGenerated() const { return Format == EGirlSaviorExpeditionCheckpointRouteFormat::RuntimeGenerated; }
+    bool MatchesFrozenRuntimeRoute(const FGirlSaviorExpeditionCheckpointRoute& Other) const;
+    bool PreservesRuntimeRouteProgressFrom(const FGirlSaviorExpeditionCheckpointRoute& Previous) const;
 };
 
 USTRUCT()
@@ -760,7 +891,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
     static constexpr int32 TypeSnapshotRecordVersion = 8;
     static constexpr int32 FiniteEncounterRecordVersion = 9;
     static constexpr int32 FiniteEncounterBatchRecordVersion = 10;
+    static constexpr int32 RuntimeRouteRecordVersion = 11;
     static constexpr int32 CurrentRecordVersion = FiniteEncounterBatchRecordVersion;
+    static constexpr int32 LatestSupportedRecordVersion = RuntimeRouteRecordVersion;
     UPROPERTY()
     int32 RecordVersion = CurrentRecordVersion;
     UPROPERTY()
@@ -787,6 +920,9 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
     FGirlSaviorExpeditionExperienceReceipt Experience;
     UPROPERTY()
     FGirlSaviorRunLootSnapshot Loot;
+
+    FGirlSaviorRunLootSnapshot MakeLiveLootSnapshot() const;
+
     UPROPERTY()
     FGirlSaviorExpeditionCheckpointHero Hero;
     UPROPERTY()

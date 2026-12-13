@@ -167,6 +167,44 @@ struct FCampfireLifecycleFixture
 };
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorRuntimeCampfireBindingTest, "GirlSavior.Expeditions.Campfire.RuntimeBindings",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorRuntimeCampfireBindingTest::RunTest(const FString& Parameters)
+{
+    FCampfireLifecycleFixture Fixture;
+    auto& Route = *Fixture.Route;
+    auto& EarlyHearth = *Fixture.Campfire;
+    const FName EarlyRoomId = Fixture.Encounter->Rooms[0]->RoomId;
+    const FName LateRoomId = Fixture.Encounter->Rooms[1]->RoomId;
+    TestTrue(TEXT("The authored alias resolves by source"), Route.FindCampfireBySource(EarlyHearth.SourceId) == &EarlyHearth);
+    TestFalse(TEXT("Indexed bindings cannot mix with the authored alias"),
+        Route.TryBindRuntimeCampfire(EarlyHearth, EarlyHearth.SourceId, EarlyRoomId));
+    Route.Campfire = nullptr;
+
+    auto* LateHearth = Fixture.World->SpawnActor<AGirlSaviorExpeditionCampfire>();
+    LateHearth->SourceId = TEXT("Campfire.Fixture.Late");
+    LateHearth->Boundary = EarlyHearth.Boundary;
+    TestFalse(TEXT("Registration rejects a source different from the actor's source"),
+        Route.TryBindRuntimeCampfire(*LateHearth, EarlyHearth.SourceId, LateRoomId));
+    TestTrue(TEXT("The first hearth registers"), Route.TryBindRuntimeCampfire(EarlyHearth, EarlyHearth.SourceId, EarlyRoomId));
+    TestFalse(TEXT("No two hearths share a ward"), Route.TryBindRuntimeCampfire(*LateHearth, LateHearth->SourceId, LateRoomId));
+    LateHearth->Boundary = Fixture.World->SpawnActor<AGirlSaviorSafeArea>();
+    TestFalse(TEXT("No two hearths occupy one campfire room"),
+        Route.TryBindRuntimeCampfire(*LateHearth, LateHearth->SourceId, EarlyRoomId));
+    TestTrue(TEXT("The second hearth registers"), Route.TryBindRuntimeCampfire(*LateHearth, LateHearth->SourceId, LateRoomId));
+    TestEqual(TEXT("Both hearths are visible to capture"), Route.GetCampfires().Num(), 2);
+    TestEqual(TEXT("The source identifies the registered room"), Route.FindRuntimeCampfireRoomId(LateHearth->SourceId), LateRoomId);
+    TestTrue(TEXT("The ward identifies the second hearth"), Route.FindCampfireByBoundary(*LateHearth->Boundary) == LateHearth);
+    const FName DestroyedSource = LateHearth->SourceId;
+    LateHearth->Destroy();
+    TestNull(TEXT("A destroyed hearth cannot supply an upgrade or restored state"), Route.FindCampfireBySource(DestroyedSource));
+    TestEqual(TEXT("Capture still sees the missing binding"), Route.GetCampfires().Num(), 2);
+    Route.ClearRuntimeCampfireBindings();
+    TestTrue(TEXT("Rollback removes the indexed bindings"), Route.GetCampfires().IsEmpty());
+    return true;
+}
+
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FCampfireLifecycleAdvance, TFunction<bool()>, Advance);
 
 bool FCampfireLifecycleAdvance::Update()

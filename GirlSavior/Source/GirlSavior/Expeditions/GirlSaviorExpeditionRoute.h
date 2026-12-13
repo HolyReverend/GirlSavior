@@ -6,6 +6,7 @@
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "GameFramework/Actor.h"
+#include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
 #include "GirlSaviorExpeditionRoute.generated.h"
 
 class AGirlSaviorCharacter;
@@ -14,12 +15,13 @@ class AGirlSaviorCombatEncounter;
 class AGirlSaviorCombatRoom;
 class AGirlSaviorEnemyCharacter;
 class AGirlSaviorExpeditionCampfire;
+class AGirlSaviorSafeArea;
 class AGirlSaviorExpeditionNavigationCue;
 class AGirlSaviorExpeditionPuzzle;
 class AGirlSaviorMusicalPlates;
 class AGirlSaviorMusicalPlatesDisplay;
 class UGirlSaviorExpeditionAssemblyCatalog;
-struct FGirlSaviorResolvedExpeditionLayout;
+struct FGirlSaviorExpeditionLayoutRecord;
 class UGirlSaviorExpeditionUpgradeCatalog;
 class AGirlSaviorLootCache;
 struct FGirlSaviorResolvedFixedResourceGatheringRoute;
@@ -272,6 +274,9 @@ public:
     FGirlSaviorNavigationJunction GeneratedNavigationFork;
     FGirlSaviorNavigationJunction GeneratedNavigationMerge;
 
+    TArray<FGirlSaviorSideChallenge> SideChallenges;
+    FName PendingSideCheckpointRoom;
+    TWeakObjectPtr<class AGirlSaviorBetrayingFloor> RuntimeFloor;
     void ClearGeneratedGatheringBinding();
 
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Navigation")
@@ -319,7 +324,7 @@ public:
 
     bool BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
         const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError,
-        const FGirlSaviorResolvedExpeditionLayout* GeneratedLayout = nullptr,
+        const FGirlSaviorExpeditionLayoutRecord* GeneratedRecord = nullptr,
         const UGirlSaviorExpeditionAssemblyCatalog* AdmittedCatalog = nullptr);
     bool ValidateGatheringPayload(const FGirlSaviorExpeditionSpec& Spec, const AGirlSaviorCombatEncounter& SourceEncounter,
         const FGirlSaviorResolvedFixedResourceGatheringRoute& Gathering, FText& OutError) const;
@@ -368,6 +373,12 @@ public:
         const AGirlSaviorExpeditionInteractionPoint& Point, FGuid RunId) const;
     bool TryApplyVerifiedReconnaissanceLandmark(const FGirlSaviorExpeditionCheckpoint& Checkpoint);
     bool BeginVerifiedRescueActivation(const AGirlSaviorCharacter& Hero);
+    bool TryBindRuntimeCampfire(AGirlSaviorExpeditionCampfire& Hearth, FName SourceId, FName RoomId);
+    void ClearRuntimeCampfireBindings();
+    TArray<AGirlSaviorExpeditionCampfire*, TInlineAllocator<2>> GetCampfires() const;
+    AGirlSaviorExpeditionCampfire* FindCampfireBySource(FName SourceId) const;
+    AGirlSaviorExpeditionCampfire* FindCampfireByBoundary(const AGirlSaviorSafeArea& Boundary) const;
+    FName FindRuntimeCampfireRoomId(FName SourceId) const;
     void StopCampfire();
 
     bool TakeReadyExtractionRequest(const AGirlSaviorCharacter& Hero, EGirlSaviorExpeditionInteractionKind& OutKind);
@@ -400,6 +411,13 @@ protected:
     virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    struct FRuntimeCampfireBinding
+    {
+        FName RoomId;
+        TWeakObjectPtr<AGirlSaviorExpeditionCampfire> Hearth;
+    };
+
+    TMap<FName, FRuntimeCampfireBinding> RuntimeCampfiresBySource;
     TArray<TWeakObjectPtr<AGirlSaviorCombatRoom>> CheckpointRoomsInSpecOrder;
     TSharedPtr<FGirlSaviorRouteCheckpointBindings> CheckpointBindings;
     bool bApplyingRouteCheckpoint = false;
@@ -438,6 +456,7 @@ private:
     TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> ObjectiveDestinationCue;
     TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> FinalDestinationCue;
     TWeakObjectPtr<AGirlSaviorExpeditionNavigationCue> MergeLandmarkCue;
+    FName NavigationWeaponRoomId;
     FName NavigationEarlyRoomId;
     FName NavigationFinalRoomId;
     FName NavigationForkRoomId;
@@ -462,6 +481,9 @@ private:
     int32 GetResourceGatheringTargetCount() const;
     bool AreProgressionGatesOpen() const;
     bool IsPointAvailable(const AGirlSaviorExpeditionInteractionPoint& Point) const;
+    bool ValidateCampfirePlacement(const AGirlSaviorCombatEncounter& SourceEncounter,
+        TConstArrayView<AGirlSaviorCombatRoom*> Rooms, const FBox& SafeBox, TArray<FBox>& InteractionBoxes,
+        FText& OutError) const;
     bool ValidateLootPoints(const FGirlSaviorExpeditionSpec& Spec, TConstArrayView<AGirlSaviorCombatRoom*> Rooms,
         const FBox& SafeBox, TArray<FBox> InteractionBoxes, FText& OutError) const;
     AGirlSaviorExpeditionInteractionPoint* FindNearestAvailablePoint(const AGirlSaviorCharacter& Hero) const;

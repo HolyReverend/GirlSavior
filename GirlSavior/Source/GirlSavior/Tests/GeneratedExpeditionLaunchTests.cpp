@@ -12,6 +12,7 @@
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
 #include "Misc/AutomationTest.h"
@@ -385,16 +386,31 @@ bool FGirlSaviorGeneratedExpeditionLaunchTest::RunTest(const FString& Parameters
     auto* FreshSession = NewObject<UGirlSaviorExpeditionSessionSubsystem>(Instance);
     FreshSession->SetWeaponProfileForTest(Profile);
     FreshSession->SetNextDispatchForTest(Capture);
-    if (!TestTrue(TEXT("A fresh ordinary Table departure uses the authored lesson without route flags"),
-            FreshSession->RequestLaunch(*Camp, *CampDefinition, ResolveRescue, Error) && Destination == Rescue->DestinationMap))
+    if (!TestTrue(TEXT("The first Liora departure uses the generated shell without route flags"),
+            FreshSession->RequestLaunch(*Camp, *CampDefinition, ResolveRescue, Error) && Destination == Shell))
     {
         AddInfo(Error.ToString());
         return false;
     }
-    FGirlSaviorExpeditionLaunch AuthoredLesson;
-    TestTrue(TEXT("The lesson claims as an intentional authored launch without a fallback record"),
-        FreshSession->ClaimLaunch(*Fixed, Options, AuthoredLesson, Error) == EGirlSaviorExpeditionClaim::Claimed
-        && !AuthoredLesson.AssemblyRecord.IsValid());
+    FGirlSaviorExpeditionLaunch Lesson;
+    if (!TestTrue(TEXT("The first lesson claims a runtime route without fallback"),
+        FreshSession->ClaimLaunch(*Generated, Options, Lesson, Error) == EGirlSaviorExpeditionClaim::Claimed
+        && Lesson.AssemblyRecord && Lesson.AssemblyRecord->RuntimePlan && !Lesson.AssemblyRecord->bAuthoredFallback))
+    {
+        return false;
+    }
+    const auto& Layout = Lesson.AssemblyRecord->Layout;
+    const auto& LessonPlan = *Lesson.AssemblyRecord->RuntimePlan;
+    const auto& Teaching = Lesson.MissionSpec.LaunchPolicy.TeachingRoomIds;
+    TestEqual(TEXT("All three introductions are mandatory"), Teaching.Num(), 3);
+    for (int32 Index = 0; Index < Teaching.Num(); ++Index)
+    {
+        const FName Id = Teaching[Index];
+        TestTrue(TEXT("Introductory waves precede the hearth on both paths"),
+            LessonPlan.PrimaryPath.IsValidIndex(Index + 1) && LessonPlan.PrimaryPath[Index + 1] == Id
+            && LessonPlan.AlternatePath.IsValidIndex(Index + 1) && LessonPlan.AlternatePath[Index + 1] == Id
+            && Layout.Rooms.ContainsByPredicate([Id](const auto& Row) { return Row.SlotId == Id && !Row.WaveProfile.IsNull(); }));
+    }
     DispatchCount = 0;
 
     Session->SetNextDispatchForTest(Capture);

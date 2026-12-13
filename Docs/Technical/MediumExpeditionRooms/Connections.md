@@ -1,6 +1,6 @@
 # Grid, assets and replay
 
-Follow the [connection contract](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md#сетка-и-расстояния-между-центрами) and [fitting rules](../ExpeditionRoomSelection/LayoutAndValidation.md#fitting-and-validation).
+Follow the [connection contract](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md#сетка-и-расстояния-между-центрами) and [fitting rules](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/LayoutAndValidation.md#fitting-and-validation).
 
 1. In GirlSavior/Tests add UE Python authoring for /Game/Data/DataAssets/Expeditions/DA_ExpeditionRoomConnectionStandard1m and new DA_ExpeditionAssembly_RescueLioraMediumRooms and DA_ExpeditionAssembly_HuntStonebreakerMediumRooms assets. Duplicate source catalogs, increment each revision, keep original paths intact. Set GridStepCm to 100. Preserve aperture format, 340 cm clear width, 300 cm height, floor Z, landing and insert reserves.
 2. Duplicate the referenced /Game/Blueprints/Expeditions/Rooms modules under separate names. Preserve stable opening IDs, compatible turns and opening sets. Double grid metadata on unchanged rooms. For 18 m shells pull perimeter edges and entry markers inward 300 cm from the 24 m source, keeping jamb edges fixed. Compile and save defaults. Copy actual footprint, openings and turns back to each template. Check walls, floors and unused inserts after reload.

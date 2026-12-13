@@ -1,0 +1,186 @@
+#include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
+
+#include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
+#include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
+
+#define LOCTEXT_NAMESPACE "GirlSaviorSideChallenge"
+
+using EPhase = EGirlSaviorRuntimeCheckpointSideContentPhase;
+
+bool FGirlSaviorSideChallenge::IsBattle(FName RoleId)
+{
+    return RoleId == TEXT("SpurElite") || RoleId == TEXT("SpurMiniBoss");
+}
+
+bool FGirlSaviorSideChallenge::IsChallenge(FName RoleId)
+{
+    return IsBattle(RoleId) || RoleId == TEXT("ThreeChests") || RoleId == TEXT("MagicMirrors");
+}
+
+FName FGirlSaviorSideChallenge::Source(FName Room)
+{
+    return FName(*(Room.ToString() + TEXT(".Challenge")));
+}
+
+FName FGirlSaviorSideChallenge::Cache(FName Room)
+{
+    return FName(*(Room.ToString() + TEXT(".Reward")));
+}
+
+FSoftObjectPath FGirlSaviorSideChallenge::Definition(FName RoleId)
+{
+    if (RoleId == TEXT("BetrayingFloor")) { return FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")); }
+    return FSoftObjectPath(IsBattle(RoleId)
+        ? TEXT("/Game/Data/DataAssets/Combat/DA_EnemyStonebreaker.DA_EnemyStonebreaker")
+        : TEXT("/Game/Blueprints/Expeditions/Loot/BP_ExpeditionLootCache.BP_ExpeditionLootCache_C"));
+}
+
+int32 FGirlSaviorSideChallenge::ActionIndex(const AGirlSaviorExpeditionInteractionPoint* Point) const
+{
+    if (!Point || bSolved) { return INDEX_NONE; }
+    const int32 Index = Actions.IndexOfByPredicate([Point](const auto& Entry) { return Entry.Get() == Point; });
+    return Index != INDEX_NONE && Role == TEXT("ThreeChests") && (SwitchMask & (1 << Index)) ? INDEX_NONE : Index;
+}
+
+FText FGirlSaviorSideChallenge::Prompt(int32 Index) const
+{
+    if (Role == TEXT("MagicMirrors"))
+    {
+        return Index == 0 ? LOCTEXT("MirrorA", "Повернуть первое зеркало") : LOCTEXT("MirrorB", "Повернуть второе зеркало");
+    }
+    if (Index == 0) { return LOCTEXT("Teeth", "Открыть сундук с зубцами под крышкой"); }
+    return Index == 1 ? LOCTEXT("Seal", "Открыть сундук с целой печатью") : LOCTEXT("Boot", "Открыть сундук с порванным ремнём");
+}
+
+FText FGirlSaviorSideChallenge::Status() const
+{
+    if (Role == TEXT("MagicMirrors"))
+    {
+        return SwitchMask & 1 ? LOCTEXT("Receiver", "Луч дошёл до второго зеркала. Направьте его на приёмник.")
+            : LOCTEXT("Source", "Соедините лучом источник, два зеркала и приёмник.");
+    }
+    return Errors >= 2 ? LOCTEXT("Hint", "Сокровище за целой печатью.")
+        : Errors ? LOCTEXT("Empty", "Ложный сундук. Осмотрите печати оставшихся сундуков.")
+        : LOCTEXT("Inspect", "Ищите следы взлома. Только один сундук хранит награду.");
+}
+
+void FGirlSaviorSideChallenge::Refresh()
+{
+    if (Reward.IsValid())
+    {
+        // The elite uses the cache ledger for one automatic award, with no physical pickup.
+        const bool bAutoAward = Role == TEXT("SpurElite");
+        Reward->SetActorHiddenInGame(bAutoAward || !bSolved);
+        if (bAutoAward && bSolved) { Reward->SetActorEnableCollision(false); }
+    }
+    for (int32 Index = 0; Index < Indicators.Num(); ++Index)
+    {
+        auto* Indicator = Indicators[Index].Get();
+        if (!Indicator) { continue; }
+        const bool bTurned = (SwitchMask & (1 << Index)) != 0;
+        if (Role == TEXT("MagicMirrors"))
+        {
+            Indicator->SetActorRotation(FRotator(0, bTurned ? 45 : -45, 0));
+        }
+        else if (auto* Chest = Cast<AGirlSaviorLootCache>(Indicator))
+        {
+            Chest->ApplyOpenedVisual(bTurned || (Index == 1 && bSolved), false);
+        }
+    }
+    for (int32 Index = 0; Index < Beams.Num(); ++Index)
+    {
+        if (auto* Beam = Beams[Index].Get())
+        {
+            const bool bLit = Index == 0 || (Index == 1 && (SwitchMask & 1))
+                || (Index == 2 && bSolved) || (Index == 3 && !(SwitchMask & 1)) || (Index == 4 && SwitchMask == 1);
+            Beam->SetActorHiddenInGame(!bLit);
+        }
+    }
+}
+
+bool FGirlSaviorSideChallenge::TryResolve(UGirlSaviorExpeditionLootComponent& Loot)
+{
+    if (bSolved || !Reward.IsValid() || !Loot.TryUnlockPuzzleCache(Cache(RoomId))) { return false; }
+    if (Role == TEXT("SpurElite"))
+    {
+        FText Error;
+        if (!Loot.TryOpenCache(Cache(RoomId), Error)) { return false; }
+    }
+    bSolved = true;
+    Refresh();
+    return true;
+}
+
+bool FGirlSaviorSideChallenge::TryUse(int32 Index, UGirlSaviorExpeditionLootComponent& Loot)
+{
+    if (bSolved || !Actions.IsValidIndex(Index) || !Actions[Index].IsValid()) { return false; }
+    const uint8 Bit = 1 << Index;
+    if (Role == TEXT("ThreeChests"))
+    {
+        if (Index == 1) { return TryResolve(Loot); }
+        if (SwitchMask & Bit) { return false; }
+        ++Errors;
+        SwitchMask |= Bit;
+    }
+    else
+    {
+        SwitchMask ^= Bit;
+        if (SwitchMask == 3)
+        {
+            if (TryResolve(Loot)) { return true; }
+            SwitchMask ^= Bit;
+            return false;
+        }
+    }
+    Refresh();
+    return true;
+}
+
+bool FGirlSaviorSideChallenge::Capture(FGirlSaviorExpeditionCheckpointRoute& Route, const FGirlSaviorRunLootSnapshot& Loot) const
+{
+    const auto* Chest = Loot.Caches.Find(Cache(RoomId));
+    if (!Chest || !Reward.IsValid() || (Chest->bOpened && !bSolved)) { return false; }
+    if (IsBattle())
+    {
+        auto* Side = Route.Runtime.SideContent.FindByPredicate([this](const auto& Row) { return Row.RoomId == RoomId; });
+        if (!Side || (!bSolved && !Guardian.IsValid())) { return false; }
+        Side->Phase = bSolved ? EPhase::Resolved : EPhase::Active;
+        Side->bRewardClaimed = Chest->bOpened;
+    }
+    else
+    {
+        auto* Puzzle = Route.Runtime.Puzzles.FindByPredicate([this](const auto& Row) { return Row.RoomId == RoomId; });
+        if (!Puzzle || Puzzle->Awards != Chest->ResolvedAwards) { return false; }
+        Puzzle->bSolved = bSolved;
+        Puzzle->ErrorCount = Errors;
+        Puzzle->bHintUnlocked = Errors >= 2;
+        Puzzle->SwitchMask = SwitchMask;
+    }
+    return true;
+}
+
+bool FGirlSaviorSideChallenge::Read(const FGirlSaviorExpeditionCheckpointRoute& Route, FGirlSaviorRunLootInit& Init)
+{
+    if (IsBattle())
+    {
+        const auto* Side = Route.Runtime.SideContent.FindByPredicate([this](const auto& Row) { return Row.RoomId == RoomId; });
+        if (!Side || Side->Phase == EPhase::Ready) { return false; }
+        bSolved = Side->Phase == EPhase::Resolved;
+    }
+    else
+    {
+        const auto* Puzzle = Route.Runtime.Puzzles.FindByPredicate([this](const auto& Row) { return Row.RoomId == RoomId; });
+        if (!Puzzle) { return false; }
+        bSolved = Puzzle->bSolved;
+        Errors = Puzzle->ErrorCount;
+        SwitchMask = Puzzle->SwitchMask;
+        if (Role == TEXT("MagicMirrors") ? SwitchMask > 3 || (SwitchMask == 3) != bSolved || Errors != 0
+            : (SwitchMask & ~5) != 0 || Errors != int32(SwitchMask & 1) + int32((SwitchMask >> 2) & 1)) { return false; }
+    }
+    if (bSolved) { Init.RestoredUnlockedPuzzleCacheIds.Add(Cache(RoomId)); }
+    return true;
+}
+
+#undef LOCTEXT_NAMESPACE

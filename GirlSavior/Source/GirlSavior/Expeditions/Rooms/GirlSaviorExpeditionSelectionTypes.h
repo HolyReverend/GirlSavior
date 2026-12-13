@@ -35,6 +35,7 @@ enum class EGirlSaviorExpeditionRandomPurpose : uint32
     Layout = 3,
     Shape = 4,
     EncounterRecipe = 5,
+    PassageFootprint = 6,
 };
 
 struct FGirlSaviorExpeditionRouteLength

@@ -130,6 +130,51 @@ bool FGirlSaviorPuzzleRewardBoundaryTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorSidePuzzleRewardTest, "GirlSavior.Expeditions.Puzzles.Rewards.SidePuzzleBudget",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorRuntimePuzzleCachesTest, "GirlSavior.Expeditions.Puzzles.Rewards.RuntimeCaches",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorRuntimePuzzleCachesTest::RunTest(const FString& Parameters)
+{
+    auto Init = MakePuzzleLootRun();
+    Init.RuntimePuzzleCacheAwards.Add(PuzzleCacheId, MoveTemp(Init.PuzzleCacheAwards));
+    Init.PuzzleCacheId = NAME_None;
+    Init.RuntimePuzzleCacheAwards.Add(OrdinaryCacheId, {{WeaponMaterialId, 2}});
+    auto* Loot = NewObject<UGirlSaviorExpeditionLootComponent>();
+    FText Error;
+    if (!TestTrue(TEXT("A fresh run binds two independent puzzle caches"), Loot->TryInitializeRun(Init, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestTrue(TEXT("The first puzzle opens eligibility for its exact cache"), Loot->TryUnlockPuzzleCache(PuzzleCacheId));
+    TestFalse(TEXT("The second puzzle remains locked"), Loot->TryOpenCache(OrdinaryCacheId, Error));
+    TestTrue(TEXT("Claim the first reward"), Loot->TryOpenCache(PuzzleCacheId, Error));
+    const auto Snapshot = Loot->CaptureRunLoot();
+    TestTrue(TEXT("The legacy singleton is absent from an indexed snapshot"), Snapshot.UnlockedPuzzleCacheId.IsNone());
+
+    auto* RestoredLoot = NewObject<UGirlSaviorExpeditionLootComponent>();
+    TestFalse(TEXT("An opened cache requires the matching solved puzzle"), RestoredLoot->TryRestoreRunLoot(Init, Snapshot, Error));
+    Init.RestoredUnlockedPuzzleCacheIds.Add(PuzzleCacheId);
+    TestFalse(TEXT("Fresh runs refuse a supplied saved unlock"), RestoredLoot->TryInitializeRun(Init, Error));
+    if (!TestTrue(TEXT("The matching solved puzzle restores the previously claimed cache"),
+        RestoredLoot->TryRestoreRunLoot(Init, Snapshot, Error)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    TestFalse(TEXT("Restored rewards cannot be collected again"), RestoredLoot->TryOpenCache(PuzzleCacheId, Error));
+    TestTrue(TEXT("The other instance can still be solved and claimed"),
+        RestoredLoot->TryUnlockPuzzleCache(OrdinaryCacheId) && RestoredLoot->TryOpenCache(OrdinaryCacheId, Error));
+    auto SideVictory = Snapshot;
+    SideVictory.Bag.MaterialCounts.Add(WeaponSpecialMaterialId, 1);
+    auto* RestoredSideLoot = NewObject<UGirlSaviorExpeditionLootComponent>();
+    TestFalse(TEXT("A bag delta requires a verified encounter award"), RestoredSideLoot->TryRestoreRunLoot(Init, SideVictory, Error));
+    Init.RestoredRuntimeEncounterAwards.Add(TEXT("SideArena.Elite"), {{WeaponSpecialMaterialId, 1}});
+    TestTrue(TEXT("A verified elite award can be reconstructed alongside puzzle claims"),
+        RestoredSideLoot->TryRestoreRunLoot(Init, SideVictory, Error));
+    return true;
+}
+
 bool FGirlSaviorSidePuzzleRewardTest::RunTest(const FString& Parameters)
 {
     auto* Profile = MakeRewardProfile();

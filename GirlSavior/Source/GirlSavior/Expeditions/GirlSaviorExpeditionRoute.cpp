@@ -26,7 +26,8 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorFixedRescueRouteValidation.h"
 #include "Expeditions/Rooms/GirlSaviorFixedResourceGatheringRouteValidation.h"
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Progression/GirlSaviorExpeditionSettlementTypes.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
@@ -67,14 +68,15 @@ bool ContainsZone(const AGirlSaviorCombatRoom& Room, const UBoxComponent& Zone)
 }
 
 bool ResolveReconnaissanceGate(const AGirlSaviorExpeditionRoute& Route,
-    const TArray<AGirlSaviorCombatRoom*>& RoomsInSpecOrder, AGirlSaviorCombatDoor*& OutGate, FText& OutError)
+    const TArray<AGirlSaviorCombatRoom*>& RoomsInSpecOrder, const TArray<AGirlSaviorCombatRoom*>& SideRooms,
+    AGirlSaviorCombatDoor*& OutGate, FText& OutError)
 {
     const auto& Fixed = Route.FixedReconnaissanceRoute;
     const auto* Layout = Fixed.Layout.Get();
     TArray<FString> Errors;
     if (!IsValid(Layout) || Layout->GetLevel() != Route.GetLevel()
         || !ValidateRoomConnectionLayout(*Layout, Errors)
-        || Layout->Rooms.Num() != RoomsInSpecOrder.Num() || Layout->Connections.Num() != RoomsInSpecOrder.Num() - 1
+        || Layout->Rooms.Num() != RoomsInSpecOrder.Num() + SideRooms.Num() || Layout->Connections.Num() != Layout->Rooms.Num() - 1
         || RoomsInSpecOrder.Num() < 5
         || RoomsInSpecOrder[RoomsInSpecOrder.Num() - 2]->RoomId != Fixed.SecondLandmarkRoomId)
     {
@@ -84,7 +86,7 @@ bool ResolveReconnaissanceGate(const AGirlSaviorExpeditionRoute& Route,
     TMap<FName, const AGirlSaviorExpeditionRoomModule*> ModulesById;
     for (const AGirlSaviorExpeditionRoomModule* Module : Layout->Rooms)
     {
-        if (!RoomsInSpecOrder.Contains(Module->CombatRoom.Get()))
+        if (!RoomsInSpecOrder.Contains(Module->CombatRoom.Get()) && !SideRooms.Contains(Module->CombatRoom.Get()))
         {
             OutError = LOCTEXT("ReconnaissanceLayoutRoom", "Комнаты разведки не совпадают со схемой маршрута.");
             return false;
@@ -177,8 +179,12 @@ bool AGirlSaviorExpeditionRoute::SupportsGeneratedCatalog(const UGirlSaviorExped
 
 bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
     const FGirlSaviorWeaponRow* RewardRow, bool bInResourceReplay, FText& OutError,
-    const FGirlSaviorResolvedExpeditionLayout* GeneratedLayout, const UGirlSaviorExpeditionAssemblyCatalog* AdmittedCatalog)
+    const FGirlSaviorExpeditionLayoutRecord* GeneratedRecord, const UGirlSaviorExpeditionAssemblyCatalog* AdmittedCatalog)
 {
+    const auto* GeneratedLayout = GeneratedRecord ? &GeneratedRecord->Layout : nullptr;
+    const auto* Itinerary = GeneratedRecord ? GeneratedRecord->RuntimePlan.Get() : nullptr;
+    const bool bSidePuzzle = Itinerary && GeneratedLayout->Puzzle.IsSet()
+        && GeneratedLayout->Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Side;
     const UWorld* World = GetWorld();
     const bool bInRescue = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
     const bool bInFixedRescue = Spec.RouteTopology == EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue;
@@ -191,10 +197,12 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     const bool bGeneratedWeaponSearch = bInWeaponSearch && GeneratedLayout;
     const bool bFiniteWeaponSearch = bGeneratedWeaponSearch && IsValid(AdmittedCatalog)
         && AdmittedCatalog == GeneratedEncounterRebalanceAssemblyCatalog.Get() && AdmittedCatalog->bUseFiniteEncounters
-        && GeneratedLayout->AlgorithmRevision == FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision;
+        && (GeneratedRecord->RuntimePlan.IsValid()
+            || GeneratedLayout->AlgorithmRevision == FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision);
     const bool bInHunt = Spec.Mode == EGirlSaviorExpeditionMode::Hunt;
     const bool bGeneratedHunt = bInHunt && GeneratedLayout;
     if (Encounter.IsValid() || InEncounter.GetWorld() != World
+        || (!RuntimeCampfiresBySource.IsEmpty() && (!GeneratedRecord || !GeneratedRecord->RuntimePlan.IsValid()))
         || (InEncounter.bWavesEnabled && !bInRescue && !bInReconnaissance && !bGeneratedGathering && !bGeneratedHunt
             && !bFiniteWeaponSearch)
         || (!bInCombatClear && !bInWeaponSearch && !bInRescue && !bInHunt && !bInResourceGathering && !bInReconnaissance)
@@ -213,18 +221,18 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             || FixedReconnaissanceRoute.SecondLandmark))
         || (GeneratedLayout && !bGeneratedGathering && !bGeneratedWeaponSearch && !bGeneratedHunt && !bGeneratedReconnaissance
             && (!bInFixedRescue || !bInRescue))
-        || (bGeneratedReconnaissance && (!GeneratedRoomLayout || !GeneratedObjectiveGate || GeneratedLayout->Puzzle.IsSet()
+        || (bGeneratedReconnaissance && (!GeneratedRoomLayout || !GeneratedObjectiveGate || (GeneratedLayout->Puzzle.IsSet() && !bSidePuzzle)
             || FixedReconnaissanceRoute.Layout != GeneratedRoomLayout || !InEncounter.bWavesEnabled
             || GeneratedLayout->Request.Budget.Profile != EGirlSaviorExpeditionSelectionProfile::Reconnaissance
             || GeneratedLayout->Request.ObjectiveId != Spec.Reconnaissance.ObjectiveId))
         || (bGeneratedHunt && (!GeneratedRoomLayout || !GeneratedObjectiveGate
-            || (GeneratedLayout->Puzzle.IsSet() && (GeneratedLayout->Puzzle->Role != EGirlSaviorExpeditionPuzzleRole::Blocking
+            || (!bSidePuzzle && GeneratedLayout->Puzzle.IsSet() && (GeneratedLayout->Puzzle->Role != EGirlSaviorExpeditionPuzzleRole::Blocking
                 || !GeneratedPuzzleGate || GeneratedPuzzleGate == GeneratedObjectiveGate))
             || !InEncounter.bWavesEnabled || GeneratedLayout->Request.Budget.Profile != EGirlSaviorExpeditionSelectionProfile::Hunt
             || GeneratedLayout->Request.ObjectiveId != Spec.Hunt.TargetInstanceId))
-        || (bGeneratedWeaponSearch && (!GeneratedRoomLayout || !GeneratedObjectiveGate || GeneratedLayout->Puzzle.IsSet()
+        || (bGeneratedWeaponSearch && (!GeneratedRoomLayout || !GeneratedObjectiveGate || (GeneratedLayout->Puzzle.IsSet() && !bSidePuzzle)
             || GeneratedLayout->Request.ObjectiveId != Spec.RewardWeaponId))
-        || (bGeneratedGathering && (!GeneratedRoomLayout || !GeneratedObjectiveGate || GeneratedLayout->Puzzle.IsSet()
+        || (bGeneratedGathering && (!GeneratedRoomLayout || !GeneratedObjectiveGate || (GeneratedLayout->Puzzle.IsSet() && !bSidePuzzle)
             || FixedResourceGatheringRoute.Layout != GeneratedRoomLayout))
         || (bInRescue && (Spec.RescuedHeroineId.IsNone() || !FMath::IsFinite(Spec.RescueChargeDurationSeconds)
             || Spec.RescueChargeDurationSeconds <= 0.f
@@ -255,7 +263,8 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         }
         AuthoredRoomsById.Add(Room->RoomId, Room);
     }
-    if (AuthoredRoomsById.Num() != Spec.Rooms.Num())
+    const bool bLinearItinerary = Itinerary && !bInFixedRescue && !bInResourceGathering;
+    if (AuthoredRoomsById.Num() != (bLinearItinerary ? Itinerary->Layout.Rooms.Num() : Spec.Rooms.Num()))
     {
         OutError = LOCTEXT("RoomCount", "Набор комнат маршрута не соответствует заказу вылазки.");
         return false;
@@ -275,6 +284,28 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         RoomsInSpecOrder.Add(Room);
     }
 
+    TArray<AGirlSaviorCombatRoom*> SideRooms;
+    if (bLinearItinerary)
+    {
+        for (const auto& Spur : Itinerary->Spurs)
+        {
+            for (FName Id : Spur.RoomIds)
+            {
+                AGirlSaviorCombatRoom* SideRoom = nullptr;
+                if (!AuthoredRoomsById.RemoveAndCopyValue(Id, SideRoom))
+                {
+                    OutError = LOCTEXT("MissingSpurRoom", "Не найдена комната бокового пути.");
+                    return false;
+                }
+                SideRooms.Add(SideRoom);
+            }
+        }
+        if (!AuthoredRoomsById.IsEmpty())
+        {
+            OutError = LOCTEXT("UnboundSpurRoom", "В маршруте остались непривязанные комнаты.");
+            return false;
+        }
+    }
     FGirlSaviorResolvedFixedRescueRoute FixedRoute;
     if (GeneratedLayout && bInFixedRescue)
     {
@@ -323,7 +354,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     TMap<AGirlSaviorCombatRoom*, int32> GateIndexByRoom;
     TSet<AGirlSaviorCombatDoor*> LinkedDoors;
     FGirlSaviorResolvedFixedResourceGatheringRoute GatheringRoute;
-    if (bInResourceGathering && !TryResolveFixedResourceGatheringRoute(Spec, *this, InEncounter, GatheringRoute, OutError))
+    if (bInResourceGathering && !TryResolveFixedResourceGatheringRoute(Spec, *this, InEncounter, GatheringRoute, OutError, Itinerary))
     {
         return false;
     }
@@ -334,14 +365,18 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     AGirlSaviorCombatDoor* BoundRescueDoor = FixedRoute.FinalGate;
     AGirlSaviorCombatDoor* BoundHuntDoor = nullptr;
     AGirlSaviorCombatDoor* BoundReconnaissanceDoor = nullptr;
-    if (bInReconnaissance && !ResolveReconnaissanceGate(*this, RoomsInSpecOrder, BoundReconnaissanceDoor, OutError))
+    if (bInReconnaissance && !ResolveReconnaissanceGate(*this, RoomsInSpecOrder, SideRooms, BoundReconnaissanceDoor, OutError))
     {
         return false;
     }
     if (bGeneratedReconnaissance)
     {
-        const auto* Shape = SupportsGeneratedCatalog(AdmittedCatalog) ? AdmittedCatalog->Shapes.FindByPredicate(
-            [GeneratedLayout](const auto& Row) { return Row.ShapeId == GeneratedLayout->ShapeId; }) : nullptr;
+        const auto* RuntimePlan = GeneratedRecord->RuntimePlan.Get();
+        const auto* Shape = !RuntimePlan && SupportsGeneratedCatalog(AdmittedCatalog)
+            ? AdmittedCatalog->Shapes.FindByPredicate(
+                [GeneratedLayout](const auto& Row) { return Row.ShapeId == GeneratedLayout->ShapeId; }) : nullptr;
+        const auto* PrimaryPath = RuntimePlan ? &RuntimePlan->PrimaryPath : Shape ? &Shape->PrimaryPath : nullptr;
+        const auto* AlternatePath = RuntimePlan ? &RuntimePlan->AlternatePath : Shape ? &Shape->AlternatePath : nullptr;
         const auto MatchesLandmark = [GeneratedLayout](FName RoomId, FName ObjectiveId)
         {
             const auto* Row = GeneratedLayout->Rooms.FindByPredicate([RoomId](const auto& Placement)
@@ -350,12 +385,15 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             });
             return Row && Row->RoleId == TEXT("ReconLandmark") && Row->ObjectiveId == ObjectiveId;
         };
-        bool bMatchesPath = Shape && Shape->AlternatePath.IsEmpty() && Shape->PrimaryPath.Num() == RoomsInSpecOrder.Num();
+        bool bMatchesPath = SupportsGeneratedCatalog(AdmittedCatalog) && PrimaryPath && AlternatePath->IsEmpty()
+            && PrimaryPath->Num() == RoomsInSpecOrder.Num();
         for (int32 Index = 0; bMatchesPath && Index < RoomsInSpecOrder.Num(); ++Index)
         {
-            bMatchesPath = RoomsInSpecOrder[Index]->RoomId == Shape->PrimaryPath[Index];
+            bMatchesPath = RoomsInSpecOrder[Index]->RoomId == (*PrimaryPath)[Index];
         }
         if (!bMatchesPath || BoundReconnaissanceDoor != GeneratedObjectiveGate
+            || (RuntimePlan && (RuntimePlan->Mode != Spec.Mode
+                || RuntimePlan->Milestones.FinalGateId != FixedReconnaissanceRoute.FinalGateConnectionId))
             || !MatchesLandmark(FixedReconnaissanceRoute.FirstLandmarkRoomId, Spec.Reconnaissance.FirstLandmarkId)
             || !MatchesLandmark(FixedReconnaissanceRoute.SecondLandmarkRoomId, Spec.Reconnaissance.SecondLandmarkId))
         {
@@ -369,7 +407,9 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         AGirlSaviorCombatRoom* Room = RoomsInSpecOrder[RoomIndex];
         const bool bHasNextRoom = RoomsInSpecOrder.IsValidIndex(RoomIndex + 1);
         const EGirlSaviorExpeditionRoomRule Rule = Spec.Rooms[RoomIndex].Rule;
-        const int32 ExpectedLinks = static_cast<int32>(RoomIndex > 0) + static_cast<int32>(bHasNextRoom);
+        const bool bSpurHost = Itinerary && Itinerary->Spurs.ContainsByPredicate([Room](const auto& Spur)
+            { return Spur.HostRoomId == Room->RoomId; });
+        const int32 ExpectedLinks = int32(RoomIndex > 0) + int32(bHasNextRoom) + int32(bSpurHost);
         if (Room->Neighbors.Num() != ExpectedLinks)
         {
             OutError = FText::Format(LOCTEXT("UnexpectedRoomLinks", "Проверьте соседей и правило комнаты «{0}»."),
@@ -403,7 +443,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         const bool bRescueGate = Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine;
         const bool bHuntGate = Rule == EGirlSaviorExpeditionRoomRule::DefeatMarkedElite;
         const bool bReconnaissanceGate = bInReconnaissance && RoomIndex == LinearRoomCount - 2;
-        const bool bHuntPuzzleGate = bGeneratedHunt && GeneratedLayout->Puzzle.IsSet()
+        const bool bHuntPuzzleGate = bGeneratedHunt && !bSidePuzzle && GeneratedLayout->Puzzle.IsSet()
             && Room->RoomId == GeneratedLayout->Puzzle->RoomId;
         if (bHuntPuzzleGate && Door == GeneratedPuzzleGate)
         {
@@ -464,6 +504,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         : (bInRescue ? RoomsInSpecOrder[RescueRoomIndex] : nullptr);
     const AGirlSaviorCombatRoom* RewardRoom = bInResourceGathering ? GatheringRoute.FinalRoom
         : (bInFixedRescue ? FixedRoute.FinalRoom : RoomsInSpecOrder.Last());
+    FName WeaponEarlyRoomId;
     const AGirlSaviorCombatRoom* WeaponPickupRoom = RewardRoom;
     if (bGeneratedWeaponSearch)
     {
@@ -476,6 +517,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         };
         WeaponPickupRoom = ResolveGeneratedRoleRoom(TEXT("WeaponFind"));
         const auto* EarlyRoom = ResolveGeneratedRoleRoom(TEXT("EarlyExit"));
+        WeaponEarlyRoomId = EarlyRoom ? EarlyRoom->RoomId : NAME_None;
         const auto* RequiredRoom = ResolveGeneratedRoleRoom(TEXT("RequiredEncounter"));
         if (!WeaponPickupRoom || WeaponPickupRoom == RewardRoom || !EarlyRoom
             || !IsAuthoredPoint(EarlyExtraction, World, EGirlSaviorExpeditionInteractionKind::EarlyExtraction)
@@ -649,35 +691,23 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         OutError = LOCTEXT("InvalidHuntUpgradeSource", "Для охоты назначьте каталог усилений и оставьте только элитную цель источником выбора.");
         return false;
     }
-    if (!bInHunt && UpgradeCatalog && !Campfire)
+    // Mission validators above follow the objective itinerary. Physical checks and saves also need the detours.
+    RoomsInSpecOrder.Append(SideRooms);
+    if (bSidePuzzle)
+    {
+        auto* const* Match = RoomsInSpecOrder.FindByPredicate([GeneratedLayout](const auto* Room)
+            { return Room->RoomId == GeneratedLayout->Puzzle->RoomId; });
+        FixedRoute.SidePuzzleRoom = Match ? *Match : nullptr;
+    }
+    const auto Campfires = GetCampfires();
+    if (!bInHunt && UpgradeCatalog && Campfires.IsEmpty())
     {
         OutError = LOCTEXT("MissingUpgradeCampfire", "Для каталога усилений нужен костёр на маршруте.");
         return false;
     }
-    if (Campfire)
-    {
-        if (!IsAuthoredPoint(Campfire, World, EGirlSaviorExpeditionInteractionKind::Campfire)
-            || !Campfire->HasValidAuthoredSetup(InEncounter))
-        {
-            OutError = LOCTEXT("InvalidCampfire", "Проверьте границы, точки отхода и время горения костра.");
-            return false;
-        }
-        const UBoxComponent& Ward = *Campfire->Boundary->SafeVolume;
-        const FBox WardBox = GetWorldBox(Ward);
-        if (!RoomsInSpecOrder.ContainsByPredicate([&Ward](const AGirlSaviorCombatRoom* Room)
-            {
-                return ContainsZone(*Room, Ward);
-            })
-            || WardBox.Intersect(SafeBox)
-            || InteractionBoxes.ContainsByPredicate([&WardBox](const FBox& Other) { return WardBox.Intersect(Other); }))
-        {
-            OutError = LOCTEXT("CampfireVolumeOverlap", "Разместите зону костра внутри комнаты и отдельно от других точек.");
-            return false;
-        }
-        InteractionBoxes.Add(WardBox);
-    }
     if (bInResourceGathering ? !ValidateGatheringPayload(Spec, InEncounter, GatheringRoute, OutError)
-        : !ValidateLootPoints(Spec, RoomsInSpecOrder, SafeBox, MoveTemp(InteractionBoxes), OutError))
+        : (!ValidateCampfirePlacement(InEncounter, RoomsInSpecOrder, SafeBox, InteractionBoxes, OutError)
+            || !ValidateLootPoints(Spec, RoomsInSpecOrder, SafeBox, MoveTemp(InteractionBoxes), OutError)))
     {
         return false;
     }
@@ -759,6 +789,17 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             return false;
         }
         const auto EnemyRole = Enemy->Definition->Role;
+        const auto* Optional = SideChallenges.FindByPredicate([Enemy](const auto& Entry) { return Entry.Guardian.Get() == Enemy; });
+        if (Optional)
+        {
+            if (EnemyRole != EGirlSaviorEnemyRole::Stonebreaker || Optional->RoomId != EnemyRoom->RoomId
+                || !MatchesHuntArenaBounds(*Enemy, *EnemyRoom) || Enemy == MarkedHuntTarget || GateIndexByRoom.Contains(EnemyRoom))
+            {
+                return false;
+            }
+            AuthoredEnemies.Add(Enemy);
+            continue;
+        }
         if (bInHunt)
         {
             const bool bAssignedTarget = Enemy == MarkedHuntTarget;
@@ -857,12 +898,18 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     RewardWeaponName = bInWeaponSearch ? RewardRow->DisplayName : FText::GetEmpty();
     bResourceReplay = bInResourceReplay;
     bCombatClear = bInCombatClear;
+    if (bGeneratedWeaponSearch)
+    {
+        NavigationEarlyRoomId = WeaponEarlyRoomId;
+        NavigationWeaponRoomId = WeaponPickupRoom->RoomId;
+        NavigationFinalRoomId = RewardRoom->RoomId;
+    }
     if (bInReconnaissance)
     {
         Reconnaissance = Spec.Reconnaissance;
         ReconnaissanceFinalGate = BoundReconnaissanceDoor;
         NavigationEarlyRoomId = FixedReconnaissanceRoute.EarlyHubRoomId;
-        NavigationFinalRoomId = RoomsInSpecOrder.Last()->RoomId;
+        NavigationFinalRoomId = RewardRoom->RoomId;
     }
     if (bInResourceGathering)
     {
@@ -907,9 +954,9 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     {
         WeaponPickup->SetPickupMesh(RewardRow->Presentation.HeldMesh.Get());
     }
-    if (Campfire)
+    for (auto* Hearth : Campfires)
     {
-        Campfire->BindToEncounter(InEncounter);
+        Hearth->BindToEncounter(InEncounter);
     }
     OutError = FText::GetEmpty();
     return true;
@@ -1028,7 +1075,9 @@ bool AGirlSaviorExpeditionRoute::ValidateGatheringPayload(const FGirlSaviorExped
     {
         Rooms.Add(Room);
     }
-    if (!ValidateLootPoints(Spec, Rooms, SafeBox, {EarlyBox, FinalBox}, OutError))
+    TArray<FBox> InteractionBoxes{EarlyBox, FinalBox};
+    if (!ValidateCampfirePlacement(SourceEncounter, Rooms, SafeBox, InteractionBoxes, OutError)
+        || !ValidateLootPoints(Spec, Rooms, SafeBox, MoveTemp(InteractionBoxes), OutError))
     {
         return false;
     }
@@ -1042,13 +1091,43 @@ bool AGirlSaviorExpeditionRoute::ValidateGatheringPayload(const FGirlSaviorExped
     return true;
 }
 
+bool AGirlSaviorExpeditionRoute::ValidateCampfirePlacement(const AGirlSaviorCombatEncounter& SourceEncounter,
+    TConstArrayView<AGirlSaviorCombatRoom*> Rooms, const FBox& SafeBox, TArray<FBox>& InteractionBoxes,
+    FText& OutError) const
+{
+    for (const auto* Hearth : GetCampfires())
+    {
+        if (!IsAuthoredPoint(Hearth, GetWorld(), EGirlSaviorExpeditionInteractionKind::Campfire)
+            || !Hearth->HasValidAuthoredSetup(SourceEncounter))
+        {
+            OutError = LOCTEXT("InvalidCampfire", "Проверьте границы, точки отхода и время горения костра.");
+            return false;
+        }
+        const FName ExpectedRoomId = FindRuntimeCampfireRoomId(Hearth->SourceId);
+        const UBoxComponent& Ward = *Hearth->Boundary->SafeVolume;
+        const FBox WardBox = GetWorldBox(Ward);
+        if (!Rooms.ContainsByPredicate([&Ward, ExpectedRoomId](const AGirlSaviorCombatRoom* Room)
+            {
+                return IsValid(Room) && (ExpectedRoomId.IsNone() || Room->RoomId == ExpectedRoomId) && ContainsZone(*Room, Ward);
+            })
+            || WardBox.Intersect(SafeBox)
+            || InteractionBoxes.ContainsByPredicate([&WardBox](const FBox& Other) { return WardBox.Intersect(Other); }))
+        {
+            OutError = LOCTEXT("CampfireVolumeOverlap", "Разместите зону костра внутри комнаты и отдельно от других точек.");
+            return false;
+        }
+        InteractionBoxes.Add(WardBox);
+    }
+    return true;
+}
+
 bool AGirlSaviorExpeditionRoute::ValidateLootPoints(const FGirlSaviorExpeditionSpec& Spec,
     TConstArrayView<AGirlSaviorCombatRoom*> Rooms, const FBox& SafeBox, TArray<FBox> InteractionBoxes,
     FText& OutError) const
 {
     TSet<FName> SourceIds;
     const AGirlSaviorExpeditionInteractionPoint* const RoutePoints[] = {
-        WeaponPickup.Get(), RescuePortal.Get(), EarlyExtraction.Get(), FinalExtraction.Get(), Campfire.Get(),
+        WeaponPickup.Get(), RescuePortal.Get(), EarlyExtraction.Get(), FinalExtraction.Get(),
         FixedReconnaissanceRoute.FirstLandmark.Get(), FixedReconnaissanceRoute.SecondLandmark.Get()};
     for (const AGirlSaviorExpeditionInteractionPoint* Point : RoutePoints)
     {
@@ -1061,6 +1140,15 @@ bool AGirlSaviorExpeditionRoute::ValidateLootPoints(const FGirlSaviorExpeditionS
             }
             SourceIds.Add(Point->SourceId);
         }
+    }
+    for (const auto* Hearth : GetCampfires())
+    {
+        if (!IsValid(Hearth) || Hearth->SourceId.IsNone() || SourceIds.Contains(Hearth->SourceId))
+        {
+            OutError = LOCTEXT("DuplicatePointId", "Задайте разные идентификаторы точек взаимодействия.");
+            return false;
+        }
+        SourceIds.Add(Hearth->SourceId);
     }
     if (IsValid(FixedPuzzle) || IsValid(FixedSidePuzzle))
     {
@@ -1143,6 +1231,22 @@ void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Ini
     for (const AGirlSaviorLootCache* Cache : LootCaches)
     {
         Init.CacheDefinitions.Add(Cache->CacheId, Cache->CacheDefinition.Get());
+        if (const auto* Challenge = SideChallenges.FindByPredicate([Cache](const auto& Row) { return Row.Reward.Get() == Cache; }))
+        {
+            auto& Awards = Init.RuntimePuzzleCacheAwards.Add(Cache->CacheId);
+            if (Challenge->IsBattle())
+            {
+                const bool bSupport = FixedPuzzleAwards.ContainsByPredicate([](const auto& Row)
+                    { return Row.MaterialId == TEXT("EchoThread") || Row.MaterialId == TEXT("ResonancePrism"); });
+                Awards.Add({bSupport ? FName(TEXT("ResonancePrism")) : FName(TEXT("HardenedCore")), 2});
+                if (Challenge->Role == TEXT("SpurMiniBoss"))
+                {
+                    Awards.Add({bSupport ? FName(TEXT("EchoThread")) : FName(TEXT("TwilightAlloyShard")), 4});
+                    Awards.Sort([](const auto& A, const auto& B) { return A.MaterialId.LexicalLess(B.MaterialId); });
+                }
+            }
+            else { Awards = FixedPuzzleAwards; }
+        }
         if (Cache == GetFixedPuzzleRewardCache())
         {
             Init.PuzzleCacheId = Cache->CacheId;
@@ -1371,17 +1475,22 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
     {
         return &Point == GetNextReconnaissanceLandmark();
     }
-    if (&Point == Campfire)
+    if (const auto* Hearth = Cast<AGirlSaviorExpeditionCampfire>(&Point))
     {
-        return Encounter.IsValid() && Campfire->CanIgnite(*Encounter.Get());
+        return FindCampfireBySource(Point.SourceId) == Hearth && Encounter.IsValid() && Hearth->CanIgnite(*Encounter.Get());
     }
     if (const auto* Cache = Cast<AGirlSaviorLootCache>(&Point))
     {
         const auto* BoundLoot = Loot.Get();
         return BoundLoot && BoundLoot->HasActiveRun() && !BoundLoot->IsCacheOpened(Cache->CacheId)
             && (Cache != ResourceGatheringSharedCache.Get() || GetResourceGatheringTargetCount() == 1)
-            && (Cache != GetFixedPuzzleRewardCache() || BoundLoot->IsPuzzleCacheUnlocked(Cache->CacheId))
+            && ((Cache != GetFixedPuzzleRewardCache() && !SideChallenges.ContainsByPredicate([Cache](const auto& Row)
+                { return Row.Reward.Get() == Cache; })) || BoundLoot->IsPuzzleCacheUnlocked(Cache->CacheId))
             && (!Cache->bRequiresObjective || IsObjectiveComplete());
+    }
+    if (SideChallenges.ContainsByPredicate([&Point](const auto& Row) { return Row.ActionIndex(&Point) != INDEX_NONE; }))
+    {
+        return true;
     }
     if (IsValid(FixedPuzzle) && FixedPuzzle->OwnsPoint(Point))
     {
@@ -1402,9 +1511,10 @@ AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAv
     // The first candidate wins ties at identical distance.
     const auto Consider = [&](AGirlSaviorExpeditionInteractionPoint* Point)
     {
+        const auto* Hearth = Cast<AGirlSaviorExpeditionCampfire>(Point);
         if (IsValid(Point) && IsPointAvailable(*Point) && Point->IsPawnInReach(Hero)
             && (Point != RescuePortal || (IsHeroInRescueZone(Hero) && !Encounter->IsHeroProtected()))
-            && (Point != Campfire || Campfire->IsHeroInsideBoundary(Hero)))
+            && (!Hearth || Hearth->IsHeroInsideBoundary(Hero)))
         {
             const double DistanceSquaredCm = FVector::DistSquared(Hero.GetActorLocation(), Point->GetActorLocation());
             if (DistanceSquaredCm < BestDistanceSquaredCm)
@@ -1418,7 +1528,14 @@ AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAv
     {
         Consider(Point);
     }
-    Consider(Campfire.Get());
+    for (auto* Hearth : GetCampfires())
+    {
+        Consider(Hearth);
+    }
+    for (const auto& Row : SideChallenges)
+    {
+        for (const auto& Action : Row.Actions) { Consider(Action.Get()); }
+    }
     Consider(GetNextReconnaissanceLandmark());
     Consider(PersonalRequestPickup);
     for (AGirlSaviorExpeditionInteractionPoint* Point : GetFixedPuzzleActionPoints())
@@ -1557,13 +1674,19 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         {
             View.Prompt = LOCTEXT("ActivateRescuePortal", "Активировать портал эвакуации");
         }
-        else if (Point == Campfire)
+        else if (Point->IsA<AGirlSaviorExpeditionCampfire>())
         {
             View.Prompt = LOCTEXT("IgniteCampfire", "Зажечь костёр");
         }
         else if (Point == WeaponPickup)
         {
             View.Prompt = FText::Format(LOCTEXT("PickupPrompt", "Подобрать {0}"), RewardWeaponName);
+        }
+        else if (const auto* Row = SideChallenges.FindByPredicate([Point](const auto& Entry)
+            { return Entry.ActionIndex(Point) != INDEX_NONE; }))
+        {
+            View.Prompt = Row->Prompt(Row->ActionIndex(Point));
+            View.Status = Row->Status();
         }
         else if (IsValid(FixedPuzzle) && FixedPuzzle->OwnsPoint(*Point))
         {
@@ -1639,17 +1762,21 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
                 : LOCTEXT("PickupFirst", "Сначала подберите оружие");
         }
     }
-    if (IsValid(Campfire) && Campfire->IsBoundToCurrentRun(*BoundEncounter))
+    for (const auto* Hearth : GetCampfires())
     {
-        const auto Phase = Campfire->GetCampfirePhase();
-        const bool bCanSeeCampfireReadout = Campfire->IsHeroInsideBoundary(Hero) || Campfire->IsPawnInReach(Hero);
-        const double RemainingSeconds = Campfire->GetRemainingBurnSeconds();
+        if (!IsValid(Hearth) || !Hearth->IsBoundToCurrentRun(*BoundEncounter)
+            || (!Hearth->IsHeroInsideBoundary(Hero) && !Hearth->IsPawnInReach(Hero)))
+        {
+            continue;
+        }
+        const auto Phase = Hearth->GetCampfirePhase();
+        const double RemainingSeconds = Hearth->GetRemainingBurnSeconds();
         if (Phase == EGirlSaviorCampfirePhase::Burning && RemainingSeconds > 0.0
-            && RemainingSeconds <= Campfire->FadeWarningSeconds && bCanSeeCampfireReadout)
+            && RemainingSeconds <= Hearth->FadeWarningSeconds)
         {
             View.CampfireFadeSeconds = FMath::CeilToInt64(RemainingSeconds);
         }
-        View.bCampfireSpentNearby = Phase == EGirlSaviorCampfirePhase::Spent && bCanSeeCampfireReadout;
+        View.bCampfireSpentNearby |= Phase == EGirlSaviorCampfirePhase::Spent;
     }
     if (!View.Prompt.IsEmpty())
     {
@@ -1715,11 +1842,11 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     {
         return Encounter->QueueCheckpointReconnaissanceLandmark(Hero, *Point);
     }
-    if (Point == Campfire)
+    if (auto* Hearth = Cast<AGirlSaviorExpeditionCampfire>(Point))
     {
         const FGuid RunId = Encounter->GetCampRunId();
-        const FName CampfireId = Campfire->SourceId;
-        if (!Campfire->TryIgnite(*Encounter.Get()))
+        const FName CampfireId = Hearth->SourceId;
+        if (!Hearth->TryIgnite(*Encounter.Get()))
         {
             return false;
         }
@@ -1745,8 +1872,15 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
                 FGuid::NewGuid(), EGirlSaviorRunFindKind::Weapon, RewardWeaponId, WeaponPickupSourceId};
         }
         WeaponPickup->HideCollectedPickup();
+        RefreshNavigationCues();
         InteractionStatus = LOCTEXT("WeaponInBag", "Оружие в сумке. Вернитесь в лагерь, чтобы открыть его.");
         Encounter->TryAwardCompletedObjectiveExperience();
+    }
+    else if (auto* Row = SideChallenges.FindByPredicate([Point](const auto& Entry) { return Entry.ActionIndex(Point) != INDEX_NONE; }))
+    {
+        if (!Loot.IsValid() || !Row->TryUse(Row->ActionIndex(Point), *Loot.Get())) { return false; }
+        PendingSideCheckpointRoom = Row->RoomId;
+        InteractionStatus = Row->bSolved ? LOCTEXT("SideSolved", "Награда открыта.") : Row->Status();
     }
     else if (IsValid(FixedPuzzle) && FixedPuzzle->OwnsPoint(*Point))
     {
@@ -1788,6 +1922,10 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         {
             return false;
         }
+        if (SideChallenges.ContainsByPredicate([Cache](const auto& Entry) { return Entry.Reward.Get() == Cache; }))
+        {
+            PendingSideCheckpointRoom = Cache->RequiredRoomId;
+        }
         Cache->ApplyOpenedVisual(true, true);
         RefreshSidePuzzlePreview();
         RefreshNavigationCues();
@@ -1827,7 +1965,7 @@ bool AGirlSaviorExpeditionRoute::TryApplyVerifiedReconnaissanceLandmark(const FG
         || Checkpoint.Reconnaissance != Reconnaissance || Count < 1 || Count > 2 || Count != SurveyedLandmarkCount + 1
         || !IsValid(FixedReconnaissanceRoute.FirstLandmark) || !IsValid(FixedReconnaissanceRoute.SecondLandmark)
         || !ReconnaissanceFinalGate.IsValid() || !BoundLoot
-        || (Count == 2 && !BoundLoot->TryApplyVerifiedReconnaissanceMap(Checkpoint.Loot)))
+        || (Count == 2 && !BoundLoot->TryApplyVerifiedReconnaissanceMap(Checkpoint.MakeLiveLootSnapshot())))
     {
         return false;
     }
@@ -1917,17 +2055,110 @@ bool AGirlSaviorExpeditionRoute::BeginVerifiedRescueActivation(const AGirlSavior
     return true;
 }
 
+bool AGirlSaviorExpeditionRoute::TryBindRuntimeCampfire(AGirlSaviorExpeditionCampfire& Hearth, FName SourceId, FName RoomId)
+{
+    constexpr int32 MaxRuntimeCampfires = 2;
+    if (Encounter.IsValid() || RuntimeCampfiresBySource.Num() + int32(Campfire != nullptr) >= MaxRuntimeCampfires
+        || (Campfire && (Campfire == &Hearth || Campfire->SourceId == SourceId || Campfire->Boundary == Hearth.Boundary))
+        || SourceId.IsNone() || RoomId.IsNone() || RuntimeCampfiresBySource.Contains(SourceId)
+        || !IsValid(&Hearth) || Hearth.GetWorld() != GetWorld() || Hearth.SourceId != SourceId || !IsValid(Hearth.Boundary))
+    {
+        return false;
+    }
+    for (const auto& Entry : RuntimeCampfiresBySource)
+    {
+        const auto* ExistingHearth = Entry.Value.Hearth.Get();
+        if (!ExistingHearth || Entry.Value.RoomId == RoomId || ExistingHearth == &Hearth
+            || ExistingHearth->Boundary == Hearth.Boundary)
+        {
+            return false;
+        }
+    }
+    RuntimeCampfiresBySource.Add(SourceId, FRuntimeCampfireBinding{RoomId, &Hearth});
+    return true;
+}
+
+void AGirlSaviorExpeditionRoute::ClearRuntimeCampfireBindings()
+{
+    for (const auto& Entry : RuntimeCampfiresBySource)
+    {
+        if (auto* Hearth = Entry.Value.Hearth.Get())
+        {
+            Hearth->StopCampfire();
+        }
+    }
+    RuntimeCampfiresBySource.Reset();
+}
+
+TArray<AGirlSaviorExpeditionCampfire*, TInlineAllocator<2>> AGirlSaviorExpeditionRoute::GetCampfires() const
+{
+    TArray<AGirlSaviorExpeditionCampfire*, TInlineAllocator<2>> Campfires;
+    if (Campfire)
+    {
+        Campfires.Add(Campfire.Get());
+    }
+    TArray<FName, TInlineAllocator<2>> SourceIds;
+    for (const auto& Entry : RuntimeCampfiresBySource)
+    {
+        SourceIds.Add(Entry.Key);
+    }
+    SourceIds.Sort(FNameLexicalLess());
+    for (const FName SourceId : SourceIds)
+    {
+        // Keep missing rows so capture and restore fail closed after a bound actor disappears.
+        Campfires.Add(FindCampfireBySource(SourceId));
+    }
+    return Campfires;
+}
+
+AGirlSaviorExpeditionCampfire* AGirlSaviorExpeditionRoute::FindCampfireBySource(FName SourceId) const
+{
+    if (IsValid(Campfire) && Campfire->SourceId == SourceId)
+    {
+        return Campfire.Get();
+    }
+    const auto* Binding = RuntimeCampfiresBySource.Find(SourceId);
+    auto* Hearth = Binding ? Binding->Hearth.Get() : nullptr;
+    return Hearth && Hearth->SourceId == SourceId ? Hearth : nullptr;
+}
+
+AGirlSaviorExpeditionCampfire* AGirlSaviorExpeditionRoute::FindCampfireByBoundary(const AGirlSaviorSafeArea& Boundary) const
+{
+    for (auto* Hearth : GetCampfires())
+    {
+        if (IsValid(Hearth) && Hearth->Boundary == &Boundary)
+        {
+            return Hearth;
+        }
+    }
+    return nullptr;
+}
+
+FName AGirlSaviorExpeditionRoute::FindRuntimeCampfireRoomId(FName SourceId) const
+{
+    const auto* Binding = RuntimeCampfiresBySource.Find(SourceId);
+    return Binding ? Binding->RoomId : NAME_None;
+}
+
 void AGirlSaviorExpeditionRoute::StopCampfire()
 {
     if (IsValid(Campfire))
     {
         Campfire->StopCampfire();
     }
+    for (const auto& Entry : RuntimeCampfiresBySource)
+    {
+        if (auto* Hearth = Entry.Value.Hearth.Get())
+        {
+            Hearth->StopCampfire();
+        }
+    }
     OnCampfireIgnited.Clear();
 }
 
 void AGirlSaviorExpeditionRoute::ClearGeneratedGatheringBinding()
 {
+    ClearRuntimeCampfireBindings();
     if (Loot.IsValid())
     {
         Loot->OnRunLootStateReplaced.RemoveAll(this);
@@ -1938,7 +2169,7 @@ void AGirlSaviorExpeditionRoute::ClearGeneratedGatheringBinding()
     }
     PersonalRequestPickup = nullptr;
     ClearNavigationCues();
-    NavigationEarlyRoomId = NavigationFinalRoomId = NavigationForkRoomId = NavigationMergeRoomId = NAME_None;
+    NavigationWeaponRoomId = NavigationEarlyRoomId = NavigationFinalRoomId = NavigationForkRoomId = NavigationMergeRoomId = NAME_None;
     CheckpointBindings.Reset();
     CheckpointRoomsInSpecOrder.Reset();
     ExtractionRequest.Reset();
@@ -1963,6 +2194,7 @@ void AGirlSaviorExpeditionRoute::EndPlay(EEndPlayReason::Type EndPlayReason)
     CheckpointRoomsInSpecOrder.Reset();
     ClearNavigationCues();
     StopCampfire();
+    RuntimeCampfiresBySource.Reset();
     if (IsValid(PersonalRequestPickup) && EndPlayReason != EEndPlayReason::LevelTransition
         && EndPlayReason != EEndPlayReason::Quit)
     {

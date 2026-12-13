@@ -4,6 +4,15 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
 #include "Misc/AutomationTest.h"
 
+#if !UE_BUILD_SHIPPING
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFile.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#endif
+
 using namespace GirlSavior::ExpeditionAssembly;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorExpeditionLayoutRecordRoundTripTest,
@@ -254,6 +263,28 @@ bool FGirlSaviorExpeditionLayoutRecordMalformedTest::RunTest(const FString& Para
     Reject(TEXT("Reject an invalid cardinal rotation"), TEXT("\"yawQuarterTurns\":3"), TEXT("\"yawQuarterTurns\":4"));
     Reject(TEXT("Reject a wrong container type"), TEXT("\"knownThreatIds\":[\"Charger\",\"Shooter\"]"), TEXT("\"knownThreatIds\":{}"));
     Reject(TEXT("Reject an endpoint missing from its room"), TEXT("\"openingId\":\"South\""), TEXT("\"openingId\":\"Unknown\""));
+
+    FGirlSaviorExpeditionLayoutRecord Decoded;
+    const FString NestingFixture = TEXT("{\"extra\":") + FString::ChrN(17, TEXT('[')) + TEXT("null")
+        + FString::ChrN(17, TEXT(']')) + TEXT(",") + Json.Mid(1);
+    TestFalse(TEXT("Reject excessive nesting even in unrecognized fields"), TryDeserializeLayoutRecord(NestingFixture, Decoded, Error));
+    TestTrue(TEXT("Nesting is rejected before DOM parsing"), Error.Contains(TEXT("nesting limit")));
+
+    FString TooManyRooms = TEXT("\"rooms\":[{}");
+    for (int32 Index = 1; Index < 33; ++Index)
+    {
+        TooManyRooms += TEXT(",{}");
+    }
+    const FString OversizeRooms = Json.Replace(TEXT("\"rooms\":["), *(TooManyRooms + TEXT(",")));
+    TestFalse(TEXT("Reject excess layout rooms before decoding rows"), TryDeserializeLayoutRecord(OversizeRooms, Decoded, Error));
+    TestTrue(TEXT("Room rejection identifies the bounded field"), Error == TEXT("layout.rooms: too many rows"));
+
+    auto FallbackRecord = Record;
+    FallbackRecord.bAuthoredFallback = true;
+    FallbackRecord.FallbackReason = TEXT("Escaped \"quote\" and \\ ") + FString::ChrN(17, TEXT('['));
+    TestTrue(TEXT("Encode a quoted string containing nested delimiters"), TrySerializeLayoutRecord(FallbackRecord, Json, Error));
+    TestTrue(TEXT("Quoted delimiters do not contribute to nesting"), TryDeserializeLayoutRecord(Json, Decoded, Error));
+    TestEqual(TEXT("Escaped fallback diagnostic survives"), Decoded.FallbackReason, FallbackRecord.FallbackReason);
     return true;
 }
 
@@ -353,6 +384,34 @@ bool FGirlSaviorExpeditionLegacyLayoutRecordTest::RunTest(const FString& Paramet
         FString Canonical;
         TestTrue(TEXT("A decoded legacy payload can be re-encoded"), TrySerializeLayoutRecord(Decoded, Canonical, Error));
         TestEqual(TEXT("Migration preserves the canonical payload"), Canonical, Json);
+
+#if !UE_BUILD_SHIPPING
+        const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("LegacyLayout"), TEXT(".json"));
+        ON_SCOPE_EXIT { IFileManager::Get().Delete(*Path); };
+        if (!TestTrue(TEXT("Write a schema-1 diagnostic fixture"), FFileHelper::SaveStringToFile(Legacy, *Path,
+            FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)))
+        {
+            return false;
+        }
+        FGirlSaviorExpeditionLayoutRecord Imported;
+        TestTrue(TEXT("Import a schema-1 file with the Development diagnostics reader"),
+            TryImportDevelopmentLayoutRecord(Path, Imported, Error));
+        TestTrue(TEXT("File import preserves historical schema and identity"),
+            Imported.SchemaVersion == 1 && Imported.RunId == Record.RunId);
+        if (!bAuthoredFallback)
+        {
+            TUniquePtr<IFileHandle> File(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*Path, true));
+            const uint8 TrailingByte = ' ';
+            if (!TestTrue(TEXT("Create an oversized file"), File && File->Seek(32 * 1024 * 1024) && File->Write(&TrailingByte, 1)))
+            {
+                return false;
+            }
+            File.Reset();
+            TestFalse(TEXT("Reject an oversized file before decoding"), TryImportDevelopmentLayoutRecord(Path, Imported, Error));
+            TestTrue(TEXT("Size rejection preserves the previous result"), Error.Contains(TEXT("file size"))
+                && Imported.SchemaVersion == 1 && Imported.RunId == Record.RunId);
+        }
+#endif
     }
     return true;
 }
@@ -376,6 +435,10 @@ bool FGirlSaviorExpeditionFiniteLayoutRecordTest::RunTest(const FString& Paramet
         return false;
     }
 
+    FGirlSaviorExpeditionLayoutRecord Decoded;
+    TestTrue(TEXT("Decode a schema-3 type snapshot"), TryDeserializeLayoutRecord(LegacyJson, Decoded, Error)
+        && Decoded.SchemaVersion == 3 && Decoded.Layout.Request.Budget.TypeSnapshot.IsSet());
+
     Layout.AlgorithmRevision = FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision;
     auto& EncounterRoom = Layout.Rooms[2];
     EncounterRoom.WaveProfile = FSoftObjectPath(TEXT("/Game/Data/ExactWaves.ExactWaves"));
@@ -388,7 +451,6 @@ bool FGirlSaviorExpeditionFiniteLayoutRecordTest::RunTest(const FString& Paramet
         AddError(Error);
         return false;
     }
-    FGirlSaviorExpeditionLayoutRecord Decoded;
     if (!TestTrue(TEXT("Decode schema 4"), TryDeserializeLayoutRecord(Json, Decoded, Error)))
     {
         AddError(Error);

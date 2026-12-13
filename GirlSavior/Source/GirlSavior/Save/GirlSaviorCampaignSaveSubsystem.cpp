@@ -166,7 +166,7 @@ bool PreservesReconnaissanceProgress(const FGirlSaviorExpeditionCheckpoint& Prev
         return false;
     }
     const int32 Count = Next.Objective.CurrentCount;
-    return Next.Trigger == FTrigger::FirstRoomEntry
+    return Next.Trigger == FTrigger::FirstRoomEntry || Next.Trigger == FTrigger::SideChallengeUpdated
         ? Count == Previous.Objective.CurrentCount
         : Count == Previous.Objective.CurrentCount + 1
             && (Next.Trigger == FTrigger::ReconnaissanceLandmarkActivated || Next.Trigger == FTrigger::ObjectiveCompleted);
@@ -209,6 +209,27 @@ bool PreservesCheckpointLoot(const FGirlSaviorRunLootSnapshot& Previous, const F
     for (const auto& Entry : AddedRewards)
     {
         if (Next.Bag.MaterialCounts.FindRef(Entry.Key) < int64(Previous.Bag.MaterialCounts.FindRef(Entry.Key)) + Entry.Value)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool PreservesRuntimeCampfireProgress(const FGirlSaviorExpeditionCheckpoint& Previous,
+    const FGirlSaviorExpeditionCheckpoint& Next)
+{
+    if (!Previous.Route.IsRuntimeGenerated())
+    {
+        return true;
+    }
+    for (const auto& Old : Previous.Campfires)
+    {
+        const auto* New = Next.Campfires.FindByPredicate([&Old](const auto& Entry)
+            { return Entry.SourceId == Old.SourceId && Entry.RoomId == Old.RoomId; });
+        if (!New || New->Phase < Old.Phase
+            || (Old.Phase == EGirlSaviorCampfirePhase::Burning && New->Phase == Old.Phase
+                && New->BurnRemainingSeconds > Old.BurnRemainingSeconds))
         {
             return false;
         }
@@ -1887,15 +1908,15 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitWeaponLoadout(const UDa
 
 FCommitResult UGirlSaviorCampaignSaveSubsystem::TryCommitExpeditionCheckpoint(const UDataTable& WeaponTable,
     FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-    FText& OutError, bool bCompletesAuthoredTeaching, const FGirlSaviorGeneratedDepartureGeometry* GeneratedDeparture)
+    FText& OutError, bool bCompletesExpeditionTeaching, const FGirlSaviorGeneratedDepartureGeometry* GeneratedDeparture)
 {
     return CommitExpeditionCheckpoint(WeaponTable, ExpectedCampaignId, ExpectedGeneration, Checkpoint, nullptr,
-        OutError, bCompletesAuthoredTeaching, GeneratedDeparture);
+        OutError, bCompletesExpeditionTeaching, GeneratedDeparture);
 }
 
 FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const UDataTable& WeaponTable,
     FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-    const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError, bool bCompletesAuthoredTeaching,
+    const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError, bool bCompletesExpeditionTeaching,
     const FGirlSaviorGeneratedDepartureGeometry* GeneratedDeparture)
 {
     check(IsInGameThread());
@@ -1912,12 +1933,16 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
     const bool bReconnaissance = Checkpoint.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance;
     const bool bCompletingRescue = bRescue && Checkpoint.Trigger == FTrigger::ObjectiveCompleted;
     const bool bStarting = Checkpoint.Trigger == FTrigger::InitialLaunch;
+    const bool bRuntimeRoute = Checkpoint.Route.IsRuntimeGenerated();
     if (!Checkpoint.IsStructurallyValid() || bCompletingRescue != (RescueReceipt != nullptr)
-        || (bCompletesAuthoredTeaching && (!bRescue || StorageState->bFixedTestExpedition
-            || Checkpoint.Trigger == FTrigger::InitialLaunch || !Checkpoint.Route.Assembly.Catalog.IsNull()))
+        || (bCompletesExpeditionTeaching && (!bRescue || StorageState->bFixedTestExpedition
+            || Checkpoint.Trigger == FTrigger::InitialLaunch
+            || (!Checkpoint.Route.Assembly.Catalog.IsNull() && !(bRuntimeRoute && Checkpoint.Route.Runtime.ProfileRevision == 4))))
+        || (bRuntimeRoute && bStarting && !GeneratedDeparture)
         || (GeneratedDeparture && (!bStarting || StorageState->bFixedTestExpedition
             || Checkpoint.Route.Assembly.Catalog.IsNull() || Checkpoint.Route.Assembly.bAuthoredFallback
             || !GeneratedDeparture->IsValid() || GeneratedDeparture->MissionId != Checkpoint.MissionId
+            || (bRuntimeRoute && GeneratedDeparture->RegionId != Checkpoint.Route.Runtime.RegionId)
             || GeneratedDeparture->RunId != Checkpoint.RunId))
         || (RescueReceipt && !Checkpoint.MatchesRescueReceipt(*RescueReceipt)))
     {
@@ -1940,7 +1965,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
     const auto* Current = Committed->GetActiveExpeditionCheckpoint();
     if (Current && Current->OperationId == Checkpoint.OperationId)
     {
-        if (Current->MatchesIntent(Checkpoint) && MatchesGeneratedDepartureIntent(*Committed) && (!bCompletesAuthoredTeaching
+        if (Current->MatchesIntent(Checkpoint) && MatchesGeneratedDepartureIntent(*Committed) && (!bCompletesExpeditionTeaching
             || Committed->CompletedExpeditionTeachingMissionIds.Contains(Checkpoint.MissionId)))
         {
             OutError = FText::GetEmpty();
@@ -1971,6 +1996,9 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
     const bool bCanAdvance = Current && Current->DestinationMap == Checkpoint.DestinationMap
         && Current->Route.Revision == Checkpoint.Route.Revision
         && Current->Route.BindingSignature == Checkpoint.Route.BindingSignature
+        && Current->Route.MatchesFrozenRuntimeRoute(Checkpoint.Route)
+        && Checkpoint.Route.PreservesRuntimeRouteProgressFrom(Current->Route)
+        && PreservesRuntimeCampfireProgress(*Current, Checkpoint)
         && Current->TypeSnapshot == Checkpoint.TypeSnapshot
         && FGirlSaviorExpeditionCheckpointLaunch::StaticStruct()->CompareScriptStruct(&CurrentLaunch, &Checkpoint.Launch, 0)
         && MatchesActiveExpedition(*Current, Checkpoint.RunId, Checkpoint.MissionId, Checkpoint.RunType,
@@ -2000,7 +2028,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
             || Pending.Kind == ECampaignWriteKind::RescueObjective)
             ? Pending.Candidate.State.GetActiveExpeditionCheckpoint() : nullptr;
         const bool bSameOperation = PendingCheckpoint && PendingCheckpoint->OperationId == Checkpoint.OperationId;
-        const bool bAddsLesson = bCompletesAuthoredTeaching
+        const bool bAddsLesson = bCompletesExpeditionTeaching
             && !Committed->CompletedExpeditionTeachingMissionIds.Contains(Checkpoint.MissionId);
         const bool bPendingAddsLesson = Pending.Candidate.State.CompletedExpeditionTeachingMissionIds.Contains(Checkpoint.MissionId)
             && !Committed->CompletedExpeditionTeachingMissionIds.Contains(Checkpoint.MissionId);
@@ -2040,7 +2068,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
             Departures.Add(*GeneratedDeparture);
         }
     }
-    if (bCompletesAuthoredTeaching)
+    if (bCompletesExpeditionTeaching)
     {
         Candidate.State.CompletedExpeditionTeachingMissionIds.Add(Checkpoint.MissionId);
     }

@@ -130,7 +130,7 @@ bool AGirlSaviorCombatEncounter::InitializeRun(APawn& Pawn)
         LayoutMaterializer = MakeShared<FGirlSaviorExpeditionLayoutMaterializer>();
         GeneratedReadinessDeadlineSeconds = FPlatformTime::Seconds() + 10.0;
         if (!IsValid(ExpeditionRoute) || !ExpeditionRoute->SupportsGeneratedCatalog(Launch.AssemblyCatalog)
-            || !LayoutMaterializer->Begin(Launch.AssemblyRecord->Layout, *Launch.AssemblyCatalog, *this, *ExpeditionRoute, Error))
+            || !LayoutMaterializer->Begin(*Launch.AssemblyRecord, *Launch.AssemblyCatalog, *this, *ExpeditionRoute, Error))
         {
             EnterCampRecovery(Pawn.GetController(), Error.IsEmpty()
                 ? LOCTEXT("AssemblyShellBinding", "На карте не удалось подготовить сборку вылазки.") : Error);
@@ -233,7 +233,7 @@ bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSavio
             : nullptr;
         if ((bSettlementRoute && (!IsValid(ExpeditionRoute)
                 || !ExpeditionRoute->BindRoute(*this, Launch.MissionSpec, RewardRow, Launch.bReplayForResources, Error,
-                    Launch.IsGeneratedLayout() ? &Launch.AssemblyRecord->Layout : nullptr,
+                    Launch.IsGeneratedLayout() ? Launch.AssemblyRecord.Get() : nullptr,
                     Launch.IsGeneratedLayout() ? Launch.AssemblyCatalog.Get() : nullptr)))
             || (!bSettlementRoute && ExpeditionRoute))
         {
@@ -1402,9 +1402,9 @@ const AGirlSaviorSafeArea* AGirlSaviorCombatEncounter::GetActiveCampfireBoundary
 
 TConstArrayView<TObjectPtr<AActor>> AGirlSaviorCombatEncounter::GetCampfireEgressAnchors() const
 {
-    const auto* Campfire = IsValid(ExpeditionRoute) ? ExpeditionRoute->Campfire.Get() : nullptr;
     const auto* Boundary = GetActiveCampfireBoundary();
-    return Boundary && IsValid(Campfire) && Campfire->Boundary == Boundary
+    const auto* Campfire = Boundary && IsValid(ExpeditionRoute) ? ExpeditionRoute->FindCampfireByBoundary(*Boundary) : nullptr;
+    return IsValid(Campfire)
         ? MakeArrayView(Campfire->EgressAnchors) : TConstArrayView<TObjectPtr<AActor>>();
 }
 
@@ -1746,6 +1746,16 @@ void AGirlSaviorCombatEncounter::NotifyEnemyKilled(AGirlSaviorEnemyCharacter& En
     const bool bCredited = Result.Spec.SourceFaction == EGirlSaviorFaction::Hero;
     if (auto* Route = GetBoundExpeditionRoute())
     {
+        if (auto* Challenge = Route->SideChallenges.FindByPredicate([&](const auto& Row) { return Row.Guardian.Get() == &Enemy; }))
+        {
+            if (bCredited && Challenge->TryResolve(*ExpeditionLoot))
+            {
+                Route->PendingSideCheckpointRoom = Challenge->RoomId;
+                AwardCreditedEnemyExperience(EnemyRole);
+                OnEnemyKillCredited.Broadcast(LootRoomId, EnemyRole, Result);
+            }
+            return;
+        }
         if (Route->IsMarkedHuntTarget(Enemy))
         {
             FGirlSaviorHuntLootCommits Commits;

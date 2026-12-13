@@ -207,6 +207,10 @@ void AGirlSaviorCombatEncounter::AtCheckpointUpdateEnd(UWorld* World, ELevelTick
         PendingCheckpointTrigger = GirlSavior::ExpeditionCheckpoint::SelectUpdateCheckpoint(true, bObjectiveReady,
             bPortalReady, !bCharging && Route->GetPendingCheckpointEntry(Arrival));
     }
+    if (!PendingCheckpointTrigger && !bCharging && !Route->PendingSideCheckpointRoom.IsNone())
+    {
+        PendingCheckpointTrigger = ETrigger::SideChallengeUpdated;
+    }
     if (PendingCheckpointTrigger)
     {
         FText Error;
@@ -308,6 +312,7 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGi
     const auto Published = MoveTemp(PendingCheckpointCandidate);
     PendingCheckpointTrigger.Reset();
     Route->MarkRouteCheckpointCommitted(*Published);
+    Route->PendingSideCheckpointRoom = NAME_None;
     bCheckpointObjectiveCommitted |= Published->Objective.bCompleted;
 #if UE_BUILD_DEVELOPMENT
     if (bMeasureCheckpoint)
@@ -324,7 +329,7 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGi
     if (bCommitsRescue) { PublishDeferredRescueAward(); }
     if (bCommitsGathering)
     {
-        if (!Route->TryApplyVerifiedResourceGatheringCompletion(Published->Loot))
+        if (!Route->TryApplyVerifiedResourceGatheringCompletion(Published->MakeLiveLootSnapshot()))
         {
             OutError = LOCTEXT("GatheringProjectionUnavailable", "Не удалось восстановить подтверждённую награду за сбор ресурсов.");
             EnterCampRecovery(Hero->GetController(), OutError);
@@ -349,7 +354,7 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGi
     }
     if (Trigger == ETrigger::PersonalRequestItemCollected)
     {
-        if (!ExpeditionLoot->TryApplyVerifiedPersonalRequestItem(Published->Loot))
+        if (!ExpeditionLoot->TryApplyVerifiedPersonalRequestItem(Published->MakeLiveLootSnapshot()))
         {
             OutError = LOCTEXT("RequestPickupProjectionUnavailable", "Не удалось восстановить медное кольцо из контрольной точки.");
             EnterCampRecovery(Hero->GetController(), OutError);

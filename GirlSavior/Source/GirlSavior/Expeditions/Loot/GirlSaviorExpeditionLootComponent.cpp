@@ -126,15 +126,47 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
         }
     }
 
+    const auto HasValidPuzzleCache = [&Init](FName CacheId, const TArray<FGirlSaviorMaterialAward>& Awards)
+    {
+        return !CacheId.IsNone() && Init.CacheDefinitions.Contains(CacheId)
+            && !Init.WeaponGatedCacheIds.Contains(CacheId) && !Init.RescueGatedCacheIds.Contains(CacheId)
+            && !Init.HuntGatedCacheIds.Contains(CacheId) && CacheId != Init.ResourceGatheringFinalCacheId
+            && CacheId != Init.ResourceGathering.EarlyTargetCacheId && CacheId != Init.ResourceGathering.SharedTargetCacheId
+            && GirlSavior::Rescue::AreCanonicalAwards(Awards)
+            && AreMaterialAwardRowsAvailable(Init.CombatLootProfile->MaterialTable, Awards);
+    };
     if (Init.PuzzleCacheId.IsNone() != Init.PuzzleCacheAwards.IsEmpty()
-        || (!Init.PuzzleCacheId.IsNone() && (!Init.CacheDefinitions.Contains(Init.PuzzleCacheId)
-            || Init.WeaponGatedCacheIds.Contains(Init.PuzzleCacheId) || Init.RescueGatedCacheIds.Contains(Init.PuzzleCacheId)
-            || Init.HuntGatedCacheIds.Contains(Init.PuzzleCacheId)
-            || !GirlSavior::Rescue::AreCanonicalAwards(Init.PuzzleCacheAwards)
-            || !AreMaterialAwardRowsAvailable(Init.CombatLootProfile->MaterialTable, Init.PuzzleCacheAwards))))
+        || (!Init.PuzzleCacheId.IsNone() && (Init.RuntimePuzzleCacheAwards.Contains(Init.PuzzleCacheId)
+            || !HasValidPuzzleCache(Init.PuzzleCacheId, Init.PuzzleCacheAwards))))
     {
         OutError = LOCTEXT("InvalidPuzzleCache", "Проверьте ключ сундука головоломки и состав его награды.");
         return false;
+    }
+    for (const auto& Entry : Init.RuntimePuzzleCacheAwards)
+    {
+        if (!HasValidPuzzleCache(Entry.Key, Entry.Value))
+        {
+            OutError = LOCTEXT("InvalidRuntimePuzzleCache", "Проверьте ключ и награду каждого сундука загадки.");
+            return false;
+        }
+    }
+    for (const FName CacheId : Init.RestoredUnlockedPuzzleCacheIds)
+    {
+        if (!Init.RuntimePuzzleCacheAwards.Contains(CacheId))
+        {
+            OutError = LOCTEXT("InvalidRestoredPuzzleCache", "Сохранённое состояние загадки ссылается на неизвестный сундук.");
+            return false;
+        }
+    }
+    for (const auto& Entry : Init.RestoredRuntimeEncounterAwards)
+    {
+        if (Entry.Key.IsNone() || Init.CacheDefinitions.Contains(Entry.Key) || Entry.Key == Init.HuntTargetInstanceId
+            || !GirlSavior::Rescue::AreCanonicalAwards(Entry.Value)
+            || !AreMaterialAwardRowsAvailable(Init.CombatLootProfile->MaterialTable, Entry.Value))
+        {
+            OutError = LOCTEXT("InvalidRuntimeEncounterAward", "Проверьте источник и награду сохранённой боковой встречи.");
+            return false;
+        }
     }
 
     for (const auto& Entry : Init.CacheDefinitions)
@@ -146,14 +178,16 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
             return false;
         }
         auto& Cache = OutCaches.Add(Entry.Key);
-        if (Entry.Key == Init.PuzzleCacheId)
+        const auto* PuzzleAwards = Entry.Key == Init.PuzzleCacheId ? &Init.PuzzleCacheAwards
+            : Init.RuntimePuzzleCacheAwards.Find(Entry.Key);
+        if (PuzzleAwards)
         {
             if (Definition->DisplayName.IsEmptyOrWhitespace())
             {
                 OutError = LOCTEXT("MissingPuzzleCacheName", "У сундука головоломки должно быть название.");
                 return false;
             }
-            Cache.Fixed = Init.PuzzleCacheAwards;
+            Cache.Fixed = *PuzzleAwards;
             continue;
         }
         if (!Definition->TryValidateAwards(*Init.CombatLootProfile->MaterialTable, Cache.Fixed, OutError))
@@ -322,6 +356,7 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
             || (Cache.bOpened && Init.HuntGatedCacheIds.Contains(Entry.Key) && !bHuntAwardsApplied)
             || (Cache.bOpened && Entry.Key == Init.ResourceGatheringFinalCacheId && !bGatheringAwardApplied)
             || (Cache.bOpened && Entry.Key == Init.PuzzleCacheId && Snapshot.UnlockedPuzzleCacheId != Entry.Key)
+            || (Cache.bOpened && Init.RuntimePuzzleCacheAwards.Contains(Entry.Key) && !Init.RestoredUnlockedPuzzleCacheIds.Contains(Entry.Key))
             || (Cache.bOpened && !TryAddMaterialAwards(ExpectedMaterialCounts, Cache.ResolvedAwards)))
         {
             return false;
@@ -351,6 +386,10 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
     {
         return false;
     }
+    for (const auto& Entry : Init.RestoredRuntimeEncounterAwards)
+    {
+        if (!TryAddMaterialAwards(ExpectedMaterialCounts, Entry.Value)) { return false; }
+    }
 
     const auto& Finds = Snapshot.Bag.IndividualFinds;
     if (Finds.Num() > 1)
@@ -379,6 +418,11 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
 bool UGirlSaviorExpeditionLootComponent::TryInitializeRun(const FGirlSaviorRunLootInit& Init, FText& OutError,
     FRandomStream* RandomStream)
 {
+    if (!Init.RestoredUnlockedPuzzleCacheIds.IsEmpty() || !Init.RestoredRuntimeEncounterAwards.IsEmpty())
+    {
+        OutError = LOCTEXT("UnexpectedRestoredLootState", "Новая вылазка не может получить добычу из сохранённого состояния.");
+        return false;
+    }
     if (HasActiveRun())
     {
         OutError = LOCTEXT("AlreadyInitialized", "Добыча для текущей вылазки уже настроена.");
@@ -462,6 +506,11 @@ void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& 
     HuntObjectiveAwards = Init.HuntObjectiveAwards;
     HuntAwardTotal = MoveTemp(InHuntAwardTotal);
     PuzzleCacheId = Init.PuzzleCacheId;
+    for (const auto& Entry : Init.RuntimePuzzleCacheAwards)
+    {
+        RuntimePuzzleCacheIds.Add(Entry.Key);
+    }
+    UnlockedRuntimePuzzleCacheIds = Init.RestoredUnlockedPuzzleCacheIds;
     ResourceGathering = Init.ResourceGathering;
     ResourceGatheringFinalCacheId = Init.ResourceGatheringFinalCacheId;
     Reconnaissance = Init.Reconnaissance;
@@ -518,12 +567,24 @@ bool UGirlSaviorExpeditionLootComponent::RecordCreditedOrdinaryKill(FName RoomId
 
 bool UGirlSaviorExpeditionLootComponent::TryUnlockPuzzleCache(FName CacheId)
 {
+    if (HasActiveRun() && RuntimePuzzleCacheIds.Contains(CacheId))
+    {
+        bool bWasUnlocked = false;
+        UnlockedRuntimePuzzleCacheIds.Add(CacheId, &bWasUnlocked);
+        return !bWasUnlocked;
+    }
     if (!HasActiveRun() || CacheId.IsNone() || CacheId != PuzzleCacheId || !State.UnlockedPuzzleCacheId.IsNone())
     {
         return false;
     }
     State.UnlockedPuzzleCacheId = CacheId;
     return true;
+}
+
+bool UGirlSaviorExpeditionLootComponent::IsPuzzleCacheUnlocked(FName CacheId) const
+{
+    return HasActiveRun() && !CacheId.IsNone()
+        && (State.UnlockedPuzzleCacheId == CacheId || UnlockedRuntimePuzzleCacheIds.Contains(CacheId));
 }
 
 bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutError)
@@ -535,7 +596,7 @@ bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutE
         || (HuntGatedCacheIds.Contains(CacheId) && State.AppliedHuntObjectiveId != HuntTargetInstanceId)
         || CacheId == ResourceGathering.SharedTargetCacheId
         || (CacheId == ResourceGatheringFinalCacheId && State.AppliedResourceGatheringObjectiveId.IsNone())
-        || (CacheId == PuzzleCacheId && State.UnlockedPuzzleCacheId != CacheId)
+        || ((CacheId == PuzzleCacheId || RuntimePuzzleCacheIds.Contains(CacheId)) && !IsPuzzleCacheUnlocked(CacheId))
         || !TryAddRunMaterialAwards(Cache->ResolvedAwards))
     {
         OutError = LOCTEXT("CacheUnavailable", "Не удалось забрать содержимое сундука.");
@@ -891,6 +952,8 @@ void UGirlSaviorExpeditionLootComponent::ResetRun()
     HuntObjectiveAwards.Reset();
     HuntAwardTotal.Reset();
     PuzzleCacheId = NAME_None;
+    RuntimePuzzleCacheIds.Reset();
+    UnlockedRuntimePuzzleCacheIds.Reset();
     ResourceGathering = {};
     ResourceGatheringFinalCacheId = NAME_None;
     Reconnaissance = {};

@@ -62,8 +62,9 @@ FInt64Point NormalizePoint(FInt64Point Offset, FIntPoint FirstDirection)
         -Offset.X * FirstDirection.Y + Offset.Y * FirstDirection.X};
 }
 
-bool TryDescribePath(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
-    TConstArrayView<FName> Path, FString& OutCourse, FString& OutOpening)
+bool TryDescribePath(const FGirlSaviorResolvedExpeditionLayout& Layout, TConstArrayView<FName> Path, double GridStepCm,
+    TFunctionRef<bool(const FGirlSaviorResolvedExpeditionRoom&, FName, FOpeningGeometry&)> ReadPassage,
+    FString& OutCourse, FString& OutOpening)
 {
     constexpr int32 EarlyRoomCount = 3;
     if (Path.Num() < 2)
@@ -76,13 +77,13 @@ bool TryDescribePath(const FGirlSaviorResolvedExpeditionLayout& Layout, const UG
     };
     const auto* Start = FindRoom(Path[0]);
     FOpeningGeometry FirstPassage;
-    if (!Start || !TryReadPassage(Layout, Catalog, *Start, Path[1], FirstPassage))
+    if (!Start || !ReadPassage(*Start, Path[1], FirstPassage))
     {
         return false;
     }
     // Saved Step 33/34 signatures count 2 m units. Keep their exact spelling for
     // whole units and preserve the extra half-unit on the 1 m placement grid.
-    const auto AppendCoordinate = [&OutCourse, bMeterGrid = Catalog.Standard->GridStepCm == 100.0](int64 Steps)
+    const auto AppendCoordinate = [&OutCourse, bMeterGrid = GridStepCm == 100.0](int64 Steps)
     {
         if (bMeterGrid && Steps % 2 != 0)
         {
@@ -111,7 +112,7 @@ bool TryDescribePath(const FGirlSaviorResolvedExpeditionLayout& Layout, const UG
         if (Index + 1 < Path.Num())
         {
             FOpeningGeometry Exit;
-            if (!TryReadPassage(Layout, Catalog, *Room, Path[Index + 1], Exit))
+            if (!ReadPassage(*Room, Path[Index + 1], Exit))
             {
                 return false;
             }
@@ -148,17 +149,31 @@ bool GirlSavior::ExpeditionAssembly::TryDescribeExpeditionRouteGeometry(const FG
     {
         return false;
     }
+    return TryDescribeExpeditionItineraryGeometry(Layout, Shape->PrimaryPath, Shape->AlternatePath, Catalog.Standard->GridStepCm,
+        [&Layout, &Catalog](const FGirlSaviorResolvedExpeditionRoom& From, FName Toward, FOpeningGeometry& OutOpening)
+        {
+            return TryReadPassage(Layout, Catalog, From, Toward, OutOpening);
+        }, OutGeometry);
+}
+
+bool GirlSavior::ExpeditionAssembly::TryDescribeExpeditionItineraryGeometry(
+    const FGirlSaviorResolvedExpeditionLayout& Layout, TConstArrayView<FName> PrimaryPath, TConstArrayView<FName> AlternatePath,
+    double GridStepCm,
+    TFunctionRef<bool(const FGirlSaviorResolvedExpeditionRoom&, FName, FOpeningGeometry&)> ReadPassage,
+    FGirlSaviorExpeditionRouteGeometry& OutGeometry)
+{
+    OutGeometry = {};
     TArray<FString, TInlineAllocator<2>> Courses;
     TArray<FString, TInlineAllocator<2>> Openings;
-    for (const auto* Path : {&Shape->PrimaryPath, &Shape->AlternatePath})
+    for (const TConstArrayView<FName> Path : {PrimaryPath, AlternatePath})
     {
-        if (Path->IsEmpty())
+        if (Path.IsEmpty())
         {
             continue;
         }
         FString Course;
         FString Opening;
-        if (!TryDescribePath(Layout, Catalog, *Path, Course, Opening))
+        if (!TryDescribePath(Layout, Path, GridStepCm, ReadPassage, Course, Opening))
         {
             return false;
         }

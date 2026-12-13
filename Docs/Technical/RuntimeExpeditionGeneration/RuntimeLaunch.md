@@ -1,6 +1,8 @@
 # Launch, world assembly and readiness
 
-[Step 40](ImplementationPlan.md#step-40) · [Step 41](ImplementationPlan.md#step-41) · [Verified current flow](../ExpeditionRoomSelection/LaunchAndReplay.md)
+**Current Table policy, 13 December 2026.** [Revision 4 and its evidence](Execution.md#table-generation-revision) supersede the compact rollout and fixture-only size restrictions in this stage plan. All generated cards use level-scaled maps and one to four detours that the player may skip on fresh departure. Saved layouts keep their original profile.
+
+[Step 40](ImplementationPlan.md#step-40) · [Step 41](ImplementationPlan.md#step-41) · [Checkpoint contract](CheckpointAndContinue.md)
 
 ## Table and session ownership
 
@@ -8,13 +10,13 @@
 | --- | --- |
 | `GirlSavior/Source/GirlSavior/Camp/GirlSaviorExpeditionTable.cpp` and the Camp controller | Keep the current preparation, eligibility and loadout snapshot. Display normal setup feedback while the session owns the request. Reuse the current localized failure and recovery flow. No new player choice is needed just to select the algorithm. |
 | `Expeditions/GirlSaviorExpeditionDefinition.*`, `GirlSaviorExpeditionSessionSubsystem.*` | Add an optional runtime profile reference and an explicit launch policy for eligible cards. The session accepts one trusted request, owns its world, campaign, run and generation, and is the only service that arms travel. |
-| `Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.*` | Route new departure through legacy, authored or runtime generation per verified card policy. Pass compact/full profile data to the planner, preflight the concrete plan's module and mission bindings, and prepare the actual `FGirlSaviorExpeditionLaunch`. Resume dispatches by saved record version. |
+| `Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.*` | Prepare the runtime plan for each ordinary generated departure. Pass the card profile to the planner, preflight the concrete plan's module and mission bindings, and prepare the actual `FGirlSaviorExpeditionLaunch`. Resume dispatches by saved record version. |
 | `Expeditions/Rooms/GirlSaviorExpeditionLayoutMaterializer.*`, `Encounters/GirlSaviorCombatEncounter.*`, `Expeditions/GirlSaviorExpeditionRoute.*` | Build from the common resolved view, register actors and markers, poll readiness and apply mutable state. Reuse the existing spawn, route claim, wave scheduler, Continue and recovery lifecycle. |
 
 ### New departure
 
 1. In `UGirlSaviorExpeditionSessionSubsystem::RequestLaunch`, resolve campaign and card identity and validate region, objective availability, lesson, hero/support equipment and current save state using the existing path. Settle stale or uncertain campaign writes as that path requires. Liora's committed teaching conditions still precede the generated choice. Resolve the weapon-location mode before picking a profile. No mode or reward change occurs while travel is pending. [Current Table call chain](../../../GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionSessionSubsystem.cpp#L871)
-2. Resolve `TryPrepareGeneratedExpeditionLaunch` for eligible cards. Validate catalog/profile, construct the immutable request, take the accepted layout through checks for actual soft references, entry and objective readiness metadata, and run exact mission binding preflight. Use the existing `CanOpenMap` destination check before arming travel. If candidate search fails, first consider an allowed runtime reserve at the same target. Legacy or compact cards may still select the verified same-card authored fallback per their existing policy. Failure with no admissible alternative restores the preparation selections and explains the failure. No checkpoint is created or erased in preflight.
+2. Call `TryPrepareRuntimeTableDeparture` for eligible cards. Validate the catalog and profile, construct the immutable request, check module references and readiness metadata, and run exact mission binding preflight. Use the existing `CanOpenMap` destination check before arming travel. Candidate search can use a runtime placement reserve with the same room budget. If all runtime placements fail, keep the same card and preparation selections open, display the error and preserve campaign saves. The authored lesson and fixed missions are resolved by their own policy before runtime preparation.
 3. Keep the resolved route owned by the session across travel. Match the destination map, current world, RunId, trusted player and campaign again at claim. Do not retain actor references across worlds. If planning is moved off the game thread after profiling, submit immutable copied values, cancel on world/campaign invalidation, and post exactly one result through the same admission checks. Game-thread loading, spawning, actor access and bank publication remain with their current owners.
 
 ### Continue
@@ -43,6 +45,8 @@ Keep input, encounter start and wave scheduling held through setup. The current 
 Reject a stale acknowledgement by checking RunId, world and pending state. Once the live world is ready, use the existing `AcknowledgeGeneratedLayout` and initial checkpoint commit gates. Fresh departures publish and release only after successful verification of the initial bank write. Continue reapplies the verified checkpoint and releases after verified arrival without a new departure write. [Existing pending readiness](../../../GirlSavior/Source/GirlSavior/Encounters/GirlSaviorCombatEncounter.cpp#L151) · [Legacy recovery](../Architecture/CampaignAndExpeditions.md#camp-launch-and-travel-recovery)
 
 On setup failure or watchdog expiry, remove partial room and payload actors, nav registrations and callback/timer ownership. Restore input through the existing safe recovery path. Blocking travel from the destination does not authorize an automatic reload with changed layout. Diagnostic phase, stable room/link, RunId, map and reason go to the log. Return player-visible errors through the current localized UI. A missing map or preflight rejection leaves the player at the Table or menu. A post-travel failure offers the existing route back to Camp, with the old save preserved.
+
+When a generated layout crosses into the live checkpoint flow, use its admitted entry marker identifier in the runtime marker registry. The fixed route's `Start` slot and the generated `Start.SafePocket` marker have separate identities. Use the same class defaults for the bank's room geometry signature and dependency readback. Route capture owns the checkpoint version. Subsequent capture passes for combat, equipment and upgrades preserve it. Check the first bank write on a rendered departure and immediately run cold Continue on a copied bank to exercise these boundaries before room-entry progression.
 
 ## Verification handoff
 

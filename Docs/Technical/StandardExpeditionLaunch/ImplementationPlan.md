@@ -2,7 +2,7 @@
 
 Implement the normal Expedition Table rollout for Liora in UE 5.9.0. The Camp data selects a route for each new departure. The first teaching run uses the accepted authored route. A later departure can use the existing puzzle-capable generator once the campaign has a verified lesson checkpoint and Liora still needs rescuing. The Camp Table and Main Menu Continue reconstruct the active run from its checkpoint.
 
-[Roadmap](../Roadmap/PlayableBaseline.md#step-28) · [Design](../../GameDesign/Mechanics/Expeditions/ExpeditionDifficulty.md#первая-встреча-с-врагом) · [Existing admission and recovery](../ExpeditionRoomSelection/LaunchAndReplay.md) · [Execution record](Execution.md)
+[Roadmap](../Roadmap/PlayableBaseline.md#step-28) · [Design](../../GameDesign/Mechanics/Expeditions/ExpeditionDifficulty.md#первая-встреча-с-врагом) · [Existing admission and recovery](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/LaunchAndReplay.md) · [Execution record](Execution.md)
 
 ## Delivery order
 

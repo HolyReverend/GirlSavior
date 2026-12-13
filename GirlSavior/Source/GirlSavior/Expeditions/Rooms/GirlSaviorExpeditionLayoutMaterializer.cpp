@@ -24,6 +24,7 @@
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
@@ -31,7 +32,8 @@
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDisplay.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "GameFramework/PlayerStart.h"
 #include "Materials/MaterialInterface.h"
@@ -52,16 +54,33 @@ constexpr EGirlSaviorEnemyRole WaveRoles[] = {
 };
 // Floor contact fails the blocking capsule test. Keep the gap within the scheduler's floor trace.
 constexpr double WaveSpawnFloorGapCm = 2.0;
+constexpr double SmallRoomHalfWidthCm = 600.0;
+constexpr double MediumRoomHalfWidthCm = 900.0;
+constexpr double RoomTriggerInsetCm = 1.0;
 
 const FName StartRole(TEXT("Start"));
 const FName EarlyRole(TEXT("EarlyExit"));
 const FName ArenaRole(TEXT("RescueArena"));
 const FName SharedCacheRole(TEXT("ResourceCache"));
 const FName FinalRole(TEXT("FinalExit"));
+const FName QuietPassageRole(TEXT("QuietPassage"));
 const FName RepeatChargerRole(TEXT("RepeatCharger"));
 const FName TeachShooterRole(TEXT("TeachShooter"));
 const FName RepeatShooterRole(TEXT("RepeatShooter"));
 const FName WeaponIntroductionRole(TEXT("WeaponIntroduction"));
+
+bool IsSmallReturnRoom(const AGirlSaviorCombatRoom& Room)
+{
+    const FVector Extent = Room.Volume->GetUnscaledBoxExtent();
+    return Extent.X < SmallRoomHalfWidthCm && Extent.Y < SmallRoomHalfWidthCm;
+}
+
+bool FitsInsideRoomFootprint(const AGirlSaviorCombatRoom& Room, const FBox& Bounds)
+{
+    const FBox RoomBounds = Room.Volume->Bounds.GetBox();
+    return Bounds.Min.X >= RoomBounds.Min.X && Bounds.Max.X <= RoomBounds.Max.X
+        && Bounds.Min.Y >= RoomBounds.Min.Y && Bounds.Max.Y <= RoomBounds.Max.Y;
+}
 const FName WeaponRequiredRole(TEXT("RequiredEncounter"));
 const FName WeaponFindRole(TEXT("WeaponFind"));
 const FName HuntTargetRole(TEXT("HuntTarget"));
@@ -253,6 +272,185 @@ AStaticMeshActor* SpawnBox(UWorld& World, ULevel& Level, TArray<TWeakObjectPtr<A
     Mesh->SetMobility(EComponentMobility::Static);
     return Box;
 }
+
+bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEncounter& Encounter,
+    const FGirlSaviorResolvedExpeditionLayout& Layout, TArray<TWeakObjectPtr<AActor>>& Owned)
+{
+    auto& World = *Route.GetWorld();
+    auto& Level = *Route.GetLevel();
+    for (const auto& Row : Layout.Rooms)
+    {
+        const bool bSupplies = Row.RoleId == TEXT("Supplies");
+        if (!bSupplies && !FGirlSaviorSideChallenge::IsChallenge(Row.RoleId)) { continue; }
+        const FVector Center = ToWorld(Row.GridCenter, Layout.GridStepCm);
+        UClass* CacheClass = LoadClass<AGirlSaviorLootCache>(nullptr,
+            TEXT("/Game/Blueprints/Expeditions/Loot/BP_ExpeditionLootCache.BP_ExpeditionLootCache_C"));
+        auto* Definition = LoadObject<UGirlSaviorLootCacheDefinition>(nullptr, bSupplies
+            ? TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_LootCache_Construction.DA_LootCache_Construction")
+            : TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_LootCache_MusicalPlates.DA_LootCache_MusicalPlates"));
+        auto* Reward = CacheClass ? SpawnOwned<AGirlSaviorLootCache>(World, Level, Owned,
+            FTransform(Center + FVector(530, 570, 0)), CacheClass) : nullptr;
+        if (!Reward || !Definition) { return false; }
+        Reward->CacheId = Reward->SourceId = FGirlSaviorSideChallenge::Cache(Row.SlotId);
+        Reward->RequiredRoomId = Row.SlotId;
+        Reward->bRequiresObjective = false;
+        Reward->CacheDefinition = Definition;
+        Route.LootCaches.Add(Reward);
+        if (bSupplies) { continue; }
+        auto& Challenge = Route.SideChallenges.AddDefaulted_GetRef();
+        Challenge.RoomId = Row.SlotId;
+        Challenge.Role = Row.RoleId;
+        Challenge.VariantId = Row.VariantId;
+        Challenge.Reward = Reward;
+        if (Challenge.IsBattle())
+        {
+            UClass* EnemyClass = LoadClass<AGirlSaviorEnemyCharacter>(nullptr,
+                TEXT("/Game/Blueprints/Combat/BP_EnemyStonebreaker.BP_EnemyStonebreaker_C"));
+            auto* Bounds = SpawnOwned<ATriggerBox>(World, Level, Owned, FTransform(Center));
+            auto* Box = Bounds ? Cast<UBoxComponent>(Bounds->GetCollisionComponent()) : nullptr;
+            const auto* Defaults = EnemyClass ? EnemyClass->GetDefaultObject<AGirlSaviorEnemyCharacter>() : nullptr;
+            if (!Box || !Defaults || !Defaults->Definition) { return false; }
+            Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Box->SetBoxExtent(FVector(1199, 1199, 320));
+            const FTransform Spawn(Center + FVector(0, 0, Defaults->Definition->CapsuleHalfHeight + 2));
+            auto* Guardian = SpawnOwned<AGirlSaviorEnemyCharacter>(World, Level, Owned, Spawn, EnemyClass, true);
+            if (!Guardian) { return false; }
+            Guardian->FixtureRoomBounds = Bounds;
+            Guardian->Tags.Add(TEXT("Runtime.SideGuardian"));
+            Guardian->Tags.Add(FName(*(TEXT("CheckpointEnemy.") + Row.SlotId.ToString() + TEXT(".Guardian"))));
+            Guardian->FinishSpawning(Spawn);
+            Encounter.PlacedEnemies.Add(Guardian);
+            Challenge.Guardian = Guardian;
+        }
+        else
+        {
+            const bool bMirrors = Row.RoleId == TEXT("MagicMirrors");
+            auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+            if (!Cube) { return false; }
+            const auto Display = [&](FVector Offset, FVector Size, UMaterialInterface* Material)
+            {
+                auto* Actor = SpawnOwned<AStaticMeshActor>(World, Level, Owned, FTransform(Center + Offset));
+                if (!Actor) { return Actor; }
+                auto* Mesh = Actor->GetStaticMeshComponent();
+                Mesh->SetMobility(EComponentMobility::Movable);
+                Mesh->SetStaticMesh(Cube);
+                Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Mesh->SetCanEverAffectNavigation(false);
+                Mesh->SetWorldScale3D(Size / 100);
+                if (Material) { Mesh->SetMaterial(0, Material); }
+                return Actor;
+            };
+            auto* Bronze = LoadObject<UMaterialInterface>(nullptr,
+                TEXT("/Game/Art/Materials/Expeditions/Loot/M_LootCache_Bronze.M_LootCache_Bronze"));
+            // Frozen layout seed gives all six permutations stable positions on Continue.
+            constexpr int32 Positions[6][3] = {{0,1,2}, {0,2,1}, {1,0,2}, {1,2,0}, {2,0,1}, {2,1,0}};
+            FRandomStream ChestRandom(Layout.Request.Seed ^ 0x1ADE3FC2);
+            const int32 Permutation = ChestRandom.RandHelper(6);
+            for (int32 Index = 0; Index < (bMirrors ? 2 : 3); ++Index)
+            {
+                const int32 Position = Positions[Permutation][Index];
+                const FVector Offset = bMirrors ? FVector(Index ? 260 : -260, 0, 0)
+                    : FVector(Position == 1 ? 120 : 0, (Position - 1) * 400, 0);
+                auto* Point = SpawnOwned<AGirlSaviorExpeditionInteractionPoint>(World, Level, Owned,
+                    FTransform(Center + Offset + FVector(0, 0, 90)));
+                if (!Point) { return false; }
+                Point->InteractionKind = EGirlSaviorExpeditionInteractionKind::PuzzleAction;
+                Point->SourceId = FName(*FString::Printf(TEXT("%s.Action%d"), *Row.SlotId.ToString(), Index));
+                Point->InteractionVolume->SetBoxExtent(FVector(145, 145, 100));
+                Challenge.Actions.Add(Point);
+                if (bMirrors)
+                {
+                    auto* Mirror = Display(Offset + FVector(0, 0, 88), FVector(18, 176, 176), nullptr);
+                    if (!Mirror || !Display(Offset + FVector(0, 0, 14), FVector(142, 142, 28), Bronze)) { return false; }
+                    Challenge.Indicators.Add(Mirror);
+                }
+                else
+                {
+                    auto* Chest = SpawnOwned<AGirlSaviorLootCache>(World, Level, Owned, FTransform(Center + Offset), CacheClass);
+                    if (!Chest) { return false; }
+                    Chest->SetActorEnableCollision(false);
+                    Challenge.Indicators.Add(Chest);
+                    const int32 Marks = Index == 0 ? 5 : Index == 1 ? 1 : 2;
+                    for (int32 Mark = 0; Mark < Marks; ++Mark)
+                    {
+                        const double Y = (Mark - (Marks - 1) / 2.0) * (Index == 0 ? 18 : 46);
+                        if (!Display(Offset + FVector(0, Y, 108), Index == 1 ? FVector(45, 45, 16) : FVector(14, 14, 30), Bronze))
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            if (bMirrors)
+            {
+                for (const auto& Offset : {FVector(-260, -560, 60), FVector(260, 560, 60)})
+                {
+                    if (!Display(Offset, FVector(95, 95, 120), Bronze)) { return false; }
+                }
+                for (const auto& Segment : {FVector(-260, -280, 560), FVector(0, 0, 520), FVector(260, 280, 560),
+                    FVector(-520, 0, 520), FVector(260, -280, 560)})
+                {
+                    const bool bVertical = Segment.Y != 0;
+                    auto* Beam = Display(FVector(Segment.X, Segment.Y, 100),
+                        bVertical ? FVector(10, Segment.Z, 10) : FVector(Segment.Z, 10, 10), Bronze);
+                    if (!Beam) { return false; }
+                    Challenge.Beams.Add(Beam);
+                }
+            }
+        }
+        Challenge.Refresh();
+    }
+    return true;
+}
+
+bool MatchesConnectionStandard(const UGirlSaviorRoomConnectionStandard& Standard, const FGirlSaviorRoomConnectionRules& Rules)
+{
+    return Standard.FormatId == Rules.FormatId && Standard.GridStepCm == Rules.GridStepCm
+        && Standard.ClearWidthCm == Rules.ClearWidthCm && Standard.ClearHeightCm == Rules.ClearHeightCm
+        && Standard.LandingDepthCm == Rules.LandingDepthCm && Standard.InsertDepthPerSideCm == Rules.InsertDepthPerSideCm
+        && Standard.InsertJambReserveCm == Rules.InsertJambReserveCm && Standard.InsertLintelReserveCm == Rules.InsertLintelReserveCm;
+}
+
+bool MatchesRuntimePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, const FGirlSaviorRuntimeExpeditionPlan& Plan,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog)
+{
+    for (const auto& Room : Layout.Rooms)
+    {
+        const auto* Variant = Catalog.Variants.FindByPredicate([&Room](const auto& Row) { return Row.VariantId == Room.VariantId; });
+        if (!Variant || (Variant->PuzzleRole != EGirlSaviorExpeditionPuzzleRole::None
+            && (!Layout.Puzzle.IsSet() || Layout.Puzzle->RoomId != Room.SlotId)))
+        {
+            return false;
+        }
+    }
+
+    if (!Layout.Puzzle.IsSet())
+    {
+        return Plan.PuzzleGateIds.IsEmpty();
+    }
+
+    const auto& Puzzle = Layout.Puzzle.GetValue();
+    const auto* Room = Layout.Rooms.FindByPredicate([&Puzzle](const auto& Row) { return Row.SlotId == Puzzle.RoomId; });
+    const auto* Variant = Catalog.Variants.FindByPredicate([&Puzzle](const auto& Row) { return Row.VariantId == Puzzle.VariantId; });
+    if (!Room || Room->VariantId != Puzzle.VariantId || !Variant || Variant->PuzzleRole != Puzzle.Role
+        || Variant->PuzzleId != Puzzle.PuzzleId || Variant->FamilyId != Puzzle.FamilyId || Variant->Tier != Puzzle.Tier
+        || Variant->PuzzleCacheId != Puzzle.CacheId || Variant->PuzzleDefinition.ToSoftObjectPath() != Puzzle.Definition)
+    {
+        return false;
+    }
+    if (Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Blocking)
+    {
+        return Plan.Spurs.IsEmpty() && Plan.PuzzleGateIds.Num() == 1 && Plan.PuzzleGateIds.Contains(Puzzle.GateConnectionId)
+            && Layout.Connections.ContainsByPredicate([&Puzzle](const auto& Connection)
+            {
+                return Connection.ConnectionId == Puzzle.GateConnectionId
+                    && (Connection.First.RoomInstanceId == Puzzle.RoomId || Connection.Second.RoomInstanceId == Puzzle.RoomId);
+            });
+    }
+    return Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Side && Puzzle.GateConnectionId.IsNone()
+        && Plan.PuzzleGateIds.IsEmpty() && Plan.Spurs.ContainsByPredicate([&Puzzle](const auto& Spur)
+            { return !Spur.RoomIds.IsEmpty() && Spur.RoomIds.Last() == Puzzle.RoomId; });
+}
 }
 
 FGirlSaviorExpeditionLayoutMaterializer::~FGirlSaviorExpeditionLayoutMaterializer()
@@ -260,7 +458,7 @@ FGirlSaviorExpeditionLayoutMaterializer::~FGirlSaviorExpeditionLayoutMaterialize
     Reset();
 }
 
-bool FGirlSaviorExpeditionLayoutMaterializer::Begin(const FGirlSaviorResolvedExpeditionLayout& Layout,
+bool FGirlSaviorExpeditionLayoutMaterializer::Begin(const FGirlSaviorExpeditionLayoutRecord& Record,
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, AGirlSaviorCombatEncounter& Encounter,
     AGirlSaviorExpeditionRoute& Route, FText& OutError)
 {
@@ -269,44 +467,105 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Begin(const FGirlSaviorResolvedExp
     {
         return Fail(OutError, TEXT("The generated expedition layout was already started."));
     }
-    if (!Build(Layout, Catalog, Encounter, Route, OutError))
+    if (!Build(Record, Catalog, Encounter, Route, OutError))
     {
-        UE_LOG(LogGirlSaviorLayoutMaterializer, Warning, TEXT("Generated expedition setup failed for seed %d, shape %s."),
-            Layout.Request.Seed, *Layout.ShapeId.ToString());
+        UE_LOG(LogGirlSaviorLayoutMaterializer, Warning, TEXT("Generated expedition setup failed for run %s, seed %d, route %s."),
+            *Record.RunId.ToString(), Record.Layout.Request.Seed,
+            *(Record.RuntimePlan ? Record.RuntimePlan->ProfileId : Record.Layout.ShapeId).ToString());
         Reset();
         return false;
     }
     return true;
 }
 
-bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExpeditionLayout& Layout,
+bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorExpeditionLayoutRecord& Record,
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, AGirlSaviorCombatEncounter& Encounter,
     AGirlSaviorExpeditionRoute& Route, FText& OutError)
 {
-    FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
-    if (!GirlSavior::ExpeditionAssembly::ValidateResolvedExpeditionLayout(Layout, Catalog, Diagnostics))
+    const auto& Layout = Record.Layout;
+    const auto* RuntimePlan = Record.RuntimePlan.Get();
+    const auto* RuntimeContent = Record.RuntimeContent.Get();
+    if ((RuntimePlan == nullptr) != (RuntimeContent == nullptr))
     {
-        return Fail(OutError, FString::Printf(TEXT("Seed %d, shape %s, slot %s: %s"), Layout.Request.Seed,
-            *Layout.ShapeId.ToString(), *Diagnostics.SlotId.ToString(), *Diagnostics.Reason));
+        return Fail(OutError, TEXT("The runtime expedition is missing its frozen plan or compatible content."));
     }
+    if (RuntimePlan)
+    {
+        const auto& Planned = RuntimePlan->Layout;
+        if (!IsValid(Catalog.Standard) || !MatchesConnectionStandard(*Catalog.Standard, RuntimeContent->ConnectionRules)
+            || Record.Catalog != FSoftObjectPath(&Catalog)
+            || RuntimePlan->Catalog != Record.Catalog || Layout.CatalogRevision != Catalog.Revision
+            || RuntimePlan->ArchClass != FSoftClassPath(ATargetPoint::StaticClass())
+            || RuntimePlan->GateClass != FSoftClassPath(AGirlSaviorCombatDoor::StaticClass())
+            || RuntimePlan->WallCapClass != FSoftClassPath(AStaticMeshActor::StaticClass()))
+        {
+            return Fail(OutError, TEXT("The frozen runtime expedition catalog, connection standard or seam classes differ from the shell."));
+        }
+        if (Layout.CatalogRevision != Planned.CatalogRevision || Layout.AlgorithmRevision != Planned.AlgorithmRevision
+            || Layout.Request.MissionId != Planned.Request.MissionId || Layout.Request.ObjectiveId != Planned.Request.ObjectiveId
+            || Layout.Request.Seed != Planned.Request.Seed || Layout.Request.Budget.Profile != Catalog.Profile
+            || Layout.Request.Budget.Profile != Planned.Request.Budget.Profile || !Layout.ShapeId.IsNone()
+            || Layout.GridStepCm != Planned.GridStepCm || Layout.PathLength != Planned.PathLength
+            || Layout.SecondBranchRoomCount != Planned.SecondBranchRoomCount || Layout.bPocketRequested != Planned.bPocketRequested
+            || Layout.bHasPocket != Planned.bHasPocket || Layout.Rooms != Planned.Rooms
+            || Layout.Connections != Planned.Connections || Layout.WallCaps != Planned.WallCaps)
+        {
+            return Fail(OutError, TEXT("The projected layout differs from the frozen runtime expedition."));
+        }
+        if (!MatchesRuntimePuzzle(Layout, *RuntimePlan, Catalog))
+        {
+            return Fail(OutError, FString::Printf(TEXT("Projected puzzle %s does not match the selected room content (%d puzzle gates, %d spurs)."),
+                Layout.Puzzle.IsSet() ? *Layout.Puzzle->PuzzleId.ToString() : TEXT("<none>"),
+                RuntimePlan->PuzzleGateIds.Num(), RuntimePlan->Spurs.Num()));
+        }
+        FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
+        if (!GirlSavior::ExpeditionAssembly::ValidateRuntimeExpeditionPlan(*RuntimePlan, *RuntimeContent, Diagnostics))
+        {
+            return Fail(OutError, FString::Printf(TEXT("Runtime expedition slot %s: %s"),
+                *Diagnostics.SubjectId.ToString(), *Diagnostics.Reason));
+        }
+        if (Record.EntryRoomId != RuntimePlan->PrimaryPath[0] || Record.EntryMarkerId != TEXT("Start.SafePocket")
+            || !Layout.Connections.ContainsByPredicate([&Record](const auto& Connection)
+            {
+                return Connection.ConnectionId == Record.EntryConnectionId
+                    && (Connection.First == Record.EntryOpening || Connection.Second == Record.EntryOpening);
+            }))
+        {
+            return Fail(OutError, TEXT("The frozen runtime entry does not match the recorded shell marker and passage."));
+        }
+    }
+    else
+    {
+        FGirlSaviorExpeditionAssemblyDiagnostics Diagnostics;
+        if (!GirlSavior::ExpeditionAssembly::ValidateResolvedExpeditionLayout(Layout, Catalog, Diagnostics))
+        {
+            return Fail(OutError, FString::Printf(TEXT("Seed %d, shape %s, slot %s: %s"), Layout.Request.Seed,
+                *Layout.ShapeId.ToString(), *Diagnostics.SlotId.ToString(), *Diagnostics.Reason));
+        }
+    }
+    const auto* LegacyShape = RuntimePlan ? nullptr : Catalog.Shapes.FindByPredicate([&Layout](const auto& Row)
+    {
+        return Row.ShapeId == Layout.ShapeId;
+    });
     UWorld* World = Encounter.GetWorld();
     ULevel* Level = Encounter.GetLevel();
     const bool bGathering = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::ResourceGathering;
     bWeaponSearch = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::WeaponSearch;
     bHunt = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Hunt;
     bReconnaissance = Catalog.Profile == EGirlSaviorExpeditionSelectionProfile::Reconnaissance;
-    const bool bFiniteLayout = Layout.AlgorithmRevision == FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision;
+    const bool bFiniteLayout = RuntimePlan ? Catalog.bUseFiniteEncounters
+        : Layout.AlgorithmRevision == FGirlSaviorResolvedExpeditionLayout::FiniteEncounterAlgorithmRevision;
     if (!World || !Level || Route.GetLevel() != Level || Encounter.ExpeditionRoute != &Route
         || Route.MissionId != Layout.Request.MissionId || !Encounter.Rooms.IsEmpty() || Encounter.bWavesEnabled
         || Route.FixedPuzzle || Route.FixedSidePuzzle || Route.SidePuzzleEntrancePreview
         || Route.GeneratedRoomLayout || Route.GeneratedObjectiveGate || Route.GeneratedPuzzleGate
-        || (bGathering && (Route.FixedResourceGatheringRoute.Layout || Layout.Puzzle.IsSet() || !Encounter.PlacedEnemies.IsEmpty()))
-        || (bWeaponSearch && (Layout.Puzzle.IsSet() || Route.RescuePortal || Encounter.PlacedEnemies.Num() != 4))
-        || (bHunt && ((Layout.Puzzle.IsSet() && Layout.Puzzle->Role != EGirlSaviorExpeditionPuzzleRole::Blocking)
+        || (bGathering && (Route.FixedResourceGatheringRoute.Layout || (Layout.Puzzle.IsSet() && !RuntimePlan) || !Encounter.PlacedEnemies.IsEmpty()))
+        || (bWeaponSearch && ((Layout.Puzzle.IsSet() && !RuntimePlan) || Route.RescuePortal || Encounter.PlacedEnemies.Num() != 4))
+        || (bHunt && ((!RuntimePlan && Layout.Puzzle.IsSet() && Layout.Puzzle->Role != EGirlSaviorExpeditionPuzzleRole::Blocking)
             || Route.RescuePortal || Route.Campfire || Route.WeaponPickup
             || Route.ActiveRescueWaveProfile || !Route.CheckpointLandmarks.IsEmpty()
             || Encounter.PlacedEnemies.Num() != 1 || Encounter.PlacedEnemies[0] != Route.MarkedHuntTarget))
-        || (bReconnaissance && (Layout.Puzzle.IsSet() || Route.RescuePortal || Route.Campfire || Route.WeaponPickup
+        || (bReconnaissance && ((Layout.Puzzle.IsSet() && !RuntimePlan) || Route.RescuePortal || Route.Campfire || Route.WeaponPickup
             || Route.ActiveRescueWaveProfile || Route.FixedReconnaissanceRoute.Layout
             || !Encounter.PlacedEnemies.IsEmpty() || !Route.LootCaches.IsEmpty()))
         || ((!bWeaponSearch || bFiniteLayout) && !IsValid(Encounter.WaveSettings))
@@ -353,6 +612,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     }
     OriginalFirstRoomVolumeLocation = Encounter.FirstRoomVolume->GetRelativeLocation();
     OriginalExitVolumeLocation = Encounter.ExitVolume->GetRelativeLocation();
+    OriginalExitVolumeExtent = Encounter.ExitVolume->GetUnscaledBoxExtent();
     const auto& Standard = *Catalog.Standard;
     auto* Manifest = SpawnOwned<AGirlSaviorRoomConnectionLayout>(*World, *Level, SpawnedActors, FTransform::Identity);
     auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -386,8 +646,18 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         {
             return Item.TemplateId == Placement.TemplateId;
         });
+        const auto* RuntimeBinding = RuntimePlan ? RuntimePlan->RoomBindings.FindByPredicate([&Placement](const auto& Binding)
+        {
+            return Binding.RoomId == Placement.SlotId;
+        }) : nullptr;
+        if (RuntimePlan && (!RuntimeBinding || !Template || RuntimeBinding->ModuleClass.GetAssetPath()
+            != Template->ModuleClass.ToSoftObjectPath().GetAssetPath()))
+        {
+            return Fail(OutError, FString::Printf(TEXT("Frozen module class differs from the catalog for %s."), *Placement.SlotId.ToString()));
+        }
         UClass* ModuleClass = Template ? Template->ModuleClass.LoadSynchronous() : nullptr;
-        if (!ModuleClass || ModuleClass == AGirlSaviorExpeditionRoomModule::StaticClass())
+        if (!ModuleClass || ModuleClass == AGirlSaviorExpeditionRoomModule::StaticClass()
+            || (RuntimeBinding && RuntimeBinding->ModuleClass != FSoftClassPath(ModuleClass)))
         {
             return Fail(OutError, FString::Printf(TEXT("Missing physical module %s for %s."),
                 *Placement.TemplateId.ToString(), *Placement.SlotId.ToString()));
@@ -409,7 +679,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             Module->FootprintInGridSteps, Placement.YawQuarterTurns);
         const FVector2D RoomHalfExtent(WorldFootprint.X * Layout.GridStepCm / 2.0, WorldFootprint.Y * Layout.GridStepCm / 2.0);
         Combat->RoomId = Placement.SlotId;
-        Combat->Volume->SetBoxExtent(FVector(RoomHalfExtent.X - 1.0, RoomHalfExtent.Y - 1.0, 320.0));
+        Combat->Volume->SetBoxExtent(FVector(RoomHalfExtent.X - RoomTriggerInsetCm, RoomHalfExtent.Y - RoomTriggerInsetCm, 320.0));
         Camera->MembershipBox->SetBoxExtent(FVector(RoomHalfExtent.X - 1.0, RoomHalfExtent.Y - 1.0, 360.0));
         Combat->bAllowsReinforcements = !Placement.WaveProfile.IsNull();
         Combat->FiniteEncounterRoles = Placement.FiniteEncounterRoles;
@@ -452,6 +722,26 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         Module->RoomInstanceId = Placement.SlotId;
         Module->CombatRoom = Combat;
         Module->FinishSpawning(ModuleTransform);
+        if (Placement.RoleId == TEXT("BetrayingFloor"))
+        {
+            TInlineComponentArray<UStaticMeshComponent*> Surfaces(Module);
+            auto* Slab = Surfaces.FindByPredicate([](const auto* Mesh) { return Mesh->GetFName() == TEXT("Floor"); });
+            if (!Slab || Route.RuntimeFloor.IsValid()) { return Fail(OutError, TEXT("Missing or duplicate trap floor.")); }
+            (*Slab)->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            (*Slab)->SetVisibility(false);
+            auto* Floor = SpawnOwned<AGirlSaviorBetrayingFloor>(*World, *Level, SpawnedActors, ModuleTransform);
+            FGirlSaviorRuntimeCheckpointSideContent State;
+            State.RoomId = Placement.SlotId;
+            State.SourceId = FGirlSaviorSideChallenge::Source(State.RoomId);
+            State.FamilyId = Placement.RoleId;
+            State.VariantId = Placement.VariantId;
+            State.Definition = FGirlSaviorSideChallenge::Definition(State.FamilyId);
+            if (!Floor || !Floor->TryInitialize(State, FVector2D(1800, 1800)))
+            {
+                return Fail(OutError, TEXT("Unable to install the collapsible floor."));
+            }
+            Route.RuntimeFloor = Floor;
+        }
         TInlineComponentArray<UStaticMeshComponent*> Meshes(Module);
         if (!Meshes.ContainsByPredicate([](const UStaticMeshComponent* Mesh)
         {
@@ -472,6 +762,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         {
             FGirlSaviorRoomOpeningGeometry Opening;
             if (Start || Placement.ActiveOpeningIds.Num() != 1
+                || (RuntimePlan && (Placement.SlotId != RuntimePlan->PrimaryPath[0] || Record.EntryRoomId != Placement.SlotId
+                    || Record.EntryOpening.RoomInstanceId != Placement.SlotId || Record.EntryOpening.OpeningId != Placement.ActiveOpeningIds[0]))
                 || !ResolveOpening(Placement, *Module, Placement.ActiveOpeningIds[0], Standard, Opening))
             {
                 return Fail(OutError, TEXT("Generated start must have one active opening."));
@@ -605,6 +897,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         {
             return Fail(OutError, FString::Printf(TEXT("Unable to place insert %s."), *Connection.ConnectionId.ToString()));
         }
+        UE_LOG(LogGirlSaviorLayoutMaterializer, Verbose, TEXT("Seam %s %s -> %s at %s"),
+            *Connection.ConnectionId.ToString(), *Connection.First.RoomInstanceId.ToString(), *Connection.Second.RoomInstanceId.ToString(), *Threshold.ToString());
         Insert->Tags.Add(Connection.ConnectionId);
         Manifest->Connections.Add({Connection.ConnectionId, Connection.First, Connection.Second, Connection.InsertKind, Insert});
         First->CombatRoom->Neighbors.Add({Second->CombatRoom, Door});
@@ -645,6 +939,12 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     {
         return Fail(OutError, FString::Printf(TEXT("Invalid generated expedition manifest: %s"), *FString::Join(LiveErrors, TEXT("; "))));
     }
+    bHasSmallReturnRooms = IsSmallReturnRoom(*Early) || IsSmallReturnRoom(*Final);
+    if ((IsSmallReturnRoom(*Early) && Early->bAllowsReinforcements)
+        || (IsSmallReturnRoom(*Final) && Final->bAllowsReinforcements))
+    {
+        return Fail(OutError, TEXT("A small return room must be quiet."));
+    }
     // Two floor envelopes can touch without the record linking their rooms.
     for (int32 FirstIndex = 0; FirstIndex < Rooms.Num(); ++FirstIndex)
     {
@@ -680,6 +980,39 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             }
         }
     }
+    if (RuntimePlan && Route.Campfire && IsSmallReturnRoom(*Early))
+    {
+        const int32 EarlyIndex = RuntimePlan->PrimaryPath.IndexOfByKey(Early->RoomId);
+        for (const int32 CandidateIndex : {EarlyIndex - 1, EarlyIndex + 1})
+        {
+            if (EarlyIndex == INDEX_NONE || !RuntimePlan->PrimaryPath.IsValidIndex(CandidateIndex))
+            {
+                continue;
+            }
+            const FName CandidateId = RuntimePlan->PrimaryPath[CandidateIndex];
+            const auto* CandidatePlacement = Placements.FindRef(CandidateId);
+            const auto* CandidateLink = Early->Neighbors.FindByPredicate([CandidateId](const FGirlSaviorRoomLink& Link)
+            {
+                return Link.Room && Link.Room->RoomId == CandidateId && !Link.Door;
+            });
+            if (CandidatePlacement && CandidatePlacement->RoleId == QuietPassageRole && CandidateLink
+                && !CandidateLink->Room->bAllowsReinforcements)
+            {
+                const FVector Extent = CandidateLink->Room->Volume->GetUnscaledBoxExtent();
+                if (Extent.X >= MediumRoomHalfWidthCm - RoomTriggerInsetCm
+                    && Extent.Y >= MediumRoomHalfWidthCm - RoomTriggerInsetCm)
+                {
+                    SmallExitHearthRoom = CandidateLink->Room.Get();
+                    break;
+                }
+            }
+        }
+        if (!SmallExitHearthRoom.IsValid())
+        {
+            return Fail(OutError, TEXT("The small early return room has no adjoining quiet passage for its hearth."));
+        }
+    }
+
     if (bWeaponSearch || bHunt || bReconnaissance)
     {
         const bool bPlaced = bReconnaissance
@@ -698,8 +1031,39 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     {
         return false;
     }
+    if (RuntimePlan && RuntimePlan->ProfileRevision >= 4)
+    {
+        for (const auto& Row : Layout.Rooms)
+        {
+            const bool bLate = Row.SlotId.ToString().EndsWith(TEXT(".LateHearth"));
+            if (Row.RoleId != QuietPassageRole || (!bLate && Route.Campfire)) { continue; }
+            const FVector Center = Modules.FindChecked(Row.SlotId)->GetActorLocation();
+            const FTransform Anchor(Center + FVector(480, -480, 90));
+            UClass* HearthClass = LoadClass<AGirlSaviorExpeditionCampfire>(nullptr,
+                TEXT("/Game/Blueprints/Expeditions/BP_ExpeditionCampfire.BP_ExpeditionCampfire_C"));
+            auto* Hearth = HearthClass ? SpawnOwned<AGirlSaviorExpeditionCampfire>(*World, *Level, SpawnedActors, Anchor, HearthClass) : nullptr;
+            auto* Ward = SpawnOwned<AGirlSaviorSafeArea>(*World, *Level, SpawnedActors, Anchor, AGirlSaviorSafeArea::StaticClass(), true);
+            auto* Egress = SpawnOwned<ATargetPoint>(*World, *Level, SpawnedActors, FTransform(Center + FVector(0, 0, 90)));
+            if (!Hearth || !Ward || !Egress) { return Fail(OutError, TEXT("Missing runtime hearth actors.")); }
+            Ward->bStartsActive = false;
+            Ward->SafeVolume->SetBoxExtent(FVector(300, 300, 150));
+            Ward->FinishSpawning(Anchor);
+            Hearth->SourceId = bLate ? TEXT("Runtime.Campfire.Late") : TEXT("Runtime.Campfire.Early");
+            Hearth->Boundary = Ward;
+            Hearth->InteractionVolume->SetBoxExtent(FVector(150, 150, 90));
+            Hearth->EgressAnchors = {Egress};
+            if (!Route.TryBindRuntimeCampfire(*Hearth, Hearth->SourceId, Row.SlotId))
+            {
+                return Fail(OutError, TEXT("Invalid runtime hearth binding."));
+            }
+        }
+        if (Route.GetCampfires().Num() != GirlSavior::ExpeditionAssembly::ResolveScalableExpeditionCampfireCount(Layout.Rooms.Num()))
+        {
+            return Fail(OutError, TEXT("Missing shared route campfire."));
+        }
+    }
     Route.GeneratedPuzzleGate = PuzzleGate;
-    if (Layout.Puzzle.IsSet() && !PlacePuzzle(Layout, Catalog, *Modules.FindChecked(Layout.Puzzle->RoomId), Route, OutError))
+    if (!bGathering && Layout.Puzzle.IsSet() && !PlacePuzzle(Layout, Catalog, *Modules.FindChecked(Layout.Puzzle->RoomId), Route, OutError))
     {
         return false;
     }
@@ -707,11 +1071,25 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
     {
         if (bWeaponSearch)
         {
-            const auto* Shape = Catalog.Shapes.FindByPredicate([&Layout](const auto& Row) { return Row.ShapeId == Layout.ShapeId; });
-            if (Shape && !Shape->OptionalSupplyRoomId.IsNone())
+            FName SupplyRoomId = LegacyShape ? LegacyShape->OptionalSupplyRoomId : NAME_None;
+            FName SupplySourceId = SupplyRoomId;
+            if (RuntimePlan)
             {
-                const auto* SupplyModule = Manifest->Rooms.FindByPredicate([Shape](const auto& Module)
-                    { return Module && Module->RoomInstanceId == Shape->OptionalSupplyRoomId; });
+                const FName PassageSourceId = Route.MissionId == TEXT("WeaponSearch.Shotgun")
+                    ? FName(TEXT("SupplyVault.Generated.Passage2")) : FName(TEXT("AbandonedGuardroom.Generated.Passage2"));
+                const auto* SupplyBinding = RuntimePlan->RoomBindings.FindByPredicate([PassageSourceId](const auto& Binding)
+                {
+                    return Binding.SourceId == PassageSourceId;
+                });
+                if (SupplyBinding)
+                {
+                    SupplyRoomId = SupplyBinding->RoomId;
+                    SupplySourceId = SupplyBinding->SourceId;
+                }
+            }
+            if (!SupplyRoomId.IsNone())
+            {
+                const auto* SupplyModule = Modules.FindRef(SupplyRoomId);
                 UClass* CacheClass = LoadClass<AGirlSaviorLootCache>(nullptr,
                     TEXT("/Game/Blueprints/Expeditions/Loot/BP_ExpeditionLootCache.BP_ExpeditionLootCache_C"));
                 auto* CacheDefinition = LoadObject<UGirlSaviorLootCacheDefinition>(nullptr,
@@ -720,14 +1098,14 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
                 {
                     return Fail(OutError, TEXT("The weapon passage supply cache is missing its room or assets."));
                 }
-                const FTransform Anchor = FTransform(FVector(340, -440, 0)) * (*SupplyModule)->GetActorTransform();
+                const FTransform Anchor = FTransform(FVector(340, -440, 0)) * SupplyModule->GetActorTransform();
                 auto* SupplyCache = SpawnOwned<AGirlSaviorLootCache>(*World, *Level, SpawnedActors, Anchor, CacheClass);
                 if (!SupplyCache)
                 {
                     return Fail(OutError, TEXT("Unable to place the weapon passage supply cache."));
                 }
-                SupplyCache->CacheId = SupplyCache->SourceId = FName(*(Shape->OptionalSupplyRoomId.ToString() + TEXT(".SupplyCache")));
-                SupplyCache->RequiredRoomId = Shape->OptionalSupplyRoomId;
+                SupplyCache->CacheId = SupplyCache->SourceId = FName(*(SupplySourceId.ToString() + TEXT(".SupplyCache")));
+                SupplyCache->RequiredRoomId = SupplyRoomId;
                 SupplyCache->bRequiresObjective = false;
                 SupplyCache->CacheDefinition = CacheDefinition;
                 Route.LootCaches.Add(SupplyCache);
@@ -747,11 +1125,12 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         Encounter.bWavesEnabled = bHunt || bReconnaissance || bFiniteLayout;
         if (bReconnaissance)
         {
-            const auto* FinalConnection = Layout.Connections.FindByPredicate([](const auto& Connection)
+            const FName FinalGateId = RuntimePlan ? RuntimePlan->Milestones.FinalGateId : FName(TEXT("Reconnaissance.Borderland.Gate.Final"));
+            const auto* FinalConnection = Layout.Connections.FindByPredicate([FinalGateId](const auto& Connection)
             {
                 return Connection.InsertKind == EGirlSaviorRoomInsert::Gate
                     && Connection.GatePurpose == EGirlSaviorExpeditionGatePurpose::Objective
-                    && Connection.ConnectionId == TEXT("Reconnaissance.Borderland.Gate.Final");
+                    && Connection.ConnectionId == FinalGateId;
             });
             if (!FinalConnection)
             {
@@ -764,9 +1143,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
             Binding.SecondLandmarkRoomId = SecondLandmark->RoomId;
             Binding.FinalGateConnectionId = FinalConnection->ConnectionId;
         }
-        return true;
+        return PlaceTableChallenges(Route, Encounter, Layout, SpawnedActors);
     }
-    const auto* Shape = Catalog.Shapes.FindByPredicate([&Layout](const auto& Entry) { return Entry.ShapeId == Layout.ShapeId; });
     AGirlSaviorExpeditionRoomModule* Fork = nullptr;
     AGirlSaviorExpeditionRoomModule* Merge = nullptr;
     const auto ResolveNavigationJunction = [&Layout, bGathering](FName RoomId, FName PrimaryNeighbor, FName AlternateNeighbor)
@@ -789,25 +1167,33 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         }
         return Junction;
     };
-    if (Shape && Shape->PrimaryPath.Num() == Shape->AlternatePath.Num())
+    if (RuntimePlan || (LegacyShape && LegacyShape->PrimaryPath.Num() == LegacyShape->AlternatePath.Num()))
     {
-        bool bDiverged = false;
-        for (int32 Index = 1; Index < Shape->PrimaryPath.Num(); ++Index)
+        const auto& Primary = RuntimePlan ? RuntimePlan->PrimaryPath : LegacyShape->PrimaryPath;
+        const auto& Alternate = RuntimePlan ? RuntimePlan->AlternatePath : LegacyShape->AlternatePath;
+        const int32 SharedLimit = FMath::Min(Primary.Num(), Alternate.Num());
+        int32 SharedPrefix = 0;
+        while (SharedPrefix < SharedLimit && Primary[SharedPrefix] == Alternate[SharedPrefix])
         {
-            if (!bDiverged && Shape->PrimaryPath[Index] != Shape->AlternatePath[Index])
-            {
-                Fork = Modules.FindRef(Shape->PrimaryPath[Index - 1]);
-                Route.GeneratedNavigationFork = ResolveNavigationJunction(Shape->PrimaryPath[Index - 1],
-                    Shape->PrimaryPath[Index], Shape->AlternatePath[Index]);
-                bDiverged = true;
-            }
-            if (bDiverged && Shape->PrimaryPath[Index] == Shape->AlternatePath[Index])
-            {
-                Merge = Modules.FindRef(Shape->PrimaryPath[Index]);
-                Route.GeneratedNavigationMerge = ResolveNavigationJunction(Shape->PrimaryPath[Index],
-                    Shape->PrimaryPath[Index - 1], Shape->AlternatePath[Index - 1]);
-                break;
-            }
+            ++SharedPrefix;
+        }
+        int32 SharedSuffix = 0;
+        while (SharedPrefix + SharedSuffix < SharedLimit
+            && Primary[Primary.Num() - 1 - SharedSuffix] == Alternate[Alternate.Num() - 1 - SharedSuffix])
+        {
+            ++SharedSuffix;
+        }
+        if (SharedPrefix > 0 && SharedSuffix > 0 && SharedPrefix + SharedSuffix < SharedLimit)
+        {
+            const FName ForkId = Primary[SharedPrefix - 1];
+            const int32 PrimaryMergeIndex = Primary.Num() - SharedSuffix;
+            const int32 AlternateMergeIndex = Alternate.Num() - SharedSuffix;
+            const FName MergeId = Primary[PrimaryMergeIndex];
+            Fork = Modules.FindRef(ForkId);
+            Merge = Modules.FindRef(MergeId);
+            Route.GeneratedNavigationFork = ResolveNavigationJunction(ForkId, Primary[SharedPrefix], Alternate[SharedPrefix]);
+            Route.GeneratedNavigationMerge = ResolveNavigationJunction(MergeId,
+                Primary[PrimaryMergeIndex - 1], Alternate[AlternateMergeIndex - 1]);
         }
     }
     if (!Fork || !Merge)
@@ -833,6 +1219,10 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         {
             return false;
         }
+        if (Layout.Puzzle.IsSet() && !PlacePuzzle(Layout, Catalog, *Modules.FindChecked(Layout.Puzzle->RoomId), Route, OutError))
+        {
+            return false;
+        }
         auto& Binding = Route.FixedResourceGatheringRoute;
         Binding.Layout = Manifest;
         Binding.EntryRoomId = Start->RoomId;
@@ -844,6 +1234,10 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorResolvedExp
         Binding.SharedCacheRoomId = Shared->RoomId;
         Binding.FinalRoomId = Final->RoomId;
         Binding.FinalGateConnectionId = FinalConnection->ConnectionId;
+    }
+    if (!PlaceTableChallenges(Route, Encounter, Layout, SpawnedActors))
+    {
+        return Fail(OutError, TEXT("Failed to place the side challenge."));
     }
     int32 ForkCues = 0;
     TSet<FName> GatheringForkCueRooms;
@@ -1039,6 +1433,91 @@ bool FGirlSaviorExpeditionLayoutMaterializer::MoveGroup(AActor& Anchor, TConstAr
     return true;
 }
 
+bool FGirlSaviorExpeditionLayoutMaterializer::MoveRoomPayload(AActor& Anchor, TConstArrayView<AActor*> Companions,
+    const AGirlSaviorCombatRoom& Room, const FVector& LegacyOffset, const FVector& SmallRoomOffset,
+    const FQuat& RelativeRotation)
+{
+    const bool bSmallRoom = IsSmallReturnRoom(Room);
+    const FVector Offset = bSmallRoom ? SmallRoomOffset : LegacyOffset;
+    if (!MoveGroup(Anchor, Companions, Room.GetActorLocation() + RelativeRotation.RotateVector(Offset), RelativeRotation))
+    {
+        return false;
+    }
+    if (!bSmallRoom)
+    {
+        return true;
+    }
+
+    const auto* Point = Cast<AGirlSaviorExpeditionInteractionPoint>(&Anchor);
+    return Point && IsValid(Point->InteractionVolume)
+        && FitsInsideRoomFootprint(Room, Point->InteractionVolume->Bounds.GetBox())
+        && Algo::AllOf(Companions, [&Room](const AActor* Companion)
+        {
+            const FVector Location = Companion->GetActorLocation();
+            const auto* Mesh = Cast<AStaticMeshActor>(Companion);
+            return FitsInsideRoomFootprint(Room, Mesh ? Mesh->GetStaticMeshComponent()->Bounds.GetBox() : FBox(Location, Location));
+        });
+}
+
+bool FGirlSaviorExpeditionLayoutMaterializer::MoveHearth(AGirlSaviorExpeditionCampfire& Hearth,
+    TConstArrayView<AActor*> Companions, const AGirlSaviorCombatRoom& Early, const FVector& LegacyOffset)
+{
+    if (!IsSmallReturnRoom(Early))
+    {
+        return MoveGroup(Hearth, Companions, Early.GetActorLocation() + LegacyOffset);
+    }
+    const auto* Host = SmallExitHearthRoom.Get();
+    const auto* Ward = IsValid(Hearth.Boundary.Get()) ? Hearth.Boundary->SafeVolume.Get() : nullptr;
+    if (!Host || !Ward || !IsValid(Hearth.InteractionVolume.Get())
+        || !Algo::AllOf(Companions, [](const AActor* Actor) { return IsValid(Actor); }))
+    {
+        return false;
+    }
+
+    const FVector HostCenter = Host->GetActorLocation();
+    const FVector OriginalLocation = Hearth.GetActorLocation();
+    const bool bCompact = Host->Volume->GetUnscaledBoxExtent().X < MediumRoomHalfWidthCm;
+    const double X = bCompact ? 525 : 630;
+    const double Y = bCompact ? 525 : 620;
+    for (const FVector& Offset : {FVector(X, -Y, 90), FVector(X, Y, 90),
+        FVector(-X, -Y, 90), FVector(-X, Y, 90)})
+    {
+        const FVector Delta = HostCenter + Offset - OriginalLocation;
+        const FBox WardBounds = Ward->Bounds.GetBox().ShiftBy(Delta);
+        // Doorways are centered, so keep the activated ward clear of both central passage axes.
+        constexpr double PassageClearanceCm = 150.0;
+        const FVector WardMin = WardBounds.Min - HostCenter;
+        const FVector WardMax = WardBounds.Max - HostCenter;
+        if (FitsInsideRoomFootprint(*Host, WardBounds)
+            && (WardMin.X >= PassageClearanceCm || WardMax.X <= -PassageClearanceCm)
+            && (WardMin.Y >= PassageClearanceCm || WardMax.Y <= -PassageClearanceCm)
+            && FitsInsideRoomFootprint(*Host, Hearth.InteractionVolume->Bounds.GetBox().ShiftBy(Delta))
+            && Algo::AllOf(Hearth.EgressAnchors, [Host, &Delta](const AActor* Anchor)
+            {
+                const FVector Location = Anchor->GetActorLocation() + Delta;
+                return FitsInsideRoomFootprint(*Host, FBox(Location, Location));
+            }))
+        {
+            return MoveGroup(Hearth, Companions, HostCenter + Offset);
+        }
+    }
+    return false;
+}
+
+void FGirlSaviorExpeditionLayoutMaterializer::PlaceExitVolume(UBoxComponent& Exit, const AGirlSaviorCombatRoom& Final,
+    const FVector& LegacyOffset)
+{
+    if (!IsSmallReturnRoom(Final))
+    {
+        Exit.SetWorldLocation(Final.GetActorLocation() + LegacyOffset);
+        return;
+    }
+    Exit.SetWorldLocation(Final.GetActorLocation() + FVector(0, 0, 100));
+    const FVector Extent = Exit.GetUnscaledBoxExtent();
+    // Keep the legacy witness volume inside even when a shell has a larger authored box.
+    Exit.SetBoxExtent(FVector(FMath::Min(Extent.X, 200.0), FMath::Min(Extent.Y, 200.0), Extent.Z));
+}
+
 bool FGirlSaviorExpeditionLayoutMaterializer::PlaceRescuePayloads(AGirlSaviorCombatEncounter& Encounter,
     AGirlSaviorExpeditionRoute& Route, const AGirlSaviorCombatRoom& Start, const AGirlSaviorCombatRoom& Early,
     const AGirlSaviorCombatRoom& Arena, const AGirlSaviorCombatRoom& Final, const AGirlSaviorCombatRoom& Risk,
@@ -1081,18 +1560,17 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceRescuePayloads(AGirlSaviorCom
     {
         HearthCompanions.Add(Anchor);
     }
-    const FVector EarlyCenter = Early.GetActorLocation();
-    const FVector FinalCenter = Final.GetActorLocation();
     // The authored pose faces an entry on West. Other approaches rotate the room and all landmarks together.
     const FQuat FinalRelativeRotation = FRotator(0, (FinalModuleYawQuarterTurns - 2) * 90.0, 0).Quaternion();
     const FVector WardLocation = Start.GetActorLocation() + FVector(-805, 0, 100);
     const FVector EntryLocation = PlayerStart->GetActorLocation() + WardLocation - Encounter.SafeArea->GetActorLocation();
     if (!MoveGroup(*Encounter.SafeArea, WardCompanions, WardLocation)
-        || !MoveGroup(*Route.EarlyExtraction, EarlyCompanions, EarlyCenter + FVector(260, 335, 90))
-        || !MoveGroup(*Route.FinalExtraction, FinalCompanions,
-            FinalCenter + FinalRelativeRotation.RotateVector(FVector(180, 0, 90)), FinalRelativeRotation)
+        || !MoveRoomPayload(*Route.EarlyExtraction, EarlyCompanions, Early,
+            FVector(260, 335, 90), FVector(220, 220, 90))
+        || !MoveRoomPayload(*Route.FinalExtraction, FinalCompanions, Final,
+            FVector(180, 0, 90), FVector(220, 220, 90), FinalRelativeRotation)
         || !MoveGroup(*Route.RescuePortal, {}, Arena.GetActorLocation() + FVector(0, 0, 95))
-        || !MoveGroup(*Route.Campfire, HearthCompanions, EarlyCenter + FVector(630, -620, 90)))
+        || !MoveHearth(*Route.Campfire, HearthCompanions, Early, FVector(630, -620, 90)))
     {
         return Fail(OutError, TEXT("Unable to move the staged ward, exits, portal or hearth."));
     }
@@ -1126,13 +1604,13 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceRescuePayloads(AGirlSaviorCom
         OriginalCacheRoomIds.Add(Cache, Cache->RequiredRoomId);
         Cache->RequiredRoomId = Placement.Room.RoomId;
         const FQuat Rotation = &Placement.Room == &Final ? FinalRelativeRotation : FQuat::Identity;
-        if (!MoveGroup(*Cache, {}, Placement.Room.GetActorLocation() + Rotation.RotateVector(Placement.Offset), Rotation))
+        if (!MoveRoomPayload(*Cache, {}, Placement.Room, Placement.Offset, FVector(-240, -240, 0), Rotation))
         {
             return Fail(OutError, FString::Printf(TEXT("Unable to move rescue cache %s."), Placement.CacheId));
         }
     }
     Encounter.FirstRoomVolume->SetWorldLocation(Start.GetActorLocation() + FVector(-405, 0, 100));
-    Encounter.ExitVolume->SetWorldLocation(FinalCenter + FinalRelativeRotation.RotateVector(FVector(950, 730, 100)));
+    PlaceExitVolume(*Encounter.ExitVolume, Final, FinalRelativeRotation.RotateVector(FVector(950, 730, 100)));
     EntryTransform = PlayerStart->GetActorTransform();
     EntryTransform.SetLocation(EntryLocation);
     EntryTransform.SetScale3D(FVector::OneVector);
@@ -1175,7 +1653,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceGatheringPayloads(AGirlSavior
         const auto Matches = [Tag](const AActor& Actor) { return Actor.ActorHasTag(Tag); };
         AActor* Companions[] = {FindUniqueLevelActor<AStaticMeshActor>(World, Level, Matches),
             FindUniqueLevelActor<APointLight>(World, Level, Matches)};
-        return MoveGroup(Point, Companions, Room.GetActorLocation() + FVector(270, 320, 90));
+        return MoveRoomPayload(Point, Companions, Room, FVector(270, 320, 90), FVector(220, 220, 90));
     };
     if (!PlaceExit(*Route.EarlyExtraction, Early, TEXT("GeneratedGathering.Exit.Early"))
         || !PlaceExit(*Route.FinalExtraction, Final, TEXT("GeneratedGathering.Exit.Final")))
@@ -1212,14 +1690,14 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceGatheringPayloads(AGirlSavior
         OriginalCacheRoomIds.Add(Cache, Cache->RequiredRoomId);
         Cache->RequiredRoomId = Room.RoomId;
         if (Marks.Num() != (bShared ? 2 : 1)
-            || !MoveGroup(*Cache, Marks, Room.GetActorLocation() + FVector(-285, -375, 0)))
+            || !MoveRoomPayload(*Cache, Marks, Room, FVector(-285, -375, 0), FVector(-240, -240, 0)))
         {
             return Fail(OutError, TEXT("Unable to move a staged Gathering cache and its floor symbols."));
         }
     }
 
     Encounter.FirstRoomVolume->SetWorldLocation(Start.GetActorLocation() + FVector(-405, 0, 100));
-    Encounter.ExitVolume->SetWorldLocation(Final.GetActorLocation() + FVector(920, 680, 100));
+    PlaceExitVolume(*Encounter.ExitVolume, Final, FVector(920, 680, 100));
     EntryTransform = PlayerStart->GetActorTransform();
     EntryTransform.SetLocation(EntryLocation);
     EntryTransform.SetScale3D(FVector::OneVector);
@@ -1244,7 +1722,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceWeaponSearchPayloads(AGirlSav
         return Fail(OutError, TEXT("The generated weapon shell is missing its start ward, exits or exact weapon pickup."));
     }
 
-    const auto MovePayload = [&](AActor& Anchor, FName CompanionTag, const FVector& Position)
+    const auto MovePayload = [&](AActor& Anchor, FName CompanionTag, const FVector& Position,
+        const AGirlSaviorCombatRoom* ReturnRoom = nullptr)
     {
         TArray<AActor*> Companions;
         for (TActorIterator<AActor> It(&World); It; ++It)
@@ -1254,7 +1733,9 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceWeaponSearchPayloads(AGirlSav
                 Companions.Add(*It);
             }
         }
-        return MoveGroup(Anchor, Companions, Position);
+        return ReturnRoom
+            ? MoveRoomPayload(Anchor, Companions, *ReturnRoom, Position, FVector(220, 220, 90))
+            : MoveGroup(Anchor, Companions, Position);
     };
     const FVector WardLocation = Start.GetActorLocation() + FVector(-805, 0, 100);
     EntryTransform = PlayerStart->GetActorTransform();
@@ -1262,12 +1743,10 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceWeaponSearchPayloads(AGirlSav
     EntryTransform.SetScale3D(FVector::OneVector);
     HoldingPlayerStart = PlayerStart;
     if (!MovePayload(*Encounter.SafeArea, TEXT("GeneratedWeapon.WardCompanion"), WardLocation)
-        || !MovePayload(*Route.EarlyExtraction, TEXT("GeneratedWeapon.EarlyCompanion"),
-            Early.GetActorLocation() + FVector(260, 335, 90))
+        || !MovePayload(*Route.EarlyExtraction, TEXT("GeneratedWeapon.EarlyCompanion"), FVector(260, 335, 90), &Early)
         || !MovePayload(*Route.WeaponPickup, TEXT("GeneratedWeapon.PickupCompanion"),
             Find.GetActorLocation() + FVector(0, -340, 90))
-        || !MovePayload(*Route.FinalExtraction, TEXT("GeneratedWeapon.FinalCompanion"),
-            Final.GetActorLocation() + FVector(260, 335, 90)))
+        || !MovePayload(*Route.FinalExtraction, TEXT("GeneratedWeapon.FinalCompanion"), FVector(260, 335, 90), &Final))
     {
         return Fail(OutError, TEXT("Unable to place the weapon search start ward, pickup or exits."));
     }
@@ -1279,7 +1758,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceWeaponSearchPayloads(AGirlSav
         {
             Companions.Add(Egress);
         }
-        if (!MoveGroup(*Campfire, Companions, Early.GetActorLocation() + FVector(510, -510, 90)))
+        if (!MoveHearth(*Campfire, Companions, Early, FVector(510, -510, 90)))
         {
             return Fail(OutError, TEXT("Unable to place the optional weapon search hearth."));
         }
@@ -1300,7 +1779,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceWeaponSearchPayloads(AGirlSav
         const auto& CacheRoom = Cache->CacheId == FinalCacheId ? Final : Find;
         OriginalCacheRoomIds.Add(Cache, Cache->RequiredRoomId);
         Cache->RequiredRoomId = CacheRoom.RoomId;
-        if (!MoveGroup(*Cache, {}, CacheRoom.GetActorLocation() + FVector(-300, 410, 0)))
+        if (!MoveRoomPayload(*Cache, {}, CacheRoom, FVector(-300, 410, 0), FVector(-240, -240, 0)))
         {
             return Fail(OutError, TEXT("Unable to place a generated weapon search cache."));
         }
@@ -1348,6 +1827,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceWeaponSearchPayloads(AGirlSav
         const FVector SpawnFloor = Room.GetActorLocation() + Offset;
         PlacedEnemyBindings.Add({Enemy, Enemy->FixtureRoomBounds.Get(), Enemy->Tags, SpawnFloor});
         Enemy->FixtureRoomBounds = bIntroduction ? IntroductionBounds : RequiredBounds;
+        // The introduction is preplaced. A path query from behind the start ward can fail before first contact.
+        if (bIntroduction) { Enemy->Tags.AddUnique(TEXT("CombatRetainFixture")); }
         const auto EnemyRole = Enemy->Definition->Role;
         if (bIntroduction && EnemyRole != (bSupplyVault ? EGirlSaviorEnemyRole::Pursuer : EGirlSaviorEnemyRole::Shooter))
         {
@@ -1387,7 +1868,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceWeaponSearchPayloads(AGirlSav
         return Fail(OutError, TEXT("The generated required clear differs from its authored enemy roster."));
     }
     Encounter.FirstRoomVolume->SetWorldLocation(Start.GetActorLocation() + FVector(-405, 0, 100));
-    Encounter.ExitVolume->SetWorldLocation(Final.GetActorLocation() + FVector(920, 680, 100));
+    PlaceExitVolume(*Encounter.ExitVolume, Final, FVector(920, 680, 100));
     return true;
 }
 
@@ -1410,7 +1891,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceHuntPayloads(AGirlSaviorComba
         return Fail(OutError, TEXT("Generated Hunt requires the authored marked actor, oriented arena, start ward and both exits."));
     }
 
-    const auto PlaceTaggedGroup = [&](AActor& Anchor, FName Tag, int32 ExpectedCompanions, const FVector& Position)
+    const auto PlaceTaggedGroup = [&](AActor& Anchor, FName Tag, int32 ExpectedCompanions, const FVector& Position,
+        const AGirlSaviorCombatRoom* ReturnRoom = nullptr)
     {
         TArray<AActor*> Companions;
         for (TActorIterator<AActor> It(&World); It; ++It)
@@ -1420,7 +1902,9 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceHuntPayloads(AGirlSaviorComba
                 Companions.Add(*It);
             }
         }
-        return Companions.Num() == ExpectedCompanions && MoveGroup(Anchor, Companions, Position);
+        return Companions.Num() == ExpectedCompanions && (ReturnRoom
+            ? MoveRoomPayload(Anchor, Companions, *ReturnRoom, Position, FVector(220, 220, 90))
+            : MoveGroup(Anchor, Companions, Position));
     };
 
     const FVector WardLocation = Start.GetActorLocation() + FVector(-805, 0, 100);
@@ -1429,10 +1913,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceHuntPayloads(AGirlSaviorComba
     EntryTransform.SetScale3D(FVector::OneVector);
     HoldingPlayerStart = PlayerStart;
     if (!PlaceTaggedGroup(*Encounter.SafeArea, TEXT("GeneratedHunt.WardCompanion"), 5, WardLocation)
-        || !PlaceTaggedGroup(*Route.EarlyExtraction, TEXT("GeneratedHunt.EarlyCompanion"), 1,
-            Early.GetActorLocation() + FVector(415, 0, 90))
-        || !PlaceTaggedGroup(*Route.FinalExtraction, TEXT("GeneratedHunt.FinalCompanion"), 1,
-            Final.GetActorLocation() + FVector(0, 480, 90)))
+        || !PlaceTaggedGroup(*Route.EarlyExtraction, TEXT("GeneratedHunt.EarlyCompanion"), 1, FVector(415, 0, 90), &Early)
+        || !PlaceTaggedGroup(*Route.FinalExtraction, TEXT("GeneratedHunt.FinalCompanion"), 1, FVector(0, 480, 90), &Final))
     {
         return Fail(OutError, TEXT("Unable to place generated Hunt start protection or extraction markers."));
     }
@@ -1450,7 +1932,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceHuntPayloads(AGirlSaviorComba
         const auto& Room = bFinalCache ? Final : Early;
         OriginalCacheRoomIds.Add(Cache, Cache->RequiredRoomId);
         Cache->RequiredRoomId = Room.RoomId;
-        if (!MoveGroup(*Cache, {}, Room.GetActorLocation() + FVector(-415, 0, 0)))
+        if (!MoveRoomPayload(*Cache, {}, Room, FVector(-415, 0, 0), FVector(-240, -240, 0)))
         {
             return Fail(OutError, TEXT("Unable to place a generated Hunt cache."));
         }
@@ -1480,7 +1962,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceHuntPayloads(AGirlSaviorComba
     Route.CheckpointLandmarks.Add(TEXT("ObjectiveComplete"),
         FTransform(FVector::RightVector.Rotation(), ArenaCenter + FVector(0, -740, 90)));
     Encounter.FirstRoomVolume->SetWorldLocation(Start.GetActorLocation() + FVector(-405, 0, 100));
-    Encounter.ExitVolume->SetWorldLocation(Final.GetActorLocation() + FVector(920, 680, 100));
+    PlaceExitVolume(*Encounter.ExitVolume, Final, FVector(920, 680, 100));
     return true;
 }
 
@@ -1501,7 +1983,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceReconnaissancePayloads(AGirlS
     {
         return Fail(OutError, TEXT("Generated Reconnaissance requires the saved ward, exits and both uniquely identified landmarks."));
     }
-    const auto PlaceTaggedGroup = [&](AActor& Anchor, FName Tag, int32 Count, const FVector& Position)
+    const auto PlaceTaggedGroup = [&](AActor& Anchor, FName Tag, int32 Count, const FVector& Position,
+        const AGirlSaviorCombatRoom* ReturnRoom = nullptr)
     {
         if (Anchor.GetLevel() != &Level) { return false; }
         TArray<AActor*> Companions;
@@ -1512,7 +1995,9 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceReconnaissancePayloads(AGirlS
                 Companions.Add(*It);
             }
         }
-        return Companions.Num() == Count && MoveGroup(Anchor, Companions, Position);
+        return Companions.Num() == Count && (ReturnRoom
+            ? MoveRoomPayload(Anchor, Companions, *ReturnRoom, Position, FVector(220, 220, 90))
+            : MoveGroup(Anchor, Companions, Position));
     };
     const FVector WardLocation = Start.GetActorLocation() + FVector(-805, 0, 100);
     EntryTransform = PlayerStart->GetActorTransform();
@@ -1521,9 +2006,9 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceReconnaissancePayloads(AGirlS
     HoldingPlayerStart = PlayerStart;
     if (!PlaceTaggedGroup(*Encounter.SafeArea, TEXT("GeneratedReconnaissance.WardCompanion"), 2, WardLocation)
         || !PlaceTaggedGroup(*Route.EarlyExtraction, TEXT("GeneratedReconnaissance.EarlyCompanion"), 4,
-            Early.GetActorLocation() + FVector(270, 320, 90))
+            FVector(270, 320, 90), &Early)
         || !PlaceTaggedGroup(*Route.FinalExtraction, TEXT("GeneratedReconnaissance.FinalCompanion"), 2,
-            Final.GetActorLocation() + FVector(270, 320, 90))
+            FVector(270, 320, 90), &Final)
         || !PlaceTaggedGroup(*Binding.FirstLandmark, TEXT("GeneratedReconnaissance.FirstCompanion"), 4,
             First.GetActorLocation() + FVector(-180, 90, 90))
         || !PlaceTaggedGroup(*Binding.SecondLandmark, TEXT("GeneratedReconnaissance.SecondCompanion"), 4,
@@ -1536,7 +2021,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlaceReconnaissancePayloads(AGirlS
     Route.CheckpointLandmarks.Add(Binding.SecondLandmark->SourceId,
         FTransform(FRotator::ZeroRotator, Second.GetActorLocation() + FVector(-400, 90, 90)));
     Encounter.FirstRoomVolume->SetWorldLocation(Start.GetActorLocation() + FVector(-405, 0, 100));
-    Encounter.ExitVolume->SetWorldLocation(Final.GetActorLocation() + FVector(920, 680, 100));
+    PlaceExitVolume(*Encounter.ExitVolume, Final, FVector(920, 680, 100));
     return true;
 }
 
@@ -1647,7 +2132,10 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
             : (!bForwardBlocked && !bBackBlocked);
         if (!bFloorSupported || !bCorrectObstruction)
         {
-            return Failed(FString::Printf(TEXT("Physical admission failed at seam %s."), *Seam.Id.ToString()));
+            return Failed(FString::Printf(TEXT("Physical admission failed at seam %s at %s floor=%d gated=%d sealed=%d forward=%s/%s back=%s/%s."),
+                *Seam.Id.ToString(), *Seam.Threshold.ToString(), bFloorSupported, Seam.bGated, Seam.bSealed,
+                *GetNameSafe(Forward.GetActor()), *GetNameSafe(Forward.GetComponent()),
+                *GetNameSafe(Back.GetActor()), *GetNameSafe(Back.GetComponent())));
         }
     }
     for (const FRoomReadiness& Room : Rooms)
@@ -1713,13 +2201,15 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
         FNavLocation Second;
         if (!Project(Seam.FirstFloor, First) || !Project(Seam.SecondFloor, Second))
         {
-            return NavFailure(Seam.Id.ToString());
+            return NavFailure(FString::Printf(TEXT("projection %s %s -> %s"), *Seam.Id.ToString(),
+                *Seam.FirstFloor.ToString(), *Seam.SecondFloor.ToString()));
         }
         const double MaxLength = Seam.bGated ? TNumericLimits<double>::Max()
             : FVector::Dist(First.Location, Second.Location) + 120.0;
         if (HasPath(First, Second, MaxLength) == Seam.bGated || HasPath(Second, First, MaxLength) == Seam.bGated)
         {
-            return NavFailure(Seam.Id.ToString());
+            return NavFailure(FString::Printf(TEXT("path %s %s -> %s"), *Seam.Id.ToString(),
+                *Seam.FirstFloor.ToString(), *Seam.SecondFloor.ToString()));
         }
     }
 
@@ -1730,6 +2220,16 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
     };
     const FVector EarlyFloor = PayloadFloor(*Route->EarlyExtraction);
     const FVector FinalFloor = PayloadFloor(*Route->FinalExtraction);
+    if (bHasSmallReturnRooms && (!FloorSupported(EarlyFloor) || !FloorSupported(FinalFloor)
+        || !CapsuleClear(EarlyFloor + CapsuleBaseOffset) || !CapsuleClear(FinalFloor + CapsuleBaseOffset)))
+    {
+        return Failed(TEXT("A return point lacks physical clearance in the small-room layout."));
+    }
+    if (SmallExitHearthRoom.IsValid() && (!IsValid(Route->Campfire)
+        || !PathBothWays(EarlyFloor, PayloadFloor(*Route->Campfire))))
+    {
+        return NavFailure(TEXT("Hearth adjacent to the early return room"));
+    }
     FNavLocation FinalNav;
     if (!PathBothWays(EntryLandingFloor, EarlyFloor) || !Project(FinalFloor, FinalNav)
         || HasPath(EntryEgress, FinalNav) || HasPath(FinalNav, EntryEgress))
@@ -2032,6 +2532,7 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
 {
     if (auto* Encounter = BoundEncounter.Get())
     {
+        Encounter->PlacedEnemies.RemoveAll([&](const auto& Enemy) { return SpawnedActors.Contains(Enemy.Get()); });
         Encounter->Rooms.Reset();
         Encounter->bWavesEnabled = false;
         if (IsValid(Encounter->FirstRoomVolume))
@@ -2041,6 +2542,7 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
         if (IsValid(Encounter->ExitVolume))
         {
             Encounter->ExitVolume->SetRelativeLocation(OriginalExitVolumeLocation);
+            Encounter->ExitVolume->SetBoxExtent(OriginalExitVolumeExtent);
         }
     }
     if (auto* Route = BoundRoute.Get())
@@ -2070,6 +2572,10 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
             Route->FixedSidePuzzle = nullptr;
             Route->SidePuzzleEntrancePreview = nullptr;
         }
+        Route->PendingSideCheckpointRoom = NAME_None;
+        Route->RuntimeFloor.Reset();
+        Route->SideChallenges.Reset();
+        Route->ClearRuntimeCampfireBindings();
         Route->GeneratedPuzzleGate = nullptr;
         Route->ActiveRescueWaveProfile = OriginalActiveRescueProfile.Get();
         if (bHunt)
@@ -2117,6 +2623,8 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
     }
     BoundEncounter.Reset();
     BoundRoute.Reset();
+    SmallExitHearthRoom.Reset();
+    bHasSmallReturnRooms = false;
     OriginalActiveRescueProfile.Reset();
     HoldingPlayerStart.Reset();
     SpawnedActors.Reset();

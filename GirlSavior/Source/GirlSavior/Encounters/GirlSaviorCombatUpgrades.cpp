@@ -307,17 +307,29 @@ void AGirlSaviorCombatEncounter::CloseExpeditionUpgrades()
 
 bool AGirlSaviorCombatEncounter::InitializeExpeditionUpgrades(FText& OutError)
 {
-    if (!bSettlementRouteBound || !IsValid(ExpeditionRoute) || !ExpeditionRoute->UpgradeCatalog)
+    if (!bSettlementRouteBound || !IsValid(ExpeditionRoute)) { return true; }
+    const auto* Catalog = ExpeditionRoute->UpgradeCatalog.Get();
+    if (!Catalog && !ExpeditionRoute->GetCampfires().IsEmpty() && !ExpeditionRoute->Campfire)
+    {
+        Catalog = LoadObject<UGirlSaviorExpeditionUpgradeCatalog>(nullptr,
+            TEXT("/Game/Data/DataAssets/Expeditions/Upgrades/DA_ExpeditionUpgradeCatalog.DA_ExpeditionUpgradeCatalog"));
+        if (!Catalog)
+        {
+            OutError = LOCTEXT("RuntimeCampfireCatalog", "Не найден каталог усилений костра.");
+            return false;
+        }
+    }
+    if (!Catalog)
     {
         return true;
     }
     auto* NewRun = NewObject<UGirlSaviorExpeditionUpgradeRun>(this);
-    if (!NewRun->TryInitialize(CampRunId, *ExpeditionRoute->UpgradeCatalog, OutError))
+    if (!NewRun->TryInitialize(CampRunId, *Catalog, OutError))
     {
         return false;
     }
     UpgradeRun = NewRun;
-    if (IsValid(ExpeditionRoute->Campfire))
+    if (!ExpeditionRoute->GetCampfires().IsEmpty())
     {
         CampfireUpgradeHandle = ExpeditionRoute->OnCampfireIgnited.AddUObject(this, &ThisClass::QueueCampfireUpgrade);
     }
@@ -347,9 +359,9 @@ void AGirlSaviorCombatEncounter::QueueCampfireUpgrade(FGuid RunId, FName SourceI
 {
     auto* Pawn = Hero.Get();
     auto* Controller = Pawn ? Cast<AGirlSaviorPlayerController>(Pawn->GetController()) : nullptr;
-    const auto* Campfire = IsValid(ExpeditionRoute) ? ExpeditionRoute->Campfire.Get() : nullptr;
+    const auto* Campfire = IsValid(ExpeditionRoute) ? ExpeditionRoute->FindCampfireBySource(SourceId) : nullptr;
     if (!UpgradeRun || !Controller || RunState != EGirlSaviorRunState::Active || RunId != CampRunId
-        || !IsValid(Campfire) || Campfire->SourceId != SourceId || !Campfire->IsBoundToCurrentRun(*this)
+        || !IsValid(Campfire) || !Campfire->IsBoundToCurrentRun(*this)
         || Campfire->GetCampfirePhase() != EGirlSaviorCampfirePhase::Burning
         || !UpgradeRun->TryQueueReward(RunId, {EGirlSaviorUpgradeSourceKind::Campfire, SourceId}))
     {

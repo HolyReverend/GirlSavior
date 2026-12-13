@@ -4,7 +4,7 @@ The ordinary Expedition Table launches generated routes for the starting-region 
 
 ## Architecture
 
-Unreal Engine 5.9 builds each new route from the saved card policy, existing Gathering type profile and a regional assembly catalog. The current materializer places resident room modules and binds Gathering objectives to them. The existing route, loot, checkpoint and settlement owners consume the admitted layout. Continue reads the exact saved layout and request. The authored map for each card provides its preflight fallback. [Current architecture](../Architecture/CampaignAndExpeditions.md) · [Generated launch and replay](../ExpeditionRoomSelection/LaunchAndReplay.md)
+Unreal Engine 5.9 builds each new route from the saved card policy, existing Gathering type profile and a regional assembly catalog. The current materializer places resident room modules and binds Gathering objectives to them. The existing route, loot, checkpoint and settlement owners consume the admitted layout. Continue reads the exact saved layout and request. The authored map for each card provides its preflight fallback. [Current architecture](../Architecture/CampaignAndExpeditions.md) · [Generated launch and replay](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/LaunchAndReplay.md)
 
 Use the existing two-branch Gathering topology and retain its stable mission, objective and cache identities. Each regional card uses its own catalog, shell and authored fallback. Step 29 reuses the current room kit and the published type tuning. Procedural interiors, new reward rules, rescue changes and generation for other mission types are outside this step.
 

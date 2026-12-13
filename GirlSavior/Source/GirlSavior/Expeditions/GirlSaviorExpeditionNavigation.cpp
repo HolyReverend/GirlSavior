@@ -170,7 +170,8 @@ void AGirlSaviorExpeditionRoute::InitializeNavigationCues(const AGirlSaviorRoomC
         const bool bAtJunction = From.RoomInstanceId == Fork.RoomId || From.RoomInstanceId == Merge.RoomId;
         Cue.Transform = GirlSavior::ExpeditionNavigation::MakeCueTransform(
             FromModule, *FromOpening, Layout.Standard->GridStepCm, bAtJunction);
-        const FName ObjectiveRoomId = ReconnaissanceFinalGate.IsValid() ? FixedReconnaissanceRoute.SecondLandmarkRoomId
+        const FName ObjectiveRoomId = !NavigationWeaponRoomId.IsNone() ? NavigationWeaponRoomId
+            : ReconnaissanceFinalGate.IsValid() ? FixedReconnaissanceRoute.SecondLandmarkRoomId
             : ResourceGatheringSharedCache.IsValid() ? FixedResourceGatheringRoute.SharedCacheRoomId
             : (RescueRoom.IsValid() ? RescueRoom->RoomId : NAME_None);
         Cue.bFromObjectiveToFinal = From.RoomInstanceId == ObjectiveRoomId && To.RoomInstanceId == NavigationFinalRoomId;
@@ -226,6 +227,10 @@ void AGirlSaviorExpeditionRoute::InitializeNavigationCues(const AGirlSaviorRoomC
             PersonalRequestDestinationCue = MakeDestinationCue(*PersonalRequestPickup, FixedResourceGatheringRoute.MergeRoomId);
         }
     }
+    else if (!NavigationWeaponRoomId.IsNone() && !bResourceReplay && WeaponPickup)
+    {
+        ObjectiveDestinationCue = MakeDestinationCue(*WeaponPickup, NavigationWeaponRoomId);
+    }
     else if (RescuePortal && RescueRoom.IsValid())
     {
         ObjectiveDestinationCue = MakeDestinationCue(*RescuePortal, RescueRoom->RoomId);
@@ -265,14 +270,24 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
     const bool bGathering = ResourceGatheringSharedCache.IsValid();
     const int32 GatheringTargetCount = bGathering ? GetResourceGatheringTargetCount() : 0;
     const bool bReconnaissance = ReconnaissanceFinalGate.IsValid();
-    const bool bObjectiveComplete = bReconnaissance || bGathering ? IsObjectiveComplete() : RescuePhase == EGirlSaviorRescuePhase::Evacuated;
-    const auto* FinalDoor = bReconnaissance ? ReconnaissanceFinalGate.Get()
+    const bool bWeapon = !NavigationWeaponRoomId.IsNone();
+    const bool bObjectiveComplete = IsObjectiveComplete();
+    const auto* FinalDoor = bWeapon ? GeneratedObjectiveGate.Get() : bReconnaissance ? ReconnaissanceFinalGate.Get()
         : bGathering ? ResourceGatheringFinalGate.Get() : RescueDoor.Get();
     const bool bFinalGateOpen = IsValid(FinalDoor) && FinalDoor->IsOpen();
     FName ForwardRoomId;
     if (bObjectiveComplete && bFinalGateOpen)
     {
         ForwardRoomId = NavigationFinalRoomId;
+    }
+    else if (bWeapon)
+    {
+        // Route only through open links. Until the encounter gate opens, point to its arena.
+        if (bFinalGateOpen) { ForwardRoomId = NavigationWeaponRoomId; }
+        else if (!ProgressionGates.IsEmpty() && ProgressionGates[0].CombatRoom.IsValid())
+        {
+            ForwardRoomId = ProgressionGates[0].CombatRoom->RoomId;
+        }
     }
     else if (bGathering && GatheringTargetCount == 1)
     {
@@ -326,7 +341,8 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
             && Opening.Opening.RoomInstanceId == FixedPuzzle->RoomId
             && Opening.ToRoom->RoomId == FixedRescueRoute.PostPuzzleApproachRoomId;
         const auto ForwardKind = bObjectiveComplete || bLockedFinal ? EGirlSaviorNavigationCueKind::FinalExit
-            : (bGathering ? EGirlSaviorNavigationCueKind::MarkedCache : EGirlSaviorNavigationCueKind::Rescue);
+            : bWeapon ? EGirlSaviorNavigationCueKind::WeaponFind
+            : bGathering ? EGirlSaviorNavigationCueKind::MarkedCache : EGirlSaviorNavigationCueKind::Rescue;
         FTransform FirstTransform = Opening.Transform;
         FTransform SecondTransform = Opening.Transform;
         if (bEarly && bForward)
@@ -363,6 +379,7 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
     if (ObjectiveDestinationCue.IsValid())
     {
         if (bObjectiveComplete) { ObjectiveDestinationCue->SetActorHiddenInGame(true); }
+        else if (bWeapon) { ObjectiveDestinationCue->SetCue(EGirlSaviorNavigationCueKind::WeaponFind, bFinalGateOpen, true); }
         else if (bGathering) { ObjectiveDestinationCue->SetCue(EGirlSaviorNavigationCueKind::MarkedCache, GatheringTargetCount == 1, true); }
         else { ObjectiveDestinationCue->SetCue(EGirlSaviorNavigationCueKind::Rescue, true, true); }
     }

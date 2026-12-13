@@ -4,7 +4,7 @@
 
 | Mission | Route policy | Authored destination |
 | --- | --- | --- |
-| `Rescue.Liora` | Authored teaching, then generated on eligible departures. Uses `DA_ExpeditionAssembly_RescueLioraPuzzles` and its verified fallback definitions. | `RescueLiora` |
+| `Rescue.Liora` | Generated from the first departure using `DA_ExpeditionAssembly_RescueLioraEncounterRebalancePacing`. The serialized `AuthoredTeachingThenGenerated` value retains its teaching IDs for checkpoint verification. [Current contract](TeachingCheckpoint.md) | `RescueLiora` |
 | `WeaponSearch.Shotgun` | Generated while the shotgun is locked. The authored map serves fallback and resource replay. | `SupplyVault` |
 | `WeaponSearch.AssaultRifle` | Generated while the rifle is locked. The authored map serves fallback and resource replay. | `AbandonedGuardroom` |
 | `Hunt.Stonebreaker` | Authored | `HuntStonebreaker` |
@@ -22,6 +22,8 @@
 4. Extend `GirlSavior.Expeditions.Catalog.AuthoredMaps` to assert the policy on the saved card, its typed catalog, ordered room IDs matching the three one-enemy introductions, and the authored defaults on the remaining campaign cards. Preserve the existing map and generated saved-catalog checks. Before authoring, the saved policy assertion must fail on the original asset. After authoring, it must pass with the persisted fields.
 
 Run the authoring script with the UE 5.9 Python commandlet and `GS_STEP28_POLICY_MODE=Save`. For readback, clear that environment variable and start a new process with the same script. Require the `GIRLSAVIOR_STEP28_POLICY_VERIFIED` marker and a successful exit for each pass.
+
+<a id="runtime-admission"></a>
 
 ## 28C · Runtime admission
 

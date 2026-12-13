@@ -176,7 +176,6 @@ bool AGirlSaviorCombatEncounter::StageCombatCheckpoint(FGirlSaviorExpeditionChec
         return false;
     }
     auto Staged = Checkpoint;
-    Staged.RecordVersion = FGirlSaviorExpeditionCheckpoint::CurrentRecordVersion;
     Staged.Hero = {};
     Staged.Combat = {};
     Staged.SupportSlots.Reset();
@@ -267,9 +266,11 @@ bool AGirlSaviorCombatEncounter::StageCombatCheckpoint(FGirlSaviorExpeditionChec
         if (!SupportRun->CaptureCheckpoint(Staged.SupportSlots, Now, ResolveId)) { return false; }
     }
     else { Staged.SupportSlots.SetNum(FGirlSaviorSupportLoadout::SlotCount); }
-    if (const auto* Hearth = Route->Campfire.Get())
+    for (const auto* Hearth : Route->GetCampfires())
     {
-        const auto* Room = FindRoomAt(Hearth->GetActorLocation());
+        if (!IsValid(Hearth)) { return false; }
+        const FName RoomId = Route->FindRuntimeCampfireRoomId(Hearth->SourceId);
+        const auto* Room = RoomId.IsNone() ? FindRoomAt(Hearth->GetActorLocation()) : FindCheckpointRoom(RoomId);
         if (!Room || !Hearth->CaptureCheckpoint(Room->RoomId, Staged.Campfires.AddDefaulted_GetRef())) { return false; }
     }
     if (UpgradeRun)
@@ -314,16 +315,38 @@ bool AGirlSaviorCombatEncounter::RestoreCombatCheckpointHeld(const FGirlSaviorEx
         return false;
     }
     const double Now = GetWorld()->GetTimeSeconds();
-    auto* Hearth = Route->Campfire.Get();
-    const auto ResolveSource = [Hearth, Route](const FGirlSaviorUpgradeSourceKey& Source, FText& DisplayName)
+    if (Route->GetCampfires().Num() != Checkpoint.Campfires.Num())
     {
-        if (Source.Kind == EGirlSaviorUpgradeSourceKind::Campfire) { return Hearth && Source.InstanceId == Hearth->SourceId; }
+        return false;
+    }
+    TArray<AGirlSaviorExpeditionCampfire*, TInlineAllocator<2>> SavedCampfires;
+    bool bHasBurningCampfire = false;
+    for (const auto& State : Checkpoint.Campfires)
+    {
+        auto* Hearth = Route->FindCampfireBySource(State.SourceId);
+        if (!Hearth) { return false; }
+        const FName RoomId = Route->FindRuntimeCampfireRoomId(State.SourceId);
+        const auto* Room = RoomId.IsNone() ? FindRoomAt(Hearth->GetActorLocation()) : FindCheckpointRoom(RoomId);
+        const bool bBurning = State.Phase == EGirlSaviorCampfirePhase::Burning;
+        if (!Room || Room->RoomId != State.RoomId || (bHasBurningCampfire && bBurning))
+        {
+            return false;
+        }
+        bHasBurningCampfire |= bBurning;
+        SavedCampfires.Add(Hearth);
+    }
+    const auto ResolveSource = [Route](const FGirlSaviorUpgradeSourceKey& Source, FText& DisplayName)
+    {
+        if (Source.Kind == EGirlSaviorUpgradeSourceKind::Campfire) { return Route->FindCampfireBySource(Source.InstanceId) != nullptr; }
         if (Source.InstanceId != Route->GetHuntTargetInstanceId()) { return false; }
         DisplayName = Route->GetHuntTargetDisplayName();
         return true;
     };
-    if ((UpgradeRun != nullptr) != !Checkpoint.Upgrades.Catalog.IsNull()
-        || (UpgradeRun && !UpgradeRun->TryRestoreCheckpoint(Checkpoint.Upgrades, ResolveSource))
+    // Older generated shells had working hearths but no upgrade catalog. Keep their saved fire phases.
+    const bool bLegacyHearth = UpgradeRun && Checkpoint.Upgrades.Catalog.IsNull()
+        && Checkpoint.Route.IsRuntimeGenerated() && !Checkpoint.Campfires.IsEmpty() && !Route->UpgradeCatalog;
+    if ((!bLegacyHearth && ((UpgradeRun != nullptr) != !Checkpoint.Upgrades.Catalog.IsNull()
+        || (UpgradeRun && !UpgradeRun->TryRestoreCheckpoint(Checkpoint.Upgrades, ResolveSource))))
         || !RunExperience.TryRestore(CampRunId, Checkpoint.Experience)
         || !RestoreExpeditionPawnUpgrades(*Pawn, false))
     {
@@ -358,16 +381,16 @@ bool AGirlSaviorCombatEncounter::RestoreCombatCheckpointHeld(const FGirlSaviorEx
     {
         if (auto* Camera = Cast<AGirlSaviorPlayerCameraManager>(Controller->PlayerCameraManager)) { Camera->RequestFollowSnap(); }
     }
-    if (Hearth)
+    for (int32 Index = 0; Index < SavedCampfires.Num(); ++Index)
     {
-        const auto* Room = FindRoomAt(Hearth->GetActorLocation());
-        if (!Room || Checkpoint.Campfires.Num() != 1 || !Hearth->ApplyCheckpoint(Checkpoint.Campfires[0], Room->RoomId))
+        const auto& State = Checkpoint.Campfires[Index];
+        auto* Hearth = SavedCampfires[Index];
+        if (!IsValid(Hearth) || !Hearth->ApplyCheckpoint(State, State.RoomId))
         {
             return false;
         }
-        if (auto* Boundary = ActiveCampfireBoundary.Get()) { Boundary->RegisterPawn(Pawn); }
     }
-    else if (!Checkpoint.Campfires.IsEmpty()) { return false; }
+    if (auto* Boundary = ActiveCampfireBoundary.Get()) { Boundary->RegisterPawn(Pawn); }
     if (!RestoreCheckpointWaves(Checkpoint, Now)) { return false; }
 
     TMap<FName, AGirlSaviorEnemyCharacter*> EnemyById;

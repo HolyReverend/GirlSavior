@@ -2,4 +2,6 @@
 
 Здесь хранятся вопросы, которые пользователь сам попросил записать на будущее. Вопросы, выявленные в ходе работы над проектом, ведутся в [основном списке открытых вопросов](../Index.md).
 
-- [Как сделать генерацию маршрутов с большим количеством комнат?](ExpeditionRouteRoomCount.md)
+## Архив закрытых вопросов
+
+- [Как сделать генерацию маршрутов с большим количеством комнат?](../../../Archive/OldDocs/Expeditions/ShapeCatalog/RouteRoomCount/ExpeditionRouteRoomCount.md) Правила новой системы описаны в [ГД процедурной генерации](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md).

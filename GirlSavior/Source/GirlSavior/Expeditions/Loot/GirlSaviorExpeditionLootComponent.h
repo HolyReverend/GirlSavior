@@ -20,6 +20,7 @@ public:
     bool TryRestoreRunLoot(const FGirlSaviorRunLootInit& Init, const FGirlSaviorRunLootSnapshot& Snapshot, FText& OutError,
         const FGirlSaviorRescueObjectiveReceipt* VerifiedRescueReceipt = nullptr);
     bool RecordCreditedOrdinaryKill(FName RoomId, EGirlSaviorEnemyRole EnemyRole);
+    // The puzzle instance owns the solved state. The bag only opens its matching cache.
     bool TryUnlockPuzzleCache(FName CacheId);
     bool TryOpenCache(FName CacheId, FText& OutError);
     bool TryStageResourceGatheringCompletion(FName SharedCacheId, FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const;
@@ -50,7 +51,7 @@ public:
     bool HasRoom(FName RoomId) const { return RoomIds.Contains(RoomId); }
     bool IsCacheOpened(FName CacheId) const;
     int32 GetResourceGatheringTargetCount() const;
-    bool IsPuzzleCacheUnlocked(FName CacheId) const { return HasActiveRun() && !CacheId.IsNone() && State.UnlockedPuzzleCacheId == CacheId; }
+    bool IsPuzzleCacheUnlocked(FName CacheId) const;
     FName GetCollectedWeaponId(FName SourceId) const;
     const FGirlSaviorRunBagState& GetBagState() const { return State.Bag; }
     const UDataTable* GetMaterialTable() const { return MaterialTable; }
@@ -102,6 +103,8 @@ private:
     TArray<FGirlSaviorMaterialAward> HuntObjectiveAwards;
     TArray<FGirlSaviorMaterialAward> HuntAwardTotal;
     FName PuzzleCacheId;
+    TSet<FName> RuntimePuzzleCacheIds;
+    TSet<FName> UnlockedRuntimePuzzleCacheIds;
     FGirlSaviorResourceGatheringSpec ResourceGathering;
     FName ResourceGatheringFinalCacheId;
     FGirlSaviorReconnaissanceSpec Reconnaissance;

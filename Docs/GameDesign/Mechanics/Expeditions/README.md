@@ -8,8 +8,7 @@
 
 ## Маршрут и комнаты
 
-- [Сборка по каталогу и компактные варианты](ExpeditionRouteAssembly.md) описывает принятую основу и добавления в шагах 34–37.
-- [Построение маршрута при отправлении](ExpeditionProceduralGeneration.md) задаёт правила будущих шагов 38–42. [Веса типов, размер и квоты](ExpeditionRoomSelection.md) разделяют размер карты и боевой бюджет. [Схемы на 18 и 50 комнат](Examples/ProceduralRoutes.md) дают примеры для технической проверки.
+- [Построение маршрута при отправлении](ExpeditionProceduralGeneration.md) задаёт правила для всех процедурных карточек Стола, включая малые переходы, тупики и их испытания. [Веса типов, размер и квоты](ExpeditionRoomSelection.md) разделяют физический размер карты и боевой бюджет. [Схемы на 18 и 50 комнат](Examples/ProceduralRoutes.md) дают примеры для технической проверки.
 - [Левел-дизайн](ExpeditionLevelDesign.md) · [Габариты комнат](ExpeditionRoomDimensions.md) · [Сцепка модулей](ExpeditionRoomConnections.md) · [Настройки наполнения](ExpeditionRoomTuning.md) · [Контрольный маршрут спасения](ExpeditionRescueRouteExample.md)
 
 ## Испытания и ориентиры

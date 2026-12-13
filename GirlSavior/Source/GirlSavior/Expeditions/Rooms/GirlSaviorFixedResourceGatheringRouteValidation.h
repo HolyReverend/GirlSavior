@@ -8,6 +8,7 @@ class AGirlSaviorCombatRoom;
 class AGirlSaviorExpeditionRoute;
 class AGirlSaviorLootCache;
 struct FGirlSaviorExpeditionSpec;
+struct FGirlSaviorRuntimeExpeditionPlan;
 
 struct FGirlSaviorResolvedFixedResourceGatheringRoute
 {
@@ -23,4 +24,5 @@ struct FGirlSaviorResolvedFixedResourceGatheringRoute
 
 GIRLSAVIOR_API bool TryResolveFixedResourceGatheringRoute(const FGirlSaviorExpeditionSpec& Spec,
     const AGirlSaviorExpeditionRoute& Route, const AGirlSaviorCombatEncounter& Encounter,
-    FGirlSaviorResolvedFixedResourceGatheringRoute& OutRoute, FText& OutError);
+    FGirlSaviorResolvedFixedResourceGatheringRoute& OutRoute, FText& OutError,
+    const FGirlSaviorRuntimeExpeditionPlan* Itinerary = nullptr);

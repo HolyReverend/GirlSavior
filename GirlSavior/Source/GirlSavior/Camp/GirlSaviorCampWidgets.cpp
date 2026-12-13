@@ -664,6 +664,9 @@ FText GirlSavior::CampUI::GetCheckpointLabel(const FGirlSaviorExpeditionCheckpoi
     case EGirlSaviorExpeditionCheckpointTrigger::PersonalRequestItemCollected:
         Name = LOCTEXT("CheckpointRing", "Медное кольцо в сумке");
         break;
+    case EGirlSaviorExpeditionCheckpointTrigger::SideChallengeUpdated:
+        Name = LOCTEXT("SideCheckpoint", "Испытание в тупике");
+        break;
     case EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry:
         Name = FText::Format(LOCTEXT("CheckpointRoom", "Вход в комнату {0}"), GetCheckpointRoomNumber(Checkpoint));
         break;

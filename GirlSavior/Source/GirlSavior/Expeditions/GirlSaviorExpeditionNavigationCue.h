@@ -14,7 +14,8 @@ enum class EGirlSaviorNavigationCueKind : uint8
     FinalExit,
     MergeLandmark,
     MarkedCache,
-    PersonalRequest
+    PersonalRequest,
+    WeaponFind
 };
 
 // The floor anchor is the actor origin. Local +X faces through the opening.
@@ -34,6 +35,14 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Expedition|Navigation")
     void ShowBranchOnly();
+
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    bool ShowsDestination(EGirlSaviorNavigationCueKind Kind, bool bAtDestination, bool bAvailable) const
+    {
+        return !IsHidden() && bShowDestination && CueKind == Kind && bCueAtDestination == bAtDestination
+            && bCueAvailable == bAvailable;
+    }
+#endif
 
 protected:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Expedition|Navigation")
