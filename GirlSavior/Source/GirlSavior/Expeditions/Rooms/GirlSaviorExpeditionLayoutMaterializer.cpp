@@ -1152,6 +1152,11 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutSeamActors(const FGirlS
             {
                 Door->EnableClosedPanelCameraFade(*First->ClosedPanelMaterial);
             }
+            if (!Door->TryInstallAbyssGate(Standard, First->GateMaterial, Layout.Request.Seed, Connection.ConnectionId))
+            {
+                UE_LOG(LogGirlSaviorLayoutMaterializer, Warning, TEXT("Using fallback gate panel for %s"),
+                    *Connection.ConnectionId.ToString());
+            }
             Gate = Door;
             Insert = Door;
         }

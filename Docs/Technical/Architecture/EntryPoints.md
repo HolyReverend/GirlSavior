@@ -70,7 +70,7 @@ The Floor components on the 16 `BP_RescueRoom*` modules reference `/Game/Art/Mat
 
 The room module constructor references `/Game/Art/Materials/Expeditions/MI_AbyssWall`, an editable instance of `M_AbyssWall`. The [authoring script](../../../GirlSavior/Tests/AuthorAbyssWall.py) embeds the [surface shader](../../../GirlSavior/Tests/AbyssWall.ush). The materializer installs four local procedural sides after slab or trap setup. The accepted floor owns the sill. The room owns the plinth, pilasters, arches and relief. A capped opening retains its physical insert and shows a solid blind bay. Authored wall visuals remain available if the kit fails the exact size and piece checks. [Assembly contract](../AbyssWalls/Assembly.md)
 
-The current generated gate takes `M_AbyssClosedPanel` from the first module. Its existing rectangular leaf remains shared by the connection. [Camera and shadow handling](../AbyssWalls/Surface.md#closed-panel)
+Each generated gate takes `MI_AbyssDoor` from the first module. The [authoring script](../../../GirlSavior/Tests/AuthorAbyssDoor.py) embeds the [finish](../../../GirlSavior/Tests/AbyssDoor.ush), shadow mask and local slide in `M_AbyssDoor`. A single procedural section includes both faces and the fixed trim. The door retains its [fallback cube](../AbyssWalls/Surface.md#closed-panel) with `M_AbyssClosedPanel` if installation fails. [Gate lifecycle](../AbyssDoors/Integration.md)
 
 ### Editing generation settings
 

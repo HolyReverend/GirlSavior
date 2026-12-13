@@ -6,7 +6,9 @@ Steps 46–47 build on the accepted first playable loop through Liora's request,
 
 ## Steps 46 and 47
 
-These steps use the [accepted floors, walls and doors](AbyssRoomArt.md) in the generated expeditions.
+These steps use the [accepted floors, walls and doors](PlayableBaseline.md#step-43) in the generated expeditions.
+
+<a id="step-46"></a>
 
 | Step | System and increment | Playable check |
 | --- | --- | --- |

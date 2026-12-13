@@ -20,6 +20,9 @@ AGirlSaviorExpeditionRoomModule::AGirlSaviorExpeditionRoomModule()
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Panel(
         TEXT("/Game/Art/Materials/Expeditions/M_AbyssClosedPanel.M_AbyssClosedPanel"));
     ClosedPanelMaterial = Panel.Object;
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Gate(
+        TEXT("/Game/Art/Materials/Expeditions/MI_AbyssDoor.MI_AbyssDoor"));
+    GateMaterial = Gate.Object;
 }
 
 AGirlSaviorRoomConnectionLayout::AGirlSaviorRoomConnectionLayout()

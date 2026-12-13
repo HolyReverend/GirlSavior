@@ -1220,7 +1220,7 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
             RescuePortal->SetRescueVisualState(RescuePhase, false);
         }
         Binding.Route.Rooms = SavedRoute.Rooms;
-        for (const auto& Gate : GateChanges) { Gate.Key->SetOpen(Gate.Value); }
+        for (const auto& Gate : GateChanges) { Gate.Key->RestoreOpenState(Gate.Value); }
         BindLoot(InLoot);
         if (FixedPuzzle) { FixedPuzzle->ApplyCheckpoint(Puzzle); }
         if (FixedSidePuzzle) { FixedSidePuzzle->ApplyCheckpoint(Puzzle); }

@@ -10,6 +10,9 @@
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "Core/GirlSaviorMainMenu.h"
@@ -71,7 +74,7 @@ FName GetProbeMission()
 }
 
 bool MatchesLiveRuntimeRoute(const FGirlSaviorExpeditionLayoutRecord& Record, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-    const AGirlSaviorExpeditionRoute& Route)
+    const AGirlSaviorExpeditionRoute& Route, bool bLogGatePose)
 {
     const auto* Manifest = Route.GeneratedRoomLayout.Get();
     const auto& Saved = Checkpoint.Route;
@@ -113,6 +116,21 @@ bool MatchesLiveRuntimeRoute(const FGirlSaviorExpeditionLayoutRecord& Record, co
         {
             const auto* Door = Cast<AGirlSaviorCombatDoor>(Live->InsertActor.Get());
             if (!Door || Door->IsOpen() != Link.bGateOpen) { return false; }
+            const auto* Surface = Door->FindComponentByClass<UProceduralMeshComponent>();
+            if (!Surface || !Surface->IsVisible() || Surface->GetNumSections() != 1
+                || !IsValid(Surface->GetMaterial(0)) || Surface->GetMaterial(0)->GetFName() != TEXT("MI_AbyssDoor")
+                || Door->Visual->IsVisible() || Door->Bounds->IsQueryCollisionEnabled() == Link.bGateOpen
+                || Door->IsActorTickEnabled())
+            {
+                return false;
+            }
+            const auto& Data = Surface->GetCustomPrimitiveData().Data;
+            if (Data.Num() < 3 || Data[1] != (Link.bGateOpen ? 174.f : 0.f)) { return false; }
+            if (bLogGatePose)
+            {
+                UE_LOG(LogTemp, Display, TEXT("Abyss gate %s initial pose %.0f cm, engraving %.0f, blocked %d"),
+                    *Link.ConnectionId.ToString(), Data[1], Data[2], Door->Bounds->IsQueryCollisionEnabled());
+            }
         }
     }
     return true;
@@ -1028,7 +1046,7 @@ struct FTableLaunchProbe
             || (bExpectedGenerated && !bSawInitialHold)
             || !AdmittedRoute || (bExpectedGenerated && !bRuntimeRoute)
             || (bRuntimeRoute && (!Checkpoint || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
-                || !MatchesLiveRuntimeRoute(*AdmittedRoute, *Checkpoint, *Route))))
+                || !MatchesLiveRuntimeRoute(*AdmittedRoute, *Checkpoint, *Route, true))))
         {
             return Finish(false, TEXT("Missing admitted route, input release or initial checkpoint."));
         }
@@ -1245,7 +1263,7 @@ struct FRuntimeContinueProbe
         const auto* Route = Encounter ? Encounter->GetBoundExpeditionRoute() : nullptr;
         if (!Controller || !Launch || !Launch->AssemblyRecord || !Hero || !Route
             || !MatchesMap(*World, *Saved.DestinationMap.GetLongPackageName())
-            || !MatchesLiveRuntimeRoute(*Launch->AssemblyRecord, Saved, *Route))
+            || !MatchesLiveRuntimeRoute(*Launch->AssemblyRecord, Saved, *Route, HeldSinceSeconds == 0.0))
         {
             return Finish(false, TEXT("Continue did not reconstruct the exact recorded live route."));
         }

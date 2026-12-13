@@ -4,6 +4,8 @@
 
 ## Choosing fixtures and reading test results
 
+- When changing an isolated actor test to advance the game world, register the world with `GEngine->CreateNewWorldContext` before the first tick and pair world and context destruction on every exit. A world created with `CreateWorld(EWorldType::Game, false)` alone can support direct actor calls but assert during the engine tick. Verify that a real frame advances the actor and that the full suite completes. [Shared gate fixture](../../../GirlSavior/Source/GirlSavior/Tests/AbyssDoorTests.cpp) · [Failure and recovery](../AbyssDoors/Execution.md#assembly-and-verification)
+
 - When old and current room kits share opening IDs, load the connection standard from the same saved assembly catalog as the tested module. Check the resulting world span against the actual slab bounds in centimetres. The [Step 43 fixture](../AbyssFloor/Execution.md) initially combined a 2 m grid with 1 m modules. Valid opening IDs still produced double the expected floor span.
 
 - When a route feels empty, align the entered room IDs with the resolved layout and the wave reservation and commit trace. In Step 37 the Starting Gathering fights that had rosters spawned, while a common 24 m passage had no assignment. Check assignment and live release separately over both branches. A full-group spawn witness in a different hall leaves the coverage question open. [Step 37 player feedback](../ExpeditionEncounterRebalance/Execution.md#player-feedback-and-batch-release)

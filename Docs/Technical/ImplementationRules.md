@@ -26,7 +26,7 @@ Before implementing, auditing, or refactoring, read the lessons that apply to th
 - Campaign saves and history. [Work during active play](Lessons/CampaignStorage.md#moving-work-out-of-active-play) · [History growth and disk cost](Lessons/CampaignStorage.md#planning-for-history-growth-and-disk-cost) · [Commit failures and retries](Lessons/CampaignStorage.md#preserving-the-commit-boundary-during-failures)
 - C++ ownership and reflected identities. [C++ and saved assets](Lessons/CodeAndSavedAssets.md#moving-c-ownership-while-preserving-saved-assets)
 - Test data and verification. [Fixtures and test results](Lessons/FixturesAndEvidence.md#choosing-fixtures-and-reading-test-results)
-- Procedural meshes. [Sloping bevels and triangle normals](Lessons/PresentationAndSelection.md#procedural-stone-bevels) · [Foreground probes and shadows](Lessons/PresentationAndSelection.md#instanced-visuals-and-state-replacement)
+- Procedural meshes. [Sloping bevels, triangle normals and sliding faces](Lessons/PresentationAndSelection.md#procedural-stone-bevels) · [Foreground probes and shadows](Lessons/PresentationAndSelection.md#instanced-visuals-and-state-replacement)
 - Progression formulas and room variants. [Discrete thresholds and room eligibility](Lessons/PresentationAndSelection.md#discrete-thresholds-and-room-eligibility) · [Retiring a generator](Lessons/PresentationAndSelection.md#retiring-a-generator) · [Historical route comparison across grid revisions](../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/LayoutAndValidation.md#fitting-and-validation)
 - Optional request presentation. [Visible state across preparation, pickup, settlement and handover](Lessons/PresentationAndSelection.md#optional-objective-feedback)
 

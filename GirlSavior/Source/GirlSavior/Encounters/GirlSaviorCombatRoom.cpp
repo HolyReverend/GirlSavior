@@ -28,6 +28,8 @@ void UGirlSaviorDoorNavModifier::CalculateBounds() const
 
 AGirlSaviorCombatDoor::AGirlSaviorCombatDoor()
 {
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = false;
     Bounds = CreateDefaultSubobject<UBoxComponent>(TEXT("DoorBounds"));
     SetRootComponent(Bounds);
     Bounds->SetMobility(EComponentMobility::Movable);
@@ -91,14 +93,19 @@ void AGirlSaviorCombatDoor::SetOpen(bool bNewOpen)
     bOpen = bNewOpen;
     Visual->SetRelativeScale3D(Bounds->GetUnscaledBoxExtent() / 50.0);
     Bounds->SetCollisionEnabled(bOpen ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
-    Visual->SetVisibility(!bOpen, true);
-    if (bPanelProbesCamera)
+    Visual->SetVisibility(!GateSurface && !bOpen, true);
+    if (bPanelProbesCamera && !GateSurface)
     {
         Visual->SetCollisionEnabled(bOpen ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
     }
     NavModifier->SetNavigationRelevancy(!bOpen);
     if (bChanged)
     {
+        if (GateSurface)
+        {
+            if (bOpen) { SetActorTickEnabled(true); }
+            else { SnapGateToCurrentState(); }
+        }
         OnOpenChanged.Broadcast();
     }
 }

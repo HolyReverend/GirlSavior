@@ -72,6 +72,9 @@ public:
     UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Room Module")
     TObjectPtr<UMaterialInterface> ClosedPanelMaterial;
 
+    UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Room Module")
+    TObjectPtr<UMaterialInterface> GateMaterial;
+
     bool TryInstallStoneWalls(const UStaticMeshComponent& Floor, const FGirlSaviorResolvedExpeditionRoom& Placement,
         const UGirlSaviorRoomConnectionStandard& Standard, const FGirlSaviorResolvedExpeditionLayout& Layout);
     bool HasStoneWalls() const { return !StoneWallParts.IsEmpty(); }

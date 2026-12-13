@@ -4,6 +4,8 @@
 
 ## Procedural stone bevels
 
+For a material that slides geometry into a fixed pocket and clamps vertices at its back, keep each moving triangle narrower along the travel axis than the pocket. Otherwise one vertex stops while the rest of the face is still visible, stretching its pattern relative to adjacent hardware. Check every moving triangle against the pocket width, then compare the moving and fixed details halfway through travel. [Gate motion](../AbyssDoors/Execution.md#assembly-and-verification)
+
 When a hard-edged quad joins a sloping frieze or arch wedge to its inset face, keep the same perpendicular inset along both ends of each edge. Unequal offsets twist the quad. Validate both triangle normals against the shared face normal, including asymmetric corners. A first-triangle winding check alone missed this defect in [the wall generator](../AbyssWalls/Execution.md#geometry-and-assembly).
 
 ## Instanced visuals and state replacement

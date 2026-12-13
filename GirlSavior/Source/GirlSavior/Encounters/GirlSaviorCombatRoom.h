@@ -10,6 +10,8 @@ class AGirlSaviorCombatRoom;
 class UBoxComponent;
 class UGirlSaviorWaveProfile;
 class UStaticMeshComponent;
+class UProceduralMeshComponent;
+class UGirlSaviorRoomConnectionStandard;
 
 // Keep the modifier's exact door bounds independent of the collision export.
 UCLASS()
@@ -44,6 +46,10 @@ public:
     virtual void SetOpen(bool bNewOpen);
 
     void EnableClosedPanelCameraFade(UMaterialInterface& FadeMaterial);
+    bool TryInstallAbyssGate(const UGirlSaviorRoomConnectionStandard& Standard, UMaterialInterface* Material,
+        int32 LayoutSeed, FName ConnectionId);
+    void RestoreOpenState(bool bSavedOpen);
+    virtual void Tick(float DeltaSeconds) override;
 
     FSimpleMulticastDelegate OnOpenChanged;
 
@@ -56,6 +62,15 @@ protected:
 private:
     UPROPERTY(VisibleAnywhere, Category = "Combat Door")
     TObjectPtr<UGirlSaviorDoorNavModifier> NavModifier;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> GateSurface;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UBoxComponent> GateCameraProbe;
+
+    void SnapGateToCurrentState();
+    float OpeningSeconds = 0.f;
 
     bool bOpen = true;
     bool bPanelProbesCamera = false;

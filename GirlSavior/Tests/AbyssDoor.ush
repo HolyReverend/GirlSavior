@@ -1,0 +1,56 @@
+// Metric coordinates travel with the wood. Large wear remains visible at play distance.
+struct FGateSurface
+{
+    float Hash(float2 cell)
+    {
+        float3 v = frac(cell.xyx * float3(.1031, .1030, .0973));
+        v += dot(v, v.yzx + 33.33);
+        return frac((v.x + v.y) * v.z);
+    }
+    float Noise(float2 p)
+    {
+        float2 i = floor(p);
+        float2 f = frac(p);
+        f = f*f*(3.0 - 2.0*f);
+        return lerp(lerp(Hash(i), Hash(i + float2(1,0)), f.x),
+                    lerp(Hash(i + float2(0,1)), Hash(i + 1.0), f.x), f.y);
+    }
+};
+FGateSurface gate;
+float key = Masks.r;
+float edge = Masks.g;
+float surface = round(Masks.b * 4);
+float wood = (surface == 1);
+float iron = (surface == 2);
+float bronze = (surface == 3);
+float2 p = FaceCm + key * float2(751, 419) + PatternOffset * float2(32, 63);
+float px = max(length(ddx(FaceCm)), length(ddy(FaceCm)));
+float detail = 1 - smoothstep(2, 6, px);
+float foot = 1 - smoothstep(.015, .30, HeightFraction);
+float wash = gate.Noise(p / float2(52, 69));
+float grit = gate.Noise(p / 13);
+float stroke = gate.Noise((p + 2.1 * grit) / lerp(float2(10, 4), float2(3.2, 49), wood));
+float scuff = Scuffing * detail * smoothstep(.62, .89, stroke*.66 + grit*.34);
+float dirt = Dirt * smoothstep(.45, .90, .69*wash + .31*grit + .25*foot);
+float2 cell = p / 17;
+float crater = length((frac(cell)-.5) * float2(1,1.35)) + .11*(stroke-.5);
+float pits = Pitting * detail * step(.82, gate.Hash(floor(cell))) * (1-smoothstep(.06,.21,crater));
+float chips = Chipping * edge * smoothstep(.53, .82, .48*grit + .52*stroke);
+
+// Repeated diamonds, chevrons or paired angular cuts on the iron straps.
+float variant = fmod(floor(Pattern + PatternOffset), 3);
+float2 q = abs(frac(FaceCm / float2(37, 24) + .5) - .5);
+float path = variant < 1 ? q.x + q.y - .37 :
+             variant < 2 ? q.x - .70*q.y - .10 : max(q.x, q.y) - .29;
+float engraving = iron * Engraving * detail * (1 - smoothstep(.025,.075 + .02*px,abs(path)));
+float3 base = surface == 0 ? StoneTint.rgb : wood ? TimberTint.rgb :
+              iron ? IronTint.rgb : bronze ? BronzeTint.rgb : float3(.012,.009,.015);
+float tone = 1 + (key-.5)*ToneVariation + (wash-.5)*.29 + (grit-.5)*.17
+             + (stroke-.5)*detail*lerp(.13,.41,wood);
+tone *= (1 + edge*EdgeLight + .43*scuff) * (1 - .25*foot) * (1 - .68*saturate(pits+chips));
+base = lerp(base, BronzeTint.rgb, .37*engraving);
+base = lerp(base, base * float3(.51,.43,.36), saturate(dirt));
+GateMetallic = (iron*.47 + bronze*.59) * (1-.6*saturate(dirt));
+GateRoughness = clamp(BaseRoughness - .14*wood - .22*iron - .31*bronze
+                      + .14*dirt + .09*pits - .13*scuff - .12*edge, .29,.99);
+return saturate(base * tone);
