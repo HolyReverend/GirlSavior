@@ -6,7 +6,7 @@
 #include "Engine/World.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
-#include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Misc/PackageName.h"

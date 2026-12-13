@@ -26,7 +26,7 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorFixedRescueRouteValidation.h"
 #include "Expeditions/Rooms/GirlSaviorFixedResourceGatheringRouteValidation.h"
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Progression/GirlSaviorExpeditionSettlementTypes.h"

@@ -62,30 +62,6 @@ struct FGirlSaviorExpeditionEligibilityFacts
     TSet<FName> KnownThreatIds;
 };
 
-// The planner projects the legal physical options into one row per template/variant pair for this slot.
-struct FGirlSaviorExpeditionRoomVariant
-{
-    FName TemplateId;
-    FName VariantId;
-    FName FamilyId;
-    EGirlSaviorExpeditionRoomContentType Type = EGirlSaviorExpeditionRoomContentType::Quiet;
-    int32 Tier = 1;
-    TSet<FName> AllowedSlotRoles;
-    TSet<FName> RequiredUnlockIds;
-    TSet<FName> RequiredKnownThreatIds;
-    TOptional<TSet<FName>> AllowedPursuitThreatIds;
-    int32 UsableApproachCount = 0;
-    int32 MinimumUsableApproaches = 0;
-    bool bHeavy = false;
-    bool bMissionTarget = false;
-    bool bBoss = false;
-    bool bContainsExtraElite = false;
-    EGirlSaviorExpeditionPuzzleRole PuzzleRole = EGirlSaviorExpeditionPuzzleRole::None;
-    bool bContainsTrap = false;
-    bool bHasSafeTrapBypass = false;
-    int32 ActiveTrapAreaCount = 1;
-};
-
 struct FGirlSaviorExpeditionRoomSlot
 {
     FName RoleId;

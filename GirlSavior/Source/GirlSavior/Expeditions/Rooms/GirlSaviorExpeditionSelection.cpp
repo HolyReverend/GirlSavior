@@ -1,4 +1,5 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 
 #include "Algo/AllOf.h"
 #include "Progression/GirlSaviorProgressionRules.h"
@@ -46,7 +47,8 @@ double GetSlotDifficulty(const FGirlSaviorExpeditionLaunchBudget& Budget, bool b
         + (bRiskBranch ? Budget.GetTypeTuning().RiskBranchDifficultyBonus : 0.0), 0.0, 1.0);
 }
 
-bool ContainsAll(const TSet<FName>& Available, const TSet<FName>& Required)
+template <typename AvailableType, typename RequiredType>
+bool ContainsAll(const AvailableType& Available, const RequiredType& Required)
 {
     return Algo::AllOf(Required, [&Available](FName Id) { return Available.Contains(Id); });
 }
@@ -64,9 +66,11 @@ bool FitsCaps(const FGirlSaviorExpeditionContentCounts& Cost, const FGirlSaviorE
         && FitsCap(Slot.UsedContent.Mixed, Cost.Mixed, Slot.ContentCaps.Mixed);
 }
 
-bool IsVariantEligible(const FGirlSaviorExpeditionRoomVariant& Variant, const FGirlSaviorExpeditionRoomSlot& Slot)
+}
+
+bool IsRoomVariantEligible(const FGirlSaviorExpeditionAssemblyVariant& Variant, const FGirlSaviorExpeditionRoomSlot& Slot)
 {
-    if (Variant.TemplateId.IsNone() || Variant.VariantId.IsNone() || Variant.FamilyId.IsNone()
+    if (Variant.TemplateIds.IsEmpty() || Variant.VariantId.IsNone() || Variant.FamilyId.IsNone()
         || Variant.Tier < 1 || Variant.Tier > 3 || (!Variant.bMissionTarget && !Variant.bBoss && Variant.Tier > Slot.MaximumTier)
         || (!Slot.RequiredVariantId.IsNone() && Slot.RequiredVariantId != Variant.VariantId)
         || ((Variant.bMissionTarget || Variant.bBoss) && Slot.RequiredVariantId.IsNone()))
@@ -76,11 +80,11 @@ bool IsVariantEligible(const FGirlSaviorExpeditionRoomVariant& Variant, const FG
 
     const int32 MinimumApproaches = FMath::Max(Variant.MinimumUsableApproaches, Variant.Type == EType::Ordinary ? 2 : 0);
     if ((!Variant.AllowedSlotRoles.IsEmpty() && !Variant.AllowedSlotRoles.Contains(Slot.RoleId))
-        || Variant.UsableApproachCount < MinimumApproaches || (Variant.bHeavy && !Slot.bAllowsHeavyContent)
+        || Variant.UsableApproaches < MinimumApproaches || (Variant.bHeavy && !Slot.bAllowsHeavyContent)
         || !ContainsAll(Slot.Eligibility.UnlockIds, Variant.RequiredUnlockIds)
         || !ContainsAll(Slot.Eligibility.KnownThreatIds, Variant.RequiredKnownThreatIds)
-        || (Variant.AllowedPursuitThreatIds.IsSet()
-            && !ContainsAll(Variant.AllowedPursuitThreatIds.GetValue(), Slot.IncomingPursuitThreatIds)))
+        || (Variant.bLimitsIncomingPursuit
+            && !ContainsAll(Variant.AllowedIncomingPursuitIds, Slot.IncomingPursuitThreatIds)))
     {
         return false;
     }
@@ -99,7 +103,9 @@ bool IsVariantEligible(const FGirlSaviorExpeditionRoomVariant& Variant, const FG
     return FitsCaps(Cost, Slot);
 }
 
-bool UsesHighestEligibleTier(const FGirlSaviorExpeditionRoomVariant& Variant)
+namespace
+{
+bool UsesHighestEligibleTier(const FGirlSaviorExpeditionAssemblyVariant& Variant)
 {
     return (Variant.Type == EType::Elite && !Variant.bMissionTarget && !Variant.bBoss)
         || (Variant.Type == EType::Puzzle && Variant.PuzzleRole == EPuzzleRole::Side)
@@ -194,13 +200,13 @@ FRandomStream MakeExpeditionSelectionStream(int32 Seed, EGirlSaviorExpeditionRan
         ^ MixSeed(static_cast<uint32>(Purpose)) ^ MixSeed(AttemptOrdinal + 0x9e3779b9u))));
 }
 
-FGirlSaviorExpeditionContentCounts GetExpeditionContentCost(const FGirlSaviorExpeditionRoomVariant& Variant)
+FGirlSaviorExpeditionContentCounts GetExpeditionContentCost(const FGirlSaviorExpeditionAssemblyVariant& Variant)
 {
     return { (Variant.Type == EType::Elite && !Variant.bMissionTarget && !Variant.bBoss) || Variant.bContainsExtraElite,
         Variant.PuzzleRole != EPuzzleRole::None, Variant.Type == EType::Trap || Variant.bContainsTrap, Variant.Type == EType::Mixed };
 }
 
-TArray<int32> CollectEligibleExpeditionRoomVariants(TConstArrayView<FGirlSaviorExpeditionRoomVariant> Variants,
+TArray<int32> CollectEligibleExpeditionRoomVariants(TConstArrayView<FGirlSaviorExpeditionAssemblyVariant> Variants,
     const FGirlSaviorExpeditionRoomSlot& Slot)
 {
     TMap<EType, TMap<FName, int32>> HighestTierByFamily;
@@ -208,7 +214,7 @@ TArray<int32> CollectEligibleExpeditionRoomVariants(TConstArrayView<FGirlSaviorE
     for (int32 Index = 0; Index < Variants.Num(); ++Index)
     {
         const auto& Variant = Variants[Index];
-        if (IsVariantEligible(Variant, Slot))
+        if (IsRoomVariantEligible(Variant, Slot))
         {
             if (UsesHighestEligibleTier(Variant))
             {

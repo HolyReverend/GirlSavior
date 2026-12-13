@@ -5,10 +5,10 @@
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
-#include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableProfile.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionCardSettings.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Misc/AutomationTest.h"
@@ -22,6 +22,7 @@ using namespace GirlSavior::ExpeditionSelection;
 
 struct FTableLaunchFixture
 {
+    const UGirlSaviorExpeditionCatalog* Table = nullptr;
     const UGirlSaviorExpeditionDefinition* Card = nullptr;
     FGirlSaviorExpeditionLaunch Launch;
     FGirlSaviorCampaignState Campaign;
@@ -31,7 +32,8 @@ struct FTableLaunchFixture
         const auto* Camp = LoadObject<UGirlSaviorCampDefinition>(nullptr,
             TEXT("/Game/Data/DataAssets/Camp/DA_CampPrototype.DA_CampPrototype"));
         FText Error;
-        Card = Camp && Camp->ExpeditionCatalog ? Camp->ExpeditionCatalog->FindUniqueExpedition(MissionId, Error) : nullptr;
+        Table = Camp ? Camp->ExpeditionCatalog.Get() : nullptr;
+        Card = Table ? Table->FindUniqueExpedition(MissionId, Error) : nullptr;
         if (!Test.TestTrue(TEXT("The saved Table card and its generated catalog are available"),
             Card && Camp->ProgressionRules && Card->LaunchPolicy.AssemblyCatalog.LoadSynchronous()))
         {
@@ -91,6 +93,67 @@ bool CheckFrozenModuleBindings(const FGirlSaviorExpeditionLaunch& Launch)
             return !Binding || !ModuleClass || FSoftClassPath(ModuleClass) != Binding->ModuleClass;
         });
 }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorTableSizeSettingsTest,
+    "GirlSavior.ExpeditionRuntimeGeneration.TableSizeSettings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorTableSizeSettingsTest::RunTest(const FString&)
+{
+    FTableLaunchFixture Fixture;
+    if (!Fixture.Load(TEXT("Rescue.Liora"), *this)) { return false; }
+    auto* Table = DuplicateObject<UGirlSaviorExpeditionCatalog>(Fixture.Table, GetTransientPackage());
+    Table->RouteSize.StartingRoomCount = Table->RouteSize.SharedRoomLimit = 18;
+    FText Error;
+    auto Launch = Fixture.Launch;
+    TestTrue(TEXT("Edited Table size reaches real departure without changing the saved asset"),
+        TryPrepareRuntimeTableDeparture(Table, Fixture.Campaign, 0, Launch, Error)
+        && Launch.AssemblyRecord && Launch.AssemblyRecord->Layout.Rooms.Num() == 18);
+    Table->RouteSize.SharedRoomLimit = Table->RouteSize.StartingRoomCount = 1;
+    TestEqual(TEXT("Numerically valid settings can leave no playable size"),
+        Fixture.Card->LaunchPolicy.AssemblyCatalog.Get()->TableSettings.ResolveRoomCount(
+            Table->RouteSize, Fixture.Card->Mode, false, 1, 1), 0);
+    Table->RouteSize.StartingRoomCount = 19;
+    TestFalse(TEXT("An inverted size range refuses departure"),
+        TryPrepareRuntimeTableDeparture(Table, Fixture.Campaign, 0, Fixture.Launch, Error));
+    TestFalse(TEXT("Invalid settings leave the draft unbound"), Fixture.Launch.AssemblyRecord.IsValid());
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorReplayWeightsTest,
+    "GirlSavior.ExpeditionRuntimeGeneration.ReplayWeights", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorReplayWeightsTest::RunTest(const FString&)
+{
+    FTableLaunchFixture Fixture;
+    if (!Fixture.Load(TEXT("WeaponSearch.Shotgun"), *this)) { return false; }
+    Fixture.Campaign.UnlockedWeaponIds.AddUnique(Fixture.Launch.MissionSpec.RewardWeaponId);
+    Fixture.Campaign.Progression.BankedExperience = 3 * Fixture.Launch.PermanentBuild.ExperienceRules.ExperiencePerLevel;
+    auto* Table = DuplicateObject<UGirlSaviorExpeditionCatalog>(Fixture.Table, GetTransientPackage());
+    const auto CheckSupplies = [&](bool bExpected)
+    {
+        auto Launch = Fixture.Launch;
+        Launch.bReplayForResources = true;
+        FText Error;
+        if (!TryPrepareRuntimeTableDeparture(Table, Fixture.Campaign, 27, Launch, Error)) { return false; }
+        return Launch.AssemblyRecord->Layout.Rooms.ContainsByPredicate(
+            [](const auto& Room) { return Room.RoleId == TEXT("Supplies"); }) == bExpected;
+    };
+    TestTrue(TEXT("The reference replay draws supplies"), CheckSupplies(true));
+    for (auto& Profile : Table->TypeProfiles)
+    {
+        if (Profile->Settings.Tuning.Type != EGirlSaviorExpeditionSelectionProfile::ResourceGathering) { continue; }
+        Profile = DuplicateObject<UGirlSaviorExpeditionTypeProfile>(Profile.Get(), Table);
+        for (auto& Rule : Profile->Settings.Tuning.RoomWeights)
+        {
+            if (Rule.RoomType == EGirlSaviorExpeditionRoomContentType::ResourceEvent)
+            {
+                Rule.BaseWeight = Rule.ProgressWeightGain = 0;
+            }
+        }
+    }
+    TestTrue(TEXT("The same replay respects the edited Gathering weights"), CheckSupplies(false));
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorTableLoadTest,
@@ -268,7 +331,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
         auto Launch = Fixture.Launch;
         FText Error;
         if (!TestTrue(FString::Printf(TEXT("Table prepares a native runtime route for seed %d"), Seed),
-            TryPrepareRuntimeTableDeparture(Fixture.Card->LaunchPolicy.AssemblyCatalog, Fixture.Campaign, Seed, Launch, Error)
+            TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
             && Launch.AssemblyRecord.IsValid() && Launch.AssemblyRecord->RuntimePlan.IsValid() && Launch.ValidateMission(Error)))
         {
             AddInfo(Error.ToString());
@@ -345,7 +408,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
 
     auto Rejected = Fixture.Launch;
     FText Error;
-    const bool bAdmitted = TryPrepareRuntimeTableDeparture(Fixture.Card->LaunchPolicy.AssemblyCatalog, Fixture.Campaign, 0,
+    const bool bAdmitted = TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, 0,
         Rejected, Error, EGirlSaviorGeneratedLaunchFault::ImpossibleGeometry);
     TestTrue(TEXT("Failed native placement does not replace the card with a historical shape or authored fallback"),
         !bAdmitted && !Error.IsEmpty() && !Rejected.AssemblyRecord.IsValid() && Rejected.ExpeditionMap == Fixture.Launch.ExpeditionMap);

@@ -2,6 +2,12 @@
 
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 
+bool FGirlSaviorExpeditionSizeSettings::IsValid() const
+{
+    return StartingRoomCount >= 1 && StartingRoomCount <= SharedRoomLimit
+        && SharedRoomLimit <= GirlSavior::ExpeditionAssembly::MaximumRuntimeExpeditionRooms && LengthRatioPercent >= 100;
+}
+
 namespace GirlSavior::ExpeditionAssembly
 {
 namespace
@@ -58,7 +64,7 @@ int32 ResolveRuntimeExpeditionRoomCount(const FGirlSaviorExpeditionRouteSizePoli
     EGirlSaviorExpeditionMode Mode, int32 FirstHeroLevel, int32 HeroLevel, int32 MaxHeroLevel)
 {
     const int32 TypeRank = GetExpeditionLengthRank(Mode);
-    if (TypeRank == INDEX_NONE || MaxHeroLevel < FirstHeroLevel || !IsSupportedRoomCount(Policy.SharedRoomLimit)
+    if (TypeRank == INDEX_NONE || MaxHeroLevel < FirstHeroLevel || !IsSupportedRoomCount(Policy.Scale.SharedRoomLimit)
         || !IsSupportedRoomCount(Policy.CardRoomLimit) || Policy.CompatibleRoomCounts.IsEmpty()
         || Policy.CompatibleRoomCounts.Num() > MaximumRuntimeExpeditionRooms)
     {
@@ -80,24 +86,20 @@ int32 ResolveRuntimeExpeditionRoomCount(const FGirlSaviorExpeditionRouteSizePoli
         CompatibleRoomMask |= RoomBit;
     }
 
-    const int32 RoomLimit = FMath::Min(Policy.SharedRoomLimit, Policy.CardRoomLimit);
+    const int32 RoomLimit = FMath::Min(Policy.Scale.SharedRoomLimit, Policy.CardRoomLimit);
     if (!Policy.bScalable)
     {
         const int32 CompactRoomCount = Policy.CompatibleRoomCounts[0];
         return Policy.CompatibleRoomCounts.Num() == 1 && CompactRoomCount <= RoomLimit ? CompactRoomCount : 0;
     }
 
-    if (!IsSupportedRoomCount(Policy.StartingRoomCount) || Policy.StartingRoomCount > Policy.SharedRoomLimit
-        || Policy.LengthRatioDenominator < 1 || Policy.LengthRatioNumerator < Policy.LengthRatioDenominator)
-    {
-        return 0;
-    }
+    if (!Policy.Scale.IsValid()) { return 0; }
 
-    const int64 WeightDenominator = LastTypeRank * static_cast<int64>(Policy.LengthRatioNumerator);
+    const int64 WeightDenominator = LastTypeRank * static_cast<int64>(Policy.Scale.LengthRatioPercent);
     const int64 WeightNumerator = WeightDenominator
-        - TypeRank * (static_cast<int64>(Policy.LengthRatioNumerator) - Policy.LengthRatioDenominator);
-    const int32 DesiredMinimum = RoundWeightedRoomCount(Policy.StartingRoomCount, WeightNumerator, WeightDenominator);
-    const int32 TypeLimit = RoundWeightedRoomCount(Policy.SharedRoomLimit, WeightNumerator, WeightDenominator);
+        - TypeRank * (static_cast<int64>(Policy.Scale.LengthRatioPercent) - 100);
+    const int32 DesiredMinimum = RoundWeightedRoomCount(Policy.Scale.StartingRoomCount, WeightNumerator, WeightDenominator);
+    const int32 TypeLimit = RoundWeightedRoomCount(Policy.Scale.SharedRoomLimit, WeightNumerator, WeightDenominator);
     const int32 ScalableRoomLimit = FMath::Min(TypeLimit, Policy.CardRoomLimit);
     int32 MaximumRoomCount = 0;
     int32 MinimumRoomCount = 0;

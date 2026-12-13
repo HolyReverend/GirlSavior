@@ -8,7 +8,7 @@
 | `HuntStonebreaker` | Committed Liora prerequisite, single marked target, same supply and final caches, separate target gate. The existing optional Capricious Door variant controls only its own gate. |
 | `ReconnaissanceBorderland` | Table II unlock requirements, early exit, ordered landmark sources, final gate opens on the second survey commit. Map delivery and region unlock stay transactional. |
 
-Definitions live under `/Game/Data/DataAssets/Expeditions/DA_Expedition_<stem>`. Shells are `/Game/Maps/TestMaps/<stem>Generated`. Keep the original authored maps and the existing mission-specific fallback checks. Resolve the appropriate catalog path by mission at the existing allowlist in `GirlSaviorGeneratedExpeditionLaunch.cpp`. Extend the narrow Hunt blocker permission for its new catalog. Allow the same catalog on either weapon mode only through the existing canonical mission and replay validation.
+Definitions live under `/Game/Data/DataAssets/Expeditions/DA_Expedition_<stem>`. Shells are `/Game/Maps/TestMaps/<stem>Generated`. Keep the original authored maps and the existing mission-specific fallback checks. Resolve the appropriate catalog path by mission at the existing allowlist in `GirlSaviorExpeditionLaunchAssembly.cpp`. Extend the narrow Hunt blocker permission for its new catalog. Allow the same catalog on either weapon mode only through the existing canonical mission and replay validation.
 
 ## Native rules and asset wiring
 

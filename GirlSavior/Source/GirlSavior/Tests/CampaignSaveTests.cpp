@@ -28,7 +28,7 @@
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "Support/GirlSaviorSupportTypes.h"
 #include "Save/RuntimeExpeditionCheckpointFixture.h"
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableProfile.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Weapons/GirlSaviorPistol.h"
 #include "Save/GirlSaviorWeaponSaveGame.h"

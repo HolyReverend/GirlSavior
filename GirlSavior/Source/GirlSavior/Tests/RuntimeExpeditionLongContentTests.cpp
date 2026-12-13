@@ -1,4 +1,4 @@
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionLongContent.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionChallengeRules.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -65,6 +65,16 @@ bool FGirlSaviorRuntimeSideContentFiniteChoicesTest::RunTest(const FString& Para
         {EndC, {Plates, Mirrors, Chests}, true, true},
         {EndD, {Plates, Mirrors, Chests}, true, true},
     };
+    for (const int32 Percent : {0, 100})
+    {
+        TArray<FAssignment> Draw;
+        TestTrue(TEXT("A card can select a single combat subtype"),
+            TryAssignRuntimeExpeditionSideContent(Endpoints, 420, AllowAllAllocations, Draw, Percent));
+        const auto Expected = Percent == 100 ? ESideRole::MiniBoss : ESideRole::Elite;
+        TestTrue(TEXT("Four endpoints require combat and respect the configured subtype"),
+            Draw.ContainsByPredicate([Expected](const auto& Row) { return Row.Role == Expected; })
+            && !Draw.ContainsByPredicate([Expected](const auto& Row) { return Row.Role != ESideRole::Puzzle && Row.Role != Expected; }));
+    }
     const auto FullThreeEndpointPool = EnumerateRuntimeExpeditionSidePatternPairs(
         MakeArrayView(Endpoints).Left(3), AllowAllAllocations);
     TestEqual(TEXT("All four role masks viable per guaranteed endpoint"), FullThreeEndpointPool.Num(), 6);

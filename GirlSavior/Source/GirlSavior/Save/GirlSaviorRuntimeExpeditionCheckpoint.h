@@ -5,6 +5,13 @@
 
 namespace GirlSavior::ExpeditionAssembly
 {
+// Shared projection for Table routes and isolated fixed puzzle fixtures. Preserve visits and open gates by ID.
+FGirlSaviorResolvedExpeditionRoom RestoreRoomPlacement(const FGirlSaviorExpeditionCheckpointRoom& Row);
+void WriteCheckpointPlacements(const FGirlSaviorResolvedExpeditionLayout& Layout, FGirlSaviorExpeditionCheckpointRoute& Route);
+FGirlSaviorResolvedExpeditionLayout RestoreRoomLayout(const FGirlSaviorExpeditionCheckpoint& Checkpoint, FName ObjectiveId);
+FGirlSaviorExpeditionCheckpointAssembly CaptureAssembly(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const FSoftObjectPath& Catalog, const FGirlSaviorExpeditionCheckpointMarker& EntryMarker);
+
 // Builds the frozen binding before the destination has staged live loot and gate state.
 bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionPlan& Plan,
     const FGirlSaviorRuntimeExpeditionContent& Content, const FGirlSaviorExpeditionCheckpointMarker& EntryMarker,

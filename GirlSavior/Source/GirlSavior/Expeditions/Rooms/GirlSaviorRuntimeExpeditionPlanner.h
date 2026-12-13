@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionRouteSize.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSpur.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"

@@ -27,7 +27,7 @@
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutMaterializer.h"
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Engine/DataTable.h"

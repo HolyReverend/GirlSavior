@@ -56,8 +56,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionTypeTuning
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
     EGirlSaviorExpeditionSelectionProfile Type = EGirlSaviorExpeditionSelectionProfile::ResourceGathering;
 
-    // Базовая длина основного пути в половинах комнаты до прогресса и случайного сдвига.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
+    // Retain the original budget fields for checkpoint snapshots. The Table uses RouteSize.
+    UPROPERTY()
     int32 BasePathHalfRooms = 18;
 
     // Множитель сложности в четвертях единицы. Восемь четвертей удваивают базовую сложность.
@@ -68,32 +68,26 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionTypeTuning
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
     int32 ProgressDifficultyPercent = 35;
 
-    // Сколько комнат полный постоянный прогресс добавляет к базовой длине.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
+    // Serialized budget compatibility only. Route length and spurs follow the Table policy.
+    UPROPERTY()
     int32 ProgressLengthRooms = 1;
 
-    // Минимум комнат от входа до финального выхода по одной ветке.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
+    UPROPERTY()
     int32 MinimumPathLength = 9;
 
-    // Максимум комнат от входа до финального выхода по одной ветке.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
+    UPROPERTY()
     int32 MaximumPathLength = 12;
 
-    // Вероятность уменьшить рассчитанную длину на одну комнату.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
+    UPROPERTY()
     double ShortLengthChance = 0.20;
 
-    // При таком или большем случайном числе путь удлиняется на одну комнату.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
+    UPROPERTY()
     double LongLengthThreshold = 0.80;
 
-    // Начальная вероятность добавить боковую комнату в подходящей схеме.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
+    UPROPERTY()
     double PocketBaseChance = 0.20;
 
-    // Прибавка к вероятности боковой комнаты при полном постоянном прогрессе.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
+    UPROPERTY()
     double PocketProgressGain = 0.30;
 
     // Во сколько раз уменьшается вес уже использованного шаблона.

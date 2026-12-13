@@ -16,10 +16,12 @@ class AGirlSaviorExpeditionRoomModule;
 class AGirlSaviorLootCache;
 class AGirlSaviorRoomConnectionLayout;
 class UBoxComponent;
+class UStaticMesh;
 class UGirlSaviorExpeditionAssemblyCatalog;
 class UGirlSaviorWaveProfile;
 struct FGirlSaviorResolvedExpeditionLayout;
 struct FGirlSaviorExpeditionLayoutRecord;
+struct FGirlSaviorRuntimeExpeditionPlan;
 
 enum class EGirlSaviorExpeditionLayoutReadiness : uint8
 {
@@ -72,6 +74,24 @@ private:
 
     bool Build(const FGirlSaviorExpeditionLayoutRecord& Record, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
         AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, FText& OutError);
+    struct FBuildRooms;
+    bool SpawnLayoutRooms(const FGirlSaviorExpeditionLayoutRecord& Record,
+        const UGirlSaviorExpeditionAssemblyCatalog& Catalog, AGirlSaviorCombatEncounter& Encounter,
+        AGirlSaviorExpeditionRoute& Route, AGirlSaviorRoomConnectionLayout& Manifest, UStaticMesh& Cube,
+        double SpawnCenterHeightCm, double WidestWaveRadiusCm, FBuildRooms& LiveRooms, FText& OutError);
+    bool SpawnLayoutSeamActors(const FGirlSaviorResolvedExpeditionLayout& Layout,
+        AGirlSaviorRoomConnectionLayout& Manifest, UStaticMesh& Cube, const FBuildRooms& LiveRooms,
+        AGirlSaviorCombatDoor*& FinalGate, AGirlSaviorCombatDoor*& PuzzleGate, FText& OutError);
+    void RecordUnlinkedRoomContacts(double LandingDepthCm);
+    bool SpawnRuntimeCampfires(const FGirlSaviorResolvedExpeditionLayout& Layout,
+        AGirlSaviorExpeditionRoute& Route, const FBuildRooms& LiveRooms, FText& OutError);
+    bool SpawnWeaponPassageSupplyCache(const FGirlSaviorRuntimeExpeditionPlan& RuntimePlan,
+        AGirlSaviorExpeditionRoute& Route, const FBuildRooms& LiveRooms, FText& OutError);
+    bool MoveBranchCues(AGirlSaviorExpeditionRoute& Route,
+        const AGirlSaviorExpeditionRoomModule& Fork, const AGirlSaviorExpeditionRoomModule& Merge,
+        const FBuildRooms& LiveRooms, bool bGathering, FText& OutError);
+    void RegisterEncounterRooms(AGirlSaviorCombatEncounter& Encounter,
+        const AGirlSaviorRoomConnectionLayout& Manifest, AGirlSaviorCombatRoom& Start, const FVector& EntryInward);
     bool PlaceRescuePayloads(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         const AGirlSaviorCombatRoom& Start, const AGirlSaviorCombatRoom& Early, const AGirlSaviorCombatRoom& Arena,
         const AGirlSaviorCombatRoom& Final, const AGirlSaviorCombatRoom& Risk, int32 FinalModuleYawQuarterTurns, FText& OutError);

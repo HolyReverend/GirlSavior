@@ -68,7 +68,7 @@ using FRuntimeExpeditionSideEligibility =
 GIRLSAVIOR_API bool TryAssignRuntimeExpeditionSideContent(
     TConstArrayView<FGirlSaviorRuntimeExpeditionSideEndpoint> Endpoints, int32 Seed,
     FRuntimeExpeditionSideEligibility IsAllocationEligible,
-    TArray<FGirlSaviorRuntimeExpeditionSideAssignment>& OutAssignments);
+    TArray<FGirlSaviorRuntimeExpeditionSideAssignment>& OutAssignments, int32 MiniBossPercent = 25);
 
 GIRLSAVIOR_API TArray<FGirlSaviorRuntimeExpeditionSidePatternPair> EnumerateRuntimeExpeditionSidePatternPairs(
     TConstArrayView<FGirlSaviorRuntimeExpeditionSideEndpoint> Endpoints,

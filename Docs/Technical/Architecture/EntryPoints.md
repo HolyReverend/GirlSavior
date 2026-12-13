@@ -48,7 +48,7 @@ The expedition pawn uses `DA_ExpeditionTorchSettings`. The bound light and alter
 
 Start at `DA_CampPrototype → DA_ExpeditionCatalog → DA_Expedition_<card>`. A mission definition owns the card, eligibility, rewards and objectives. Its `LaunchPolicy.AssemblyCatalog` and the generated map's `GeneratedAssemblyCatalog` must resolve to the **same asset**. The assembly catalog owns the room kit, payload variants, `TableSettings`, optional `ReplaySettings` and the generated destination. Five type profiles supply shared tuning. These assets have different responsibilities.
 
-The table lists the exact suffix after `DA_ExpeditionAssembly_` in `/Game/Data/DataAssets/Expeditions`. Keep these package names stable for procedural Continue. The suffixes reflect their authoring history. Registration lives in [RuntimeCards](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableProfile.cpp).
+The table lists the exact suffix after `DA_ExpeditionAssembly_` in `/Game/Data/DataAssets/Expeditions`. Keep these package names stable for procedural Continue. The suffixes reflect their authoring history. Registration lives in [RuntimeCards](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.cpp).
 
 | Mission | Catalog suffix | Map in /Game/Maps/TestMaps |
 | --- | --- | --- |
@@ -61,6 +61,16 @@ The table lists the exact suffix after `DA_ExpeditionAssembly_` in `/Game/Data/D
 | WeaponSearch.AssaultRifle | AbandonedGuardroomEncounterRebalance | AbandonedGuardroomGenerated |
 
 An owned weapon uses the same location's replay settings. The level provides persistent actors and a holding area. Room positions, gates and payloads come from the admitted plan. [Consolidation and checks](../RuntimeExpeditionGeneration/Execution.md#catalog-consolidation-13-december-2026)
+
+### Editing generation settings
+
+| What to change | Where to edit |
+| --- | --- |
+| Shared growth across all seven cards | `DA_ExpeditionCatalog → Route Size`. Starting Room Count defaults to 16. Shared Room Limit defaults to 50. Length Ratio Percent defaults to 150, so Gathering receives two thirds of the Rescue budget before rounding and feasibility checks. |
+| Per-card size, path bounds, detour and supply options | The assembly catalog above, under `Table Settings` or `Replay Settings`. The latter applies to owned weapon locations. Free room weights on these replays come from the Gathering type profile. The mission retains the weapon location’s linear topology, fixed objective bindings and checkpoint identity. Mini Boss Percent defaults to 25 among combat endpoints. Required Encounter Points defaults to 3 and affects load reporting only. |
+| Enemy difficulty, eligible room weights and repeat penalty | The matching `DA_ExpeditionType_*` profile. The original pocket and length fields are hidden and retained for snapshot compatibility. |
+
+Validate the parent catalog after editing a card. It checks that every location and both replays have a feasible physical budget. Then launch the changed card at minimum and maximum levels. The generator still checks physical fit. Continue uses the recorded route. The size formula, relative type ranks, dead-end and hearth thresholds, and placement search limits remain in C++. [Design formulas](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md#progression-room-count) · [Verification](../RuntimeExpeditionGeneration/Execution.md#generation-refactor)
 
 ## Reconnaissance and neighboring Gathering
 

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionTypeProfile.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionRouteSize.h"
 #include "GirlSaviorExpeditionCatalog.generated.h"
 
 class UGirlSaviorExpeditionDefinition;
@@ -32,6 +33,10 @@ class GIRLSAVIOR_API UGirlSaviorExpeditionCatalog : public UDataAsset
     GENERATED_BODY()
 
 public:
+    // Общая шкала размера для новых маршрутов всех карточек и повторов.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Table generation")
+    FGirlSaviorExpeditionSizeSettings RouteSize;
+
     // Вылазки, доступные для показа у Стола. Порядок списка задаёт порядок карточек.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expeditions")
     TArray<TObjectPtr<UGirlSaviorExpeditionDefinition>> Expeditions;

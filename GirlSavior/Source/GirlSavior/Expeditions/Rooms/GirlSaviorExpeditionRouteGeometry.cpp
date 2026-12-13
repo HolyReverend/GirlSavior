@@ -1,6 +1,6 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionRouteGeometry.h"
 
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionStandard.h"
 

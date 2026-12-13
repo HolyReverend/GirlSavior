@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Misc/AutomationTest.h"
 #include "Progression/GirlSaviorProgressionRules.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
@@ -148,11 +149,11 @@ bool FGirlSaviorExpeditionBudgetTest::RunTest(const FString& Parameters)
 
 namespace
 {
-FGirlSaviorExpeditionRoomVariant MakeVariant(EType Type, FName Template, FName Variant)
+FGirlSaviorExpeditionAssemblyVariant MakeVariant(EType Type, FName Template, FName Variant)
 {
-    FGirlSaviorExpeditionRoomVariant Result;
+    FGirlSaviorExpeditionAssemblyVariant Result;
     Result.Type = Type;
-    Result.TemplateId = Template;
+    Result.TemplateIds.Add(Template);
     Result.VariantId = Variant;
     Result.FamilyId = Variant;
     return Result;
@@ -176,13 +177,13 @@ bool FGirlSaviorExpeditionFilteredWeightsTest::RunTest(const FString& Parameters
     auto Quiet = MakeVariant(EType::Quiet, TEXT("Quiet"), TEXT("Quiet.A"));
     auto Ordinary = MakeVariant(EType::Ordinary, TEXT("Hall"), TEXT("Hall.A"));
     Ordinary.MinimumUsableApproaches = 2;
-    Ordinary.UsableApproachCount = 1;
+    Ordinary.UsableApproaches = 1;
     Ordinary.RequiredKnownThreatIds.Add(TEXT("Shooter"));
     Ordinary.AllowedSlotRoles.Add(TEXT("Mid"));
     Slot.RoleId = TEXT("Mid");
     const TArray Initial = { Quiet, Ordinary };
     TestEqual(TEXT("Approach and knowledge filters remove ordinary"), CollectEligibleExpeditionRoomVariants(Initial, Slot).Num(), 1);
-    Ordinary.UsableApproachCount = 2;
+    Ordinary.UsableApproaches = 2;
     const TArray Compatible = { Quiet, Ordinary };
     TestEqual(TEXT("Equal budget with unknown threat remains filtered"), CollectEligibleExpeditionRoomVariants(Compatible, Slot).Num(), 1);
     Slot.Eligibility.KnownThreatIds.Add(TEXT("Shooter"));
@@ -226,9 +227,9 @@ bool FGirlSaviorExpeditionContentCapsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Optional elite and mixed caps exhaust their choices"), CollectEligibleExpeditionRoomVariants(Candidates, Slot).IsEmpty());
 
     auto OrdinaryI = MakeVariant(EType::Ordinary, TEXT("First"), TEXT("Common.I"));
-    OrdinaryI.UsableApproachCount = 2;
+    OrdinaryI.UsableApproaches = 2;
     auto OrdinaryII = OrdinaryI;
-    OrdinaryII.TemplateId = TEXT("Second");
+    OrdinaryII.TemplateIds = { TEXT("Second") };
     OrdinaryII.VariantId = TEXT("Common.II");
     OrdinaryII.Tier = 2;
     TestTrue(TEXT("A higher tier ordinary recipe keeps the other otherwise compatible template"),

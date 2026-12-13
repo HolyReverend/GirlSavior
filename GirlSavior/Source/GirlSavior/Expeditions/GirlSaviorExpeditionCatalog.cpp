@@ -7,6 +7,7 @@
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionCatalog"
@@ -286,6 +287,11 @@ EDataValidationResult UGirlSaviorExpeditionCatalog::IsDataValid(FDataValidationC
         return EDataValidationResult::Invalid;
     }
     bool bValid = Errors.IsEmpty();
+    if (!RouteSize.IsValid())
+    {
+        Context.AddError(LOCTEXT("InvalidRouteSize", "Проверьте начальный размер, общий предел и отношение длин вылазок."));
+        bValid = false;
+    }
     if (!ValidateTypeProfiles(RegionError))
     {
         Context.AddError(RegionError);
@@ -296,6 +302,19 @@ EDataValidationResult UGirlSaviorExpeditionCatalog::IsDataValid(FDataValidationC
         if (!IsValid(Expedition))
         {
             continue;
+        }
+        if (Expedition->LaunchPolicy.Policy != EGirlSaviorExpeditionLaunchPolicy::Authored)
+        {
+            const auto* Modules = Expedition->LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+            const auto Mode = Expedition->Mode;
+            // A single-level range resolves the largest compatible size.
+            if (!Modules || !Modules->TableSettings.ResolveRoomCount(RouteSize, Mode, false, 1, 1)
+                || (Mode == EGirlSaviorExpeditionMode::WeaponSearch && !Modules->ReplaySettings.ResolveRoomCount(RouteSize, Mode, true, 1, 1)))
+            {
+                Context.AddError(FText::Format(LOCTEXT("NoRouteSize", "Нет допустимого размера карты для {0}."),
+                    FText::FromName(Expedition->MissionId)));
+                bValid = false;
+            }
         }
         if (!ValidateMissionRegions(*Expedition, RegionError))
         {

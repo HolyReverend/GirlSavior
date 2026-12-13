@@ -1,4 +1,4 @@
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionLongContent.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionChallengeRules.h"
 
 #include "Algo/Unique.h"
 #include "Math/RandomStream.h"
@@ -204,7 +204,7 @@ bool IsCompletePathPaced(TConstArrayView<FName> Path, const TMap<FName, TSet<FNa
 }
 
 bool TryAssignRuntimeExpeditionSideContent(TConstArrayView<FEndpoint> Endpoints, int32 Seed,
-    FRuntimeExpeditionSideEligibility IsAllocationEligible, TArray<FAssignment>& OutAssignments)
+    FRuntimeExpeditionSideEligibility IsAllocationEligible, TArray<FAssignment>& OutAssignments, int32 MiniBossPercent)
 {
     OutAssignments.Reset();
     FRandomStream FamilyRandom(Seed ^ 0x151DAC37);
@@ -225,7 +225,7 @@ bool TryAssignRuntimeExpeditionSideContent(TConstArrayView<FEndpoint> Endpoints,
     for (int32 Index = 0; Index < Endpoints.Num(); ++Index)
     {
         const int32 EndpointBit = 1 << Index;
-        if ((BattleMask & EndpointBit) && SubtypeRandom.RandHelper(4) == 0)
+        if ((BattleMask & EndpointBit) && SubtypeRandom.GetFraction() < MiniBossPercent / 100.0)
         {
             MiniBossMask |= EndpointBit;
         }

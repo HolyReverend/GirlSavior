@@ -35,6 +35,8 @@ When replacing a generation design, trace every admission and test invariant to 
 
 When replacing a picker, test the actual departure command for every card and replay mode. A standalone 50-room fixture passed while the Table still selected compact profiles. Count live openings, terminal rooms, returns and hearths, then enter a detour, change its state and cold-load both Continue paths. Check the original save banks and the return to the same host. [Table verification](../RuntimeExpeditionGeneration/Execution.md#table-generation-revision)
 
+When tuning a shared size range, validate it against each card and both resource replays. A valid range of 1–1 excluded every card. Resolve the same compatible counts in Editor validation and departure, preserve the original topology for a replay and check a cold Continue without recomputing the saved budget. When optimizing placement, reuse candidate fit results only while the placed prefix is unchanged. Compare the seed, attempt and placement counts as well as the final size. [Refactor evidence](../RuntimeExpeditionGeneration/Execution.md#generation-refactor)
+
 ### Retiring a generator
 
 When retiring a generator, check the Editor target for includes from the archive as well. A map can retain obsolete catalogs through serialized actor properties. Check hard and soft referencers, compare the live catalog rows, reopen the saved map and run the same seeds before and after the change. Verify both Continue entry points on cooked content. [Catalog cleanup](../RuntimeExpeditionGeneration/Execution.md#catalog-consolidation-13-december-2026)

@@ -1,6 +1,35 @@
 # Runtime expedition generation execution
 
-[Post-acceptance catalog cleanup](#catalog-consolidation-13-december-2026) · [Current assets](../Architecture/EntryPoints.md#table-catalogs)
+[Generation refactor](#generation-refactor) · [Post-acceptance catalog cleanup](#catalog-consolidation-13-december-2026) · [Current assets](../Architecture/EntryPoints.md#table-catalogs)
+
+## Generation refactor
+
+The 13 December 2026 follow-up started from `ee991ef5` after the player reported a successful fresh-save check of the prior cleanup. The initial untracked Blender work, agent instruction archive and Python cache are unrelated. The refactor preserves the Table's default draws and the binary snapshot format. The primary owns integration, settings, launch and save projection. Bounded workers handled the fitter and live assembly. Review identified a cross-card size validation gap. The Editor asset validator and real launches now share the card's size resolver.
+
+Counts are physical C++ lines including comments and whitespace. The local script `GirlSavior/Saved/ExpeditionRefactor/count.py` uses identical rules on both trees. Count the generation files in `Expeditions/Rooms` excluding fixed-route validators and the independent connection fixture and probe, plus the runtime checkpoint bridge. Integration includes the expedition catalog, definition, launch, session, route and route checkpoint owners. Include their entire files. Count the dedicated Automation tests, Table probe and checkpoint fixture separately. Exclude generic engine and encounter systems, data packages and local scripts.
+
+| Scope | Files before → after | Lines before → after |
+| --- | ---: | ---: |
+| Generator, placement and checkpoint bridge | 45 → 45 | 13,965 → 13,900 |
+| Integration | 10 → 10 | 7,647 → 7,669 |
+| Automation, probe and fixture | 18 → 18 | 7,039 → 7,112 |
+| Total | 73 → 73 | 28,651 → 28,681 |
+
+The local evidence root is `GirlSavior/Saved/ExpeditionRefactor`. See [baseline](../../../GirlSavior/Saved/ExpeditionRefactor/Baseline.json) and [final file list](../../../GirlSavior/Saved/ExpeditionRefactor/Final.json). The isolated preflight comparison uses the same nine Table cases at ten levels and 64 seeds at each level, under UE 5.9 Editor Development with NullRHI. Compare ordered generation events after removing the run ID and timing field. This measures departure preparation only. Actor placement, level travel, gameplay and frame rate are outside that timer.
+
+[Before and after](../../../GirlSavior/Saved/ExpeditionRefactor/FinalTiming/comparison.json) matched all 5,760 sets of logged generation events. Median preflight fell from 1.938 to 1.392 ms, mean from 2.634 to 1.852 ms and the 95th percentile from 8.790 to 6.399 ms. Each figure comes from one isolated pass per revision on this machine. Do not treat it as a guaranteed frame-time improvement. [Asset readback](../../../GirlSavior/Saved/ExpeditionRefactor/DataAssets.log) verified shared defaults, seven Table settings and two replay settings with no asset writes.
+
+The fitter reuses center and collision results within a single placed prefix. Each new prefix recomputes them. Eligibility checks the saved variant directly before allocating the slot payload. World assembly now indexes module and binding IDs once per build. The checkpoint bridge keeps the existing wire format and writes room and link placements once. See [settings](../Architecture/EntryPoints.md#editing-generation-settings) and the [code map](../Architecture/CodeMap.md) for the owners.
+
+The initial [Editor suite](../../../GirlSavior/Saved/ExpeditionRefactor/Suite/Report/index.json) passed 242 of 242 cases, including 20 with warnings. The nine placement refusal cases and the new incompatible size check intentionally log rejection. The asset settings use reflected defaults, so existing packages pick them up without a bulk resave. Tests use an edited copy of the Table catalog and exercise 0% and 100% mini-boss choices. The two isolated timing exports for the baseline and final revision are [before](../../../GirlSavior/Saved/ExpeditionRefactor/Before/Report/index.json) and [after](../../../GirlSavior/Saved/ExpeditionRefactor/FinalTiming/Report/index.json).
+
+The first Win64 Development pass used `Build/PackageGirlSaviorWin64.ps1 -Configuration Development -Phase Full` with output root `GirlSavior/Saved/ExpeditionRefactor/Package`. Cook completed with zero errors and zero warnings. The [archive inventory](../../../GirlSavior/Saved/ExpeditionRefactor/Package/Win64Development/ArchiveInventory.csv) contains seven assembly catalogs and seven generated maps. The inner game SHA-256 was `29814B7593BCE365DA6013055C0A869696F7910BBC431E962881244436904B84`.
+
+A follow-up check found a live tuning bypass. Resource replays drew free rooms from built-in Gathering weights. The replay now resolves the saved Gathering type profile for those weights while retaining weapon-location bindings. The regression test changes only the resource-event weight on a duplicate profile. At hero level 4 and seed 27 the default shotgun replay selects supplies. Setting the weight and its gain to zero removes that draw.
+
+The [final Editor suite](../../../GirlSavior/Saved/ExpeditionRefactor/SuiteFinal/Report/index.json) passed all 243 tests, 20 with warnings and none skipped. This run overlapped Win64 work. Its generation events matched the baseline. Use the separate timing pass for the performance comparison. The first package passed 45 checks including [10 departures, three puzzle fixtures and 24 resumes](../../../GirlSavior/Saved/RuntimeExpeditionGeneration/42/MazeQA/RefactorCore/MatrixVerdict.json), [50-room Liora and both resumes](../../../GirlSavior/Saved/RuntimeExpeditionGeneration/42/MazeQA/RefactorLiora50/MatrixVerdict.json), [rendered combat](../../../GirlSavior/Saved/RuntimeExpeditionGeneration/42/MazeQA/RefactorCombat/MatrixVerdict.json), [33-room Gathering with two claims and both resumes](../../../GirlSavior/Saved/RuntimeExpeditionGeneration/42/MazeQA/RefactorSide/MatrixVerdict.json) and [the separate fixed early exit](../../../GirlSavior/Saved/FixedTestExpedition/27/QA/RefactorFixedRendered/Verdict.json). The replay profile fix followed this pass. It changed no maps, saved assets or configuration.
+
+The final Win64 Development build used the same command under `PackageFinal`. Its [37-case core run](../../../GirlSavior/Saved/RuntimeExpeditionGeneration/42/MazeQA/RefactorFinalCore/MatrixVerdict.json) passed all checks with zero process errors. All 24 cold resumes preserved bank bytes, including both entry points for each replay. All ten new departures matched the [previous generation diagnostics](../../../GirlSavior/Saved/ExpeditionRefactor/PackageInputs/PackagedGenerationComparison.json). The [input hashes](../../../GirlSavior/Saved/ExpeditionRefactor/PackageFinalInputs/VerifiedHashes.json) cover 502 files and ten source banks. The rendered combat, side challenges, fixed mission and 50-room checks above were on the preceding executable. The two known text diagnostics for the prior Liora save remain in [GS-022](../../OpenItems/GS-022-SaveProgressPlaytest.md). The player accepted the generation refactor on 13 December 2026. Shipping was not run. After acceptance, cleanup verified that the test executables, cook, staging and intermediate outputs were gone. The measurement reports, logs and save fixtures remain available.
 
 ## Player acceptance and cleanup
 
@@ -130,7 +159,7 @@ The Development capacity probe uses the production campaign codec and the Step 3
 
 ### Current Table policy
 
-The active runtime allowlist covers post-lesson Liora and Borderland Reconnaissance. The existing shape route still owns both Gathering regions, both weapon locations in search and owned replay, and the Stonebreaker Hunt. Physical path lengths include the small connectors. The shape-based designs remain in their Step 36–37 size range. [Runtime admission](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.cpp#L1555) · [Saved shape inventory](../../../GirlSavior/Saved/ExpeditionRoomFormation/36/AuthorFinal/Saved/ExpeditionRoomFormation/36/VerifyLayouts.json)
+The active runtime allowlist covers post-lesson Liora and Borderland Reconnaissance. The existing shape route still owns both Gathering regions, both weapon locations in search and owned replay, and the Stonebreaker Hunt. Physical path lengths include the small connectors. The shape-based designs remain in their Step 36–37 size range. [Runtime admission](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.cpp) · [Saved shape inventory](../../../GirlSavior/Saved/ExpeditionRoomFormation/36/AuthorFinal/Saved/ExpeditionRoomFormation/36/VerifyLayouts.json)
 
 | Policy | Resolved physical path / total rooms | Generated shell |
 | --- | --- | --- |
@@ -142,7 +171,7 @@ The active runtime allowlist covers post-lesson Liora and Borderland Reconnaissa
 | `Hunt.Stonebreaker` | Shape, 14/15/17/18 total | `HuntStonebreakerGenerated` |
 | `Reconnaissance.Borderland` | v11, 14/15/17/18 total | `ReconnaissanceBorderlandGenerated` |
 
-Liora's authored lesson is selected from campaign history. The fixed Development mission is a separate card. The authored fallback policy stays with each card and its specific route requirements. The five shape-based cards need native mission bindings before rollout. Their current preflight reads shape slots for the marked target, weapon introduction or Gathering caches. The new route has no shape ID. Runtime Continue currently requires a compact catalog and rejects long payload combinations at the launch boundary. [Mission preflight and checkpoint preparation](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.cpp#L1562)
+Liora's authored lesson is selected from campaign history. The fixed Development mission is a separate card. The authored fallback policy stays with each card and its specific route requirements. The five shape-based cards need native mission bindings before rollout. Their current preflight reads shape slots for the marked target, weapon introduction or Gathering caches. The new route has no shape ID. Runtime Continue currently requires a compact catalog and rejects long payload combinations at the launch boundary. [Mission preflight and checkpoint preparation](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.cpp)
 
 ### Checks and recovery
 

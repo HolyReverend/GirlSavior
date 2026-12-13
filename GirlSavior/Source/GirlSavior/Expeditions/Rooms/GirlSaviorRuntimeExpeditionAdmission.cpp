@@ -1,6 +1,6 @@
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionAdmission.h"
 
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionLongContent.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionChallengeRules.h"
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
 
 namespace GirlSavior::ExpeditionAssembly

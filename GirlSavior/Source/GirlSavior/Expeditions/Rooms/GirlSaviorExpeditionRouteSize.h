@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GirlSaviorExpeditionRouteSize.generated.h"
 
 enum class EGirlSaviorExpeditionMode : uint8;
 
@@ -9,13 +10,30 @@ namespace GirlSavior::ExpeditionAssembly
 inline constexpr int32 MaximumRuntimeExpeditionRooms = 50;
 }
 
+USTRUCT(BlueprintType)
+struct FGirlSaviorExpeditionSizeSettings
+{
+    GENERATED_BODY()
+
+    // Число комнат самой длинной вылазки на первом уровне до ограничений карточки.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Size", meta=(ClampMin="1", ClampMax="50"))
+    int32 StartingRoomCount = 16;
+
+    // Общий потолок комнат с учётом всех веток, тупиков и выходов.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Size", meta=(ClampMin="1", ClampMax="50"))
+    int32 SharedRoomLimit = 50;
+
+    // Отношение длины Спасения к длине Сбора ресурсов в процентах. При 150 Сбор получает две трети.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Size", meta=(ClampMin="100"))
+    int32 LengthRatioPercent = 150;
+
+    bool IsValid() const;
+};
+
 struct FGirlSaviorExpeditionRouteSizePolicy
 {
-    int32 StartingRoomCount = 16;
-    int32 SharedRoomLimit = GirlSavior::ExpeditionAssembly::MaximumRuntimeExpeditionRooms;
+    FGirlSaviorExpeditionSizeSettings Scale;
     int32 CardRoomLimit = GirlSavior::ExpeditionAssembly::MaximumRuntimeExpeditionRooms;
-    int32 LengthRatioNumerator = 3;
-    int32 LengthRatioDenominator = 2;
     bool bScalable = false;
     TArray<int32> CompatibleRoomCounts;
 };

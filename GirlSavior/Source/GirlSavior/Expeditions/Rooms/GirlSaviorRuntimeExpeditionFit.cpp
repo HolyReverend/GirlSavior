@@ -27,14 +27,24 @@ struct FFitOption
 {
     const FGirlSaviorRuntimeExpeditionModule* Module;
     int32 YawQuarterTurns;
+    FIntPoint WorldFootprint;
     TArray<FFitOpening, TInlineAllocator<4>> OpeningsByEdge;
+};
+
+struct FPlacementFit
+{
+    FIntPoint Center = FIntPoint::ZeroValue;
+    bool bResolvesCenter;
+    bool bFootprintAvailable;
 };
 
 struct FFitRoom
 {
     TArray<FRoomEdge, TInlineAllocator<4>> Edges;
     TArray<FFitOption> Options;
-    TArray<int32> EdgesToPlacedNeighbors;
+    TArray<int32, TInlineAllocator<4>> EdgesToPlacedNeighbors;
+    TArray<FPlacementFit> TableOptionFits;
+    TArray<int32> OrderedTableOptions;
     const FFitOption* Placement = nullptr;
     FIntPoint GridCenter = FIntPoint::ZeroValue;
     int64 MaxThresholdSeparation = 0;
@@ -69,6 +79,8 @@ private:
     void AddOpeningAssignments(FFitRoom& Room, FFitOption& Option,
         TConstArrayView<FFitOpening> Openings, uint32 AssignedOpeningMask);
     void PreparePendingLoopChecks();
+    FPlacementFit EvaluateFit(const FFitRoom& Room, const FFitOption& Option, int32 Depth) const;
+    void PrepareTableCandidateOrder(FFitRoom& Room, int32 Depth);
     bool TryPlaceNextRoom(int32 Depth);
     bool TryResolveCenter(const FFitRoom& Room, const FFitOption& Option, FIntPoint& OutCenter) const;
     bool IsFootprintAvailable(FIntPoint Center, FIntPoint WorldFootprint, int32 Depth) const;
@@ -238,7 +250,7 @@ void FRuntimeExpeditionFitter::BuildRoomOptions(int32 RoomIndex,
             }
             if (Openings.Num() == SortedOpenings.Num())
             {
-                FFitOption Option{Module, Yaw, {}};
+                FFitOption Option{Module, Yaw, RoomConnection::RotateFootprint(Module->FootprintInGridSteps, Yaw), {}};
                 AddOpeningAssignments(Room, Option, Openings, 0);
             }
         }
@@ -345,10 +357,16 @@ void FRuntimeExpeditionFitter::PreparePendingLoopChecks()
     PendingLoopsByDepth.SetNum(Rooms.Num());
     TArray<bool> bPlaced;
     bPlaced.Init(false, Rooms.Num());
+    TArray<int32> Frontier;
+    TArray<int64> SpanByRoom;
+    TArray<int32> Queue;
+    Frontier.Reserve(Rooms.Num());
+    SpanByRoom.Reserve(Rooms.Num());
+    Queue.Reserve(Rooms.Num());
     for (int32 Depth = 0; Depth < Rooms.Num(); ++Depth)
     {
         bPlaced[PlacementOrder[Depth]] = true;
-        TArray<int32> Frontier;
+        Frontier.Reset();
         for (int32 Index = 0; Index <= Depth; ++Index)
         {
             const int32 PlacedIndex = PlacementOrder[Index];
@@ -371,10 +389,11 @@ void FRuntimeExpeditionFitter::PreparePendingLoopChecks()
 
                 // An unfinished path between two fixed thresholds can only cover as much
                 // distance as the sum of the largest threshold spans of its pending rooms.
-                TArray<int64> SpanByRoom;
+                SpanByRoom.Reset();
                 SpanByRoom.Init(-1, Rooms.Num());
                 SpanByRoom[FirstPendingRoom] = Rooms[FirstPendingRoom].MaxThresholdSeparation;
-                TArray<int32> Queue{FirstPendingRoom};
+                Queue.Reset();
+                Queue.Add(FirstPendingRoom);
                 for (int32 Index = 0; Index < Queue.Num(); ++Index)
                 {
                     const int32 PendingRoom = Queue[Index];
@@ -449,9 +468,7 @@ bool FRuntimeExpeditionFitter::IsFootprintAvailable(FIntPoint Center, FIntPoint 
     for (int32 Index = 0; Index < Depth; ++Index)
     {
         const FFitRoom& Placed = Rooms[PlacementOrder[Index]];
-        const FIntPoint PlacedFootprint = RoomConnection::RotateFootprint(
-            Placed.Placement->Module->FootprintInGridSteps, Placed.Placement->YawQuarterTurns);
-        if (RoomConnection::FootprintsOverlap(Center, WorldFootprint, Placed.GridCenter, PlacedFootprint))
+        if (RoomConnection::FootprintsOverlap(Center, WorldFootprint, Placed.GridCenter, Placed.Placement->WorldFootprint))
         {
             return false;
         }
@@ -477,15 +494,16 @@ bool FRuntimeExpeditionFitter::CanClosePendingLoops(int32 Depth) const
     return true;
 }
 
-bool FRuntimeExpeditionFitter::TryPlaceNextRoom(int32 Depth)
+FPlacementFit FRuntimeExpeditionFitter::EvaluateFit(const FFitRoom& Room, const FFitOption& Option, int32 Depth) const
 {
-    if (Depth == PlacementOrder.Num())
-    {
-        return true;
-    }
+    FPlacementFit Fit;
+    Fit.bResolvesCenter = TryResolveCenter(Room, Option, Fit.Center);
+    Fit.bFootprintAvailable = Fit.bResolvesCenter && IsFootprintAvailable(Fit.Center, Option.WorldFootprint, Depth);
+    return Fit;
+}
 
-    const int32 RoomIndex = PlacementOrder[Depth];
-    auto& Room = Rooms[RoomIndex];
+void FRuntimeExpeditionFitter::PrepareTableCandidateOrder(FFitRoom& Room, int32 Depth)
+{
     // Draw without replacement. A blocked first choice must not turn retries into
     // a uniform draw over rotations or give extra tickets to templates with more variants.
     struct FModuleDraw
@@ -495,63 +513,70 @@ bool FRuntimeExpeditionFitter::TryPlaceNextRoom(int32 Depth)
         TArray<FName, TInlineAllocator<4>> Variants;
     };
     TArray<FModuleDraw, TInlineAllocator<8>> Draws;
-    const bool bTable = Plan.ProfileRevision == 4;
-    if (bTable)
+    auto& Ordered = Room.OrderedTableOptions;
+    const double Repeat = Plan.Layout.Request.Budget.GetTypeTuning().RepeatTemplateWeight;
+    // The placed prefix is fixed for this call. Recompute the fits on reentry
+    // after backtracking and retain the array capacity for the next visit.
+    Room.TableOptionFits.SetNum(Room.Options.Num());
+    Ordered.Reset(Room.Options.Num());
+    for (int32 OptionIndex = 0; OptionIndex < Room.Options.Num(); ++OptionIndex)
     {
-        const double Repeat = Plan.Layout.Request.Budget.GetTypeTuning().RepeatTemplateWeight;
-        for (const auto& Option : Room.Options)
+        const auto& Option = Room.Options[OptionIndex];
+        auto& Fit = Room.TableOptionFits[OptionIndex];
+        Fit = EvaluateFit(Room, Option, Depth);
+        if (!Fit.bFootprintAvailable)
         {
-            FIntPoint Center;
-            if (!TryResolveCenter(Room, Option, Center)
-                || !IsFootprintAvailable(Center, RoomConnection::RotateFootprint(
-                    Option.Module->FootprintInGridSteps, Option.YawQuarterTurns), Depth)) { continue; }
-            const auto& Payload = Option.Module->Payload;
-            const FName Id = Payload.TemplateId;
-            auto* Draw = Draws.FindByPredicate([Id](const auto& Entry) { return Entry.TemplateId == Id; });
-            if (!Draw)
-            {
-                const bool bUsed = Rooms.ContainsByPredicate([Id](const auto& Entry)
-                    { return Entry.Placement && Entry.Placement->Module->Payload.TemplateId == Id; });
-                Draw = &Draws.AddDefaulted_GetRef();
-                Draw->TemplateId = Id;
-                // Exponential races sample proportional to weight, including all later retries.
-                Draw->Priority = -FMath::Loge(1.0 - Random.GetFraction()) / (bUsed ? Repeat : 1.0);
-            }
-            Draw->Variants.AddUnique(Payload.VariantId);
+            continue;
         }
-        Draws.StableSort([](const auto& A, const auto& B) { return A.Priority < B.Priority; });
-    }
-    TArray<const FFitOption*, TInlineAllocator<16>> Ordered;
-    if (bTable)
-    {
-        for (auto& Draw : Draws)
+        const auto& Payload = Option.Module->Payload;
+        const FName TemplateId = Payload.TemplateId;
+        auto* Draw = Draws.FindByPredicate([TemplateId](const auto& Entry) { return Entry.TemplateId == TemplateId; });
+        if (!Draw)
         {
-            for (int32 Index = Draw.Variants.Num() - 1; Index > 0; --Index)
+            bool bTemplatePlaced = false;
+            for (int32 PlacedDepth = 0; PlacedDepth < Depth; ++PlacedDepth)
             {
-                Draw.Variants.Swap(Index, Random.RandRange(0, Index));
-            }
-            for (FName Variant : Draw.Variants)
-            {
-                for (const auto& Option : Room.Options)
+                if (Rooms[PlacementOrder[PlacedDepth]].Placement->Module->Payload.TemplateId == TemplateId)
                 {
-                    if (Option.Module->Payload.TemplateId == Draw.TemplateId && Option.Module->Payload.VariantId == Variant)
-                    {
-                        Ordered.Add(&Option);
-                    }
+                    bTemplatePlaced = true;
+                    break;
+                }
+            }
+            Draw = &Draws.AddDefaulted_GetRef();
+            Draw->TemplateId = TemplateId;
+            // Exponential races sample proportional to weight, including all later retries.
+            Draw->Priority = -FMath::Loge(1.0 - Random.GetFraction()) / (bTemplatePlaced ? Repeat : 1.0);
+        }
+        Draw->Variants.AddUnique(Payload.VariantId);
+    }
+    Draws.StableSort([](const auto& A, const auto& B) { return A.Priority < B.Priority; });
+    for (auto& Draw : Draws)
+    {
+        for (int32 Index = Draw.Variants.Num() - 1; Index > 0; --Index)
+        {
+            Draw.Variants.Swap(Index, Random.RandRange(0, Index));
+        }
+        for (FName Variant : Draw.Variants)
+        {
+            for (int32 OptionIndex = 0; OptionIndex < Room.Options.Num(); ++OptionIndex)
+            {
+                const auto& Payload = Room.Options[OptionIndex].Module->Payload;
+                if (Payload.TemplateId == Draw.TemplateId && Payload.VariantId == Variant)
+                {
+                    // Keep blocked rotations in the order. The search budget counts
+                    // them when their center resolves, even if the footprint is blocked.
+                    Ordered.Add(OptionIndex);
                 }
             }
         }
     }
-    else
-    {
-        for (const auto& Option : Room.Options) { Ordered.Add(&Option); }
-    }
+
     // When the approach already spans three links, try bends before extending it.
     // Keep straight modules available for fixed passages and loop closure.
-    if (bTable && Room.Edges.Num() == 2 && Room.EdgesToPlacedNeighbors.Num() == 1 && Ordered.Num() > 1)
+    if (Room.Edges.Num() == 2 && Room.EdgesToPlacedNeighbors.Num() == 1 && Ordered.Num() > 1)
     {
         const int32 Entry = Room.EdgesToPlacedNeighbors[0];
-        const auto Axis = Ordered[0]->OpeningsByEdge[Entry].LocalGeometry.Normal;
+        const auto Axis = Room.Options[Ordered[0]].OpeningsByEdge[Entry].LocalGeometry.Normal;
         const FFitRoom* Previous = &Rooms[Room.Edges[Entry].NeighborIndex];
         if (Previous->EdgesToPlacedNeighbors.Num() == 1)
         {
@@ -559,9 +584,10 @@ bool FRuntimeExpeditionFitter::TryPlaceNextRoom(int32 Depth)
             const FName LastTemplate = Previous->Placement->Module->Payload.TemplateId;
             if (Before.Placement->Module->Payload.TemplateId == LastTemplate)
             {
-                Ordered.StableSort([LastTemplate](const FFitOption& A, const FFitOption& B)
+                Ordered.StableSort([&Room, LastTemplate](int32 A, int32 B)
                 {
-                    return A.Module->Payload.TemplateId != LastTemplate && B.Module->Payload.TemplateId == LastTemplate;
+                    return Room.Options[A].Module->Payload.TemplateId != LastTemplate
+                        && Room.Options[B].Module->Payload.TemplateId == LastTemplate;
                 });
             }
         }
@@ -569,43 +595,58 @@ bool FRuntimeExpeditionFitter::TryPlaceNextRoom(int32 Depth)
         while (Straight < 3 && Previous->EdgesToPlacedNeighbors.Num() == 1)
         {
             const int32 Back = Previous->EdgesToPlacedNeighbors[0];
-            if (Previous->Placement->OpeningsByEdge[Back].LocalGeometry.Normal != Axis) { break; }
+            if (Previous->Placement->OpeningsByEdge[Back].LocalGeometry.Normal != Axis)
+            {
+                break;
+            }
             Previous = &Rooms[Previous->Edges[Back].NeighborIndex];
             ++Straight;
         }
         if (Straight == 3)
         {
-            Ordered.StableSort([&](const FFitOption& A, const FFitOption& B)
+            const FIntPoint StraightExitNormal = Axis * -1;
+            Ordered.StableSort([&Room, Entry, StraightExitNormal](int32 A, int32 B)
             {
-                return A.OpeningsByEdge[1 - Entry].LocalGeometry.Normal != Axis * -1
-                    && B.OpeningsByEdge[1 - Entry].LocalGeometry.Normal == Axis * -1;
+                return Room.Options[A].OpeningsByEdge[1 - Entry].LocalGeometry.Normal != StraightExitNormal
+                    && Room.Options[B].OpeningsByEdge[1 - Entry].LocalGeometry.Normal == StraightExitNormal;
             });
         }
     }
-    for (const auto* Selected : Ordered)
+}
+
+bool FRuntimeExpeditionFitter::TryPlaceNextRoom(int32 Depth)
+{
+    if (Depth == PlacementOrder.Num())
     {
-        const auto& Option = *Selected;
+        return true;
+    }
+
+    auto& Room = Rooms[PlacementOrder[Depth]];
+    const bool bTable = Plan.ProfileRevision == 4;
+    if (bTable)
+    {
+        PrepareTableCandidateOrder(Room, Depth);
+    }
+
+    const auto& Ordered = Room.OrderedTableOptions;
+    const int32 CandidateCount = bTable ? Ordered.Num() : Room.Options.Num();
+    for (int32 CandidateIndex = 0; CandidateIndex < CandidateCount; ++CandidateIndex)
+    {
         if (ExaminedPlacements == PlacementLimit)
         {
             return false;
         }
-        FIntPoint CandidateCenter;
-        if (!TryResolveCenter(Room, Option, CandidateCenter))
-        {
-            continue;
-        }
+        const int32 OptionIndex = bTable ? Ordered[CandidateIndex] : CandidateIndex;
+        const auto& Option = Room.Options[OptionIndex];
+        const auto Fit = bTable ? Room.TableOptionFits[OptionIndex] : EvaluateFit(Room, Option, Depth);
+        if (!Fit.bResolvesCenter) { continue; }
 
         ++ExaminedPlacements;
         DeepestExaminedDepth = FMath::Max(DeepestExaminedDepth, Depth);
-        const FIntPoint CandidateFootprint = RoomConnection::RotateFootprint(
-            Option.Module->FootprintInGridSteps, Option.YawQuarterTurns);
-        if (!IsFootprintAvailable(CandidateCenter, CandidateFootprint, Depth))
-        {
-            continue;
-        }
+        if (!Fit.bFootprintAvailable) { continue; }
 
         Room.Placement = &Option;
-        Room.GridCenter = CandidateCenter;
+        Room.GridCenter = Fit.Center;
         if (CanClosePendingLoops(Depth) && TryPlaceNextRoom(Depth + 1))
         {
             return true;

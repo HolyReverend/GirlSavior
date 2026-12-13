@@ -1,8 +1,8 @@
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionLongProfile.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionGeometryFixture.h"
 
 #if !UE_BUILD_SHIPPING
 
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableProfile.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
 
 #include "Characters/GirlSaviorCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -66,7 +66,7 @@ FLongGeometryRecipe MakeWitnessRecipe(int32 PhysicalRoomCount, int32 PrimaryPath
     Profile.Revision = 1;
     Profile.Mode = EGirlSaviorExpeditionMode::HeroineRescue;
     Profile.Size.bScalable = true;
-    Profile.Size.StartingRoomCount = PhysicalRoomCount;
+    Profile.Size.Scale.StartingRoomCount = PhysicalRoomCount;
     Profile.Size.CompatibleRoomCounts = {PhysicalRoomCount};
     Profile.PrimaryPathRoomCount = PrimaryPathRoomCount;
     Profile.AlternatePathRoomCount = AlternatePathRoomCount;

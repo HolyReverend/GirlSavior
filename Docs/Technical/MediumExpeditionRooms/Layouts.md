@@ -2,7 +2,7 @@
 
 ## Side pocket
 
-Start from the Step 34 short Liora forms with an optional pocket. Keep the host, link and room IDs. Move the pocket center 3 m toward its host and bind an 18 m single-opening module. Keep the ordinary pocket draw and Musical Plates I and III definitions, budgets, tiers, clues and cache IDs. Check the [puzzle contract](../../GameDesign/Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md#средние-залы-для-головоломок). In GirlSaviorExpeditionLayoutPlanner check the whole plate footprint, resonator, display, action and cache envelopes against walls, approach and one another. Apply the same fit on replay. Reject an obstructed draw before spawning. Preserve a large option wherever the compact fit fails. No local waves. Keep pursuit and danger checks.
+Start from the Step 34 short Liora forms with an optional pocket. Keep the host, link and room IDs. Move the pocket center 3 m toward its host and bind an 18 m single-opening module. Keep the ordinary pocket draw and Musical Plates I and III definitions, budgets, tiers, clues and cache IDs. Check the [puzzle contract](../../GameDesign/Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md#средние-залы-для-головоломок). In `GirlSaviorRuntimeExpeditionSlotPayload.cpp` check the whole plate footprint, resonator, display, action and cache envelopes against walls, approach and one another. Apply the same fit on replay. Reject an obstructed draw before spawning. Preserve a large option wherever the compact fit fails. No local waves. Keep pursuit and danger checks.
 
 ## Through hall
 

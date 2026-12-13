@@ -10,7 +10,7 @@
 | --- | --- |
 | `GirlSavior/Source/GirlSavior/Camp/GirlSaviorExpeditionTable.cpp` and the Camp controller | Keep the current preparation, eligibility and loadout snapshot. Display normal setup feedback while the session owns the request. Reuse the current localized failure and recovery flow. No new player choice is needed just to select the algorithm. |
 | `Expeditions/GirlSaviorExpeditionDefinition.*`, `GirlSaviorExpeditionSessionSubsystem.*` | Add an optional runtime profile reference and an explicit launch policy for eligible cards. The session accepts one trusted request, owns its world, campaign, run and generation, and is the only service that arms travel. |
-| `Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.*` | Prepare the runtime plan for each ordinary generated departure. Pass the card profile to the planner, preflight the concrete plan's module and mission bindings, and prepare the actual `FGirlSaviorExpeditionLaunch`. Resume dispatches by saved record version. |
+| `Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.*` | Prepare the runtime plan for each ordinary generated departure. Pass the card profile to the planner, preflight the concrete plan's module and mission bindings, and prepare the actual `FGirlSaviorExpeditionLaunch`. Resume dispatches by saved record version. |
 | `Expeditions/Rooms/GirlSaviorExpeditionLayoutMaterializer.*`, `Encounters/GirlSaviorCombatEncounter.*`, `Expeditions/GirlSaviorExpeditionRoute.*` | Build from the common resolved view, register actors and markers, poll readiness and apply mutable state. Reuse the existing spawn, route claim, wave scheduler, Continue and recovery lifecycle. |
 
 ### New departure

@@ -100,7 +100,7 @@ FRuntimePlannerFixture MakeFixture(EMode Mode, FName MissionId, FName ObjectiveI
     Request.Profile.ProfileId = MissionId;
     Request.Profile.Revision = 2;
     Request.Profile.Mode = Mode;
-    Request.Profile.Size.StartingRoomCount = PhysicalRoomCount;
+    Request.Profile.Size.Scale.StartingRoomCount = PhysicalRoomCount;
     Request.Profile.Size.CompatibleRoomCounts = {PhysicalRoomCount};
     Request.Profile.PrimaryPathRoomCount = PrimaryPathRoomCount;
     Request.Profile.AlternatePathRoomCount = AlternatePathRoomCount;
@@ -253,7 +253,7 @@ bool FGirlSaviorRuntimePlannerControls::RunTest(const FString& Parameters)
         {
             return false;
         }
-        const int32 PhysicalCount = Profile.Size.StartingRoomCount;
+        const int32 PhysicalCount = Profile.Size.Scale.StartingRoomCount;
         const bool bSplit = Profile.AlternatePathRoomCount != 0;
         TestEqual(TEXT("Physical count excludes shared visits counted twice"), Plan.SelectedPhysicalRoomCount, PhysicalCount);
         TestEqual(TEXT("Every physical room is resolved"), Plan.Layout.Rooms.Num(), PhysicalCount);

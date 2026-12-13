@@ -1,13 +1,16 @@
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableProfile.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
 
 #include "Encounters/GirlSaviorWaveSettings.h"
+#include "Engine/World.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
+#include "Misc/PackageName.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionCardSettings.h"
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionLongContent.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionChallengeRules.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionStandard.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionAdmission.h"
-#include "Save/GirlSaviorExpeditionCheckpoint.h"
+#include "Save/GirlSaviorRuntimeExpeditionCheckpoint.h"
 
 namespace GirlSavior::ExpeditionAssembly
 {
@@ -40,29 +43,29 @@ struct FRuntimeCardRegistration
     const TCHAR* Region;
     const TCHAR* Objective;
     const TCHAR* CatalogStem;
-    const TCHAR* ShellStem;
+    const TCHAR* ShellPackage;
     const TCHAR* RoomPrefix;
 };
 
 using ESelection = EGirlSaviorExpeditionSelectionProfile;
 const FRuntimeCardRegistration RuntimeCards[] = {
     {EMode::HeroineRescue, ESelection::Rescue, TEXT("Rescue.Liora"), TEXT("Abyss"), TEXT("Liora"),
-        TEXT("RescueLioraEncounterRebalancePacing"), TEXT("RescueLiora"), TEXT("Rescue.Liora.")},
+        TEXT("RescueLioraEncounterRebalancePacing"), TEXT("/Game/Maps/TestMaps/RescueLioraGenerated"), TEXT("Rescue.Liora.")},
     {EMode::Reconnaissance, ESelection::Reconnaissance, TEXT("Reconnaissance.Borderland"), TEXT("Abyss.Start"),
         TEXT("Reconnaissance.Borderland.Survey"), TEXT("ReconnaissanceBorderlandEncounterRebalance"),
-        TEXT("ReconnaissanceBorderland"), ReconPrefix},
+        TEXT("/Game/Maps/TestMaps/ReconnaissanceBorderlandGenerated"), ReconPrefix},
     {EMode::ResourceGathering, ESelection::ResourceGathering, TEXT("ResourceGathering.Weapon"), TEXT("Abyss.Start"),
         TEXT("ResourceGathering.OpenMarkedCaches"), TEXT("ResourceGatheringEncounterRebalancePacing"),
-        TEXT("ResourceGathering"), TEXT("ResourceGathering.Generated.")},
+        TEXT("/Game/Maps/TestMaps/ResourceGatheringGenerated"), TEXT("ResourceGathering.Generated.")},
     {EMode::ResourceGathering, ESelection::ResourceGathering, TEXT("ResourceGathering.Borderland"), TEXT("Abyss.Borderland"),
         TEXT("ResourceGathering.OpenMarkedCaches"), TEXT("ResourceGatheringBorderlandEncounterRebalance"),
-        TEXT("ResourceGatheringBorderland"), TEXT("ResourceGathering.Generated.")},
+        TEXT("/Game/Maps/TestMaps/ResourceGatheringBorderlandGenerated"), TEXT("ResourceGathering.Generated.")},
     {EMode::WeaponSearch, ESelection::WeaponSearch, TEXT("WeaponSearch.Shotgun"), TEXT("Abyss.Start"), TEXT("Shotgun"),
-        TEXT("SupplyVaultEncounterRebalance"), TEXT("SupplyVault"), TEXT("SupplyVault.Generated.")},
+        TEXT("SupplyVaultEncounterRebalance"), TEXT("/Game/Maps/TestMaps/SupplyVaultGenerated"), TEXT("SupplyVault.Generated.")},
     {EMode::WeaponSearch, ESelection::WeaponSearch, TEXT("WeaponSearch.AssaultRifle"), TEXT("Abyss.Start"), TEXT("AssaultRifle"),
-        TEXT("AbandonedGuardroomEncounterRebalance"), TEXT("AbandonedGuardroom"), TEXT("AbandonedGuardroom.Generated.")},
+        TEXT("AbandonedGuardroomEncounterRebalance"), TEXT("/Game/Maps/TestMaps/AbandonedGuardroomGenerated"), TEXT("AbandonedGuardroom.Generated.")},
     {EMode::Hunt, ESelection::Hunt, TEXT("Hunt.Stonebreaker"), TEXT("Abyss.Start"), TEXT("Hunt.Stonebreaker.Target"),
-        TEXT("HuntStonebreakerEncounterRebalance"), TEXT("HuntStonebreaker"), TEXT("Hunt.Stonebreaker.Generated.")},
+        TEXT("HuntStonebreakerEncounterRebalance"), TEXT("/Game/Maps/TestMaps/HuntStonebreakerGenerated"), TEXT("Hunt.Stonebreaker.Generated.")},
 };
 
 const FRuntimeCardRegistration* FindRuntimeCard(const UGirlSaviorExpeditionAssemblyCatalog& Catalog)
@@ -77,7 +80,7 @@ const FRuntimeCardRegistration* FindRuntimeCard(const UGirlSaviorExpeditionAssem
     return nullptr;
 }
 
-FName GetRuntimeProfileId(const FRuntimeCardRegistration& Card)
+FName GetEarlierProceduralProfileId(const FRuntimeCardRegistration& Card)
 {
     if (Card.Mode == EMode::HeroineRescue)
     {
@@ -93,6 +96,7 @@ FName GetRuntimeProfileId(const FRuntimeCardRegistration& Card)
 struct FSlotRecipe
 {
     FSlot Slot;
+    FName SourceId;
     TArray<FName> VariantIds;
     TArray<FName> TemplateIds;
 };
@@ -144,6 +148,7 @@ FSlotRecipe& AddSlot(FTableRecipe& Recipe, TArray<FGirlSaviorRuntimeExpeditionSl
     }
     Section.Add({RoleId, SourceId, RoomId, ObjectiveId});
     FSlotRecipe& Row = Recipe.Slots.AddDefaulted_GetRef();
+    Row.SourceId = SourceId;
     Row.Slot.SlotId = RoomId;
     Row.Slot.RoleId = RoleId;
     Row.Slot.ObjectiveId = ObjectiveId;
@@ -567,7 +572,7 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
     if (!TryAssignRuntimeExpeditionSideContent(Endpoints, Seed, [](auto Rows)
         {
             return Rows.ContainsByPredicate([](const auto& Row) { return Row.PuzzleFamilyId == TEXT("MusicalPlates"); });
-        }, Assignments))
+        }, Assignments, Settings.MiniBossPercent))
     {
         return {};
     }
@@ -728,8 +733,7 @@ bool TryInitializeContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
 {
     const FSoftObjectPath CatalogPath(&Catalog);
     const FSoftObjectPath ExpectedCatalog = GetRuntimeTableCatalogPath(Catalog.MissionId);
-    const FString ShellName = FString::Printf(TEXT("%sGenerated"), Card.ShellStem);
-    const FSoftObjectPath ExpectedShell(FString::Printf(TEXT("/Game/Maps/TestMaps/%s.%s"), *ShellName, *ShellName));
+    const FSoftObjectPath ExpectedShell(FString::Printf(TEXT("%s.%s"), Card.ShellPackage, *FPackageName::GetShortName(Card.ShellPackage)));
     if (CatalogPath != ExpectedCatalog || Catalog.DestinationMap.ToSoftObjectPath() != ExpectedShell
         || Catalog.RegionId != Card.Region || Catalog.ObjectiveId != Card.Objective
         || !Catalog.bUseFiniteEncounters || !Catalog.Standard || Catalog.Standard->GridStepCm != 100.0)
@@ -770,7 +774,7 @@ bool IsRecipeVariant(const FSlotRecipe& Recipe, const FVariant& Variant)
 const AGirlSaviorExpeditionRoomModule* ReadModuleDefaults(const FGirlSaviorExpeditionAssemblyTemplate& Module)
 {
     UClass* ModuleClass = Module.ModuleClass.LoadSynchronous();
-    const auto* Defaults = ModuleClass ? Cast<AGirlSaviorExpeditionRoomModule>(ModuleClass->GetDefaultObject()) : nullptr;
+    const auto* Defaults = ModuleClass ? ModuleClass->GetDefaultObject<AGirlSaviorExpeditionRoomModule>() : nullptr;
     return Defaults && Defaults->TemplateId == Module.TemplateId && Defaults->FootprintInGridSteps == Module.FootprintInGridSteps
         ? Defaults : nullptr;
 }
@@ -801,25 +805,7 @@ FGirlSaviorRuntimeExpeditionModule MakeModuleSnapshot(const FGirlSaviorExpeditio
 void BuildContentModules(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
     const FGirlSaviorExpeditionAssemblyRequest& Request, const FTableRecipe& Recipe, FContent& Content)
 {
-    TMap<FName, FName> RoomSources;
-    for (const auto* Section : {&Recipe.Profile.Prefix, &Recipe.Profile.QuietLeg, &Recipe.Profile.RiskLeg, &Recipe.Profile.Suffix})
-    {
-        for (const auto& Rule : *Section)
-        {
-            RoomSources.Add(Rule.RoomId, Rule.SourceId);
-        }
-    }
-    if (!Recipe.Profile.Pocket.RoleId.IsNone())
-    {
-        RoomSources.Add(Recipe.Profile.Pocket.RoomId, Recipe.Profile.Pocket.SourceId);
-    }
-    for (const auto& Spur : Recipe.Profile.Spurs)
-    {
-        for (const auto& Rule : Spur.Rooms)
-        {
-            RoomSources.Add(Rule.RoomId, Rule.SourceId);
-        }
-    }
+    Content.Modules.Reserve(Recipe.Slots.Num() * 2);
     Content.Milestones = Recipe.Profile.Milestones;
     auto SlotRequest = Request;
     for (const auto& Row : Recipe.Slots)
@@ -846,7 +832,7 @@ void BuildContentModules(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
                 {
                     continue;
                 }
-                Content.Modules.Add(MakeModuleSnapshot(Module, *Defaults, Variant, RoomSources.FindChecked(Row.Slot.SlotId), MoveTemp(Payload)));
+                Content.Modules.Add(MakeModuleSnapshot(Module, *Defaults, Variant, Row.SourceId, MoveTemp(Payload)));
                 if (FGirlSaviorSideChallenge::IsChallenge(Slot.RoleId) || Slot.RoleId == TEXT("BetrayingFloor"))
                 {
                     Content.CompatiblePayloads.AddUnique({Slot.SlotId, FGirlSaviorSideChallenge::Source(Slot.SlotId),
@@ -861,7 +847,7 @@ void BuildContentModules(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
         }
         if (!Row.Slot.TeachingThreatId.IsNone())
         {
-            // All compact introduction rooms precede the fork on both itineraries.
+            // All teaching rooms precede the fork on both itineraries.
             SlotRequest.Eligibility.KnownThreatIds.Add(Row.Slot.TeachingThreatId);
         }
     }
@@ -926,27 +912,6 @@ bool IsCompatibleSavedWave(const FSoftObjectPath& Path)
     return Profile && Profile->IsConfigurationValid();
 }
 
-FGirlSaviorResolvedExpeditionRoom ReadSavedRoom(const FGirlSaviorExpeditionCheckpointRoom& Saved)
-{
-    FGirlSaviorResolvedExpeditionRoom Room;
-    Room.SlotId = Saved.RoomId;
-    Room.TemplateId = Saved.TemplateId;
-    Room.VariantId = Saved.VariantId;
-    Room.RoleId = Saved.RoleId;
-    Room.ObjectiveId = Saved.ObjectiveId;
-    Room.GridCenter = Saved.GridCenter;
-    Room.YawQuarterTurns = Saved.YawQuarterTurns;
-    Room.bRiskBranch = Saved.bRiskBranch;
-    Room.ActiveOpeningIds = Saved.ActiveOpeningIds;
-    Room.WaveProfile = Saved.WaveProfile;
-    Room.ActiveRescueWaveProfile = Saved.ActiveRescueWaveProfile;
-    Room.FiniteEncounterRoles = Saved.FiniteEncounterRoles;
-    const auto& Wave = Saved.WaveSettings;
-    Room.ClosedGateApproaches = Wave.ClosedGateApproaches;
-    Room.WaveSettings = {Wave.TargetCount, Wave.RefillThreshold, Wave.IntervalSeconds, Wave.MaximumGroupSize,
-        Wave.ContentTier, Wave.EnemyHealthScale, Wave.EnemyDamageScale};
-    return Room;
-}
 }
 
 FTableCombatDensity MeasureTableCombatDensity(const FGirlSaviorRuntimeExpeditionPlan& Plan,
@@ -976,26 +941,24 @@ FGirlSaviorRouteLoad MeasureTableRouteLoad(const FGirlSaviorRuntimeExpeditionPla
 {
     FGirlSaviorRouteLoad Result;
     TMap<FName, FGirlSaviorPathLoad> ByRoom;
+    ByRoom.Reserve(Plan.Layout.Rooms.Num());
     for (const auto& Room : Plan.Layout.Rooms)
     {
         auto& Cost = ByRoom.Add(Room.SlotId);
         const FName Role = Room.RoleId;
         if (Role == TEXT("TeachPursuer") || Role == TEXT("TeachShooter") || Role == TEXT("TeachCharger")
             || Role == TEXT("WeaponIntroduction")) { Cost.Mandatory = Settings.IntroductionPoints; }
-        else if (Role == TEXT("RequiredEncounter")) { Cost.Mandatory = 3; }
+        else if (Role == TEXT("RequiredEncounter")) { Cost.Mandatory = Settings.RequiredEncounterPoints; }
         else if (Role == TEXT("RescueArena")) { Cost.Mandatory = Settings.DefensePoints; }
         else if (Role == TEXT("HuntTarget") || Role == TEXT("SpurElite")) { Cost.Mandatory = Settings.ElitePoints; }
         else if (Role == TEXT("SpurMiniBoss")) { Cost.Mandatory = Settings.MiniBossPoints; }
         else { Cost.Mandatory = Room.FiniteEncounterRoles.Num(); }
 
-        const auto* Variant = Catalog.Variants.FindByPredicate([&Room](const auto& Row) { return Row.VariantId == Room.VariantId; });
-        if (Variant)
+        const bool bFloor = Role == TEXT("BetrayingFloor");
+        if (bFloor || Role == TEXT("SpurPuzzle") || Role == TEXT("ThreeChests") || Role == TEXT("MagicMirrors"))
         {
-            if (Role == TEXT("SpurPuzzle") || Role == TEXT("ThreeChests") || Role == TEXT("MagicMirrors"))
-            {
-                Cost.Optional = 1 + Variant->Tier;
-            }
-            else if (Role == TEXT("BetrayingFloor")) { Cost.Optional = Variant->Tier; }
+            const auto* Variant = Catalog.Variants.FindByPredicate([&Room](const auto& Row) { return Row.VariantId == Room.VariantId; });
+            if (Variant) { Cost.Optional = Variant->Tier + int32(!bFloor); }
         }
         Result.WholeMap += Cost.Mandatory + Cost.Optional;
     }
@@ -1080,6 +1043,16 @@ FTableRouteTurns MeasureTableRouteTurns(const FGirlSaviorRuntimeExpeditionPlan& 
     return Turns;
 }
 
+bool IsGeneratedExpeditionShell(const UWorld& World)
+{
+    const FString Package = UWorld::RemovePIEPrefix(World.GetPackage()->GetName());
+    for (const auto& Card : RuntimeCards)
+    {
+        if (Package == Card.ShellPackage) { return true; }
+    }
+    return false;
+}
+
 FSoftObjectPath GetRuntimeTableCatalogPath(FName MissionId)
 {
     for (const auto& Card : RuntimeCards)
@@ -1100,7 +1073,7 @@ bool IsSupportedRuntimeTableCatalog(const UGirlSaviorExpeditionAssemblyCatalog& 
     return Card && Card->Mode == Mode && TryInitializeContent(Catalog, *Card, Content);
 }
 
-bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
     FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
@@ -1119,26 +1092,7 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
     // RescueLioraGenerated has a 24 m holding room at (-108, -48) m, unlike
     // the other shells at (-180, 0). Keep the same six metre buffer on new fits.
     if (Card->Mode == EMode::HeroineRescue) { Base.MinimumGridCorner.X = -90; }
-    FGirlSaviorExpeditionRouteSizePolicy Size;
-    Size.bScalable = true;
     const auto& Settings = bReplayForResources ? Catalog.ReplaySettings : Catalog.TableSettings;
-    if (!Settings.IsValid())
-    {
-        return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("Invalid Table card settings"), Catalog.MissionId);
-    }
-    Size.CardRoomLimit = Settings.MaximumRooms;
-    for (int32 Count = Settings.MinimumRooms; Count <= Settings.MaximumRooms; ++Count)
-    {
-        const int32 Spurs = ResolveScalableExpeditionDeadEndCount(Count);
-        const auto Depth = ResolveScalableExpeditionSpurRoomRange(Count);
-        const bool bSplit = Card->Mode == EMode::HeroineRescue || Card->Mode == EMode::ResourceGathering;
-        if (!Settings.ExcludedSizes.Contains(Count) && Count - Spurs * Depth.X - int32(bSplit) >= Settings.MinimumPath
-            && (bSplit || Count - Spurs * Depth.Y <= Settings.MaximumPath))
-        {
-            Size.CompatibleRoomCounts.Add(Count);
-        }
-    }
-    const EMode LengthMode = bReplayForResources ? EMode::ResourceGathering : Card->Mode;
     int32 LengthLevel = Request.Budget.Progress.HeroLevel;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     FString ProbeMode;
@@ -1151,8 +1105,8 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
         FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRouteLengthTestLevel="), LengthLevel);
     }
 #endif
-    const int32 Target = ResolveRuntimeExpeditionRoomCount(Size, LengthMode, 1, LengthLevel, MaximumLevel);
-    if (Target < Settings.MinimumRooms)
+    const int32 Target = Settings.ResolveRoomCount(Table.RouteSize, Card->Mode, bReplayForResources, LengthLevel, MaximumLevel);
+    if (Target == 0)
     {
         return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("No supported physical budget"), Catalog.MissionId);
     }
@@ -1164,9 +1118,19 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
     const auto Requirements = MakeMissionRequirements(*Card, Target,
         bWeaponSearch ? Catalog.RequiredWeaponEncounterIds[0] : NAME_None);
     const auto Pool = ResolveFreeRoomPool(Catalog, Request, Requirements);
-    const auto SelectionBudget = bReplayForResources
-        ? GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(ESelection::ResourceGathering, Request.Budget.Progress)
-        : Request.Budget;
+    // Owned locations draw free rooms from Gathering. The checkpoint retains the weapon location's mission binding.
+    FGirlSaviorExpeditionLaunchBudget ReplayBudget;
+    if (bReplayForResources)
+    {
+        FGirlSaviorExpeditionTypeSnapshot Gathering;
+        FText Error;
+        if (!Table.TryResolveDepartureType(EMode::ResourceGathering, Gathering, Error) || !Gathering.IsValid())
+        {
+            return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("Missing Gathering replay profile"), Catalog.MissionId);
+        }
+        ReplayBudget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Gathering, Request.Budget.Progress);
+    }
+    const auto& SelectionBudget = bReplayForResources ? ReplayBudget : Request.Budget;
     int32 BestPenalty = MAX_int32;
     FGirlSaviorRuntimeExpeditionDiagnostics BestDiagnostics;
     const int32 FreeAttempts = Target > 20 ? 10 : 4;
@@ -1191,7 +1155,7 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
         // Only drop optional rolls after exhausting the regular draws. Keep every mission
         // objective, optional dead end and guaranteed reward, at the same physical size.
         const bool bCombatReserve = Attempt >= NormalAttempts + DensityRetries / 2;
-        const auto Recipe = MakeTableRecipe(Requirements, Card->RoomPrefix, Target, int32(uint32(Request.Seed) + uint32(Attempt) * 0x9E3779B9u),
+        auto Recipe = MakeTableRecipe(Requirements, Card->RoomPrefix, Target, int32(uint32(Request.Seed) + uint32(Attempt) * 0x9E3779B9u),
             Settings, SelectionBudget, bCombatReserve ? CombatPool : Pool, bFullSize, bGuided && Attempt >= ReserveStart);
         if (!Settings.AllowsPaths(Recipe.Profile.PrimaryPathRoomCount, Recipe.Profile.AlternatePathRoomCount))
         {
@@ -1199,7 +1163,7 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
         }
         auto Content = Base;
         // First allow free placement. The final attempts protect space for the complete loop and all spurs.
-        if (bGuided) { Content.ReservedPassageDirections = Recipe.ReserveDirections; }
+        if (bGuided) { Content.ReservedPassageDirections = MoveTemp(Recipe.ReserveDirections); }
         BuildContentModules(Catalog, Request, Recipe, Content);
         FGirlSaviorRuntimeExpeditionRequest Planning;
         Planning.RegionId = Catalog.RegionId;
@@ -1288,7 +1252,7 @@ bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog&
     const bool bV1Profile = Runtime.ProfileId == LioraProfileId || Runtime.ProfileId == ReconProfileId;
     const FName RouteObjective = Runtime.Mode == EMode::WeaponSearch ? Checkpoint.Launch.RewardWeaponId : Checkpoint.Objective.ObjectiveId;
     FContent Content;
-    if (!Card || !Route.IsRuntimeGenerated() || Runtime.ProfileId != (Runtime.ProfileRevision == TableRevision ? AppendName(TEXT("Runtime.Table."), Card->Mission) : GetRuntimeProfileId(*Card))
+    if (!Card || !Route.IsRuntimeGenerated() || Runtime.ProfileId != (Runtime.ProfileRevision == TableRevision ? AppendName(TEXT("Runtime.Table."), Card->Mission) : GetEarlierProceduralProfileId(*Card))
         || (Runtime.ProfileRevision != TableRevision && Runtime.ProfileRevision != CompactRevision && Runtime.ProfileRevision != 2 && !(bV1Profile && Runtime.ProfileRevision == 1))
         || Runtime.Mode != Card->Mode || (Runtime.ProfileRevision < TableRevision && !Runtime.SideContent.IsEmpty())
         || !TryInitializeContent(Catalog, *Card, Content) || Assembly.Catalog != Content.Catalog
@@ -1327,7 +1291,7 @@ bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog&
             return RejectRuntimeExpedition(OutDiagnostics, EFailure::Dependency, TEXT("The saved room module or wave binding is unavailable"), Saved.RoomId);
         }
 
-        auto Room = ReadSavedRoom(Saved);
+        auto Room = RestoreRoomPlacement(Saved);
         const auto* SavedPuzzle = Runtime.Puzzles.FindByPredicate([&Saved](const auto& Entry) { return Entry.RoomId == Saved.RoomId; });
         if (Runtime.ProfileRevision == TableRevision && Saved.RoleId == TEXT("BetrayingFloor"))
         {

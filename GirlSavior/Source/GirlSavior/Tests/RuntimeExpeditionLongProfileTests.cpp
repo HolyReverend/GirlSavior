@@ -1,4 +1,4 @@
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionLongProfile.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionGeometryFixture.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 

@@ -2,6 +2,7 @@
 
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 
+class UGirlSaviorExpeditionCatalog;
 struct FGirlSaviorExpeditionCheckpoint;
 
 namespace GirlSavior::ExpeditionAssembly
@@ -43,7 +44,7 @@ FTableRouteTurns MeasureTableRouteTurns(const FGirlSaviorRuntimeExpeditionPlan& 
 FSoftObjectPath GetRuntimeTableCatalogPath(FName MissionId);
 bool IsSupportedRuntimeTableCatalog(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, EGirlSaviorExpeditionMode Mode);
 
-bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
     FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,

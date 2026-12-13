@@ -1,4 +1,4 @@
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h"
 #include "Encounters/GirlSaviorWavePolicy.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlate.h"
 
@@ -32,34 +32,6 @@ struct FCandidate
     TMap<FName, FOpenEnd> Ends;
     TOptional<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
 };
-
-FGirlSaviorExpeditionRoomVariant ProjectVariant(FName TemplateId, const FGirlSaviorExpeditionAssemblyVariant& Variant)
-{
-    FGirlSaviorExpeditionRoomVariant Content;
-    Content.TemplateId = TemplateId;
-    Content.VariantId = Variant.VariantId;
-    Content.FamilyId = Variant.FamilyId;
-    Content.Type = Variant.Type;
-    Content.Tier = Variant.Tier;
-    Content.AllowedSlotRoles = TSet<FName>(Variant.AllowedSlotRoles);
-    Content.RequiredKnownThreatIds = TSet<FName>(Variant.RequiredKnownThreatIds);
-    Content.RequiredUnlockIds = TSet<FName>(Variant.RequiredUnlockIds);
-    if (Variant.bLimitsIncomingPursuit)
-    {
-        Content.AllowedPursuitThreatIds = TSet<FName>(Variant.AllowedIncomingPursuitIds);
-    }
-    Content.UsableApproachCount = Variant.UsableApproaches;
-    Content.MinimumUsableApproaches = Variant.MinimumUsableApproaches;
-    Content.bHeavy = Variant.bHeavy;
-    Content.bMissionTarget = Variant.bMissionTarget;
-    Content.bBoss = Variant.bBoss;
-    Content.bContainsExtraElite = Variant.bContainsExtraElite;
-    Content.PuzzleRole = Variant.PuzzleRole;
-    Content.bContainsTrap = Variant.bContainsTrap;
-    Content.bHasSafeTrapBypass = Variant.bHasSafeTrapBypass;
-    Content.ActiveTrapAreaCount = Variant.ActiveTrapAreaCount;
-    return Content;
-}
 
 bool UsesOnlyPursuerAnd(const UGirlSaviorWaveProfile& Profile, EGirlSaviorEnemyRole Other)
 {
@@ -412,6 +384,13 @@ bool TryResolveRuntimeSlotPayload(const FGirlSaviorExpeditionAssemblyRequest& Re
     const FGirlSaviorExpeditionAssemblySlot& Slot, const FGirlSaviorExpeditionAssemblyVariant& Variant,
     const FGirlSaviorExpeditionAssemblyTemplate& Module, FGirlSaviorResolvedExpeditionRoom& OutRoom)
 {
+    if (Module.TemplateId.IsNone() || !Variant.TemplateIds.Contains(Module.TemplateId)
+        || Variant.bFiniteEncounter != (Slot.bFiniteEncounter && Variant.PuzzleRole == EPuzzleRole::None)
+        || Slot.bRequiresBlockingPuzzle != (Variant.PuzzleRole == EPuzzleRole::Blocking))
+    {
+        return false;
+    }
+
     FGirlSaviorExpeditionRoomSlot Eligibility;
     Eligibility.RoleId = Slot.RoleId;
     Eligibility.RequiredVariantId = Slot.RequiredVariantId;
@@ -424,14 +403,7 @@ bool TryResolveRuntimeSlotPayload(const FGirlSaviorExpeditionAssemblyRequest& Re
     Eligibility.bAllowsSidePuzzle = Slot.bAllowsSidePuzzle;
     Eligibility.Eligibility = Request.Eligibility;
 
-    const auto Content = ProjectVariant(Module.TemplateId, Variant);
-    if (!Variant.TemplateIds.Contains(Module.TemplateId)
-        || Variant.bFiniteEncounter != (Slot.bFiniteEncounter && Variant.PuzzleRole == EPuzzleRole::None)
-        || Slot.bRequiresBlockingPuzzle != (Variant.PuzzleRole == EPuzzleRole::Blocking)
-        || CollectEligibleExpeditionRoomVariants(MakeArrayView(&Content, 1), Eligibility).IsEmpty())
-    {
-        return false;
-    }
+    if (!IsRoomVariantEligible(Variant, Eligibility)) { return false; }
 
     FCandidate Candidate;
     auto& Room = Candidate.Room;

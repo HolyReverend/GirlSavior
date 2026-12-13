@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h"
 
 struct FGirlSaviorRuntimeExpeditionContent;
 struct FGirlSaviorRuntimeExpeditionPlan;

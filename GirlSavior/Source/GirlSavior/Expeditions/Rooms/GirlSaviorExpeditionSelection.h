@@ -3,6 +3,7 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelectionTypes.h"
 #include "Math/RandomStream.h"
 
+struct FGirlSaviorExpeditionAssemblyVariant;
 struct FGirlSaviorCampaignState;
 struct FGirlSaviorExperienceRules;
 
@@ -17,8 +18,9 @@ GIRLSAVIOR_API FGirlSaviorExpeditionLaunchBudget ResolveExpeditionLaunchBudget(c
 
 GIRLSAVIOR_API FRandomStream MakeExpeditionSelectionStream(int32 Seed, EGirlSaviorExpeditionRandomPurpose Purpose,
     uint32 AttemptOrdinal = 0);
-GIRLSAVIOR_API FGirlSaviorExpeditionContentCounts GetExpeditionContentCost(const FGirlSaviorExpeditionRoomVariant& Variant);
-GIRLSAVIOR_API TArray<int32> CollectEligibleExpeditionRoomVariants(TConstArrayView<FGirlSaviorExpeditionRoomVariant> Variants,
+bool IsRoomVariantEligible(const FGirlSaviorExpeditionAssemblyVariant& Variant, const FGirlSaviorExpeditionRoomSlot& Slot);
+GIRLSAVIOR_API FGirlSaviorExpeditionContentCounts GetExpeditionContentCost(const FGirlSaviorExpeditionAssemblyVariant& Variant);
+GIRLSAVIOR_API TArray<int32> CollectEligibleExpeditionRoomVariants(TConstArrayView<FGirlSaviorExpeditionAssemblyVariant> Variants,
     const FGirlSaviorExpeditionRoomSlot& Slot);
 GIRLSAVIOR_API TArray<FGirlSaviorExpeditionRoomTypeWeight> ResolveExpeditionRoomTypeWeights(
     const FGirlSaviorExpeditionLaunchBudget& Budget, const TSet<EGirlSaviorExpeditionRoomContentType>& EligibleTypes);

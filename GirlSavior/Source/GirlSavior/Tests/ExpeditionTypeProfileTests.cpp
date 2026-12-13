@@ -2,7 +2,7 @@
 
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"

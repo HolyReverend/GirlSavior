@@ -18,8 +18,8 @@
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
-#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutRecord.h"
-#include "Expeditions/Rooms/GirlSaviorGeneratedExpeditionLaunch.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
@@ -800,6 +800,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
     {
         int32 Seed = static_cast<int32>(GetTypeHash(FGuid::NewGuid()));
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+        auto Fault = EGirlSaviorGeneratedLaunchFault::None;
         if (Campaign->UsesIsolatedCampaignStorage() && Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt)
         {
             FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorHuntSeed="), Seed);
@@ -813,7 +814,6 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
             if (bHasSeed || bHasFault)
             {
                 using EF = EGirlSaviorGeneratedLaunchFault;
-                EF Fault = EF::None;
                 if (FaultText == TEXT("Geometry")) { Fault = EF::ImpossibleGeometry; }
                 else if (FaultText == TEXT("GeometryNoFallback")) { Fault = EF::ImpossibleGeometry; }
                 else if (FaultText == TEXT("MissingGate")) { Fault = EF::MissingGateRegistration; }
@@ -824,17 +824,15 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
                     OutError = LOCTEXT("InvalidCompactAssemblyFixture", "Проверьте параметры тестового маршрута.");
                     return false;
                 }
-                if (!GirlSavior::ExpeditionAssembly::TryPrepareRuntimeTableDeparture(
-                    Policy.AssemblyCatalog, *VerifiedCampaign, Seed, Launch, OutError, Fault))
-                {
-                    ClearRun();
-                    return false;
-                }
             }
         }
 #endif
-        if ((!Launch.AssemblyRecord.IsValid() && !GirlSavior::ExpeditionAssembly::TryPrepareRuntimeTableDeparture(
-                Policy.AssemblyCatalog, *VerifiedCampaign, Seed, Launch, OutError))
+        if (!GirlSavior::ExpeditionAssembly::TryPrepareRuntimeTableDeparture(
+                Camp.ExpeditionCatalog, *VerifiedCampaign, Seed, Launch, OutError
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+                , Fault
+#endif
+            )
             || !CanOpenMap(Launch.ExpeditionMap))
         {
             ClearRun();

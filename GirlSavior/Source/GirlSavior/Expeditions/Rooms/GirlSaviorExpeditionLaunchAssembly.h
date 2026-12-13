@@ -4,7 +4,7 @@
 
 class AGirlSaviorExpeditionRoute;
 class AGirlSaviorRoomConnectionLayout;
-class UGirlSaviorExpeditionAssemblyCatalog;
+class UGirlSaviorExpeditionCatalog;
 class UGirlSaviorExpeditionDefinition;
 struct FGirlSaviorCampaignState;
 struct FGirlSaviorExpeditionCheckpoint;
@@ -18,7 +18,7 @@ namespace GirlSavior::ExpeditionAssembly
 {
 bool IsSupportedGeneratedCatalogPath(const FGirlSaviorExpeditionSpec& Spec, const FSoftObjectPath& Path);
 FName GetGeneratedExpeditionObjectiveId(const FGirlSaviorExpeditionSpec& Spec);
-bool TryPrepareRuntimeTableDeparture(const TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog>& Catalog,
+bool TryPrepareRuntimeTableDeparture(const UGirlSaviorExpeditionCatalog* Table,
     const FGirlSaviorCampaignState& VerifiedCampaignState, int32 Seed, FGirlSaviorExpeditionLaunch& Launch, FText& OutError
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     , EGirlSaviorGeneratedLaunchFault Fault = static_cast<EGirlSaviorGeneratedLaunchFault>(0)

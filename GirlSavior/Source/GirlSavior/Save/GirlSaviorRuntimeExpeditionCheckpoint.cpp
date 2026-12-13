@@ -96,7 +96,9 @@ uint64 DescribeModuleGeometry(const FGirlSaviorRuntimeExpeditionModule& Module, 
     return Signature;
 }
 
-FGirlSaviorResolvedExpeditionRoom ReadPlacedRoom(const FGirlSaviorExpeditionCheckpointRoom& Row)
+}
+
+FGirlSaviorResolvedExpeditionRoom RestoreRoomPlacement(const FGirlSaviorExpeditionCheckpointRoom& Row)
 {
     FGirlSaviorResolvedExpeditionRoom Room;
     Room.SlotId = Row.RoomId;
@@ -118,7 +120,7 @@ FGirlSaviorResolvedExpeditionRoom ReadPlacedRoom(const FGirlSaviorExpeditionChec
     return Room;
 }
 
-void CopyPlacedRoom(const FGirlSaviorResolvedExpeditionRoom& Room, FGirlSaviorExpeditionCheckpointRoom& Row)
+static void WriteRoomPlacement(const FGirlSaviorResolvedExpeditionRoom& Room, FGirlSaviorExpeditionCheckpointRoom& Row)
 {
     Row.RoomId = Room.SlotId;
     Row.TemplateId = Room.TemplateId;
@@ -137,6 +139,74 @@ void CopyPlacedRoom(const FGirlSaviorResolvedExpeditionRoom& Room, FGirlSaviorEx
         Wave.ContentTier, Wave.EnemyHealthScale, Wave.EnemyDamageScale, Room.ClosedGateApproaches};
 }
 
+void WriteCheckpointPlacements(const FGirlSaviorResolvedExpeditionLayout& Layout, FGirlSaviorExpeditionCheckpointRoute& Route)
+{
+    const auto PreviousRooms = MoveTemp(Route.Rooms);
+    Route.Rooms.Reserve(Layout.Rooms.Num());
+    for (const auto& Room : Layout.Rooms)
+    {
+        auto& Row = Route.Rooms.AddDefaulted_GetRef();
+        WriteRoomPlacement(Room, Row);
+        if (const auto* Old = PreviousRooms.FindByPredicate([&Room](const auto& R) { return R.RoomId == Room.SlotId; }))
+        {
+            Row.bVisited = Old->bVisited;
+            Row.bEntryCheckpointHandled = Old->bEntryCheckpointHandled;
+            Row.bEntryCheckpointSuppressed = Old->bEntryCheckpointSuppressed;
+        }
+    }
+    const auto PreviousLinks = MoveTemp(Route.Connections);
+    Route.Connections.Reserve(Layout.Connections.Num());
+    for (const auto& Link : Layout.Connections)
+    {
+        const auto* Old = PreviousLinks.FindByPredicate([&Link](const auto& L) { return L.ConnectionId == Link.ConnectionId; });
+        Route.Connections.Add({Link.ConnectionId, Link.First, Link.Second, Link.InsertKind, Link.GatePurpose, Old && Old->bGateOpen});
+    }
+}
+
+FGirlSaviorResolvedExpeditionLayout RestoreRoomLayout(const FGirlSaviorExpeditionCheckpoint& Checkpoint, FName ObjectiveId)
+{
+    const auto& Route = Checkpoint.Route;
+    const auto& Assembly = Route.Assembly;
+    FGirlSaviorResolvedExpeditionLayout Layout;
+    Layout.ShapeId = Assembly.ShapeId;
+    Layout.bHasPocket = Assembly.bHasPocket;
+    Layout.bPocketRequested = Assembly.bPocketRequested;
+    Layout.CatalogRevision = Assembly.CatalogRevision;
+    Layout.AlgorithmRevision = Assembly.AlgorithmRevision;
+    Layout.GridStepCm = Assembly.GridStepCm;
+    Layout.PathLength = Assembly.PathLength;
+    Layout.SecondBranchRoomCount = Assembly.SecondBranchRoomCount;
+    Layout.WallCaps = Assembly.WallCaps;
+    auto& Request = Layout.Request;
+    Request.MissionId = Checkpoint.MissionId;
+    Request.ObjectiveId = ObjectiveId;
+    Request.Seed = Assembly.Seed;
+    Request.Eligibility = {Assembly.UnlockIds, Assembly.KnownThreatIds};
+    auto& Budget = Request.Budget;
+    Budget.Profile = Assembly.Profile;
+    Budget.Progress = {Assembly.HeroLevel, Assembly.UnlockedWeaponCount, Assembly.RescuedHeroineCount,
+        Assembly.WeaponRankSum, Assembly.SupportRankSum, Assembly.PassiveRankSum};
+    Budget.MissionMultiplier = Assembly.MissionMultiplier;
+    Budget.ProgressFraction = Assembly.ProgressFraction;
+    Budget.DifficultyBudget = Assembly.DifficultyBudget;
+    Budget.NormalizedDifficulty = Assembly.NormalizedDifficulty;
+    Budget.BasePathLength = Assembly.BasePathLength;
+    Budget.TypeSnapshot = Checkpoint.TypeSnapshot;
+    Layout.Rooms.Reserve(Route.Rooms.Num());
+    for (const auto& Room : Route.Rooms)
+    {
+        Layout.Rooms.Add(RestoreRoomPlacement(Room));
+    }
+    Layout.Connections.Reserve(Route.Connections.Num());
+    for (const auto& Link : Route.Connections)
+    {
+        Layout.Connections.Add({Link.ConnectionId, Link.First, Link.Second, Link.InsertKind, Link.GatePurpose});
+    }
+    return Layout;
+}
+
+namespace
+{
 FGirlSaviorRuntimeExpeditionPlan ReadPlan(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
 {
     const auto& Route = Checkpoint.Route;
@@ -169,47 +239,21 @@ FGirlSaviorRuntimeExpeditionPlan ReadPlan(const FGirlSaviorExpeditionCheckpoint&
             Plan.PuzzleGateIds.Add(Puzzle.GateConnectionId);
         }
     }
-    auto& Layout = Plan.Layout;
-    Layout.CatalogRevision = Assembly.CatalogRevision;
-    Layout.AlgorithmRevision = Assembly.AlgorithmRevision;
-    Layout.GridStepCm = Assembly.GridStepCm;
-    Layout.PathLength = Assembly.PathLength;
-    Layout.SecondBranchRoomCount = Assembly.SecondBranchRoomCount;
-    Layout.WallCaps = Assembly.WallCaps;
-    auto& Request = Layout.Request;
-    Request.MissionId = Checkpoint.MissionId;
-    Request.ObjectiveId = GetRuntimeRouteObjectiveId(Runtime.Mode, Checkpoint);
-    Request.Seed = Assembly.Seed;
-    Request.Eligibility = {Assembly.UnlockIds, Assembly.KnownThreatIds};
-    auto& Budget = Request.Budget;
-    Budget.Profile = Assembly.Profile;
-    Budget.Progress = {Assembly.HeroLevel, Assembly.UnlockedWeaponCount, Assembly.RescuedHeroineCount,
-        Assembly.WeaponRankSum, Assembly.SupportRankSum, Assembly.PassiveRankSum};
-    Budget.MissionMultiplier = Assembly.MissionMultiplier;
-    Budget.ProgressFraction = Assembly.ProgressFraction;
-    Budget.DifficultyBudget = Assembly.DifficultyBudget;
-    Budget.NormalizedDifficulty = Assembly.NormalizedDifficulty;
-    Budget.BasePathLength = Assembly.BasePathLength;
-    Budget.TypeSnapshot = Checkpoint.TypeSnapshot;
-    Layout.Rooms.Reserve(Route.Rooms.Num());
-    for (const auto& Room : Route.Rooms)
-    {
-        Layout.Rooms.Add(ReadPlacedRoom(Room));
-    }
-    for (const auto& Link : Route.Connections)
-    {
-        Layout.Connections.Add({Link.ConnectionId, Link.First, Link.Second, Link.InsertKind, Link.GatePurpose});
-    }
+    Plan.Layout = RestoreRoomLayout(Checkpoint, GetRuntimeRouteObjectiveId(Runtime.Mode, Checkpoint));
     return Plan;
 }
 
-FGirlSaviorExpeditionCheckpointAssembly CaptureAssembly(const FGirlSaviorRuntimeExpeditionPlan& Plan,
+}
+
+FGirlSaviorExpeditionCheckpointAssembly CaptureAssembly(const FGirlSaviorResolvedExpeditionLayout& Layout, const FSoftObjectPath& Catalog,
     const FGirlSaviorExpeditionCheckpointMarker& EntryMarker)
 {
-    const auto& Layout = Plan.Layout;
     const auto& Budget = Layout.Request.Budget;
     FGirlSaviorExpeditionCheckpointAssembly Assembly;
-    Assembly.Catalog = Plan.Catalog;
+    Assembly.Catalog = Catalog;
+    Assembly.ShapeId = Layout.ShapeId;
+    Assembly.bHasPocket = Layout.bHasPocket;
+    Assembly.bPocketRequested = Layout.bPocketRequested;
     Assembly.CatalogRevision = Layout.CatalogRevision;
     Assembly.AlgorithmRevision = Layout.AlgorithmRevision;
     Assembly.Seed = Layout.Request.Seed;
@@ -238,6 +282,8 @@ FGirlSaviorExpeditionCheckpointAssembly CaptureAssembly(const FGirlSaviorRuntime
     return Assembly;
 }
 
+namespace
+{
 bool HasSource(TConstArrayView<FGirlSaviorExpeditionCheckpointRoomSource> Sources, FName Room, FName Kind, FName Source)
 {
     return Sources.ContainsByPredicate([Room, Kind, Source](const auto& Entry)
@@ -555,7 +601,7 @@ bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionP
     Candidate.TypeSnapshot = Plan.Layout.Request.Budget.TypeSnapshot;
     auto& Route = Candidate.Route;
     Route.Format = EGirlSaviorExpeditionCheckpointRouteFormat::RuntimeGenerated;
-    Route.Assembly = CaptureAssembly(Plan, EntryMarker);
+    Route.Assembly = CaptureAssembly(Plan.Layout, Plan.Catalog, EntryMarker);
     auto& Runtime = Route.Runtime;
     if (!Route.Puzzle.PuzzleId.IsNone())
     {
@@ -594,17 +640,12 @@ bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionP
                 Row.VariantId = Room.VariantId;
                 Row.Definition = FGirlSaviorSideChallenge::Definition(Room.RoleId);
             };
-            if (bTrap)
-            {
-                auto& Floor = Runtime.SideContent.AddDefaulted_GetRef();
-                SetIdentity(Floor);
-                Floor.SourceId = FGirlSaviorSideChallenge::Source(Room.SlotId);
-            }
-            else if (FGirlSaviorSideChallenge::IsBattle(Room.RoleId))
+            if (bTrap || FGirlSaviorSideChallenge::IsBattle(Room.RoleId))
             {
                 auto& Side = Runtime.SideContent.AddDefaulted_GetRef();
                 SetIdentity(Side);
                 Side.SourceId = FGirlSaviorSideChallenge::Source(Room.SlotId);
+                if (bTrap) { continue; }
                 Side.Kind = Room.RoleId == TEXT("SpurElite") ? ESideKind::Elite : ESideKind::MiniBoss;
                 Side.RewardCacheId = FGirlSaviorSideChallenge::Cache(Room.SlotId);
             }
@@ -621,22 +662,13 @@ bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionP
         }
     }
     Runtime.RoomBindings.Reset(Plan.RoomBindings.Num());
-    Route.Rooms.Reset(Plan.Layout.Rooms.Num());
+    WriteCheckpointPlacements(Plan.Layout, Route);
     for (const auto& Room : Plan.Layout.Rooms)
     {
         const auto& Binding = *Plan.RoomBindings.FindByPredicate([&Room](const auto& Entry) { return Entry.RoomId == Room.SlotId; });
         const auto* Module = FindModule(Content, Room, Binding.SourceId, Binding.ModuleClass);
-        const auto* Old = InOutCheckpoint.Route.Rooms.FindByPredicate([&Room](const auto& Entry) { return Entry.RoomId == Room.SlotId; });
-        auto& Row = Route.Rooms.Add_GetRef(Old ? *Old : FGirlSaviorExpeditionCheckpointRoom{});
-        CopyPlacedRoom(Room, Row);
         Runtime.RoomBindings.Add({Binding.RoomId, Binding.SourceId, Binding.ModuleClass,
             DescribeModuleGeometry(*Module, Content.ConnectionRules)});
-    }
-    Route.Connections.Reset(Plan.Layout.Connections.Num());
-    for (const auto& Link : Plan.Layout.Connections)
-    {
-        const auto* Old = InOutCheckpoint.Route.Connections.FindByPredicate([&Link](const auto& Entry) { return Entry.ConnectionId == Link.ConnectionId; });
-        Route.Connections.Add({Link.ConnectionId, Link.First, Link.Second, Link.InsertKind, Link.GatePurpose, Old && Old->bGateOpen});
     }
     if (!ValidateCheckpointPayloadDependencies(Runtime, Content, OutDiagnostics))
     {

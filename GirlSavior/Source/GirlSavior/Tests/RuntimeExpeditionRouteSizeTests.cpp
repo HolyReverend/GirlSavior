@@ -97,16 +97,15 @@ bool FGirlSaviorRuntimeExpeditionSizeBoundsTest::RunTest(const FString& Paramete
     TestEqual(TEXT("A single compatible total remains fixed"), ResolveRescue(1), 12);
 
     Policy.CardRoomLimit = 50;
-    Policy.StartingRoomCount = 20;
+    Policy.Scale.StartingRoomCount = 20;
     Policy.CompatibleRoomCounts = {20, 21, 22};
     TestEqual(TEXT("A half-room at the midpoint rounds up"), ResolveRescue(2, 1, 3), 21);
-    Policy.LengthRatioNumerator = 2;
-    Policy.LengthRatioDenominator = 2;
+    Policy.Scale.LengthRatioPercent = 100;
     TestEqual(TEXT("Equal type weights give Gathering the same ceiling as Rescue"),
         ResolveRuntimeExpeditionRoomCount(Policy, EGirlSaviorExpeditionMode::ResourceGathering, 1, 10, 10), 22);
-    Policy.LengthRatioDenominator = 0;
-    TestEqual(TEXT("A zero length ratio denominator is malformed"), ResolveRescue(1), 0);
-    Policy.LengthRatioDenominator = 2;
+    Policy.Scale.LengthRatioPercent = 99;
+    TestEqual(TEXT("The longest type cannot be shorter than the shortest"), ResolveRescue(1), 0);
+    Policy.Scale.LengthRatioPercent = 100;
     Policy.CompatibleRoomCounts.Add(51);
     TestEqual(TEXT("A supported-size list may not claim 51 rooms"), ResolveRescue(1), 0);
 
