@@ -7,6 +7,7 @@
 class AGirlSaviorCombatRoom;
 class UGirlSaviorRoomConnectionStandard;
 struct FGirlSaviorResolvedExpeditionRoom;
+struct FGirlSaviorResolvedExpeditionLayout;
 
 UENUM(BlueprintType)
 enum class EGirlSaviorRoomSide : uint8
@@ -64,6 +65,22 @@ class GIRLSAVIOR_API AGirlSaviorExpeditionRoomModule : public AActor
 
 public:
     AGirlSaviorExpeditionRoomModule();
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Room Module")
+    TObjectPtr<UMaterialInterface> WallMaterial;
+
+    UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Room Module")
+    TObjectPtr<UMaterialInterface> ClosedPanelMaterial;
+
+    bool TryInstallStoneWalls(const UStaticMeshComponent& Floor, const FGirlSaviorResolvedExpeditionRoom& Placement,
+        const UGirlSaviorRoomConnectionStandard& Standard, const FGirlSaviorResolvedExpeditionLayout& Layout);
+    bool HasStoneWalls() const { return !StoneWallParts.IsEmpty(); }
+
+private:
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UPrimitiveComponent>> StoneWallParts;
+
+public:
 
     bool TryConfigureStoneFloor(UStaticMeshComponent& Floor, const FGirlSaviorResolvedExpeditionRoom& Placement,
         const UGirlSaviorRoomConnectionStandard& Standard, int32 LayoutSeed) const;

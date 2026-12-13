@@ -1000,6 +1000,11 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
         {
             return Fail(OutError, FString::Printf(TEXT("Cannot resolve floor openings in %s."), *Placement.SlotId.ToString()));
         }
+        if (!Module->TryInstallStoneWalls(**Slab, Placement, Standard, Layout))
+        {
+            UE_LOG(LogGirlSaviorLayoutMaterializer, Warning, TEXT("Keeping authored walls for %s (%s)."),
+                *Placement.SlotId.ToString(), *Module->TemplateId.ToString());
+        }
         if (!Meshes.ContainsByPredicate([](const UStaticMeshComponent* Mesh)
         {
             return IsValid(Mesh) && Mesh->GetStaticMesh() && Mesh->IsQueryCollisionEnabled()
@@ -1143,12 +1148,10 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutSeamActors(const FGirlS
             Door->bStartsOpen = false;
             Door->Bounds->SetBoxExtent(FVector(20.0, Standard.ClearWidthCm / 2.0, Standard.ClearHeightCm / 2.0));
             Door->FinishSpawning(Transform);
-            Door->Visual->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr,
-                TEXT("/Game/Art/Materials/M_PrototypeCameraFade.M_PrototypeCameraFade")));
-            Door->Visual->SetCollisionResponseToChannel(GirlSaviorCamera::OcclusionChannel, ECR_Overlap);
-            Door->Visual->ComponentTags.Add(TEXT("CameraFade"));
-            Door->Visual->bDisallowNanite = true;
-            Door->Visual->MarkRenderStateDirty();
+            if (IsValid(First->ClosedPanelMaterial))
+            {
+                Door->EnableClosedPanelCameraFade(*First->ClosedPanelMaterial);
+            }
             Gate = Door;
             Insert = Door;
         }
@@ -1187,6 +1190,10 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutSeamActors(const FGirlS
         if (!Wall)
         {
             return Fail(OutError, FString::Printf(TEXT("Unable to place the wall cap in %s."), *Cap.RoomInstanceId.ToString()));
+        }
+        if (Module.HasStoneWalls())
+        {
+            Wall->GetStaticMeshComponent()->SetVisibility(false);
         }
         Manifest.WallCaps.Add({Cap, Wall});
         const FVector Offset = Normal * Standard.LandingDepthCm;

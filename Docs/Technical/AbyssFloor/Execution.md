@@ -30,7 +30,7 @@ The [Seed0-Final2 trace](../../../GirlSavior/Saved/AbyssFloor43/PIE/Seed0-Final2
 
 ### Foreground wall
 
-On [the pursuit warning](../../../GirlSavior/Saved/AbyssFloor43/PIE/Seed0-Final2/PursuerThresholdWarning2.png) the visible arc separates from the stone, but the foreground wall obscures much of it. The [closed final gate](../../../GirlSavior/Saved/AbyssFloor43/PIE/Seed0-Final2/ClosedFinalGate.png) stopped movement and the foreground also hid the approach. Repeat during [step 44](../Roadmap/AbyssRoomArt.md) from both sides with the base Torch. Check occlusion while retaining collision, opening and darkness rules. The automated traveller later died on retreat, so the complete Seed0-Final2 scenario failed after the individual crossing checks.
+On [the pursuit warning](../../../GirlSavior/Saved/AbyssFloor43/PIE/Seed0-Final2/PursuerThresholdWarning2.png) the visible arc separates from the stone, but the foreground wall obscures much of it. The [closed final gate](../../../GirlSavior/Saved/AbyssFloor43/PIE/Seed0-Final2/ClosedFinalGate.png) stopped movement and the foreground also hid the approach. The automated traveller later died on retreat, so the complete Seed0-Final2 scenario failed after the individual crossing checks. [Step 44 rechecked the threshold warning, gate and camera fade](../AbyssWalls/Execution.md#rear-wall-contact).
 
 ### Wear and warnings after Continue
 
@@ -44,7 +44,7 @@ The [rendered launch and recovery matrix](../../../GirlSavior/Saved/AbyssFloor43
 
 ## Player acceptance and variants
 
-On 13 December 2026 the player confirmed the floor worked correctly, reported pixelation at the light boundary and requested a separate editable material instance. After the instance was integrated, the player explicitly accepted step 43 and requested cleanup. Track the lighting observation in [GS-026](../../OpenItems/GS-026-TorchAndCampfires.md). Step 44 still owns foreground wall coverage.
+On 13 December 2026 the player confirmed the floor worked correctly, reported pixelation at the light boundary and requested a separate editable material instance. After the instance was integrated, the player explicitly accepted step 43 and requested cleanup. Track the lighting observation in [GS-026](../../OpenItems/GS-026-TorchAndCampfires.md). Foreground wall coverage was addressed in [step 44](../AbyssWalls/Execution.md#acceptance).
 
 The follow-up preserves the accepted look as inherited defaults on [MI_AbyssFloor](Stone.md#making-variants). The 16 saved module slots now point to the instance. The two primitive parameter vectors still come from the layout. Rebuilding the parent leaves instance overrides intact. See `Material6.log`, `Bind2.log`, `Verify4.log` and `Build5.log` in the evidence root. The cold check covered the parent, parameter groups and defaults, seven catalogs, ten current classes and all 16 slots. [Native04](../../../GirlSavior/Saved/AbyssFloor43/Native04/Report/index.json) passed all 244 tests including 20 with warnings. The native floor case checks the instance class on spawned modules.
 

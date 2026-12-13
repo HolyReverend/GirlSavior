@@ -43,6 +43,8 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Combat Door")
     virtual void SetOpen(bool bNewOpen);
 
+    void EnableClosedPanelCameraFade(UMaterialInterface& FadeMaterial);
+
     FSimpleMulticastDelegate OnOpenChanged;
 
     bool Crosses(const FVector& Start, const FVector& End, float Radius = 0.f) const;
@@ -56,6 +58,7 @@ private:
     TObjectPtr<UGirlSaviorDoorNavModifier> NavModifier;
 
     bool bOpen = true;
+    bool bPanelProbesCamera = false;
 };
 
 USTRUCT(BlueprintType)

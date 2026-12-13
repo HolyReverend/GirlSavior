@@ -1,13 +1,13 @@
 # Technical development roadmap
 
-Updated 2026-12-13. The player accepted steps 1–43. Step 44 continues the Abyss room art pass with walls. [Steps 38–42 acceptance](RuntimeExpeditionGeneration/Execution.md#player-acceptance-and-cleanup) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-13. The player accepted steps 1–44. Step 45, Abyss doors and gates, is next. [Steps 38–42 acceptance](RuntimeExpeditionGeneration/Execution.md#player-acceptance-and-cleanup) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–43, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Encounter rebalance](Roadmap/PlayableBaseline.md#step-37) · [Runtime rollout](Roadmap/PlayableBaseline.md#step-42) |
+| Steps 1–44, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Encounter rebalance](Roadmap/PlayableBaseline.md#step-37) · [Runtime rollout](Roadmap/PlayableBaseline.md#step-42) |
 | Step 43, accepted on 2026-12-13 | [Procedural floors](Roadmap/PlayableBaseline.md#step-43) · [Material instance and player acceptance](AbyssFloor/Execution.md#player-acceptance-and-variants) |
-| Step 44, next, Abyss walls | [Deep Masonry and opening visibility](Roadmap/AbyssRoomArt.md#step-44) |
-| Step 45, Abyss doors and gates | [Doors and gates](Roadmap/AbyssRoomArt.md#step-45) |
+| Step 44, accepted on 2026-12-13 | [Deep Masonry and opening visibility](Roadmap/PlayableBaseline.md#step-44) · [Player acceptance](AbyssWalls/Execution.md#acceptance) |
+| Step 45, next | [Abyss doors and gates](Roadmap/AbyssRoomArt.md#step-45) |
 | Steps 46–47, procedural interiors and representative environments | [First-session environments](Roadmap/FirstSession.md#steps-46-and-47) |
 | Steps 48–51, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
 | Steps 52–53, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |

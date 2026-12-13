@@ -1,6 +1,8 @@
 #include "Encounters/GirlSaviorCombatRoom.h"
 
 #include "Combat/GirlSaviorCombatChannels.h"
+#include "Camera/GirlSaviorCameraChannels.h"
+#include "Materials/MaterialInterface.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -69,6 +71,19 @@ void AGirlSaviorCombatDoor::BeginPlay()
     SetOpen(bStartsOpen);
 }
 
+void AGirlSaviorCombatDoor::EnableClosedPanelCameraFade(UMaterialInterface& FadeMaterial)
+{
+    bPanelProbesCamera = true;
+    Visual->SetMaterial(0, &FadeMaterial);
+    Visual->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Visual->SetCollisionResponseToChannel(GirlSaviorCamera::OcclusionChannel, ECR_Overlap);
+    Visual->SetCollisionEnabled(bOpen ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
+    Visual->ComponentTags.AddUnique(TEXT("CameraFade"));
+    Visual->ComponentTags.AddUnique(GirlSaviorCamera::FadePanelTag);
+    Visual->bDisallowNanite = true;
+    Visual->MarkRenderStateDirty();
+}
+
 // Block immediately. The nav modifier then catches up without rebaking the floor.
 void AGirlSaviorCombatDoor::SetOpen(bool bNewOpen)
 {
@@ -77,6 +92,10 @@ void AGirlSaviorCombatDoor::SetOpen(bool bNewOpen)
     Visual->SetRelativeScale3D(Bounds->GetUnscaledBoxExtent() / 50.0);
     Bounds->SetCollisionEnabled(bOpen ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
     Visual->SetVisibility(!bOpen, true);
+    if (bPanelProbesCamera)
+    {
+        Visual->SetCollisionEnabled(bOpen ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
+    }
     NavModifier->SetNavigationRelevancy(!bOpen);
     if (bChanged)
     {

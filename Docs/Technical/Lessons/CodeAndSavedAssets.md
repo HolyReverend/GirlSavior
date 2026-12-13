@@ -4,6 +4,8 @@
 
 ## Moving C++ ownership while preserving saved assets
 
+- When native class defaults start loading an editor-generated material on startup, rerun its authoring script on the existing asset. Update graph nodes in place if startup references keep the expressions rooted. Deleting all expressions hit an engine assertion on the second authoring pass for [Deep Masonry](../AbyssWalls/Execution.md#visual-iteration). Verify the compiler log for shader fallback and read back the graph, instance and defaults in a new process.
+
 The audit found cycles between feature groups. The resolved file-level `#include` graph was already acyclic. The expedition session reached into the Camp draft, and saved receipts pulled in runtime loot and enemy types through an aggregate header. Four direct group dependencies were removed.
 
 - Trace each group edge to a concrete include and the value or action it actually needs. Keep immutable shared values in a narrow header. Keep live guards, callbacks and transitions with the subsystem that already owns them.

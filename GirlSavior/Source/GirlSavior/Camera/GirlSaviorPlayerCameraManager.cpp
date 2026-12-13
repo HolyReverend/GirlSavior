@@ -330,6 +330,27 @@ void AGirlSaviorPlayerCameraManager::UpdateCamera(float DeltaTime)
 	}
 }
 
+UPrimitiveComponent* GirlSaviorCamera::ResolveForegroundFadeTarget(const FHitResult& Hit,
+	const FVector& CameraWorld, const FVector& HeroWorld, EOcclusionSample Sample)
+{
+	UPrimitiveComponent* Component = Hit.GetComponent();
+	if (!Component) return nullptr;
+
+	const bool bWallProbe = Component->ComponentHasTag(FadeParentTag);
+	if (bWallProbe || Component->ComponentHasTag(FadePanelTag))
+	{
+		// A lateral or warning ray can end behind the hero's back wall. Only the hero and
+		// camera decide which side of the struck plane is foreground, even at a jamb edge.
+		const FVector ThicknessAxis = bWallProbe ? Component->GetRightVector() : Component->GetForwardVector();
+		const double CameraSide = FVector::DotProduct(CameraWorld - Hit.ImpactPoint, ThicknessAxis);
+		const double HeroSide = FVector::DotProduct(HeroWorld - Hit.ImpactPoint, ThicknessAxis);
+		if (CameraSide * HeroSide >= 0.) return nullptr;
+		if (bWallProbe) Component = Cast<UPrimitiveComponent>(Component->GetAttachParent());
+	}
+	else if (Sample == EOcclusionSample::WallOnly) return nullptr;
+	return Component && Component->ComponentHasTag(TEXT("CameraFade")) ? Component : nullptr;
+}
+
 void AGirlSaviorPlayerCameraManager::UpdateOcclusion(float DeltaTime, bool bImmediate)
 {
 	const ULocalPlayer* Player = PCOwner ? PCOwner->GetLocalPlayer() : nullptr;
@@ -355,15 +376,31 @@ void AGirlSaviorPlayerCameraManager::UpdateOcclusion(float DeltaTime, bool bImme
 				}
 			}
 		}
-		for (const FVector& Point : Samples)
+		const int32 FirstWallSample = Samples.Num();
+		// Floor telegraphs extend beyond the capsule even when the attacker is outside the frame.
+		if (const auto* Hero = Cast<AGirlSaviorCharacter>(FollowTarget.Get()))
 		{
+			const double Height = Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			const FVector Feet = BodyCenter - FVector(0, 0, Height - 4.);
+			// Cover the full width of a standard passage so both adjoining walls yield at a closed gate.
+			constexpr double HalfPassageWidthCm = 170.;
+			const FVector Across = GetCameraRotation().RotateVector(FVector::RightVector) * HalfPassageWidthCm;
+			Samples.Append({ Feet, Feet - Across, Feet + Across, BodyCenter + FVector(0, 0, Height) });
+		}
+		for (int32 Index = 0; Index < Samples.Num(); ++Index)
+		{
+			const FVector& Point = Samples[Index];
 			if (!ProjectInside(Point, Data, FVector2D::ZeroVector)) continue;
 			TArray<FHitResult> Hits;
 			// Overlap-only multi-traces return false but still contain useful hits.
 			GetWorld()->LineTraceMultiByChannel(Hits, Data.ViewOrigin, Point, GirlSaviorCamera::OcclusionChannel, Params);
+			const auto Sample = Index >= FirstWallSample ? GirlSaviorCamera::EOcclusionSample::WallOnly
+				: GirlSaviorCamera::EOcclusionSample::BodyOrWarning;
 			for (const FHitResult& Hit : Hits)
-				if (UPrimitiveComponent* Component = Hit.GetComponent(); Component && Component->ComponentHasTag(TEXT("CameraFade")))
-					Obstructing.Add(Component);
+			{
+				if (auto* Target = GirlSaviorCamera::ResolveForegroundFadeTarget(Hit, Data.ViewOrigin, BodyCenter, Sample))
+					Obstructing.Add(Target);
+			}
 		}
 	}
 	for (const auto& Component : Obstructing) Fades.FindOrAdd(Component);

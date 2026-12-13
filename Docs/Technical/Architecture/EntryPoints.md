@@ -66,6 +66,12 @@ An owned weapon uses the same location's replay settings. The level provides per
 
 The Floor components on the 16 `BP_RescueRoom*` modules reference `/Game/Art/Materials/Expeditions/MI_AbyssFloor`, a [constant instance](../AbyssFloor/Stone.md#making-variants) of `M_AbyssFloor`. The current seven catalogs select ten of those classes. After spawning each module, the layout materializer passes its rotated dimensions, active sides, opening width and layout seed to `TryConfigureStoneFloor`. The material reads the [component data](../AbyssFloor/Assembly.md) without a dynamic instance or extra geometry. The collapsing trap hides the original slab and keeps its own tiles. [Graph source and authoring](../AbyssFloor/Stone.md)
 
+### Generated stone walls
+
+The room module constructor references `/Game/Art/Materials/Expeditions/MI_AbyssWall`, an editable instance of `M_AbyssWall`. The [authoring script](../../../GirlSavior/Tests/AuthorAbyssWall.py) embeds the [surface shader](../../../GirlSavior/Tests/AbyssWall.ush). The materializer installs four local procedural sides after slab or trap setup. The accepted floor owns the sill. The room owns the plinth, pilasters, arches and relief. A capped opening retains its physical insert and shows a solid blind bay. Authored wall visuals remain available if the kit fails the exact size and piece checks. [Assembly contract](../AbyssWalls/Assembly.md)
+
+The current generated gate takes `M_AbyssClosedPanel` from the first module. Its existing rectangular leaf remains shared by the connection. [Camera and shadow handling](../AbyssWalls/Surface.md#closed-panel)
+
 ### Editing generation settings
 
 | What to change | Where to edit |

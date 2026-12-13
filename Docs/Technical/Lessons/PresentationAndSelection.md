@@ -2,7 +2,15 @@
 
 [Implementation lessons](../ImplementationLessons.md)
 
+## Procedural stone bevels
+
+When a hard-edged quad joins a sloping frieze or arch wedge to its inset face, keep the same perpendicular inset along both ends of each edge. Unequal offsets twist the quad. Validate both triangle normals against the shared face normal, including asymmetric corners. A first-triangle winding check alone missed this defect in [the wall generator](../AbyssWalls/Execution.md#geometry-and-assembly).
+
 ## Instanced visuals and state replacement
+
+- When using offset camera rays to protect a warning, check whether the wall separates the camera and hero before fading it. A foot sample can extend behind a rear wall even while the hero is outside it. Use the thickness axis of the wall or panel, since a jamb hit normal can point along the wall. Test contact at both the far and near walls, in a corner and after withdrawal. [Step 44 contact regression](../AbyssWalls/Execution.md#rear-wall-contact)
+
+- For camera-faded boundaries, test a real camera trace with the panel closed, open and closed again. A tag and an overlap response cannot register a hit while queries are disabled. Compare a foreground view under the base Torch with a hidden-panel control at the same pose. Give the shadow pass independent coverage so a visual cut does not expose the next room. [Step 44](../AbyssWalls/Execution.md#closed-panel)
 
 - For a short body effect, capture the same gameplay camera before, during the measured peak, and after cleanup. In the 16E level-up test the correct mesh, bound material and changing parameter were all present while the player could still miss the effect under the base Torch. At the measured midpoint, compare the body and nearby warning in the rendered frame. [16E follow-up](../HeroWeaponProgression/Acceptance.md#level-up-feedback-follow-up)
 - When a cue moves from separate meshes to instanced meshes, enable the material's Instanced Static Meshes usage and save it before cooking. In 15C the fixed route and puzzle worked while Win64 drew the sequence and glyphs with the fallback material. Check the cooked log for missing usage and inspect a rendered capture at the player's usual viewing distance. A clean PIE capture alone can miss the issue because the editor can compile usages on demand. [15C runtime](../ExpeditionPuzzles/PuzzleRuntime.md#15c--musical-plates-i-and-iii)

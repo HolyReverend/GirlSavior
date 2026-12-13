@@ -1,0 +1,42 @@
+// Embedded in M_AbyssWall. Face coordinates in centimetres, linear vertex masks.
+struct FAshlar
+{
+    float Hash(float2 cell)
+    {
+        float3 v = frac(cell.xyx * float3(.1031, .1030, .0973));
+        v += dot(v, v.yzx + 33.33);
+        return frac((v.x + v.y) * v.z);
+    }
+    float Wash(float2 sampleCm)
+    {
+        float2 i = floor(sampleCm);
+        float2 f = frac(sampleCm);
+        f = f*f*(3.0 - 2.0*f);
+        return lerp(lerp(Hash(i), Hash(i + float2(1,0)), f.x),
+                    lerp(Hash(i + float2(0,1)), Hash(i + 1.0), f.x), f.y);
+    }
+};
+FAshlar stone;
+float key = Masks.r;
+float bevel = Masks.g;
+float2 p = FaceCm + float2(791.0, 331.0) * key + PatternOffset * float2(9.7, 37.1);
+float pixel = max(length(ddx(FaceCm)), length(ddy(FaceCm)));
+float detail = 1.0 - smoothstep(2.0, 7.0, pixel);
+float foot = 1.0 - smoothstep(.005, .235, HeightFraction);
+float large = stone.Wash(p / float2(67.0, 42.0));
+float grain = stone.Wash(p / float2(12.0, 17.0));
+float stroke = stone.Wash((p + 3.0*grain) / float2(9.0, 3.4));
+float2 cell = p / 16.0;
+float2 delta = frac(cell) - .5;
+float pick = stone.Hash(floor(cell));
+float cavity = length(delta * float2(1.0, 1.42)) + .07 * (stroke - .5);
+float pits = Pitting * detail * step(.84, pick) * (1.0 - smoothstep(.07, .19, cavity));
+float chips = Chipping * bevel * smoothstep(.53, .84, .6*grain + .4*stroke);
+float dust = Dirt * smoothstep(.44, .85, large*.68 + grain*.32 + foot*.18);
+float worn = Scuffing * detail * smoothstep(.63, .85, stroke*.56 + grain*.44);
+float tone = 1.0 + (key - .5)*ToneVariation + (large-.5)*.24 + (grain-.5)*.12;
+tone *= lerp(.12, 1.48, Masks.b) * (1.0 + bevel*EdgeLight + .25*worn);
+tone *= (1.0 - .28*foot) * (1.0 - .63*saturate(pits + chips));
+float3 pigment = lerp(StoneTint.rgb, StoneTint.rgb*float3(.56,.45,.36), saturate(dust));
+StoneRoughness = clamp(BaseRoughness + .11*dust + .07*pits - .13*worn - .09*bevel, .35, .99);
+return saturate(pigment * tone);

@@ -3,6 +3,8 @@
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 
 #include "Components/SceneComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -12,6 +14,12 @@ AGirlSaviorExpeditionRoomModule::AGirlSaviorExpeditionRoomModule()
 {
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("RoomFloorCenter")));
     RootComponent->SetMobility(EComponentMobility::Static);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Stone(
+        TEXT("/Game/Art/Materials/Expeditions/MI_AbyssWall.MI_AbyssWall"));
+    WallMaterial = Stone.Object;
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Panel(
+        TEXT("/Game/Art/Materials/Expeditions/M_AbyssClosedPanel.M_AbyssClosedPanel"));
+    ClosedPanelMaterial = Panel.Object;
 }
 
 AGirlSaviorRoomConnectionLayout::AGirlSaviorRoomConnectionLayout()

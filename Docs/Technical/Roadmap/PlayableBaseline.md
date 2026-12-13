@@ -1,6 +1,6 @@
 # Playable baseline
 
-Steps 1–43 establish the current playable baseline. For technical details, use the system owner and its dated acceptance record. [Roadmap](../DevelopmentRoadmap.md) · [Next step, Abyss walls](AbyssRoomArt.md#step-44)
+Steps 1–44 establish the current playable baseline. For technical details, use the system owner and its dated acceptance record. [Roadmap](../DevelopmentRoadmap.md) · [Next step, Abyss doors and gates](AbyssRoomArt.md#step-45)
 
 ## Starting point
 
@@ -92,6 +92,7 @@ Use the [Step 15 plan](../ExpeditionPuzzles/ImplementationPlan.md) for guidance,
 | <a id="step-41"></a>41 | **Long routes and side content accepted on 2026-12-13.** The runtime planner fits branches, dead ends, required facilities and eligible side challenges. | [Scope and evidence](RuntimeExpeditionGeneration.md#step-41) |
 | <a id="step-42"></a>42 | **Packaged runtime rollout accepted on 2026-12-13.** All seven campaign cards and both owned-weapon Gathering modes share the runtime generator. The packaged evidence includes a 50-room departure and both Continue entry points. | [Player acceptance](../RuntimeExpeditionGeneration/Execution.md#player-acceptance-and-cleanup) · [Original scope](RuntimeExpeditionGeneration.md#step-42) |
 | <a id="step-43"></a>43 | **Abyss floors accepted on 2026-12-13.** Procedural stone, stable wear, wall edging and joined sills on the existing slabs. | [Plan](../AbyssFloor/ImplementationPlan.md) · [Acceptance and follow-up](../AbyssFloor/Execution.md#player-acceptance-and-variants) |
+| <a id="step-44"></a>44 | **Abyss walls accepted on 2026-12-13 after the camera correction.** Generated rooms use Deep Masonry with real passages, blind niches and anomalies on compatible solid bays. Near walls fade to reveal the hero and warnings while rear walls stay full height. | [Plan](../AbyssWalls/ImplementationPlan.md) · [Wall design](../../GameDesign/Mechanics/Expeditions/AbyssRoomDesign.md#как-собирать-комнаты) · [Player acceptance](../AbyssWalls/Execution.md#acceptance) · [Gameplay views](../AbyssWalls/Execution.md#final-gameplay-views) |
 
 **Remaining pacing check.** On one new profile, follow Liora's rescue, repeatable Resource Gathering, the first purchase and Reconnaissance after Table II. Observe the first attempt without coaching and compare a familiar repeat. Record time, decisions, warehouse income, the next affordable purchase and recovery after an early return or defeat. Use step 18 as the reward and replay reference. [First playable loop](../../GameDesign/FirstSession.md) · [Loot comparisons](../../GameDesign/Mechanics/Progression/UpgradeLootBalance.md#как-сравнить-темп-и-доступные-покупки) · [Expedition pacing](../../OpenItems/GS-006-ExpeditionPacing.md) · [Camp economy](../../OpenItems/GS-007-ShelterEconomy.md)
 
