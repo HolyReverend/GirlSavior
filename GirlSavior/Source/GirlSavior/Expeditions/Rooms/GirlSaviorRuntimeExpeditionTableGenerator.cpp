@@ -690,7 +690,7 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
         }
         AddSlot(Recipe, Spur.Rooms, Detour(Depths[Index] - 2), TEXT("Connector"), TEXT("Runtime.Connector"));
         const auto& Choice = Assignments[Index];
-        using ESide = EGirlSaviorRuntimeExpeditionSideRole;
+        using ERuntimeSideRole = EGirlSaviorRuntimeExpeditionSideRole;
         if (Choice.PuzzleFamilyId == TEXT("MusicalPlates"))
         {
             auto& Puzzle = AddSlot(Recipe, Spur.Rooms, Choice.RoomId, TEXT("SpurPuzzle"), TEXT("Runtime.Compact.MusicalPlatesI"));
@@ -699,8 +699,8 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
         }
         else
         {
-            const FName Role = Choice.Role == ESide::Puzzle ? Choice.PuzzleFamilyId
-                : Choice.Role == ESide::Elite ? FName(TEXT("SpurElite")) : FName(TEXT("SpurMiniBoss"));
+            const FName Role = Choice.Role == ERuntimeSideRole::Puzzle ? Choice.PuzzleFamilyId
+                : Choice.Role == ERuntimeSideRole::Elite ? FName(TEXT("SpurElite")) : FName(TEXT("SpurMiniBoss"));
             AddSlot(Recipe, Spur.Rooms, Choice.RoomId, Role, AppendName(TEXT("Runtime."), *Role.ToString()));
         }
     }

@@ -62,6 +62,10 @@ The table lists the exact suffix after `DA_ExpeditionAssembly_` in `/Game/Data/D
 
 An owned weapon uses the same location's replay settings. The level provides persistent actors and a holding area. Room positions, gates and payloads come from the admitted plan. [Consolidation and checks](../RuntimeExpeditionGeneration/Execution.md#catalog-consolidation-13-december-2026)
 
+### Generated stone floors
+
+The Floor components on the 16 `BP_RescueRoom*` modules reference `/Game/Art/Materials/Expeditions/MI_AbyssFloor`, a [constant instance](../AbyssFloor/Stone.md#making-variants) of `M_AbyssFloor`. The current seven catalogs select ten of those classes. After spawning each module, the layout materializer passes its rotated dimensions, active sides, opening width and layout seed to `TryConfigureStoneFloor`. The material reads the [component data](../AbyssFloor/Assembly.md) without a dynamic instance or extra geometry. The collapsing trap hides the original slab and keeps its own tiles. [Graph source and authoring](../AbyssFloor/Stone.md)
+
 ### Editing generation settings
 
 | What to change | Where to edit |

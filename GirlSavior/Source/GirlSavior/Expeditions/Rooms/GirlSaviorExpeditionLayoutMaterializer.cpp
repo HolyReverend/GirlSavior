@@ -972,11 +972,15 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
         Module->RoomInstanceId = Placement.SlotId;
         Module->CombatRoom = Combat;
         Module->FinishSpawning(ModuleTransform);
+        TInlineComponentArray<UStaticMeshComponent*> Meshes(Module);
+        auto* Slab = Meshes.FindByPredicate([](const auto* Mesh) { return Mesh->GetFName() == TEXT("Floor"); });
+        if (!Slab)
+        {
+            return Fail(OutError, FString::Printf(TEXT("Missing floor in module %s."), *Placement.SlotId.ToString()));
+        }
         if (Placement.RoleId == TEXT("BetrayingFloor"))
         {
-            TInlineComponentArray<UStaticMeshComponent*> Surfaces(Module);
-            auto* Slab = Surfaces.FindByPredicate([](const auto* Mesh) { return Mesh->GetFName() == TEXT("Floor"); });
-            if (!Slab || Route.RuntimeFloor.IsValid()) { return Fail(OutError, TEXT("Missing or duplicate trap floor.")); }
+            if (Route.RuntimeFloor.IsValid()) { return Fail(OutError, TEXT("Duplicate trap floor.")); }
             (*Slab)->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             (*Slab)->SetVisibility(false);
             auto* Floor = SpawnOwned<AGirlSaviorBetrayingFloor>(*World, *Level, SpawnedActors, ModuleTransform);
@@ -992,7 +996,10 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
             }
             Route.RuntimeFloor = Floor;
         }
-        TInlineComponentArray<UStaticMeshComponent*> Meshes(Module);
+        else if (!Module->TryConfigureStoneFloor(**Slab, Placement, Standard, Layout.Request.Seed))
+        {
+            return Fail(OutError, FString::Printf(TEXT("Cannot resolve floor openings in %s."), *Placement.SlotId.ToString()));
+        }
         if (!Meshes.ContainsByPredicate([](const UStaticMeshComponent* Mesh)
         {
             return IsValid(Mesh) && Mesh->GetStaticMesh() && Mesh->IsQueryCollisionEnabled()

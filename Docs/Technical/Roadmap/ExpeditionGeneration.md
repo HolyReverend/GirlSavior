@@ -1,10 +1,6 @@
 # Enable generation for all expeditions
 
-[Step 36](PlayableBaseline.md#step-36) extended room sizes and fitting rules to the remaining expedition cards. Step 37 rebalances encounter density and workload on the accepted layouts before the [runtime expedition generation block](RuntimeExpeditionGeneration.md). Reuse the room selection, route fitting and checkpoint support from steps 14–17. Enable each card after its relevant route checks pass. [Current launch and replay](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/LaunchAndReplay.md) · [Design contract](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md#generation-flow)
-
-| Step | System and increment | Playable check |
-| --- | --- | --- |
-| 37 | **Rebalance expedition encounters and workload.** Increase the required workload on comparable full combat paths under the updated GDD. Fill free large rooms, resolve complete groups of 3–4 or 5–6 enemies, extend reinforced spawn approaches and account for eligible puzzles and traps. [Workload rules in the GDD](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomSelection.md#вес-наполнения) · [Scope and checks](#step-37) | Verify workload growth on each applicable path, both full and staged release of reinforced rosters, room placement, retreat and exact Continue on Step 36 layouts in rendered PIE and cooked Win64 Development. |
+The [playable baseline](PlayableBaseline.md#step-36) records accepted room formation and encounter workload. This page retains the original Step 37 scope and ongoing checks. [Current runtime rollout](PlayableBaseline.md#step-42) · [Design contract](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md#generation-flow)
 
 <a id="step-33"></a>
 <a id="weapon-route-playtest-follow-up"></a>

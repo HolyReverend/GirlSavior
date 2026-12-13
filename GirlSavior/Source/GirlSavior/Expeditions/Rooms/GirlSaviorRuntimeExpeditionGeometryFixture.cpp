@@ -19,7 +19,7 @@ namespace GirlSavior::ExpeditionAssembly
 {
 namespace
 {
-using FSlot = FGirlSaviorRuntimeExpeditionSlotRule;
+using FGeometryFixtureSlot = FGirlSaviorRuntimeExpeditionSlotRule;
 using EStatus = ERuntimeExpeditionLongProfileStatus;
 
 
@@ -45,7 +45,7 @@ struct FLongGeometryRecipe
     FGirlSaviorRuntimeExpeditionProfile Profile;
     TMap<FName, const FGeometryModuleRecipe*> Modules;
 
-    void AddRoom(TArray<FSlot>& Section, FName RoomId, FName RoleId, const FGeometryModuleRecipe& Module)
+    void AddRoom(TArray<FGeometryFixtureSlot>& Section, FName RoomId, FName RoleId, const FGeometryModuleRecipe& Module)
     {
         Section.Add({RoleId, RoomId, RoomId, NAME_None});
         Modules.Add(RoomId, &Module);
@@ -162,7 +162,7 @@ FLongGeometryRecipe MakeLongWitnessRecipe()
     return Recipe;
 }
 
-void ReserveDirections(FGirlSaviorRuntimeExpeditionContent& Content, TConstArrayView<FSlot> Section,
+void ReserveDirections(FGirlSaviorRuntimeExpeditionContent& Content, TConstArrayView<FGeometryFixtureSlot> Section,
     const TCHAR* Headings, FName Previous = NAME_None, FName Next = NAME_None)
 {
     const auto AddSeam = [&Content](FName From, FName To, TCHAR Heading)
@@ -171,7 +171,7 @@ void ReserveDirections(FGirlSaviorRuntimeExpeditionContent& Content, TConstArray
             : FIntPoint(0, Heading == TEXT('N') ? 1 : -1);
         Content.ReservedPassageDirections.FindOrAdd(From).Add(To, Direction);
     };
-    for (const FSlot& Room : Section)
+    for (const FGeometryFixtureSlot& Room : Section)
     {
         if (!Previous.IsNone())
         {
@@ -259,9 +259,9 @@ ERuntimeExpeditionLongProfileStatus BuildRuntimeExpeditionLongGeometryWitness(in
     ReserveDirections(Content, Profile.QuietLeg, bShortWitness ? TEXT("EEN") : TEXT("EEEEEE"), TEXT("Fork"), TEXT("Merge"));
     ReserveDirections(Content, Profile.RiskLeg, bShortWitness ? TEXT("NEE") : TEXT("NNEEEEEESS"), TEXT("Fork"), TEXT("Merge"));
     ReserveDirections(Content, Profile.Suffix, TEXT("EEEE"));
-    const auto AddSection = [&](TConstArrayView<FSlot> Section)
+    const auto AddSection = [&](TConstArrayView<FGeometryFixtureSlot> Section)
     {
-        for (const FSlot& Room : Section)
+        for (const FGeometryFixtureSlot& Room : Section)
         {
             auto& Module = Content.Modules.AddDefaulted_GetRef();
             const auto& ModuleRecipe = *Recipe.Modules.FindChecked(Room.RoomId);

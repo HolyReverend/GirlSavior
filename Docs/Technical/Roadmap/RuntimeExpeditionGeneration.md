@@ -1,6 +1,6 @@
 # Runtime expedition generation
 
-The player [accepted steps 38–42 on 2026-12-13](../RuntimeExpeditionGeneration/Execution.md#player-acceptance-and-cleanup).
+Original scope and evidence for [accepted steps 38–42](PlayableBaseline.md#step-38). The player accepted the whole block on 2026-12-13. [Player verdict](../RuntimeExpeditionGeneration/Execution.md#player-acceptance-and-cleanup)
 
 Steps 38–42 take expedition generation from deterministic data-only planning through normal Table launches, exact Continue and packaged rollout. The block follows [Step 37 encounter and workload rebalance](ExpeditionGeneration.md#step-37). Integrate [floors, walls and doors in steps 43–45](AbyssRoomArt.md) before the [interior and environment passes in steps 46–47](FirstSession.md#steps-46-and-47). [Design](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md) · [Implementation plan](../RuntimeExpeditionGeneration/ImplementationPlan.md)
 
@@ -26,7 +26,7 @@ The native checkpoint format and exact replay are verified. Step 40 binds the sa
 
 Start each pilot from the Table, play to a checkpoint, restart and continue. Compare route, objective, gates and consumed rewards. Check failed admission and readiness with each card's verified fallback policy. When no eligible plan or fallback can be readied, verify a safe return to the Table with the selection preserved. Confirm that Liora's scheduled lesson still launches according to its campaign condition.
 
-Rendered PIE and Win64 Development verified the ordinary starts, exact checkpoint restore, route gates and controlled recovery. Player acceptance remains open. [Verification results](../RuntimeExpeditionGeneration/Execution.md#step-40--2026-12-12)
+Rendered PIE and Win64 Development verified the ordinary starts, exact checkpoint restore, route gates and controlled recovery. The player's later verdict covers this step. [Verification results](../RuntimeExpeditionGeneration/Execution.md#step-40--2026-12-12) · [Player verdict](../RuntimeExpeditionGeneration/Execution.md#player-acceptance-and-cleanup)
 
 ## Step 41
 

@@ -5,6 +5,8 @@
 #include "GirlSaviorExpeditionRoomModule.generated.h"
 
 class AGirlSaviorCombatRoom;
+class UGirlSaviorRoomConnectionStandard;
+struct FGirlSaviorResolvedExpeditionRoom;
 
 UENUM(BlueprintType)
 enum class EGirlSaviorRoomSide : uint8
@@ -62,6 +64,9 @@ class GIRLSAVIOR_API AGirlSaviorExpeditionRoomModule : public AActor
 
 public:
     AGirlSaviorExpeditionRoomModule();
+
+    bool TryConfigureStoneFloor(UStaticMeshComponent& Floor, const FGirlSaviorResolvedExpeditionRoom& Placement,
+        const UGirlSaviorRoomConnectionStandard& Standard, int32 LayoutSeed) const;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Room Module")
     FName TemplateId;
