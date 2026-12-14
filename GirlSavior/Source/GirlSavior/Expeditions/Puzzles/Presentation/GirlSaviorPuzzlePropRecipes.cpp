@@ -201,10 +201,9 @@ namespace PropDetail
     }
 }
 
-using namespace PropDetail;
-
 void BuildDoorFace(FMesh& Mesh, bool bPositiveYLeaf, uint32 Seed)
 {
+    using namespace PropDetail;
     const double Side = bPositiveYLeaf ? 1. : -1.;
     for (double Front : {-1., 1.})
     {
@@ -253,6 +252,7 @@ void BuildDoorFace(FMesh& Mesh, bool bPositiveYLeaf, uint32 Seed)
 
 void BuildRequestPlaque(FMesh& Mesh, uint32 Seed)
 {
+    using namespace PropDetail;
     AddTablet(Mesh, Seed);
     // Flat amphora silhouette with the same single lightning-shaped fracture as the vessel.
     const FVector2D Outline[] = {{20, 10}, {16, 11}, {11, 6}, {6, 14}, {-2, 16}, {-10, 13}, {-18, 8}, {-20, 9}};
@@ -272,6 +272,7 @@ void BuildRequestPlaque(FMesh& Mesh, uint32 Seed)
 
 void BuildVase(FMesh& Mesh, bool bBroken, uint32 Seed)
 {
+    using namespace PropDetail;
     if (bBroken)
     {
         const FTurned Neck{Mesh, {12, 0, 17}, Y, Z, X, 16};
@@ -344,6 +345,7 @@ void BuildVase(FMesh& Mesh, bool bBroken, uint32 Seed)
 
 void BuildChestClue(FMesh& Mesh, int32 ChoiceIndex, uint32 Seed)
 {
+    using namespace PropDetail;
     if (ChoiceIndex < 0 || ChoiceIndex > 2) { return; }
     // A tilted lock bridges the supply lid's arch. Its top stays visible from the expedition camera.
     const FVector Origin(56, 0, 20);
@@ -389,12 +391,14 @@ void BuildChestClue(FMesh& Mesh, int32 ChoiceIndex, uint32 Seed)
 
 void BuildChestCluePlate(FMesh& Mesh, uint32 Seed)
 {
+    using namespace PropDetail;
     AddTablet(Mesh, Seed);
     AddSeal(Mesh, Z * 12, X, Y, Z, Seed);
 }
 
 void BuildMimicFeet(FMesh& Mesh, uint32 Seed)
 {
+    using namespace PropDetail;
     for (double Side : {-1., 1.})
     {
         const FVector Paw(34, 24 * Side, 0);
@@ -413,6 +417,7 @@ void BuildMimicFeet(FMesh& Mesh, uint32 Seed)
 
 void BuildMirror(FMesh& Mesh, uint32 Seed)
 {
+    using namespace PropDetail;
     Mesh.Cylinder(Z * 5, 70, 10, 20, DarkStone);
     FTurned Foot{Mesh, Z * 7, X, Y, Z, 20};
     Foot.Lip(68, 9, Brass, Seed);
@@ -467,6 +472,7 @@ namespace PropDetail
 
 void BuildLightSource(FMesh& Mesh, uint32 Seed)
 {
+    using namespace PropDetail;
     AddOpticalStand(Mesh, Seed);
     const FTurned Bowl{Mesh, Z * 62, X, Y, Z, 12};
     Bowl.Course(16, 0, 36, 19, Brass);
@@ -488,6 +494,7 @@ void BuildLightSource(FMesh& Mesh, uint32 Seed)
 
 void BuildReceiver(FMesh& Mesh, bool bLit, uint32 Seed)
 {
+    using namespace PropDetail;
     AddOpticalStand(Mesh, Seed);
     const FVector Centre = Z * 100;
     const FTurned Sun{Mesh, Centre, X, Z, -Y, 20};
@@ -520,6 +527,7 @@ void BuildReceiver(FMesh& Mesh, bool bLit, uint32 Seed)
 
 void BuildLightBeam(FMesh& Mesh, double LengthCm, bool bMiss)
 {
+    using namespace PropDetail;
     if (!FMath::IsFinite(LengthCm) || LengthCm < 1.) { return; }
     FLinearColor Light = GoldenLight;
     Light.A = bMiss ? 1.f : 0.f;

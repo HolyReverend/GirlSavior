@@ -137,7 +137,7 @@ void Configure(UProceduralMeshComponent& Target)
     Target.SetComponentTickEnabled(false);
 }
 
-static bool InstallSection(UProceduralMeshComponent& Target, const FMesh& Mesh,
+bool InstallSection(UProceduralMeshComponent& Target, const FMesh& Mesh,
     UMaterialInterface* Material, float PrimitiveData)
 {
     if (!Mesh.IsValid() || !IsValid(Material)) { return false; }

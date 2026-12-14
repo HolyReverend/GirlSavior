@@ -30,6 +30,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Abyss doors and gates | [Step 45 plan](AbyssDoors/ImplementationPlan.md) · [Verification record](AbyssDoors/Execution.md) |
 | Procedural Abyss chests | [Step 46 plan](AbyssChests/ImplementationPlan.md) · [Verification record](AbyssChests/Execution.md) |
 | Procedural art for playable expedition puzzles | [Step 47 plan](PuzzleVisuals/ImplementationPlan.md) · [Verification record](PuzzleVisuals/Execution.md) |
+| Small expedition campfire, animated fire and protection outline | [Step 48 plan](SmallCampfire/ImplementationPlan.md) · [Verification record](SmallCampfire/Execution.md) |
 | Abyss walls | [Step 44 plan](AbyssWalls/ImplementationPlan.md) · [Verification record](AbyssWalls/Execution.md) |
 | Abyss floor and threshold | [Step 43 plan](AbyssFloor/ImplementationPlan.md) · [Verification record](AbyssFloor/Execution.md) |
 | Procedural generation at the Table, route checks and exact Continue | [Steps 38–42 implementation plan](RuntimeExpeditionGeneration/ImplementationPlan.md) · [Active cards and catalogs](Architecture/EntryPoints.md#table-catalogs) · [Cleanup and verification](RuntimeExpeditionGeneration/Execution.md#catalog-consolidation-13-december-2026) · [Checkpoint contract](RuntimeExpeditionGeneration/CheckpointAndContinue.md) |

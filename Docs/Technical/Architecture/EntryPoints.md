@@ -72,6 +72,10 @@ The mirror path uses the cooked `/Game/Art/Materials/Expeditions/Puzzles/M_Abyss
 
 The runtime module builds the puzzle shapes at their existing interaction anchors. Its shared `/Game/Art/Materials/Expeditions/Puzzles/M_AbyssPuzzleSurface` reads vertex color, mesh-local face coordinates and a stable seed. The packaging settings include the puzzle material directory for the native runtime lookup. The editor authoring source is [AuthorPuzzleSurface.py](../../../GirlSavior/Tests/AuthorPuzzleSurface.py). [Runtime bindings](../PuzzleVisuals/Binding.md)
 
+### Small expedition campfire
+
+The placed and dynamically spawned `/Game/Blueprints/Expeditions/BP_ExpeditionCampfire` use the same native presentation. The cook includes `/Game/Art/Materials/Expeditions/Campfire` for M_AbyssHearth, M_AbyssFlame and M_AbyssWard. [AuthorSmallCampfire.py](../../../GirlSavior/Tests/AuthorSmallCampfire.py) writes and checks the graphs. The actor reuses the saved light, audio and marker components. [Phase projection](../SmallCampfire/Integration.md)
+
 ### Generated stone walls
 
 The room module constructor references `/Game/Art/Materials/Expeditions/MI_AbyssWall`, an editable instance of `M_AbyssWall`. The [authoring script](../../../GirlSavior/Tests/AuthorAbyssWall.py) embeds the [surface shader](../../../GirlSavior/Tests/AbyssWall.ush). The materializer installs four local procedural sides after slab or trap setup. The accepted floor owns the sill. The room owns the plinth, pilasters, arches and relief. A capped opening retains its physical insert and shows a solid blind bay. Authored wall visuals remain available if the kit fails the exact size and piece checks. [Assembly contract](../AbyssWalls/Assembly.md)

@@ -11,6 +11,7 @@ class AGirlSaviorSafeArea;
 class UAudioComponent;
 class UMaterialInterface;
 class UPointLightComponent;
+class UProceduralMeshComponent;
 class USoundAttenuation;
 class USoundBase;
 struct FGirlSaviorExpeditionCheckpointCampfire;
@@ -54,7 +55,7 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Campfire|Presentation")
     TObjectPtr<UMaterialInterface> WardOutlineMaterial;
 
-    // Подъём контура от нижней плоскости границы до поверхности пола, в сантиметрах.
+    // Высота контура над полом комнаты в сантиметрах.
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Campfire|Presentation", meta = (Units = "cm"))
     float WardOutlineLiftCm = 2.f;
 
@@ -81,7 +82,7 @@ public:
     void StopCampfire();
 
 protected:
-    virtual void BeginPlay() override;
+    virtual void PostInitializeComponents() override;
     virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 
     UFUNCTION(BlueprintImplementableEvent, Category = "Campfire")
@@ -91,6 +92,17 @@ protected:
     void OnCampfireFadeWarning();
 
 private:
+    void PrepareHearthVisual();
+    bool InstallHearthFuel(uint32 Seed, bool bSpent, UMaterialInterface* Surface);
+    void SetFireHeat(float Heat);
+
+    UPROPERTY(VisibleAnywhere, Category = "Campfire|Presentation")
+    TObjectPtr<UProceduralMeshComponent> HearthSurface;
+
+    uint32 HearthSeed = 0;
+    bool bGeneratedHearth = false;
+    bool bSpentFuel = false;
+
     void FinishBurning(bool bPresentPhase, AGirlSaviorSafeArea* EndingBoundary = nullptr);
     void HandleExpiry();
     void HandleFadeWarning();

@@ -1,0 +1,18 @@
+# Verification and handoff
+
+[Plan](ImplementationPlan.md) · [GS-026](../../OpenItems/GS-026-TorchAndCampfires.md) · [Execution](Execution.md)
+
+1. Build GirlSaviorEditor Win64 Development. Reopen the generated graphs. Run recipe tests and ExpeditionCampfireTests, saved catalog and checkpoint coverage, then the GirlSavior suite. Check the report for failed and unfinished tests, inspect shader errors and compare warnings. Repeat setup, rotate the ward and check generated depth, lack of collision, prompt, cold and hot material values, pause, warning, expiry, boundary removal and silent restore.
+2. In an isolated profile enter via Main Menu, Camp and Table. Record mission, seed, source and camera. Approach with base Torch, ignite using ordinary interaction, inspect the paused upgrade, choose once and leave and re-enter. Compare unlit logs, several moving flame frames, the last seconds and spent ash in the same view. Check against the four-panel reference at 1280 × 720 or larger. Check line placement at sides and corners, a clear exit and hero with overlapping and isolated hearth light. Attempt reuse. Record any diagnostic movement, muted enemies or artificial lighting controls.
+3. Save a real burning checkpoint and a spent one. Restart through Continue for each, compare remaining time, outline, fuel, upgrade and prompt. Verify a generated room and a placed control where available. Repeat the main case in Win64 Development after BuildCookRun. Inspect for missing assets, default grid, cut-off sparks, floor gaps, flicker, wall leakage or obscured warnings. Measure triangles, build time, component counts and representative frame time. Separate scene measurements from incremental GPU cost.
+4. Keep test builds, staging and profiles under GirlSavior/Saved/SmallCampfire48. Preserve captures, logs, manifests and save fixtures separately from disposable outputs. Ask for manual visual acceptance and follow [cleanup after acceptance](../ImplementationRules.md#test-build-cleanup-after-roadmap-acceptance). Leave broader profile and combat checks on GS-026.
+
+## Required skills
+
+Use `ue-testing-debugging` for probes, `ue-run-tests` for Automation, `ue-pie-python` and `girlsavior-visual-review` for player views and `ue5-performance-packaging` for the packaged build and timings.
+
+## Reproduce the rendered witness
+
+Use the [generated Table probe](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GeneratedExpeditionPIEProbe.cpp) on an isolated eligible Camp bank with no active run. Supply its 32-digit profile, a fresh UserDir, log and capture directory for every process. Start at `/Game/Maps/TestMaps/CampPrototype` with `-GirlSaviorGeneratedTableProbe=Generated -GirlSaviorCompactSeed=1 -GirlSaviorWitnessSmallCampfire=Live -GirlSaviorSmallCampfireCaptureDir=<absolute folder>`. The probe leaves the shelter, stages the approach, suspends enemy attack ticks and uses E. It confirms one upgrade, briefly hides the Torch for the control, checks escape and re-entry and retries E after expiry. Manual mode hands over at the prompt.
+
+Run SaveBurning and SaveSpent separately on fresh profiles. Each crosses an admitted opening and returns through it to record the hearth room. Copy both resulting banks to a fresh profile directory with the same profile key. Use ResumeTable from Camp or ResumeMenu from `/Game/Maps/MainMenu` as the generated Table probe scenario with the matching ResumeBurning or ResumeSpent mode. Require a matching phase and timer on hold, live input after release, an unchanged pair of banks, the expected prompt state and the game capture. Confirm the mode-specific `GIRLSAVIOR_14C_PASS` marker even if the Editor exits successfully.

@@ -1,0 +1,12 @@
+# Integration with the timed refuge
+
+[Plan](ImplementationPlan.md) · [Lifecycle](../TorchAndCampfires/CampfireLifecycle.md) · [Saved placement](../TorchAndCampfires/RouteAuthoring.md)
+
+1. Extend AGirlSaviorExpeditionCampfire in Expeditions/GirlSaviorExpeditionCampfire.h and .cpp. Keep /Game/Blueprints/Expeditions/BP_ExpeditionCampfire, existing maps and references. Place the visual at the interaction floor below the actor. Both Rescue.Liora.Campfire and the runtime materializer use a centre 90 cm above the floor. A generated ward extends 150 cm vertically. Project the box XY edges to the floor plus WardOutlineLiftCm, independently of box depth. Preserve SafeVolume, InteractionVolume, SourceId and egress anchors.
+2. Configure an owned movable procedural mesh without tick, collision, navigation or overlap events. Bind when the encounter, run and source are available. Generated instances can begin play before their source and ward are assigned. Support both initialization orders. Use the existing VisualMesh as fallback until validated replacement, retaining the original flame, light and strips on failure. Hide only superseded parts and avoid hidden shadows. No Blueprint graph or saved instance edits are expected.
+3. Cache authored intensity and fallback scale in PostInitializeComponents before any actor can restore the scene in BeginPlay. On successful TryIgnite and on burning ApplyCheckpoint, StartBurnPresentation projects the live box, enables the existing local light and drives [heat and animation](FireAndSurface.md). Seat that source 166 cm above the floor with a 34 cm source radius to soften the bowl shadow. Keep full intensity, attenuation range, ward activation and reward timing. The pending upgrade stops game time. StartFadePresentation uses remaining game seconds and the existing 50 ms timer. Silent restore during fade applies its fraction immediately without replaying warning audio or an upgrade.
+4. StopBurnPresentation hides the ward and flame and clears heat, warning audio and fade timer. Install spent fuel only for Spent, including direct restore. Preserve expiry and boundary teardown ordering. Repeated stop, EndPlay, repeated binding and a failed setup must leave no extra components, callbacks or timers.
+
+## Required skills
+
+Use `ue-actor-component-architecture` for ownership, `ue-materials-rendering` for state projection, `ue-physics-collision` for the two volumes and `ue-testing-debugging` for actor tests.

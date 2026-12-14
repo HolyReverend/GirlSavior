@@ -8,6 +8,8 @@
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/GirlSaviorPlayerController.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
@@ -33,12 +35,15 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
+#include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 namespace
 {
 struct FCampfireLifecycleFixture
 {
-    explicit FCampfireLifecycleFixture(bool bUseGameplayController = false)
+    explicit FCampfireLifecycleFixture(bool bUseGameplayController = false, bool bDeferBeginPlay = false)
         : World(UWorld::CreateWorld(EWorldType::Game, false))
     {
         GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
@@ -119,7 +124,7 @@ struct FCampfireLifecycleFixture
 
         Pauser = World->SpawnActor<APlayerState>();
         World->InitializeActorsForPlay(FURL());
-        World->GetWorldSettings()->NotifyBeginPlay();
+        if (!bDeferBeginPlay) { World->GetWorldSettings()->NotifyBeginPlay(); }
         Encounter->SetActorTickEnabled(false);
     }
 
@@ -251,6 +256,18 @@ bool FGirlSaviorExpeditionCampfireLifecycleTest::RunTest(const FString& Paramete
     });
 
     TestEqual(TEXT("The hearth starts unlit"), Campfire.GetCampfirePhase(), EGirlSaviorCampfirePhase::Unlit);
+    auto* Surface = Campfire.FindComponentByClass<UProceduralMeshComponent>();
+    if (!TestTrue(TEXT("Generated body replaces only the old bowl"), Surface && Surface->GetNumSections() == 1
+        && Surface->IsVisible() && !Campfire.VisualMesh->IsVisible() && Surface->GetMaterial(0)
+        && Surface->GetMaterial(0)->GetFName() == TEXT("M_AbyssHearth")
+        && Surface->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Surface->CanEverAffectNavigation()
+        && !Surface->IsComponentTickEnabled() && FMath::IsNearlyZero(Surface->GetComponentLocation().Z)
+        && !Campfire.FlameVisual->IsVisible() && !Campfire.HearthLight->IsVisible())) { return false; }
+    const auto* OriginalSection = Surface->GetProcMeshSection(0);
+    Campfire.BindToEncounter(Encounter);
+    TestTrue(TEXT("Binding twice retains the same single section"), Surface->GetNumSections() == 1
+        && OriginalSection == Surface->GetProcMeshSection(0));
+    Campfire.Boundary->SafeVolume->SetBoxExtent(FVector(130, 130, 150));
     TestFalse(TEXT("The ward starts inactive"), Campfire.Boundary->IsProtectionActive());
     TestFalse(TEXT("An out-of-reach hero cannot ignite"), Route.TryInteract(Hero, Error));
     Fixture->MoveHero(FCampfireLifecycleFixture::CampfireLocation + FVector(-50, 0, 0));
@@ -277,6 +294,24 @@ bool FGirlSaviorExpeditionCampfireLifecycleTest::RunTest(const FString& Paramete
         return false;
     }
     TestEqual(TEXT("The hearth entered Burning"), Campfire.GetCampfirePhase(), EGirlSaviorCampfirePhase::Burning);
+    TestTrue(TEXT("Ignition enables the animated card, coals and light together"), Campfire.FlameVisual->IsVisible()
+        && Campfire.FlameVisual->GetMaterial(0) && Campfire.FlameVisual->GetMaterial(0)->GetFName() == TEXT("M_AbyssFlame")
+        && Campfire.HearthLight->IsVisible() && Surface->GetCustomPrimitiveData().Data.Num() >= 2
+        && Surface->GetCustomPrimitiveData().Data[1] == 1.f);
+    TInlineComponentArray<UStaticMeshComponent*> Visuals(&Campfire);
+    int32 Sides = 0;
+    for (const auto* Strip : Visuals)
+    {
+        if (!Strip->GetName().StartsWith(TEXT("Ward"))) { continue; }
+        ++Sides;
+        const FVector Local = Campfire.Boundary->SafeVolume->GetComponentTransform().InverseTransformPosition(Strip->GetComponentLocation());
+        TestTrue(TEXT("Rotated deep ward is marked on the floor, aligned with the actual side"),
+            Strip->IsVisible() && Strip->GetMaterial(0) && Strip->GetMaterial(0)->GetFName() == TEXT("M_AbyssWard")
+            && FMath::IsNearlyEqual(Strip->GetComponentLocation().Z, 2., .001)
+            && FMath::IsNearlyEqual(Local.Size2D(), 130., .001)
+            && FMath::Abs(Strip->GetForwardVector() | (Strip->GetComponentLocation()-Campfire.GetActorLocation())) < .001);
+    }
+    TestEqual(TEXT("Four visible ward sides"), Sides, 4);
     TestEqual(TEXT("The full burn time starts on ignition"), Campfire.GetRemainingBurnSeconds(), 1.0, 0.001);
     TestEqual(TEXT("Exactly one successful ignition was published"), Fixture->Ignitions, 1);
     TestEqual(TEXT("The signal carries the bound run"), Fixture->LastIgnitedRunId, Encounter.GetCampRunId());
@@ -330,6 +365,36 @@ bool FGirlSaviorExpeditionCampfireLifecycleTest::RunTest(const FString& Paramete
             TestEqual(TEXT("Expiry commits Spent"), Hearth.GetCampfirePhase(), EGirlSaviorCampfirePhase::Spent);
             TestEqual(TEXT("Spent has no remaining burn time"), Hearth.GetRemainingBurnSeconds(), 0.0);
             TestFalse(TEXT("Expiry releases the boundary"), Hearth.Boundary->IsProtectionActive());
+            auto* Ash = Hearth.FindComponentByClass<UProceduralMeshComponent>();
+            TestTrue(TEXT("Cold ash replaces tall wood and all energy is off"), Ash && Ash->GetNumSections() == 1
+                && Ash->GetProcMeshSection(0)->SectionLocalBox.Max.Z < 85.
+                && Ash->GetCustomPrimitiveData().Data.Num() >= 2 && Ash->GetCustomPrimitiveData().Data[1] == 0.f
+                && !Hearth.HearthLight->IsVisible() && !Hearth.FlameVisual->IsVisible());
+            for (const bool bSpent : {false,true})
+            {
+                FCampfireLifecycleFixture Reload(false, true);
+                auto& Restored = *Reload.Campfire;
+                Reload.Encounter->CampRunId = Fixture->Encounter->GetCampRunId();
+                Reload.Encounter->bCheckpointCombatHeld = true;
+                Restored.BindToEncounter(*Reload.Encounter);
+                FGirlSaviorExpeditionCheckpointCampfire State;
+                State.SourceId = Restored.SourceId;
+                State.RoomId = TEXT("Campfire.Fixture.Arena");
+                State.Phase = bSpent ? EGirlSaviorCampfirePhase::Spent : EGirlSaviorCampfirePhase::Burning;
+                State.BurnRemainingSeconds = bSpent ? 0. : .125;
+                TestTrue(TEXT("Silent checkpoint projection"), Restored.ApplyCheckpoint(State, State.RoomId));
+                Reload.World->GetWorldSettings()->NotifyBeginPlay();
+                auto* Body = Restored.FindComponentByClass<UProceduralMeshComponent>();
+                TestTrue(TEXT("Same run restores seed, fuel, heat, light and ward from the saved phase"),
+                    Body && Body->GetNumSections() == 1 && Body->GetCustomPrimitiveData().Data.Num() >= 2
+                    && Ash && Ash->GetCustomPrimitiveData().Data.Num() >= 2
+                    && Body->GetCustomPrimitiveData().Data[0] == Ash->GetCustomPrimitiveData().Data[0]
+                    && Body->GetCustomPrimitiveData().Data[1] == (bSpent ? 0.f : .5f)
+                    && (Body->GetProcMeshSection(0)->SectionLocalBox.Max.Z < 85.) == bSpent
+                    && Restored.FlameVisual->IsVisible() == !bSpent && Restored.HearthLight->IsVisible() == !bSpent
+                    && (bSpent || FMath::IsNearlyEqual(Restored.HearthLight->Intensity, 600.f))
+                    && Restored.Boundary->IsProtectionActive() == !bSpent);
+            }
             FText ExpiryError;
             TestFalse(TEXT("A spent hearth cannot reignite"), Fixture->Route->TryInteract(*Fixture->Hero, ExpiryError));
             TestTrue(TEXT("A nearby spent hearth shows a non-actionable readout"),

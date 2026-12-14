@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class UProceduralMeshComponent;
+class UMaterialInterface;
 
 namespace GirlSavior::PuzzleArt
 {
@@ -37,6 +38,7 @@ namespace GirlSavior::PuzzleArt
 
     uint32 CosmeticSeed(FName StableId, const FVector& AnchorCm, int32 PartIndex = 0, FGuid RunId = {});
     void Configure(UProceduralMeshComponent& Target);
+    bool InstallSection(UProceduralMeshComponent& Target, const FMesh& Mesh, UMaterialInterface* Material, float PrimitiveData);
     bool Install(UProceduralMeshComponent& Target, const FMesh& Mesh, uint32 Seed);
     bool InstallMirrorShaft(UProceduralMeshComponent& Target, const FMesh& Mesh, bool bAlongY);
 }

@@ -16,6 +16,8 @@ A lid can clear the case throughout its sweep while appearing detached when open
 
 ## Instanced visuals and state replacement
 
+When another actor can restore a placed light during BeginPlay, capture its authored intensity in PostInitializeComponents before any restore can dim it. A visible light can have zero intensity. Restore a half-faded state before BeginPlay and verify intensity as well as visibility after the world starts. For a floor marker on a trigger, project the horizontal edges to the room floor independently of the trigger depth. Check both a shallow placed box and a deeper generated one. [Hearth lifecycle test](../../../GirlSavior/Source/GirlSavior/Tests/ExpeditionCampfireTests.cpp)
+
 When adding opaque trim to a gate that the foreground camera already fades, trace the camera hit to the precise mesh receiving the fade. A newly mounted face is rendered separately and can cover the hero after the gate yields. Apply the camera state to the trim as well. Test clearing a fade on both a closed and a parked gate so restoring the camera cannot reopen the visual. [Step 47 gate relief check](../../../GirlSavior/Source/GirlSavior/Tests/PuzzleVisualRecipeTests.cpp)
 
 For an emissive mesh representing a light path, disable shadow casting on the path itself. The opaque rod used for a mirror ray cast a dark second line under the Torch. Compare the floor beside the active path and the glass on the shadowed side of the mirror from the gameplay camera. [Mirror comparison](../PuzzleVisuals/Execution.md#generated-challenges)

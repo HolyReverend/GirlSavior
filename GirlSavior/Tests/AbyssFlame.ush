@@ -1,0 +1,37 @@
+// One vertical card. Keep the root anchored while the tips and sparks move upward.
+float t = GameSeconds + fmod(Seed,113)*.179;
+float x = dot(OffsetCm.xy,float2(-.70710678,.70710678))/66;
+float h = saturate(OffsetCm.z/172+.5);
+float power = saturate(Heat);
+float y = h / (.24+.76*power);
+x /= .58+.42*power;
+float rise = y*10.4-t*5.7;
+float bend = .17*sin(rise+.55*sin(rise*.73))+.092*sin(y*15.8-t*8.4+1.6)+.11*sin(t*2.7);
+float u = x - bend*(.18+1.32*y);
+float eddy = sin(u*13.2+rise*.69+1.6*sin(rise*.74))*.051 + sin(u*23-rise*1.12)*.024;
+float swell = .032*sin(3.6*t)+.042*sin(5.4*t+1.3);
+float base = .51*(1-smoothstep(.04,.44,y))-abs(x)*.86;
+float centre = .31*(1-y/.77)+swell*.54-abs(u+.04*sin(2*rise))*.78;
+float left = .23*(1-y/(.45+swell*1.4))-abs(u+.34+.083*sin(rise+2))*.84;
+float right = .21*(1-y/(.53-swell))-abs(u-.35+.093*sin(rise*.8))*.87;
+float shape = max(max(base,centre),max(left,right))+eddy*(.42+.86*y);
+float root = smoothstep(.004,.072,y);
+float taper = 1-smoothstep(.65,.94,y);
+float body = smoothstep(-.022,.028,shape)*root*taper;
+float halo = saturate(1.0-length(float2(x*1.08,(y-.21)*1.58)));
+float hot = saturate(shape*3.4+.22-y*.60);
+float3 fire = lerp(float3(1.22,.095,.004),float3(3.2,.73,.011),smoothstep(.02,.46,hot));
+fire = lerp(fire,float3(5.1,2.52,.23),smoothstep(.45,.95,hot));
+float sparks = 0;
+[unroll] for (int i=0;i<5;i++)
+{
+    float cycle = t*(.62+.087*i)+i*.381;
+    float age = frac(cycle);
+    float drift = frac((floor(cycle)+i*31.7)*.618034)-.5;
+    float2 d = float2(x-(drift*1.25+.11*sin(age*6+i*1.7)), y-(.16+age*(.66+.23*drift)));
+    d.x -= d.y*.45;
+    sparks += (1-smoothstep(.005,.021,length(d*float2(1,.57))))*smoothstep(.1,.34,age)*(1-smoothstep(.68,1,age));
+}
+float glow = .38*halo*halo*root;
+FlameOpacity = saturate(body*.95+glow+sparks)*smoothstep(0,.14,power);
+return lerp(float3(1.9,.22,.006),fire,body) + sparks*float3(3.1,1.15,.095);

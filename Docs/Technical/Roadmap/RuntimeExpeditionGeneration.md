@@ -2,7 +2,7 @@
 
 Original scope and evidence for [accepted steps 38–42](PlayableBaseline.md#step-38). The player accepted the whole block on 2026-12-13. [Player verdict](../RuntimeExpeditionGeneration/Execution.md#player-acceptance-and-cleanup)
 
-Steps 38–42 take expedition generation from deterministic data-only planning through normal Table launches, exact Continue and packaged rollout. The block follows [Step 37 encounter and workload rebalance](ExpeditionGeneration.md#step-37). The [accepted floors, walls and doors](PlayableBaseline.md#step-43) provide the base for [accepted chests](PlayableBaseline.md#step-46) and [puzzle visuals](PlayableBaseline.md#step-47), followed by [the small campfire](ExpeditionInteractiveAssets.md#step-48). [Design](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md) · [Implementation plan](../RuntimeExpeditionGeneration/ImplementationPlan.md)
+Steps 38–42 take expedition generation from deterministic data-only planning through normal Table launches, exact Continue and packaged rollout. The block follows [Step 37 encounter and workload rebalance](ExpeditionGeneration.md#step-37). The [accepted floors, walls and doors](PlayableBaseline.md#step-43) provide the base for [accepted chests](PlayableBaseline.md#step-46) and [puzzle visuals](PlayableBaseline.md#step-47), followed by [the small campfire](PlayableBaseline.md#step-48). [Design](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md) · [Implementation plan](../RuntimeExpeditionGeneration/ImplementationPlan.md)
 
 ## Step 38
 

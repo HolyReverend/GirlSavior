@@ -2,14 +2,17 @@
 
 #include "Algo/Compare.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
+#include "Combat/GirlSaviorSafeArea.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
@@ -26,11 +29,18 @@
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#if WITH_EDITOR
+#include "Framework/Application/SlateApplication.h"
+#include "ImageUtils.h"
+#include "Widgets/SViewport.h"
+#endif
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
 #include "Expeditions/GirlSaviorExpeditionNavigationCue.h"
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
@@ -44,7 +54,9 @@
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
@@ -311,8 +323,400 @@ enum class ECheckpointRoundTripPhase : uint8
     Release
 };
 
+constexpr TCHAR SmallCampfireWitnessFlag[] = TEXT("GirlSaviorWitnessSmallCampfire=");
+
+struct FSmallCampfireWitness
+{
+    enum class EStep : uint8
+    {
+        Stage, Approach, Unlit, Ignite, Offer, Choose, BurningA, BurningB, NoTorch, Leave, Return, Fading, Spent, Reuse, Save
+    };
+
+    FString Mode;
+    FString CaptureDirectory;
+    FString PendingCapture;
+    TWeakObjectPtr<AGirlSaviorExpeditionCampfire> Hearth;
+    TWeakObjectPtr<UPointLightComponent> Torch;
+    TWeakObjectPtr<AGirlSaviorPlayerController> TestController;
+    TSet<TWeakObjectPtr<UGirlSaviorEnemyAttackComponent>> SuspendedAttacks;
+    FVector ViewPosition;
+    FVector OutsidePosition;
+    FVector SeamDestination;
+    FVector HearthEntry;
+    FName UpgradeId;
+    FName SaveRoom;
+    int64 GenerationBeforeSeam = 0;
+    double CaptureAfter = 0;
+    double InteractPressedAt = 0;
+    double FrameSampleStart = 0;
+    int32 SampleFrames = 0;
+    EStep Step = EStep::Stage;
+    bool bTorchHidden = false;
+
+    ~FSmallCampfireWitness()
+    {
+        if (bTorchHidden && Torch.IsValid()) { Torch->SetVisibility(true); }
+        if (TestController.IsValid()) { TestController->SetAllowBackgroundViewportInputForTest(false); }
+        for (const auto& Attack : SuspendedAttacks)
+        {
+            if (Attack.IsValid()) { Attack->SetComponentTickEnabled(true); }
+        }
+    }
+
+    static bool MoveHero(AGirlSaviorCharacter& Hero, const FVector& Position, bool bSweep = false)
+    {
+        Hero.GetCharacterMovement()->StopMovementImmediately();
+        FHitResult Hit;
+        if (!Hero.SetActorLocation(Position, bSweep, &Hit, ETeleportType::TeleportPhysics) || Hit.bBlockingHit)
+        {
+            return false;
+        }
+        if (const auto* Controller = Cast<APlayerController>(Hero.GetController()))
+        {
+            if (auto* Camera = Cast<AGirlSaviorPlayerCameraManager>(Controller->PlayerCameraManager))
+            {
+                Camera->RequestFollowSnap();
+            }
+        }
+        return true;
+    }
+
+    static void SendInteractKey(AGirlSaviorPlayerController& Controller, UWorld& World, EInputEvent Event)
+    {
+        Controller.InputKey(FInputKeyEventArgs(World.GetGameViewport()->Viewport, INPUTDEVICEID_NONE, EKeys::E,
+            Event, FPlatformTime::Cycles64()));
+    }
+
+    bool Capture(const TCHAR* Label, EStep Next, const UWorld& World)
+    {
+        if (!World.GetGameViewport() || !World.GetGameViewport()->Viewport)
+        {
+            return Finish(false, TEXT("SmallCampfire witness requires a rendered game viewport."));
+        }
+        if (FPlatformTime::Seconds() < CaptureAfter || FScreenshotRequest::IsScreenshotRequested()) { return true; }
+        PendingCapture = FPaths::Combine(CaptureDirectory, FString(Label) + TEXT(".png"));
+        if (IFileManager::Get().FileExists(*PendingCapture))
+        {
+            return Finish(false, FString::Printf(TEXT("Use a fresh capture directory: %s"), *PendingCapture));
+        }
+#if WITH_EDITOR
+        if (World.WorldType == EWorldType::PIE)
+        {
+            // A global screenshot can be consumed by an unrelated editor viewport.
+            const auto GameViewport = World.GetGameViewport()->GetGameViewportWidget();
+            TArray<FColor> Pixels;
+            FIntVector Size;
+            if (!GameViewport || !FSlateApplication::Get().TakeScreenshot(GameViewport.ToSharedRef(), Pixels, Size)
+                || Size.X <= 0 || Size.Y <= 0 || Pixels.Num() != Size.X * Size.Y)
+            {
+                return Finish(false, TEXT("Cannot read the actual PIE game viewport."));
+            }
+            for (auto& Pixel : Pixels) { Pixel.A = 255; }
+            TArray64<uint8> Encoded;
+            FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Encoded);
+            if (Encoded.IsEmpty() || !FFileHelper::SaveArrayToFile(Encoded, *PendingCapture))
+            {
+                return Finish(false, TEXT("Cannot save the PIE hearth capture."));
+            }
+        }
+        else
+#endif
+        {
+            FScreenshotRequest::RequestScreenshot(PendingCapture, true, false);
+        }
+        UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("GIRLSAVIOR_48_FRAME name=%s t=%.3f"), Label, World.GetTimeSeconds());
+        Step = Next;
+        CaptureAfter = FPlatformTime::Seconds() + 0.25;
+        return true;
+    }
+
+    bool TickSave(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCharacter& Hero,
+        const FGirlSaviorExpeditionCheckpoint& Checkpoint, int64 Generation)
+    {
+        const auto ExpectedPhase = Mode == TEXT("SaveBurning") ? EGirlSaviorCampfirePhase::Burning : EGirlSaviorCampfirePhase::Spent;
+        if (Hearth->GetCampfirePhase() != ExpectedPhase) { return Finish(false, TEXT("Hearth phase expired before checkpoint.")); }
+        if (SaveRoom.IsNone())
+        {
+            const auto* Row = Checkpoint.Campfires.FindByPredicate([this](const auto& Fire) { return Fire.SourceId == Hearth->SourceId; });
+            const FName HearthRoomId = Row ? Row->RoomId : NAME_None;
+            const auto* Layout = Route.GeneratedRoomLayout.Get();
+            if (!Layout || !Row) { return Finish(false, TEXT("Missing generated hearth layout.")); }
+            const auto ResolveEntry = [Layout, &Hero](const FGirlSaviorRoomOpeningRef& Endpoint, FVector& Location)
+            {
+                const auto* Module = Layout->Rooms.FindByPredicate([&](const auto& Actor)
+                    { return Actor && Actor->RoomInstanceId == Endpoint.RoomInstanceId; });
+                if (!Module) { return false; }
+                const auto* Opening = (*Module)->Openings.FindByPredicate([&](const auto& Candidate)
+                    { return Candidate.OpeningId == Endpoint.OpeningId; });
+                if (!Opening) { return false; }
+                Location = (Opening->EntryTransformLocal * (*Module)->GetActorTransform()).GetLocation();
+                Location.Z = (*Module)->GetActorLocation().Z + Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.;
+                return true;
+            };
+            // Generated marker transforms belong to the module openings, not the fixed-map neighbor fields.
+            for (const auto& Link : Layout->Connections)
+            {
+                const bool bFirst = Link.First.RoomInstanceId == HearthRoomId;
+                if (!bFirst && Link.Second.RoomInstanceId != HearthRoomId) { continue; }
+                const auto& From = bFirst ? Link.First : Link.Second;
+                const auto& To = bFirst ? Link.Second : Link.First;
+                const auto* Door = Cast<AGirlSaviorCombatDoor>(Link.InsertActor.Get());
+                if ((Door && !Door->IsOpen()) || Route.WasCheckpointRoomVisited(To.RoomInstanceId)) { continue; }
+                FVector Start;
+                if (!ResolveEntry(From, Start) || !ResolveEntry(To, SeamDestination)) { continue; }
+                SaveRoom = To.RoomInstanceId;
+                HearthEntry = Start;
+                GenerationBeforeSeam = Generation;
+                CaptureAfter = FPlatformTime::Seconds() + .15;
+                UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("GIRLSAVIOR_48_CROSS from=%s to=%s start=%s destination=%s"),
+                    *HearthRoomId.ToString(), *SaveRoom.ToString(), *Start.ToString(), *SeamDestination.ToString());
+                return MoveHero(Hero, Start) || Finish(false, TEXT("Cannot reach hearth opening."));
+            }
+            return Finish(false, TEXT("Hearth has no open connection to an unvisited module."));
+        }
+        if (!SeamDestination.IsZero())
+        {
+            const FVector Destination = SeamDestination;
+            SeamDestination = FVector::ZeroVector;
+            return MoveHero(Hero, Destination, true) || Finish(false, TEXT("Hearth checkpoint seam blocked the hero."));
+        }
+        if (Generation <= GenerationBeforeSeam) { return true; }
+        const auto* Saved = Checkpoint.Campfires.FindByPredicate([this](const auto& Row) { return Row.SourceId == Hearth->SourceId; });
+        const bool bSaved = Saved && Saved->Phase == ExpectedPhase && Checkpoint.Marker.RoomId == SaveRoom
+            && Checkpoint.Trigger == EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry
+            && (UpgradeId.IsNone() || Checkpoint.Upgrades.AcquiredCardIds.Contains(UpgradeId));
+        if (!bSaved) { return Finish(false, TEXT("Published checkpoint did not contain the observed hearth state.")); }
+        // The staged approach skipped the incoming seam. Cross it on the return so a later
+        // camera move within the hearth room cannot publish a new first-entry checkpoint.
+        if (SaveRoom != Saved->RoomId && !Route.WasCheckpointRoomVisited(Saved->RoomId))
+        {
+            SaveRoom = Saved->RoomId;
+            GenerationBeforeSeam = Generation;
+            SeamDestination = HearthEntry;
+            CaptureAfter = FPlatformTime::Seconds() + .15;
+            return true;
+        }
+        UE_LOG(LogGeneratedExpeditionProbe, Display,
+            TEXT("GIRLSAVIOR_48_SAVE phase=%s run=%s source=%s generation=%lld marker=%s remaining=%.4f upgrade=%s"),
+            *Mode, *Checkpoint.RunId.ToString(EGuidFormats::Digits), *Saved->SourceId.ToString(), Generation,
+            *Checkpoint.Marker.MarkerId.ToString(), Saved->BurnRemainingSeconds, *UpgradeId.ToString());
+        return Finish(true, FString::Printf(TEXT("scenario=SmallCampfire mode=%s"), *Mode));
+    }
+
+    bool Tick(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, AGirlSaviorPlayerController& Controller,
+        const FGirlSaviorExpeditionCheckpoint& Checkpoint, int64 Generation)
+    {
+        auto* Hero = Encounter.GetHero();
+        if (!Hero || !Hero->GetWorld()) { return Finish(false, TEXT("SmallCampfire witness lost its hero.")); }
+        UWorld& World = *Hero->GetWorld();
+        for (auto* Enemy : Encounter.GetLivingEnemies())
+        {
+            if (auto* Attack = Enemy->GetAttackComponent(); Attack && Attack->IsComponentTickEnabled())
+            {
+                SuspendedAttacks.Add(Attack);
+                Attack->SetComponentTickEnabled(false);
+            }
+        }
+        if (!PendingCapture.IsEmpty())
+        {
+            if (IFileManager::Get().FileSize(*PendingCapture) <= 0) { return true; }
+            PendingCapture.Reset();
+        }
+        if (FPlatformTime::Seconds() < CaptureAfter) { return true; }
+        if (Step == EStep::Stage)
+        {
+            Step = EStep::Approach;
+            return MoveWitnessOutOfShelter(World, Encounter, *Hero, Hero->GetActorLocation())
+                || Finish(false, TEXT("Cannot leave the starting shelter for the hearth."));
+        }
+        if (Step == EStep::Approach)
+        {
+            if (Encounter.GetRunState() != EGirlSaviorRunState::Active) { return true; }
+            const auto Fires = Route.GetCampfires();
+            if (Fires.IsEmpty() || !IsValid(Fires[0]) || !IsValid(Fires[0]->Boundary)
+                || Fires[0]->EgressAnchors.IsEmpty() || !IsValid(Fires[0]->EgressAnchors[0]))
+            {
+                return Finish(false, TEXT("SmallCampfire witness requires the bound hearth, ward and an escape anchor."));
+            }
+            Hearth = Fires[0];
+            Torch = Hero->FindComponentByClass<UPointLightComponent>();
+            if (!Torch.IsValid() || !Torch->IsVisible()) { return Finish(false, TEXT("SmallCampfire witness needs the visible hero Torch.")); }
+            const FVector Center = Hearth->GetActorLocation();
+            OutsidePosition = Hearth->EgressAnchors[0]->GetActorLocation();
+            OutsidePosition.Z = Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.;
+            ViewPosition = Center + (OutsidePosition - Center).GetSafeNormal2D() * 155.;
+            ViewPosition.Z = OutsidePosition.Z;
+            if (CaptureDirectory.IsEmpty()) { CaptureDirectory = FPaths::ProjectSavedDir() / TEXT("SmallCampfireWitness"); }
+            CaptureDirectory = FPaths::ConvertRelativePathToFull(CaptureDirectory);
+            IFileManager::Get().MakeDirectory(*CaptureDirectory, true);
+            UE_LOG(LogGeneratedExpeditionProbe, Display,
+                TEXT("GIRLSAVIOR_48_SETUP mode=%s map=%s mission=%s run=%s seed=%d source=%s class=%s view=%s exit=%s torchRadius=%.1f attacksTickDisabled=1 diagnosticMovement=1"),
+                *Mode, *World.GetMapName(), *Checkpoint.MissionId.ToString(), *Checkpoint.RunId.ToString(EGuidFormats::Digits),
+                Checkpoint.Route.Assembly.Seed, *Hearth->SourceId.ToString(), *Hearth->GetClass()->GetPathName(),
+                *ViewPosition.ToString(), *OutsidePosition.ToString(),
+                Torch->AttenuationRadius);
+            if (!MoveHero(*Hero, ViewPosition)) { return Finish(false, TEXT("Cannot stage the hearth approach.")); }
+            CaptureAfter = FPlatformTime::Seconds() + 0.75;
+            Step = EStep::Unlit;
+            return true;
+        }
+        if (!Hearth.IsValid() || !Torch.IsValid()) { return Finish(false, TEXT("SmallCampfire witness lost its hearth or Torch.")); }
+        const auto Phase = Hearth->GetCampfirePhase();
+        const bool bProtected = Hearth->Boundary->IsProtectionActive();
+        FText Error;
+        switch (Step)
+        {
+        case EStep::Unlit:
+            return Capture(TEXT("48-Unlit"), EStep::Ignite, World);
+        case EStep::Ignite:
+            if (!Hearth->IsPawnInReach(*Hero))
+            {
+                FVector Closer = Hero->GetActorLocation();
+                const FVector ToHearth = Hearth->GetActorLocation() - Closer;
+                if (ToHearth.Size2D() < 30.) { return Finish(false, TEXT("Hearth interaction volume inaccessible.")); }
+                Closer += ToHearth.GetSafeNormal2D() * 30.;
+                CaptureAfter = FPlatformTime::Seconds() + .10;
+                return MoveHero(*Hero, Closer, true) || Finish(false, TEXT("Blocked approaching the hearth."));
+            }
+            if (Phase != EGirlSaviorCampfirePhase::Unlit || bProtected || !Hearth->CanIgnite(Encounter)
+                || Route.GetInteractionView(*Hero).Prompt.IsEmpty())
+            {
+                return Finish(false, FString::Printf(TEXT("Unlit hearth lacks prompt. phase=%d protected=%d canIgnite=%d state=%d"),
+                    int32(Phase), bProtected, Hearth->CanIgnite(Encounter), int32(Encounter.GetRunState())));
+            }
+            if (Mode == TEXT("Manual"))
+            {
+                UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("GIRLSAVIOR_48_MANUAL ready for mapped interaction"));
+                return false;
+            }
+            TestController = &Controller;
+            Controller.SetAllowBackgroundViewportInputForTest(true);
+            UWidgetBlueprintLibrary::SetFocusToGameViewport();
+            if (!Controller.CanUseGameplayInput()) { return true; }
+            SendInteractKey(Controller, World, IE_Pressed);
+            InteractPressedAt = FPlatformTime::Seconds();
+            Step = EStep::Offer;
+            return true;
+        case EStep::Offer:
+        {
+            if (InteractPressedAt != 0)
+            {
+                if (FPlatformTime::Seconds() - InteractPressedAt < 0.12) { return true; }
+                SendInteractKey(Controller, World, IE_Released);
+                InteractPressedAt = 0;
+                if (!MoveHero(*Hero, ViewPosition)) { return Finish(false, TEXT("Cannot frame the burning hearth.")); }
+                if (Phase == EGirlSaviorCampfirePhase::Unlit)
+                {
+                    return Finish(false, TEXT("Mapped E did not ignite the reachable hearth."));
+                }
+            }
+            const auto* Run = Encounter.GetExpeditionUpgradeRun();
+            const auto* Offer = Run ? Run->GetPendingOffer() : nullptr;
+            if (Offer && World.IsPaused())
+            {
+                return Capture(TEXT("48-Offer"), EStep::Choose, World);
+            }
+            if (!Run && Phase == EGirlSaviorCampfirePhase::Burning) { Step = EStep::BurningA; }
+            return true;
+        }
+        case EStep::Choose:
+        {
+            const auto* Run = Encounter.GetExpeditionUpgradeRun();
+            const auto* Offer = Run ? Run->GetPendingOffer() : nullptr;
+            if (!Offer || Offer->CardIds.IsEmpty() || Offer->Source.InstanceId != Hearth->SourceId)
+            {
+                return Finish(false, TEXT("Ignition did not open the expected paused upgrade offer."));
+            }
+            const auto Source = Offer->Source;
+            UpgradeId = Offer->CardIds[0];
+            Step = EStep::BurningA;
+            return (Encounter.TryConfirmExpeditionUpgrade(Controller, Checkpoint.RunId, Source, UpgradeId, Error)
+                && Run->GetAcquiredCardIds().Contains(UpgradeId)) || Finish(false, Error.ToString());
+        }
+        case EStep::BurningA:
+            if (World.IsPaused()) { return true; }
+            if (Phase != EGirlSaviorCampfirePhase::Burning || !bProtected || !Hearth->HearthLight->IsVisible()
+                || !Hearth->IsHeroInsideBoundary(*Hero))
+            {
+                return Finish(false, TEXT("Ignition did not enable the visible protected ward."));
+            }
+            if (Mode == TEXT("SaveBurning")) { Step = EStep::Save; return true; }
+            return Capture(TEXT("48-BurningA"), EStep::BurningB, World);
+        case EStep::BurningB:
+            return Capture(TEXT("48-BurningB"), EStep::NoTorch, World);
+        case EStep::NoTorch:
+            if (!bTorchHidden)
+            {
+                Torch->SetVisibility(false);
+                bTorchHidden = true;
+                CaptureAfter = FPlatformTime::Seconds() + 0.35;
+                return true;
+            }
+            return Capture(TEXT("48-Burning-TorchHidden"), EStep::Leave, World);
+        case EStep::Leave:
+            Torch->SetVisibility(true);
+            bTorchHidden = false;
+            Step = EStep::Return;
+            return MoveHero(*Hero, OutsidePosition, true) || Finish(false, TEXT("Hearth escape was obstructed."));
+        case EStep::Return:
+            if (!bProtected || Hearth->IsHeroInsideBoundary(*Hero))
+            {
+                return Finish(false, TEXT("Hearth escape did not leave the active ward."));
+            }
+            Step = EStep::Fading;
+            return MoveHero(*Hero, ViewPosition, true) || Finish(false, TEXT("Returning to the hearth was obstructed."));
+        case EStep::Fading:
+            if (!Hearth->IsHeroInsideBoundary(*Hero) || Phase != EGirlSaviorCampfirePhase::Burning || !bProtected)
+            {
+                return Finish(false, TEXT("Returned hero missed the active ward or fade."));
+            }
+            if (FrameSampleStart == 0.) { FrameSampleStart = FPlatformTime::Seconds(); }
+            ++SampleFrames;
+            if (Hearth->GetRemainingBurnSeconds() > Hearth->FadeWarningSeconds * .38) { return true; }
+            if (!Route.GetInteractionView(*Hero).CampfireFadeSeconds.IsSet()) { return Finish(false, TEXT("Missing fade timer.")); }
+            UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("GIRLSAVIOR_48_SCENE frames=%d meanMs=%.3f"),
+                SampleFrames, (FPlatformTime::Seconds()-FrameSampleStart)*1000. / SampleFrames);
+            return Capture(TEXT("48-Fading"), EStep::Spent, World);
+        case EStep::Spent:
+            if (Phase != EGirlSaviorCampfirePhase::Spent) { return true; }
+            if (bProtected || Hearth->HearthLight->IsVisible() || Hearth->CanIgnite(Encounter)
+                || !Route.GetInteractionView(*Hero).bCampfireSpentNearby)
+            {
+                return Finish(false, TEXT("Spent hearth kept protection, light or ignition."));
+            }
+            if (!Hearth->IsPawnInReach(*Hero))
+            {
+                FVector Reach = Hearth->GetActorLocation() + (ViewPosition - Hearth->GetActorLocation()).GetSafeNormal2D() * 60.;
+                Reach.Z = ViewPosition.Z;
+                return MoveHero(*Hero, Reach) || Finish(false, TEXT("Cannot approach the spent hearth."));
+            }
+            SendInteractKey(Controller, World, IE_Pressed);
+            InteractPressedAt = FPlatformTime::Seconds();
+            Step = EStep::Reuse;
+            return true;
+        case EStep::Reuse:
+            if (FPlatformTime::Seconds() - InteractPressedAt < 0.12) { return true; }
+            SendInteractKey(Controller, World, IE_Released);
+            if (!MoveHero(*Hero, ViewPosition)) { return Finish(false, TEXT("Cannot frame ash.")); }
+            if (Hearth->GetCampfirePhase() != EGirlSaviorCampfirePhase::Spent || Hearth->Boundary->IsProtectionActive())
+            {
+                return Finish(false, TEXT("Spent hearth could be reused."));
+            }
+            return Capture(TEXT("48-Spent"), EStep::Save, World);
+        case EStep::Save:
+            return Mode == TEXT("Live")
+                ? Finish(true, FString::Printf(TEXT("scenario=SmallCampfire mode=Live source=%s upgrade=%s escape=1 reuseRejected=1"),
+                    *Hearth->SourceId.ToString(), *UpgradeId.ToString()))
+                : TickSave(Route, *Hero, Checkpoint, Generation);
+        default:
+            return Finish(false, TEXT("Unexpected SmallCampfire witness step."));
+        }
+    }
+};
+
 struct FTableLaunchProbe
 {
+    TUniquePtr<FSmallCampfireWitness> SmallCampfire;
     FName ManualPuzzle;
     FName ManualPuzzleRoom;
     double ManualArrivalSeconds = 0;
@@ -1029,7 +1433,7 @@ struct FTableLaunchProbe
         {
             return Finish(false, TEXT("Destination does not match the test scenario."));
         }
-        const auto* Controller = Cast<AGirlSaviorPlayerController>(World->GetFirstPlayerController());
+        auto* Controller = Cast<AGirlSaviorPlayerController>(World->GetFirstPlayerController());
         bSawInitialHold |= bExpectedGenerated && Controller && !Controller->GetGameplayInputAvailable();
         if (bSawInitialHold && GeneratedHoldSinceSeconds == 0.0)
         {
@@ -1135,6 +1539,10 @@ struct FTableLaunchProbe
         const auto* AdmittedRoute = Launch ? Launch->AssemblyRecord.Get() : nullptr;
         const bool bRuntimeRoute = AdmittedRoute && AdmittedRoute->RuntimePlan.IsValid();
         const auto* Checkpoint = State ? State->GetActiveExpeditionCheckpoint() : nullptr;
+        if (SmallCampfire && SmallCampfire->Step != FSmallCampfireWitness::EStep::Stage && Route && Checkpoint)
+        {
+            return SmallCampfire->Tick(*Encounter, *Route, *Controller, *Checkpoint, Campaign->GetGeneration());
+        }
         if (CombatStep && bRuntimeRoute && State) { return TickCombatWitness(*Encounter, *AdmittedRoute, *State); }
         if (NavigationStep && Route && Launch) { return TickWeaponNavigation(*Encounter, *Route, Launch->bReplayForResources); }
         if (bSideRunStarted && Route && Checkpoint)
@@ -1178,6 +1586,14 @@ struct FTableLaunchProbe
             && (ExpectedPuzzleRole.IsEmpty() || ExpectedPuzzleRole == PuzzleRoleName)
             && (!bGateWitness || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Blocking && IsValid(Route->FixedPuzzle.Get())))
             && (!bSideWitness || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Side && IsValid(Route->FixedSidePuzzle.Get())));
+        if (SmallCampfire)
+        {
+            if (!bRecordMatches || !bRuntimeRoute || !Checkpoint)
+            {
+                return Finish(false, TEXT("SmallCampfire witness requires an admitted generated route."));
+            }
+            return SmallCampfire->Tick(*Encounter, *Route, *Controller, *Checkpoint, Campaign->GetGeneration());
+        }
         if (bRecordMatches && bRuntimeRoute && Campaign->UsesIsolatedCampaignStorage()
             && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessCombat")))
         {
@@ -1236,6 +1652,19 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
         return;
     }
     auto Probe = MakeShared<FTableLaunchProbe>();
+    FString CampfireMode;
+    if (FParse::Value(FCommandLine::Get(), SmallCampfireWitnessFlag, CampfireMode))
+    {
+        if (CampfireMode != TEXT("Live") && CampfireMode != TEXT("Manual")
+            && CampfireMode != TEXT("SaveBurning") && CampfireMode != TEXT("SaveSpent"))
+        {
+            Finish(false, TEXT("Use Manual, Live, SaveBurning or SaveSpent for a new SmallCampfire departure."));
+            return;
+        }
+        Probe->SmallCampfire = MakeUnique<FSmallCampfireWitness>();
+        Probe->SmallCampfire->Mode = CampfireMode;
+        FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorSmallCampfireCaptureDir="), Probe->SmallCampfire->CaptureDirectory);
+    }
     FString ManualPuzzle;
     if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorManualPuzzle="), ManualPuzzle))
     {
@@ -1263,7 +1692,8 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
     FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbeMap="), Probe->ExpectedDestination);
     Probe->bCheckSmallReturns = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorProbeSmallReturns"));
     const bool bCombatWitness = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessCombat"));
-    Probe->DeadlineSeconds = FPlatformTime::Seconds() + (Probe->bCheckpointRoundTrip || bCombatWitness ? 70.0 : 35.0);
+    Probe->DeadlineSeconds = FPlatformTime::Seconds() + (Probe->SmallCampfire ? 180.0
+        : Probe->bCheckpointRoundTrip || bCombatWitness ? 70.0 : 35.0);
     Probe->RejectCheckSeconds = FPlatformTime::Seconds() + 0.25;
     if (Probe->Expected == TEXT("InitialWrite"))
     {
@@ -1301,6 +1731,11 @@ struct FRuntimeContinueProbe
     double HeldWorldSeconds = 0.0;
     FVector HeldLocation = FVector::ZeroVector;
     bool bMenu = false;
+    FString CampfireMode;
+    FString CampfireCapture;
+    FString PendingCampfireCapture;
+    TWeakObjectPtr<AGirlSaviorExpeditionCampfire> RestoredHearth;
+    bool bCampfireCaptureRequested = false;
     bool bReleased = false;
 
     bool Start(UWorld& World, UGirlSaviorExpeditionSessionSubsystem& Session,
@@ -1363,7 +1798,7 @@ struct FRuntimeContinueProbe
         const auto* Controller = Cast<AGirlSaviorPlayerController>(World->GetFirstPlayerController());
         const auto* Launch = Session->GetAdmittedLaunch(*World, Saved.RunId);
         auto Encounter = TActorIterator<AGirlSaviorCombatEncounter>(World);
-        const auto* Hero = Encounter ? Encounter->GetHero() : nullptr;
+        auto* Hero = Encounter ? Encounter->GetHero() : nullptr;
         const auto* Route = Encounter ? Encounter->GetBoundExpeditionRoute() : nullptr;
         if (!Controller || !Launch || !Launch->AssemblyRecord || !Hero || !Route
             || !MatchesMap(*World, *Saved.DestinationMap.GetLongPackageName())
@@ -1373,7 +1808,7 @@ struct FRuntimeContinueProbe
         }
         const auto* MarkerRoom = Encounter->Rooms.FindByPredicate([this](const auto& Room)
             { return IsValid(Room.Get()) && Room->RoomId == Saved.Marker.RoomId; });
-        if (!MarkerRoom || !(*MarkerRoom)->ContainsPoint(Hero->GetActorLocation())
+        if (!MarkerRoom || (!bCampfireCaptureRequested && !(*MarkerRoom)->ContainsPoint(Hero->GetActorLocation()))
             || !FMath::IsNearlyEqual(Hero->GetDamageReceiver()->GetHealth(), Saved.Hero.Health))
         {
             return Finish(false, TEXT("Continue did not place the hero at the recorded room with the recorded health."));
@@ -1392,6 +1827,27 @@ struct FRuntimeContinueProbe
                 return Finish(false, TEXT("Continue did not hold the restored world at the recorded arrival."));
             }
             if (FPlatformTime::Seconds() - HeldSinceSeconds < 0.5) { return true; }
+            if (!CampfireMode.IsEmpty())
+            {
+                const bool bBurning = CampfireMode == TEXT("ResumeBurning");
+                const auto Phase = bBurning ? EGirlSaviorCampfirePhase::Burning : EGirlSaviorCampfirePhase::Spent;
+                const auto* Fire = Saved.Campfires.FindByPredicate([Phase](const auto& Row) { return Row.Phase == Phase; });
+                RestoredHearth = Fire ? Route->FindCampfireBySource(Fire->SourceId) : nullptr;
+                const auto* LiveUpgrades = Encounter->GetExpeditionUpgradeRun();
+                if (!RestoredHearth.IsValid() || RestoredHearth->GetCampfirePhase() != Phase
+                    || !RestoredHearth->Boundary || RestoredHearth->Boundary->IsProtectionActive() != bBurning
+                    || RestoredHearth->HearthLight->IsVisible() != bBurning
+                    || !FMath::IsNearlyEqual(RestoredHearth->GetRemainingBurnSeconds(), Fire->BurnRemainingSeconds, 0.04)
+                    || (LiveUpgrades ? !Algo::Compare(LiveUpgrades->GetAcquiredCardIds(), Saved.Upgrades.AcquiredCardIds)
+                        : !Saved.Upgrades.AcquiredCardIds.IsEmpty()))
+                {
+                    return Finish(false, TEXT("Cold Continue did not restore the expected hearth state, timer or upgrades."));
+                }
+                UE_LOG(LogGeneratedExpeditionProbe, Display,
+                    TEXT("GIRLSAVIOR_48_RESTORE phase=%s run=%s source=%s generation=%lld marker=%s remaining=%.4f upgrades=%d held=1"),
+                    *CampfireMode, *Saved.RunId.ToString(EGuidFormats::Digits), *Fire->SourceId.ToString(), Generation,
+                    *Saved.Marker.MarkerId.ToString(), Fire->BurnRemainingSeconds, Saved.Upgrades.AcquiredCardIds.Num());
+            }
             Encounter->ContinueCheckpointPause();
             bReleased = true;
             return true;
@@ -1402,6 +1858,58 @@ struct FRuntimeContinueProbe
             || World->IsPaused() || !Controller->GetGameplayInputAvailable())
         {
             return Finish(false, TEXT("Continue changed a bank or failed to release gameplay."));
+        }
+        if (!CampfireMode.IsEmpty() && !RestoredHearth.IsValid())
+        {
+            return Finish(false, TEXT("Restored hearth disappeared before verification."));
+        }
+        if (RestoredHearth.IsValid())
+        {
+            if (!bCampfireCaptureRequested)
+            {
+                if (!World->GetGameViewport() || !World->GetGameViewport()->Viewport)
+                {
+                    return Finish(false, TEXT("Cold hearth capture requires a rendered game viewport."));
+                }
+                FVector Position = RestoredHearth->GetActorLocation();
+                if (!RestoredHearth->EgressAnchors.IsEmpty() && IsValid(RestoredHearth->EgressAnchors[0]))
+                {
+                    Position += (RestoredHearth->EgressAnchors[0]->GetActorLocation() - Position).GetSafeNormal2D() * 105.0;
+                }
+                if (!FSmallCampfireWitness::MoveHero(*Hero, Position))
+                {
+                    return Finish(false, TEXT("Could not stage camera at restored hearth."));
+                }
+                FString CaptureDirectory;
+                FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorSmallCampfireCaptureDir="), CaptureDirectory);
+                if (CaptureDirectory.IsEmpty()) { CaptureDirectory = FPaths::ProjectSavedDir() / TEXT("SmallCampfireWitness"); }
+                CaptureDirectory = FPaths::ConvertRelativePathToFull(CaptureDirectory);
+                IFileManager::Get().MakeDirectory(*CaptureDirectory, true);
+                CampfireCapture = CaptureDirectory / (TEXT("48-") + CampfireMode + TEXT(".png"));
+                if (IFileManager::Get().FileExists(*CampfireCapture))
+                {
+                    return Finish(false, FString::Printf(TEXT("Use a fresh capture directory: %s"), *CampfireCapture));
+                }
+                bCampfireCaptureRequested = true;
+                HeldSinceSeconds = FPlatformTime::Seconds();
+                return true;
+            }
+            if (FPlatformTime::Seconds() - HeldSinceSeconds < 0.65) { return true; }
+            const auto Interaction = Route->GetInteractionView(*Hero);
+            if (RestoredHearth->CanIgnite(**Encounter) || (CampfireMode == TEXT("ResumeSpent") && !Interaction.bCampfireSpentNearby))
+            {
+                return Finish(false, TEXT("Cold Continue did not restore the hearth interaction state."));
+            }
+            if (!CampfireCapture.IsEmpty())
+            {
+                if (FScreenshotRequest::IsScreenshotRequested()) { return true; }
+                FScreenshotRequest::RequestScreenshot(CampfireCapture, true, false);
+                PendingCampfireCapture = MoveTemp(CampfireCapture);
+                CampfireCapture.Reset();
+                return true;
+            }
+            if (IFileManager::Get().FileSize(*PendingCampfireCapture) <= 0) { return true; }
+            return Finish(true, FString::Printf(TEXT("scenario=SmallCampfire mode=%s banksUnchanged=1"), *CampfireMode));
         }
         return Finish(true, FString::Printf(TEXT("scenario=%s mission=%s run=%s revision=%d generation=%lld marker=%s rooms=%d connections=%d banksUnchanged=1"),
             bMenu ? TEXT("ResumeMenu") : TEXT("ResumeTable"), *Saved.MissionId.ToString(), *Saved.RunId.ToString(EGuidFormats::Digits),
@@ -1417,6 +1925,13 @@ const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopIni
         return;
     }
     const bool bColdResume = Scenario == TEXT("ResumeTable") || Scenario == TEXT("ResumeMenu");
+    FString CampfireMode;
+    if (bColdResume && FParse::Value(FCommandLine::Get(), SmallCampfireWitnessFlag, CampfireMode)
+        && CampfireMode != TEXT("ResumeBurning") && CampfireMode != TEXT("ResumeSpent"))
+    {
+        Finish(false, TEXT("Use ResumeBurning or ResumeSpent for SmallCampfire Continue."));
+        return;
+    }
     if (!bColdResume && Scenario != TEXT("Generated")
         && Scenario != TEXT("PuzzleFallback") && Scenario != TEXT("PuzzleSideWitness")
         && Scenario != TEXT("Reject") && Scenario != TEXT("Recovery") && Scenario != TEXT("Timeout")
@@ -1428,7 +1943,7 @@ const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopIni
     FString PathLength;
     FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbePath="), PathLength);
     const double Deadline = FPlatformTime::Seconds() + 35.0;
-    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Scenario, PathLength, Deadline, bColdResume](float)
+    FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Scenario, PathLength, Deadline, bColdResume, CampfireMode](float)
     {
         if (FPlatformTime::Seconds() >= Deadline)
         {
@@ -1451,6 +1966,7 @@ const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopIni
                 Probe->Instance = World->GetGameInstance();
                 Probe->DeadlineSeconds = Deadline + 35.0;
                 Probe->bMenu = true;
+                Probe->CampfireMode = CampfireMode;
                 FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }));
                 return false;
             }
@@ -1467,6 +1983,7 @@ const FDelegateHandle StartPackagedTableProbe = FCoreDelegates::OnFEngineLoopIni
                         auto Probe = MakeShared<FRuntimeContinueProbe>();
                         Probe->Instance = World->GetGameInstance();
                         Probe->DeadlineSeconds = Deadline + 35.0;
+                        Probe->CampfireMode = CampfireMode;
                         FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Probe](float) { return Probe->Tick(); }));
                     }
                     else if (!bColdResume)

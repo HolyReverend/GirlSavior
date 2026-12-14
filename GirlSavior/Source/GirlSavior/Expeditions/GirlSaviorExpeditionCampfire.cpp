@@ -8,9 +8,12 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Expeditions/Campfire/GirlSaviorCampfireRecipe.h"
+#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzleMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
@@ -20,6 +23,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorCampfire, Log, All);
 
 namespace
 {
+constexpr double HearthFloorOffsetCm = -90.;
+
 void ConfigureCampfireMesh(UStaticMeshComponent& Mesh)
 {
     Mesh.SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -32,6 +37,11 @@ void ConfigureCampfireMesh(UStaticMeshComponent& Mesh)
 AGirlSaviorExpeditionCampfire::AGirlSaviorExpeditionCampfire()
 {
     InteractionKind = EGirlSaviorExpeditionInteractionKind::Campfire;
+
+    HearthSurface = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("HearthSurface"));
+    HearthSurface->SetupAttachment(GetRootComponent());
+    GirlSavior::PuzzleArt::Configure(*HearthSurface);
+    HearthSurface->SetRelativeLocation(FVector(0,0,HearthFloorOffsetCm));
 
     HearthLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("HearthLight"));
     HearthLight->SetupAttachment(GetRootComponent());
@@ -68,9 +78,10 @@ AGirlSaviorExpeditionCampfire::AGirlSaviorExpeditionCampfire()
     }
 }
 
-void AGirlSaviorExpeditionCampfire::BeginPlay()
+void AGirlSaviorExpeditionCampfire::PostInitializeComponents()
 {
-    Super::BeginPlay();
+    Super::PostInitializeComponents();
+    // Another actor's BeginPlay can already bind and restore this hearth.
     FullLightIntensity = HearthLight->Intensity;
     FullFlameScale = FlameVisual->GetRelativeScale3D();
     if (WardOutlineMaterial)
@@ -83,30 +94,97 @@ void AGirlSaviorExpeditionCampfire::BeginPlay()
     StopBurnPresentation();
 }
 
+bool AGirlSaviorExpeditionCampfire::InstallHearthFuel(uint32 Seed, bool bSpent, UMaterialInterface* Surface)
+{
+    const double Start = FPlatformTime::Seconds();
+    GirlSavior::PuzzleArt::FMesh Mesh;
+    GirlSavior::CampfireArt::BuildHearth(Mesh, Seed, bSpent);
+    if (!GirlSavior::PuzzleArt::InstallSection(*HearthSurface, Mesh, Surface, static_cast<float>(Seed % 65521u)))
+    {
+        UE_LOG(LogGirlSaviorCampfire, Warning, TEXT("Failed to install hearth for %s"), *SourceId.ToString());
+        return false;
+    }
+    HearthSeed = Seed;
+    bSpentFuel = bSpent;
+    UE_LOG(LogGirlSaviorCampfire, Log, TEXT("Hearth v1 %s seed=%u spent=%d triangles=%d buildAndUploadMs=%.3f"),
+        *SourceId.ToString(), Seed, bSpent, Mesh.Indices.Num()/3, (FPlatformTime::Seconds()-Start)*1000.);
+    return true;
+}
+
+void AGirlSaviorExpeditionCampfire::PrepareHearthVisual()
+{
+    const uint32 Seed = GirlSavior::PuzzleArt::CosmeticSeed(SourceId, GetActorLocation(), 1, BoundRunId);
+    const bool bSpent = Phase == EGirlSaviorCampfirePhase::Spent;
+    if (bGeneratedHearth && Seed == HearthSeed && bSpent == bSpentFuel) { return; }
+
+    auto* Surface = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Art/Materials/Expeditions/Campfire/M_AbyssHearth.M_AbyssHearth"));
+    auto* Fire = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Art/Materials/Expeditions/Campfire/M_AbyssFlame.M_AbyssFlame"));
+    auto* Outline = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Art/Materials/Expeditions/Campfire/M_AbyssWard.M_AbyssWard"));
+    auto* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+    if (!Surface || !Fire || !Outline || !Plane || !InstallHearthFuel(Seed, bSpent, Surface)) { return; }
+
+    bGeneratedHearth = true;
+    VisualMesh->SetVisibility(false);
+    VisualMesh->SetCastShadow(false);
+    FlameVisual->SetStaticMesh(Plane);
+    FlameVisual->SetMaterial(0, Fire);
+    FlameVisual->SetCustomPrimitiveDataFloat(0, static_cast<float>(Seed % 65521u));
+    FlameVisual->SetRelativeLocation(FVector(0,0,HearthFloorOffsetCm + 73. + 86.));
+    // The camera has a fixed world yaw, including in rotated rooms.
+    FlameVisual->SetWorldRotation(FRotationMatrix::MakeFromXY(FVector(-1,1,0), FVector::UpVector).ToQuat());
+    FullFlameScale = FVector(1.32,1.72,1.);
+    FlameVisual->SetRelativeScale3D(FullFlameScale);
+    // Keep the bowl from projecting a wide, hard shadow around the entire plinth.
+    HearthLight->SetRelativeLocation(FVector(0, 0, HearthFloorOffsetCm + 166.));
+    HearthLight->SetSourceRadius(34.f);
+    for (UStaticMeshComponent* Strip : WardOutline)
+    {
+        Strip->SetStaticMesh(Plane);
+        Strip->SetMaterial(0, Outline);
+    }
+}
+
+void AGirlSaviorExpeditionCampfire::SetFireHeat(float Heat)
+{
+    if (bGeneratedHearth)
+    {
+        HearthSurface->SetCustomPrimitiveDataFloat(1, Heat);
+        FlameVisual->SetCustomPrimitiveDataFloat(1, Heat);
+    }
+    else
+    {
+        FlameVisual->SetRelativeScale3D(FullFlameScale * FMath::Max(Heat, .05f));
+    }
+}
+
 void AGirlSaviorExpeditionCampfire::StartBurnPresentation(const AGirlSaviorSafeArea& Ward)
 {
     HearthLight->SetIntensity(FullLightIntensity);
     HearthLight->SetVisibility(true);
-    FlameVisual->SetRelativeScale3D(FullFlameScale);
+    SetFireHeat(1.f);
     FlameVisual->SetVisibility(true);
 
     const auto& Box = *Ward.SafeVolume;
     const FTransform& Transform = Box.GetComponentTransform();
     const FVector Extent = Box.GetScaledBoxExtent();
-    constexpr double WidthCm = 9.0;
-    constexpr double ThicknessCm = 2.0;
-    constexpr double CubeWidthCm = 100.0;
+    // Generated wards extend below the floor. Their vertical half extent is unrelated to the floor height.
+    const double FloorZ = GetActorLocation().Z + HearthFloorOffsetCm + WardOutlineLiftCm;
     for (int32 Index = 0; Index < WardOutline.Num(); ++Index)
     {
         const bool bRunsAlongX = Index < 2;
         const double Side = Index % 2 == 0 ? 1.0 : -1.0;
-        const FVector Center(bRunsAlongX ? 0.0 : Side * Extent.X, bRunsAlongX ? Side * Extent.Y : 0.0,
-            -Extent.Z + WardOutlineLiftCm);
-        const FVector Dimensions(bRunsAlongX ? 2 * Extent.X + WidthCm : WidthCm,
-            bRunsAlongX ? WidthCm : 2 * Extent.Y + WidthCm, ThicknessCm);
+        FVector Center = Transform.TransformPositionNoScale(
+            FVector(bRunsAlongX ? 0.0 : Side * Extent.X, bRunsAlongX ? Side * Extent.Y : 0.0, 0.));
+        Center.Z = FloorZ;
+        const double LengthCm = 2. * (bRunsAlongX ? Extent.X : Extent.Y) + (bGeneratedHearth ? 3. : 9.);
+        const FQuat Rotation = Transform.GetRotation() * FQuat(FVector::UpVector, bRunsAlongX ? 0. : UE_HALF_PI);
+        const FVector Dimensions(LengthCm, bGeneratedHearth ? 36. : 9., bGeneratedHearth ? 100. : 2.);
         auto& Strip = *WardOutline[Index];
-        Strip.SetWorldTransform(FTransform(Transform.GetRotation(),
-            Transform.TransformPositionNoScale(Center), Dimensions / CubeWidthCm));
+        Strip.SetWorldTransform(FTransform(Rotation, Center, Dimensions / 100.));
+        if (bGeneratedHearth) { Strip.SetCustomPrimitiveDataFloat(0, LengthCm); }
         Strip.SetVisibility(true);
     }
 }
@@ -119,6 +197,15 @@ void AGirlSaviorExpeditionCampfire::StopBurnPresentation()
     }
     HearthLight->SetVisibility(false);
     FlameVisual->SetVisibility(false);
+    if (bGeneratedHearth)
+    {
+        SetFireHeat(0.f);
+        if (Phase == EGirlSaviorCampfirePhase::Spent && !bSpentFuel && !IsActorBeingDestroyed()
+            && GetWorld() && !GetWorld()->bIsTearingDown)
+        {
+            InstallHearthFuel(HearthSeed, true, HearthSurface->GetMaterial(0));
+        }
+    }
     for (UStaticMeshComponent* Strip : WardOutline)
     {
         Strip->SetVisibility(false);
@@ -130,7 +217,7 @@ void AGirlSaviorExpeditionCampfire::UpdateFadePresentation()
 {
     const float Fraction = FMath::Clamp(static_cast<float>(GetRemainingBurnSeconds()) / FadeWarningSeconds, 0.f, 1.f);
     HearthLight->SetIntensity(FullLightIntensity * Fraction);
-    FlameVisual->SetRelativeScale3D(FullFlameScale * FMath::Max(Fraction, 0.05f));
+    SetFireHeat(Fraction);
 }
 
 bool AGirlSaviorExpeditionCampfire::HasValidAuthoredSetup(const AGirlSaviorCombatEncounter& Encounter) const
@@ -175,6 +262,7 @@ void AGirlSaviorExpeditionCampfire::BindToEncounter(AGirlSaviorCombatEncounter& 
     BoundEncounter = &Encounter;
     BoundBoundary = Boundary;
     BoundRunId = Encounter.GetCampRunId();
+    PrepareHearthVisual();
     Boundary->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandleBoundaryEndPlay);
 }
 

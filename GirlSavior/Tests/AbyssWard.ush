@@ -1,0 +1,8 @@
+// Centre the line on the box edge. The diamond replaces only the middle of the stroke.
+float2 p = abs(WardUV-.5)*float2(LengthCm,36);
+float diamond = p.x+p.y;
+float dist = min(max(p.y,13-diamond),abs(diamond-13)*.7071);
+float edge = 1-smoothstep(.95,2.1,dist);
+float bloom = 1-smoothstep(1.2,6.8,dist);
+WardOpacity = saturate(edge+.21*bloom);
+return lerp(float3(.82,.22,.025),float3(2.35,1.18,.18),edge);
