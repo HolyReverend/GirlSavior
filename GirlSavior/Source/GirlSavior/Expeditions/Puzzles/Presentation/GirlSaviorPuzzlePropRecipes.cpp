@@ -194,19 +194,32 @@ namespace PropDetail
 
     void AddSeal(FMesh& Mesh, FVector Origin, FVector Across, FVector Up, FVector Normal, uint32 Seed)
     {
-        FTurned Seal{Mesh, Origin, Across, Up, Normal, 16};
-        const FLinearColor Wax(.55f, .075f, .034f, Clay.A);
-        Seal.Lip(21, 4, Brass, Seed);
-        Seal.Course(18.9, 4, 16, 5, Wax);
-        Seal.Course(16, 5, 0, 5, Shade(Wax, .68f));
-        const FVector Centre = Origin + Normal * 5.3;
-        for (double Side : {-1., 1.})
+        const FLinearColor Wax(.61f, .059f, .033f, Clay.A);
+        const FLinearColor Groove(.083f, .012f, .009f, Clay.A);
+        const FTurned Seal{Mesh, Origin, Across, Up, Normal, 32};
+        // The soft, scalloped spill sits outside a sharply stamped circular rim.
+        const auto Spill = [&](int32 Index)
         {
-            for (double Tip : {-1., 1.})
-            {
-                Mesh.Bar(Centre + Across * (Side * 11), Centre + Up * (Tip * 11), 3.6, 3.6, Ivory);
-            }
+            const double Radius = 22 + 1.15 * FMath::Cos(Index * UE_DOUBLE_HALF_PI)
+                + .12 * (HashCombineFast(Seed, Index % 32) % 10);
+            return Origin + Seal.Radial(Index) * Radius;
+        };
+        for (int32 I = 0; I < Seal.Sides; ++I)
+        {
+            const FVector A = Spill(I), B = Spill(I+1);
+            const FVector C = Origin + Seal.Radial(I+1) * 19 + Normal * 3;
+            const FVector D = Origin + Seal.Radial(I) * 19 + Normal * 3;
+            Mesh.Triangle(A,B,C,Normal,Shade(Wax,.68f));
+            Mesh.Triangle(A,C,D,Normal,Wax);
         }
+        Seal.Course(19,3,18,5,Shade(Wax,1.3f));
+        Seal.Course(18,5,16,5,Wax);
+        Seal.Course(16,5,15,3.8,Groove);
+        Seal.Course(15,3.8,0,3.8,Shade(Wax,.85f));
+        const FTurned Diamond{Mesh, Origin, Across, Up, Normal, 4};
+        Diamond.Course(13.5,3.86,0,3.86,Groove);
+        Diamond.Course(10,3.86,8,5.6,Shade(Wax,1.47f));
+        Diamond.Course(8,5.6,0,6.6,Wax);
     }
 }
 
@@ -436,53 +449,96 @@ void BuildChestClue(FMesh& Mesh, int32 ChoiceIndex, uint32 Seed)
     }
     else if (ChoiceIndex == 0)
     {
+        const FLinearColor Gap(.014f,.008f,.016f,Stone.A);
+        Mesh.Box(Origin, {33,48,3}, Gap, 1, Tilt);
         for (int32 I = -2; I <= 2; ++I)
         {
-            const FVector Root = Origin + Y * (9 * I) + Up * 14;
-            const FVector Tip = Root - Up * (I % 2 ? 19 : 26) + Normal * 3;
-            const FVector Ridge = Root + Normal * 7;
-            Mesh.Triangle(Root - Y * 4.4, Ridge, Tip, Normal - Y, Ivory);
-            Mesh.Triangle(Root + Y * 4.4, Ridge, Tip, Normal + Y, Shade(Ivory, .78f));
-            Mesh.Triangle(Root - Y * 4.4, Root + Y * 4.4, Ridge, Up, Ivory);
+            const FVector Root = Origin + Y * (9 * I) + Up * 15 + Normal * 3.8;
+            const double Length = (I % 2 ? 18 : 26) + .25 * (HashCombineFast(Seed,I+2) % 7);
+            const FVector Down = (-Up + Normal * .14 - Y * (.036 * I)).GetSafeNormal();
+            const FTurned Tooth{Mesh, Root, Y, Normal, Down, 8};
+            Tooth.Course(0,0,4.4,0,Shade(Ivory,.69f));
+            Tooth.Course(4.4,0,4.1,Length * .38,Shade(Ivory,.81f));
+            Tooth.Course(4.1,Length * .38,2.4,Length * .78,Ivory);
+            Tooth.Course(2.4,Length * .78,0,Length,Ivory);
         }
     }
     else
     {
-        for (double Side : {-1., 1.})
+        const double BreakY[] = {-2,3,-2.5,2,-1};
+        for (double Side : {-1.,1.})
         {
-            Mesh.Box(Origin + Y * (Side * 14), {18, 14, 6}, Brass, 1.4, Tilt);
-            Mesh.Bar(Origin + Y * (Side * 9) + Up * 6, Origin + Y * (Side * 4), 5, 6, Brass);
-            Mesh.Bar(Origin + Y * (Side * 4), Origin + Y * (Side * 9) - Up * 6, 5, 6, Brass);
+            const auto Edge = [&](int32 Row, bool bSplit)
+            {
+                return Origin + Up * (Row * 7 - 14) + Y * (bSplit ? Side * 4 + BreakY[Row] : Side * 22);
+            };
+            const FVector Depth = Normal * 5;
+            for (int32 Row = 0; Row < 4; ++Row)
+            {
+                const FVector A = Edge(Row,true), B = Edge(Row+1,true);
+                const FVector C = Edge(Row+1,false), D = Edge(Row,false);
+                Mesh.Triangle(A+Depth,B+Depth,C+Depth,Normal,Brass);
+                Mesh.Triangle(A+Depth,C+Depth,D+Depth,Normal,Brass);
+                Mesh.Triangle(A,B,B+Depth,-Y*Side,Shade(Brass,1.5f));
+                Mesh.Triangle(A,A+Depth,B+Depth,-Y*Side,Shade(Brass,1.5f));
+                Mesh.Triangle(C,D,D+Depth,Y*Side,Shade(Brass,.6f));
+                Mesh.Triangle(C,C+Depth,D+Depth,Y*Side,Shade(Brass,.6f));
+            }
+            for (double Sign : {-1.,1.})
+            {
+                const int32 Row = Sign > 0 ? 4 : 0;
+                const FVector A = Edge(Row,true), B = Edge(Row,false);
+                Mesh.Triangle(A,B,B+Depth,Up*Sign,Brass);
+                Mesh.Triangle(A,A+Depth,B+Depth,Up*Sign,Brass);
+                Mesh.Bar(Origin + Y * (Side*10) + Up * (Sign*8) + Depth,
+                    Origin + Y * (Side*18) + Depth, 2.4, 2.4, Shade(Wood,.44f));
+            }
         }
-        Mesh.Box({69, -25, -5}, {15, 13, 18}, Wood, 3, FRotator(14, -12, 0));
-        Mesh.Box({77, -25, -10}, {19, 16, 11}, Shade(Wood, .74f), 3);
-        Mesh.Box({77, -25, -15}, {20, 17, 4}, Iron, 1);
     }
 }
 
 void BuildChestCluePlate(FMesh& Mesh, uint32 Seed)
 {
     using namespace PropDetail;
-    AddTablet(Mesh, Seed);
-    AddSeal(Mesh, Z * 12, X, Y, Z, Seed);
+    const FRotator Tilt(-45,0,0);
+    const FVector Normal = Tilt.RotateVector(Z), Up = Tilt.RotateVector(-X);
+    const FVector Face(0,0,34);
+    Mesh.Box({0,0,4}, {65,86,8}, Stone, 2);
+    Mesh.Box({-26,0,27}, {47,69,7}, DarkStone, 1.5, FRotator(85,0,0));
+    Mesh.Box(Face - Normal * 5, {70,80,10}, Stone, 2, Tilt);
+    Mesh.Box(Face, {59,68,2}, DarkStone, .4, Tilt);
+    for (double Side : {-1.,1.})
+    {
+        Mesh.Box(Face + Up * (Side*31), {7,78,5}, Shade(Stone,1.22f), 1, Tilt);
+        Mesh.Box(Face + Y * (Side*36), {56,7,5}, Shade(Stone,1.22f), 1, Tilt);
+        Mesh.Box({26,Side*38,7}, {14,13,14}, Stone, 2);
+    }
+    AddSeal(Mesh, Face + Normal, Y, Up, Normal, Seed);
 }
 
 void BuildMimicFeet(FMesh& Mesh, uint32 Seed)
 {
     using namespace PropDetail;
-    for (double Side : {-1., 1.})
+    const FLinearColor Hide(.22f,.093f,.092f,Clay.A);
+    for (double Side : {-1.,1.})
     {
-        const FVector Paw(34, 24 * Side, 0);
-        FTurned{Mesh, Paw, X, Y * .8, Z, 10}.Boss(14, 13, Shade(Wood, .7f));
+        const FVector Paw(31, 23 * Side, 0);
+        const FTurned Heel{Mesh,Paw,X,Y*.86,Z,12};
+        Heel.Course(0,0,13,0,Hide);
+        Heel.Course(13,0,15,7,Hide);
+        Heel.Course(15,7,10,14,Shade(Hide,1.17f));
+        Heel.Course(10,14,0,16,Hide);
         for (int32 Toe = -1; Toe <= 1; ++Toe)
         {
-            const FVector Claw = Paw + FVector(10, Toe * 6, 4);
-            FTurned{Mesh, Claw, Y, Z, X, 6}.Course(3.2, 0, 0, 5 + (Seed + Toe) % 4, Ivory);
+            const FVector Knuckle = Paw + FVector(8, Toe * 7, 5);
+            const FTurned Digit{Mesh,Knuckle,Y,Z,X,8};
+            Digit.Course(5,0,4.3,8-FMath::Abs(Toe)*2,Hide);
+            Digit.Course(4.3,8-FMath::Abs(Toe)*2,0,12-FMath::Abs(Toe)*2,Hide);
+            const FVector Claw = Knuckle + X * (8-FMath::Abs(Toe)*2);
+            const FTurned Nail{Mesh,Claw,Y,Z,X-Z*.32,7};
+            Nail.Course(2.9,0,2.2,3,Shade(Ivory,.7f));
+            Nail.Course(2.2,3,0,6 + (Seed + Toe) % 3,Ivory);
         }
-        const FVector Eye(16, 17 * Side, 46);
-        FTurned{Mesh, Eye - Z * 6, X, Y, Z, 10}.Boss(10, 15, DarkStone);
-        FTurned{Mesh, Eye + X * 4, Y, Z, X, 10}.Boss(5, 4, Ivory);
-        FTurned{Mesh, Eye + X * 7, Y, Z, X, 8}.Boss(2.5, 2, Iron);
     }
 }
 

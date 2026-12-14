@@ -4,7 +4,7 @@
 
 ## Player acceptance and cleanup
 
-On 14 December 2026 the player accepted [step 50](../Roadmap/PlayableBaseline.md#step-50) with the vase, directed footprints, timed retry and final gold wave. [Step 51, Three Chests](../Roadmap/FurtherMechanics.md#step-51), is next.
+On 14 December 2026 the player accepted [step 50](../Roadmap/PlayableBaseline.md#step-50) with the vase, directed footprints, timed retry and final gold wave. [Step 51, Three Chests](../Roadmap/PlayableBaseline.md#step-51), followed.
 
 Removed the temporary build payloads for Package1–4, DirectedPackage1, DirectedPackage3 and GoldPackage, their cook and staging copies, isolated caches, Intermediate folders and three local launch shortcuts. No game executable, packed container or Intermediate directory remains under this step. All 204 retained save files matched their [pre-cleanup hashes](../../../GirlSavior/Saved/CapriciousDoor50/RetainedSaveHashes.csv). Kept logs, captures, test results and reusable probe scripts. Rebuild into a fresh output directory before running a packaged probe again. No additional gameplay run was needed for closeout.
 

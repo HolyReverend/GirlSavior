@@ -37,6 +37,7 @@
 #include "EngineUtils.h"
 #if WITH_EDITOR
 #include "Framework/Application/SlateApplication.h"
+#include "ShaderCompiler.h"
 #include "ImageUtils.h"
 #include "Widgets/SViewport.h"
 #endif
@@ -47,6 +48,8 @@
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
+#include "Expeditions/Puzzles/GirlSaviorThreeChestsPresentation.h"
+#include "Expeditions/Puzzles/ThreeChestsLayout.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
@@ -714,9 +717,298 @@ struct FSmallCampfireWitness
     }
 };
 
+struct FThreeChests51Witness
+{
+    enum class EStep : uint8
+    {
+        LeaveShelter, Approach, Choose, JunkApex, ChooseMimic, MimicRise, ChooseSeal,
+        Pulse, Slide, Closed, Claim, Claimed, FinishAfterCapture
+    };
+
+    FString Mode;
+    FString CaptureDirectory;
+    FString PendingCapture;
+    EStep Step = EStep::LeaveShelter;
+    FName RoomId;
+    FVector ApproachPosition;
+    double StageStartedSeconds = 0.0;
+    int64 GenerationBeforeInteraction = 0;
+    FGirlSaviorRunBagState InitialBag;
+    TArray<FGirlSaviorMaterialAward> FrozenAwards;
+    uint8 ExpectedMask = 0;
+    bool bExpectedSolved = false;
+    bool bExpectedClaimed = false;
+
+    bool FinishWitness(bool bPassed, const FString& Details) const
+    {
+        return Finish(bPassed, FString::Printf(TEXT("scenario=ThreeChests51 mode=%s stage=%u %s"),
+            *Mode, uint32(Step), *Details));
+    }
+
+    static bool MoveHero(AGirlSaviorCharacter& Hero, FVector Position)
+    {
+        Position.Z = Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.0;
+        return Hero.SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+    }
+
+    bool Capture(const UWorld& World, const TCHAR* Filename, EStep Next, double ElapsedSeconds)
+    {
+        auto* Viewport = World.GetGameViewport();
+        if (!Viewport || !Viewport->Viewport) { return FinishWitness(false, TEXT("requires a rendered game viewport")); }
+        PendingCapture = CaptureDirectory / Filename;
+        if (IFileManager::Get().FileExists(*PendingCapture))
+        {
+            return FinishWitness(false, FString::Printf(TEXT("use a fresh capture directory: %s"), *PendingCapture));
+        }
+#if WITH_EDITOR
+        if (World.WorldType == EWorldType::PIE)
+        {
+            const auto GameViewport = Viewport->GetGameViewportWidget();
+            TArray<FColor> Pixels;
+            FIntVector Size = FIntVector::ZeroValue;
+            if (!GameViewport || !FSlateApplication::Get().TakeScreenshot(GameViewport.ToSharedRef(), Pixels, Size)
+                || Size.X <= 0 || Size.Y <= 0 || Pixels.Num() != Size.X * Size.Y)
+            {
+                return FinishWitness(false, TEXT("cannot read the PIE game viewport"));
+            }
+            for (auto& Pixel : Pixels) { Pixel.A = 255; }
+            TArray64<uint8> Encoded;
+            FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Encoded);
+            if (Encoded.IsEmpty() || !FFileHelper::SaveArrayToFile(Encoded, *PendingCapture))
+            {
+                return FinishWitness(false, TEXT("cannot save the PIE capture"));
+            }
+        }
+        else
+#endif
+        {
+            FScreenshotRequest::RequestScreenshot(PendingCapture, true, false);
+        }
+        UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("ThreeChests51 capture=%s elapsedSeconds=%.3f"), Filename, ElapsedSeconds);
+        Step = Next;
+        return true;
+    }
+
+    bool MatchesBag(const FGirlSaviorRunBagState& Bag) const
+    {
+        auto ExpectedMaterials = InitialBag.MaterialCounts;
+        if (bExpectedClaimed)
+        {
+            for (const auto& Award : FrozenAwards) { ExpectedMaterials.FindOrAdd(Award.MaterialId) += Award.Count; }
+        }
+        return ExpectedMaterials.OrderIndependentCompareEqual(Bag.MaterialCounts)
+            && InitialBag.IndividualFinds == Bag.IndividualFinds;
+    }
+
+    bool CheckLive(const FGirlSaviorSideChallenge& Row, const UGirlSaviorExpeditionLootComponent& Loot) const
+    {
+        const FName CacheId = FGirlSaviorSideChallenge::Cache(RoomId);
+        return Row.SwitchMask == ExpectedMask && Row.Errors == (ExpectedMask & 1) + ((ExpectedMask >> 2) & 1)
+            && Row.bSolved == bExpectedSolved && Loot.IsPuzzleCacheUnlocked(CacheId) == bExpectedSolved
+            && Loot.IsCacheOpened(CacheId) == bExpectedClaimed && MatchesBag(Loot.GetBagState());
+    }
+
+    bool HasCommittedState(const FGirlSaviorExpeditionCheckpoint& Checkpoint, int64 Generation) const
+    {
+        if (Generation <= GenerationBeforeInteraction
+            || Checkpoint.Trigger != EGirlSaviorExpeditionCheckpointTrigger::SideChallengeUpdated
+            || Checkpoint.Marker.RoomId != RoomId)
+        {
+            return false;
+        }
+        const FName CacheId = FGirlSaviorSideChallenge::Cache(RoomId);
+        const auto* Puzzle = Checkpoint.Route.Runtime.Puzzles.FindByPredicate([this](const auto& Row) { return Row.RoomId == RoomId; });
+        const auto* Cache = Checkpoint.Loot.Caches.Find(CacheId);
+        return Puzzle && Puzzle->SwitchMask == ExpectedMask && Puzzle->bSolved == bExpectedSolved
+            && Puzzle->bHintUnlocked == (ExpectedMask == 5)
+            && Puzzle->ErrorCount == (ExpectedMask & 1) + ((ExpectedMask >> 2) & 1)
+            && Puzzle->Awards == FrozenAwards && Cache && Cache->ResolvedAwards == FrozenAwards
+            && Cache->bOpened == bExpectedClaimed && MatchesBag(Checkpoint.MakeLiveLootSnapshot().Bag)
+            && Checkpoint.IsStructurallyValid();
+    }
+
+    bool Choose(AGirlSaviorCharacter& Hero, AGirlSaviorExpeditionRoute& Route, const FGirlSaviorSideChallenge& Row,
+        const UGirlSaviorExpeditionLootComponent& Loot, int32 ActionIndex, EStep Next, int64 Generation, double Now)
+    {
+        const auto* Action = Row.Actions[ActionIndex].Get();
+        if (!Action || !MoveHero(Hero, Action->GetActorLocation() - Action->GetActorRightVector() * 62.))
+        {
+            return FinishWitness(false, FString::Printf(TEXT("cannot position at action=%d"), ActionIndex));
+        }
+        FText Error;
+        if (!Route.TryInteract(Hero, Error))
+        {
+            return FinishWitness(false, FString::Printf(TEXT("action=%d rejected reason=%s"), ActionIndex, *Error.ToString()));
+        }
+        bExpectedSolved = ActionIndex == 1;
+        if (bExpectedSolved && (!Row.Reward->IsHidden() || !MoveHero(Hero,Row.Reward->GetActorLocation())
+            || Route.TryInteract(Hero,Error) || !MoveHero(Hero,Action->GetActorLocation() - Action->GetActorRightVector() * 62.)))
+        {
+            return FinishWitness(false,TEXT("hidden reward was already actionable or positioning failed"));
+        }
+        if (!bExpectedSolved) { ExpectedMask |= 1 << ActionIndex; }
+        if (!CheckLive(Row, Loot) || Route.TryInteract(Hero, Error) || !CheckLive(Row, Loot))
+        {
+            return FinishWitness(false, FString::Printf(TEXT("invalid live mask, bag or duplicate response for action=%d"), ActionIndex));
+        }
+        UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("ThreeChests51 action=%d mask=%u solved=%d previousElapsedSeconds=%.3f"),
+            ActionIndex, uint32(ExpectedMask), bExpectedSolved, Now - StageStartedSeconds);
+        GenerationBeforeInteraction = Generation;
+        StageStartedSeconds = Now;
+        Step = Next;
+        return true;
+    }
+
+    bool Tick(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        const FGirlSaviorExpeditionCheckpoint& Checkpoint, int64 Generation)
+    {
+        auto* Hero = Encounter.GetHero();
+        if (!Hero) { return FinishWitness(false, TEXT("missing expedition hero")); }
+        auto& World = *Encounter.GetWorld();
+        const double Now = World.GetTimeSeconds();
+        if (Step == EStep::LeaveShelter)
+        {
+            if (!MoveWitnessOutOfShelter(World, Encounter, *Hero, Hero->GetActorLocation()))
+            {
+                return FinishWitness(false, TEXT("could not leave the starting shelter"));
+            }
+            Step = EStep::Approach;
+            return true;
+        }
+        if (Encounter.GetRunState() != EGirlSaviorRunState::Active) { return true; }
+        const auto* Row = Route.SideChallenges.FindByPredicate([](const auto& Entry) { return Entry.Role == TEXT("ThreeChests"); });
+        if (!Row || Row->Actions.Num() != 3 || !Row->Reward.IsValid())
+        {
+            return FinishWitness(false, TEXT("missing Three Chests binding"));
+        }
+        const auto& Loot = Encounter.GetExpeditionLoot();
+        if (RoomId.IsNone())
+        {
+            RoomId = Row->RoomId;
+            const auto* Room = Encounter.Rooms.FindByPredicate([this](const auto& Entry)
+                { return IsValid(Entry.Get()) && Entry->RoomId == RoomId; });
+            const auto* Puzzle = Checkpoint.Route.Runtime.Puzzles.FindByPredicate([this](const auto& Entry) { return Entry.RoomId == RoomId; });
+            const auto* Cache = Checkpoint.Loot.Caches.Find(FGirlSaviorSideChallenge::Cache(RoomId));
+            if (!Room || !Puzzle || Puzzle->Tier != 1 || Puzzle->Awards.IsEmpty() || !Cache
+                || Cache->ResolvedAwards != Puzzle->Awards || Checkpoint.Route.Assembly.Seed != 1)
+            {
+                return FinishWitness(false, TEXT("incorrect room, seed, tier or frozen award"));
+            }
+            FrozenAwards = Cache->ResolvedAwards;
+            InitialBag = Loot.GetBagState();
+            ApproachPosition = (*Room)->GetActorLocation() + FVector(-270, -270, 0);
+            if (!MoveHero(*Hero, ApproachPosition) || !CheckLive(*Row, Loot) || !Row->Reward->IsHidden())
+            {
+                return FinishWitness(false, TEXT("invalid starting state or approach placement"));
+            }
+            StageStartedSeconds = Now;
+            UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("ThreeChests51 placement=teleport run=%s room=%s variant=%s tier=%d seed=%d"),
+                *Checkpoint.RunId.ToString(EGuidFormats::Digits), *RoomId.ToString(), *Row->VariantId.ToString(), Puzzle->Tier, Checkpoint.Route.Assembly.Seed);
+            return true;
+        }
+        const auto* Current = Encounter.GetCurrentRoom();
+        if (!Current || Current->RoomId != RoomId || FScreenshotRequest::IsScreenshotRequested()) { return true; }
+        if (!PendingCapture.IsEmpty())
+        {
+            if (IFileManager::Get().FileSize(*PendingCapture) <= 0)
+            {
+                return FinishWitness(false, FString::Printf(TEXT("missing capture: %s"), *PendingCapture));
+            }
+            PendingCapture.Reset();
+        }
+#if WITH_EDITOR
+        if (Step == EStep::Approach && GShaderCompilingManager && GShaderCompilingManager->IsCompiling())
+        {
+            StageStartedSeconds = Now;
+            return true;
+        }
+#endif
+        const double Elapsed = Now - StageStartedSeconds;
+        switch (Step)
+        {
+        case EStep::Approach:
+            if (Elapsed >= .75) { return Capture(World, TEXT("01-Approach.png"), EStep::Choose, Elapsed); }
+            break;
+        case EStep::Choose:
+            return Mode == TEXT("SealFirst")
+                ? Choose(*Hero, Route, *Row, Loot, 1, EStep::Pulse, Generation, Now)
+                : Choose(*Hero, Route, *Row, Loot, 2, EStep::JunkApex, Generation, Now);
+        case EStep::JunkApex:
+            if (Elapsed >= .48)
+            {
+                return Capture(World, TEXT("02-JunkApex.png"),
+                    Mode == TEXT("SaveWrong") ? EStep::FinishAfterCapture : EStep::ChooseMimic, Elapsed);
+            }
+            break;
+        case EStep::ChooseMimic:
+            return Choose(*Hero, Route, *Row, Loot, 0, EStep::MimicRise, Generation, Now);
+        case EStep::MimicRise:
+            if (Elapsed >= .34) { return Capture(World, TEXT("03-MimicRise.png"), EStep::ChooseSeal, Elapsed); }
+            break;
+        case EStep::ChooseSeal:
+            return Choose(*Hero, Route, *Row, Loot, 1, EStep::Pulse, Generation, Now);
+        case EStep::Pulse:
+            if (Elapsed >= .42) { return Capture(World, TEXT("04-SolvedPulse.png"), EStep::Slide, Elapsed); }
+            break;
+        case EStep::Slide:
+            if (Elapsed >= .8)
+            {
+                return Capture(World, TEXT("05-CacheSlide.png"), Mode == TEXT("SealFirst") ? EStep::Claim : EStep::Closed, Elapsed);
+            }
+            break;
+        case EStep::Closed:
+            if (Elapsed < 1.25 || !HasCommittedState(Checkpoint, Generation)) { break; }
+            if (!CheckLive(*Row, Loot) || Row->Reward->IsHidden())
+            {
+                return FinishWitness(false, TEXT("cache not available and unclaimed after solving"));
+            }
+            return Capture(World, TEXT("06-RewardClosed.png"),
+                Mode == TEXT("SaveSolved") ? EStep::FinishAfterCapture : EStep::Claim, Elapsed);
+        case EStep::Claim:
+            return Claim(*Hero, Route, *Row, Loot, Generation, Now);
+        case EStep::Claimed:
+            if (Elapsed < .75 || !HasCommittedState(Checkpoint, Generation)) { break; }
+            return Capture(World, TEXT("07-Claimed.png"), EStep::FinishAfterCapture, Elapsed);
+        case EStep::FinishAfterCapture:
+            if (HasCommittedState(Checkpoint, Generation)) { return FinishCommitted(Checkpoint, Generation); }
+            break;
+        default:
+            break;
+        }
+        return true;
+    }
+
+    bool Claim(AGirlSaviorCharacter& Hero, AGirlSaviorExpeditionRoute& Route, const FGirlSaviorSideChallenge& Row,
+        const UGirlSaviorExpeditionLootComponent& Loot, int64 Generation, double Now)
+    {
+        FText Error;
+        if (!MoveHero(Hero, Row.Reward->GetActorTransform().TransformPosition({97,-54,0})) || !Route.TryInteract(Hero, Error))
+        {
+            return FinishWitness(false, FString::Printf(TEXT("reward claim rejected reason=%s"), *Error.ToString()));
+        }
+        bExpectedClaimed = true;
+        if (!CheckLive(Row, Loot) || Route.TryInteract(Hero, Error) || !CheckLive(Row, Loot))
+        {
+            return FinishWitness(false, TEXT("incorrect reward credit or duplicate claim"));
+        }
+        GenerationBeforeInteraction = Generation;
+        StageStartedSeconds = Now;
+        Step = EStep::Claimed;
+        return true;
+    }
+
+    bool FinishCommitted(const FGirlSaviorExpeditionCheckpoint& Checkpoint, int64 Generation) const
+    {
+        return FinishWitness(true, FString::Printf(TEXT("run=%s room=%s marker=%s generation=%lld generationBefore=%lld mask=%u solved=%d claimed=%d awardRows=%d"),
+            *Checkpoint.RunId.ToString(EGuidFormats::Digits), *RoomId.ToString(), *Checkpoint.Marker.MarkerId.ToString(),
+            Generation, GenerationBeforeInteraction, uint32(ExpectedMask), bExpectedSolved, bExpectedClaimed, FrozenAwards.Num()));
+    }
+};
+
 struct FTableLaunchProbe
 {
     TUniquePtr<FSmallCampfireWitness> SmallCampfire;
+    TUniquePtr<FThreeChests51Witness> ThreeChests51;
     FName ManualPuzzle;
     FName ManualPuzzleRoom;
     double ManualArrivalSeconds = 0;
@@ -761,7 +1053,7 @@ struct FTableLaunchProbe
                 });
                 if (!Room) { return Finish(false, TEXT("Missing manual puzzle room")); }
                 Destination = (*Room)->GetActorLocation() + (ManualPuzzle == TEXT("MagicMirrors")
-                    ? FVector(-220, -130, 0) : FVector(-280, 0, 0));
+                    ? FVector(-220, -130, 0) : FVector(-270, -270, 0));
             }
             Destination.Z = Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2;
             if (!Hero->SetActorLocation(Destination, false, nullptr, ETeleportType::TeleportPhysics))
@@ -1341,6 +1633,8 @@ struct FTableLaunchProbe
             }
         }
         const bool bGuardian = Row.IsBattle() && !Row.bSolved;
+        if (Row.bSolved && Row.ChestPresentation.IsValid() && Row.Reward.IsValid()
+            && Row.ChestPresentation->IsComponentTickEnabled()) { return true; }
         auto* Point = Row.bSolved ? static_cast<AGirlSaviorExpeditionInteractionPoint*>(Row.Reward.Get())
             : Row.Actions.IsValidIndex(SideStep) ? Row.Actions[SideStep].Get() : nullptr;
         if (!Point && !(bGuardian && Row.Guardian.IsValid())) { return Finish(false, TEXT("Missing live side action")); }
@@ -1379,7 +1673,8 @@ struct FTableLaunchProbe
     {
         if (!Instance.IsValid() || FPlatformTime::Seconds() >= DeadlineSeconds)
         {
-            return Finish(false, FString::Printf(TEXT("scenario=%s timed out"), *Expected));
+            return ThreeChests51 ? ThreeChests51->FinishWitness(false, TEXT("timed out"))
+                : Finish(false, FString::Printf(TEXT("scenario=%s timed out"), *Expected));
         }
         auto* World = Instance->GetWorld();
         if (!World || !World->GetFirstPlayerController())
@@ -1539,6 +1834,12 @@ struct FTableLaunchProbe
         const auto* AdmittedRoute = Launch ? Launch->AssemblyRecord.Get() : nullptr;
         const bool bRuntimeRoute = AdmittedRoute && AdmittedRoute->RuntimePlan.IsValid();
         const auto* Checkpoint = State ? State->GetActiveExpeditionCheckpoint() : nullptr;
+        if (ThreeChests51 && ThreeChests51->Step != FThreeChests51Witness::EStep::LeaveShelter)
+        {
+            return Route && Checkpoint && Session->GetVerifiedCheckpoint(*World) == Checkpoint
+                ? ThreeChests51->Tick(*Encounter, *Route, *Checkpoint, Campaign->GetGeneration())
+                : ThreeChests51->FinishWitness(false, TEXT("lost admitted route or checkpoint"));
+        }
         if (SmallCampfire && SmallCampfire->Step != FSmallCampfireWitness::EStep::Stage && Route && Checkpoint)
         {
             return SmallCampfire->Tick(*Encounter, *Route, *Controller, *Checkpoint, Campaign->GetGeneration());
@@ -1586,6 +1887,12 @@ struct FTableLaunchProbe
             && (ExpectedPuzzleRole.IsEmpty() || ExpectedPuzzleRole == PuzzleRoleName)
             && (!bGateWitness || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Blocking && IsValid(Route->FixedPuzzle.Get())))
             && (!bSideWitness || (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Side && IsValid(Route->FixedSidePuzzle.Get())));
+        if (ThreeChests51)
+        {
+            return bRecordMatches && bRuntimeRoute && Checkpoint && Session->GetVerifiedCheckpoint(*World) == Checkpoint
+                ? ThreeChests51->Tick(*Encounter, *Route, *Checkpoint, Campaign->GetGeneration())
+                : ThreeChests51->FinishWitness(false, TEXT("requires an admitted generated route"));
+        }
         if (SmallCampfire)
         {
             if (!bRecordMatches || !bRuntimeRoute || !Checkpoint)
@@ -1681,6 +1988,28 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
     Probe->RescueReceipts = State->RescueObjectiveReceipts.Num();
     Probe->Expected = Args.IsEmpty() ? TEXT("Generated") : Args[0];
     Probe->ExpectedPathLength = Args.IsValidIndex(1) ? FCString::Atoi(*Args[1]) : 0;
+    FString ThreeChests51Mode;
+    if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorWitnessThreeChests51="), ThreeChests51Mode))
+    {
+        Probe->ThreeChests51 = MakeUnique<FThreeChests51Witness>();
+        auto& Witness = *Probe->ThreeChests51;
+        Witness.Mode = ThreeChests51Mode;
+        if (Probe->Expected != TEXT("Generated") || MissionId != TEXT("ResourceGathering.Weapon")
+            || Probe->SmallCampfire || !Probe->ManualPuzzle.IsNone()
+            || (Witness.Mode != TEXT("Live") && Witness.Mode != TEXT("SealFirst") && Witness.Mode != TEXT("SaveWrong")
+                && Witness.Mode != TEXT("SaveSolved") && Witness.Mode != TEXT("SaveClaimed")))
+        {
+            Witness.FinishWitness(false, TEXT("use Live, SealFirst, SaveWrong, SaveSolved or SaveClaimed with Generated ResourceGathering.Weapon"));
+            return;
+        }
+        Witness.CaptureDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ThreeChests51") / Witness.Mode);
+        FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorThreeChests51CaptureDir="), Witness.CaptureDirectory);
+        if (!IFileManager::Get().MakeDirectory(*Witness.CaptureDirectory, true))
+        {
+            Witness.FinishWitness(false, TEXT("could not create capture directory"));
+            return;
+        }
+    }
     Probe->bCheckpointRoundTrip = FParse::Param(FCommandLine::Get(), CheckpointRoundTripFlag)
         || Args.Contains(TEXT("CheckpointRoundTrip"));
     if (Probe->bCheckpointRoundTrip && Probe->Expected != TEXT("Generated"))
@@ -1692,7 +2021,7 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
     FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbeMap="), Probe->ExpectedDestination);
     Probe->bCheckSmallReturns = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorProbeSmallReturns"));
     const bool bCombatWitness = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessCombat"));
-    Probe->DeadlineSeconds = FPlatformTime::Seconds() + (Probe->SmallCampfire ? 180.0
+    Probe->DeadlineSeconds = FPlatformTime::Seconds() + (Probe->SmallCampfire || Probe->ThreeChests51 ? 180.0
         : Probe->bCheckpointRoundTrip || bCombatWitness ? 70.0 : 35.0);
     Probe->RejectCheckSeconds = FPlatformTime::Seconds() + 0.25;
     if (Probe->Expected == TEXT("InitialWrite"))
@@ -1719,6 +2048,47 @@ FAutoConsoleCommandWithWorldAndArgs TestGeneratedExpedition(
 
 struct FRuntimeContinueProbe
 {
+    bool CheckChestRestore(const AGirlSaviorExpeditionRoute& Route, const UGirlSaviorExpeditionLootComponent& Loot,
+        const FVector& RoomCenter) const
+    {
+        using namespace GirlSavior::ThreeChests;
+        const auto* Row = Route.SideChallenges.FindByPredicate([this](const auto& Entry)
+            { return Entry.RoomId == Saved.Marker.RoomId && Entry.Role == TEXT("ThreeChests"); });
+        if (!Row) { return true; }
+        const auto* Puzzle = Saved.Route.Runtime.Puzzles.FindByPredicate([Row](const auto& Entry)
+            { return Entry.RoomId == Row->RoomId; });
+        const auto* Cache = Saved.Loot.Caches.Find(FGirlSaviorSideChallenge::Cache(Row->RoomId));
+        if (!Puzzle || !Cache || !Row->ChestPresentation.IsValid() || !Row->Reward.IsValid()
+            || Row->Actions.Num() != 3 || Row->Indicators.Num() != 3 || Row->SwitchMask != Puzzle->SwitchMask
+            || Row->Errors != Puzzle->ErrorCount || Row->bSolved != Puzzle->bSolved
+            || Row->Reward->IsHidden() == Row->bSolved || Loot.IsCacheOpened(Row->Reward->CacheId) != Cache->bOpened
+            || !Loot.GetBagState().MaterialCounts.OrderIndependentCompareEqual(Saved.MakeLiveLootSnapshot().Bag.MaterialCounts))
+        {
+            return false;
+        }
+        const FLayout Layout(RoomCenter,Saved.Route.Assembly.Seed);
+        const auto HasPose = [](AActor* Actor, double Pitch)
+        {
+            const auto* Pivot = Actor ? FindObjectFast<USceneComponent>(Actor,TEXT("LidHinge")) : nullptr;
+            return Pivot && Pivot->GetRelativeRotation().Quaternion().Equals(FRotator(Pitch,0,0).Quaternion(),.001);
+        };
+        for (int32 Role = 0; Role < 3; ++Role)
+        {
+            const bool bOpened = Role == Seal ? Row->bSolved : !!(Row->SwitchMask & (1 << Role));
+            auto* Choice = Row->Indicators[Role].Get();
+            if (!HasPose(Choice,bOpened ? (Role == Mimic ? 13 : 105) : 0)
+                || !Choice->GetActorTransform().Equals(Layout.Choice(Role),.01)
+                || Row->ActionIndex(Row->Actions[Role].Get()) != (bOpened || Row->bSolved ? INDEX_NONE : Role))
+            {
+                return false;
+            }
+        }
+        UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("ThreeChests51 restored mask=%u solved=%d claimed=%d"),
+            uint32(Row->SwitchMask),Row->bSolved,Cache->bOpened);
+        return HasPose(Row->Reward.Get(),Cache->bOpened ? 105 : 0)
+            && Row->Reward->GetActorTransform().Equals(Layout.Reward,.01);
+    }
+
     TWeakObjectPtr<UGameInstance> Instance;
     TWeakObjectPtr<UWorld> Origin;
     TArray<uint8> BankA;
@@ -1847,6 +2217,10 @@ struct FRuntimeContinueProbe
                     TEXT("GIRLSAVIOR_48_RESTORE phase=%s run=%s source=%s generation=%lld marker=%s remaining=%.4f upgrades=%d held=1"),
                     *CampfireMode, *Saved.RunId.ToString(EGuidFormats::Digits), *Fire->SourceId.ToString(), Generation,
                     *Saved.Marker.MarkerId.ToString(), Fire->BurnRemainingSeconds, Saved.Upgrades.AcquiredCardIds.Num());
+            }
+            if (!CheckChestRestore(*Route,Encounter->GetExpeditionLoot(),(*MarkerRoom)->GetActorLocation()))
+            {
+                return Finish(false, TEXT("Cold Continue changed a chest pose, action, mask or award."));
             }
             Encounter->ContinueCheckpointPause();
             bReleased = true;

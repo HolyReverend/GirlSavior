@@ -3,9 +3,13 @@
 #include "CoreMinimal.h"
 
 class AGirlSaviorEnemyCharacter;
+class AGirlSaviorCharacter;
+class AGirlSaviorCombatEncounter;
 class AGirlSaviorExpeditionInteractionPoint;
 class AGirlSaviorLootCache;
+class AGirlSaviorMusicalPlatesDisplay;
 class UGirlSaviorExpeditionLootComponent;
+class UGirlSaviorThreeChestsPresentation;
 class UProceduralMeshComponent;
 struct FGirlSaviorExpeditionCheckpointRoute;
 struct FGirlSaviorRunLootInit;
@@ -23,6 +27,8 @@ struct FGirlSaviorSideChallenge
     TArray<TWeakObjectPtr<AActor>> Beams;
     TWeakObjectPtr<UProceduralMeshComponent> IdleReceiver;
     TWeakObjectPtr<UProceduralMeshComponent> LitReceiver;
+    TWeakObjectPtr<UGirlSaviorThreeChestsPresentation> ChestPresentation;
+    TWeakObjectPtr<AGirlSaviorMusicalPlatesDisplay> EntranceSign;
     int32 Errors = 0;
     uint8 SwitchMask = 0;
     bool bSolved = false;
@@ -36,6 +42,9 @@ struct FGirlSaviorSideChallenge
     int32 ActionIndex(const AGirlSaviorExpeditionInteractionPoint* Point) const;
     FText Prompt(int32 Index) const;
     FText Status() const;
+    bool IsThreatPreviewActive(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorCharacter& Hero) const;
+    mutable double NextThreatCheckSeconds = 0.;
+    mutable bool bThreatPreview = false;
     bool TryUse(int32 Index, UGirlSaviorExpeditionLootComponent& Loot);
     bool TryResolve(UGirlSaviorExpeditionLootComponent& Loot, bool bAnimateChoiceLids = false);
     void Refresh(bool bAnimateChoiceLids = false);

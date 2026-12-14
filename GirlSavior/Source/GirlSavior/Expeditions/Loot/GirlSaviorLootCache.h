@@ -34,6 +34,7 @@ public:
     void ApplyOpenedVisual(bool bOpened, bool bAnimate);
     bool TryInstallChestVisual(FGuid RunId, EGirlSaviorChestStyle Style);
     bool TryInstallPuzzleChoiceVisual(FName ActionId, int32 ChoiceIndex, FGuid RunId);
+    void PosePuzzleChoice(float LidDegrees, float LiftCm = 0.f, float PawExtension = 0.f, float SealPress = 0.f);
 
     UPROPERTY(EditDefaultsOnly, Category = "Loot Cache")
     TObjectPtr<UMaterialInterface> ChestMaterial;

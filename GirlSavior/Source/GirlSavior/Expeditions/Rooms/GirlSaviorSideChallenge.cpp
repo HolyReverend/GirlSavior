@@ -1,9 +1,14 @@
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
 
 #include "Components/PointLightComponent.h"
+#include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Engine/World.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "Expeditions/Puzzles/GirlSaviorThreeChestsPresentation.h"
+#include "Expeditions/Puzzles/ThreeChestsLayout.h"
 #include "ProceduralMeshComponent.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
 
@@ -46,14 +51,25 @@ int32 FGirlSaviorSideChallenge::ActionIndex(const AGirlSaviorExpeditionInteracti
     return Index != INDEX_NONE && Role == TEXT("ThreeChests") && (SwitchMask & (1 << Index)) ? INDEX_NONE : Index;
 }
 
+bool FGirlSaviorSideChallenge::IsThreatPreviewActive(const AGirlSaviorCombatEncounter& Encounter,
+    const AGirlSaviorCharacter& Hero) const
+{
+    const double Now = Encounter.GetWorld()->GetTimeSeconds();
+    if (Now >= NextThreatCheckSeconds)
+    {
+        bThreatPreview = AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter,Hero);
+        NextThreatCheckSeconds = Now + .25;
+    }
+    return bThreatPreview;
+}
+
 FText FGirlSaviorSideChallenge::Prompt(int32 Index) const
 {
     if (Role == TEXT("MagicMirrors"))
     {
         return Index == 0 ? LOCTEXT("MirrorA", "Повернуть первое зеркало") : LOCTEXT("MirrorB", "Повернуть второе зеркало");
     }
-    if (Index == 0) { return LOCTEXT("Teeth", "Открыть сундук с зубцами под крышкой"); }
-    return Index == 1 ? LOCTEXT("Seal", "Открыть сундук с целой печатью") : LOCTEXT("Boot", "Открыть сундук с порванным ремнём");
+    return LOCTEXT("TryChest", "Открыть сундук");
 }
 
 FText FGirlSaviorSideChallenge::Status() const
@@ -63,9 +79,11 @@ FText FGirlSaviorSideChallenge::Status() const
         return SwitchMask & 1 ? LOCTEXT("Receiver", "Луч дошёл до второго зеркала. Направьте его на приёмник.")
             : LOCTEXT("Source", "Соедините лучом источник, два зеркала и приёмник.");
     }
-    return Errors >= 2 ? LOCTEXT("Hint", "Сокровище за целой печатью.")
-        : Errors ? LOCTEXT("Empty", "Ложный сундук. Осмотрите печати оставшихся сундуков.")
-        : LOCTEXT("Inspect", "Ищите следы взлома. Только один сундук хранит награду.");
+    if (bSolved) { return LOCTEXT("SuppliesFound", "Заберите припасы из сундука у ниши."); }
+    if (Errors >= 2) { return LOCTEXT("LastSeal", "Осталась целая печать. Откройте сундук с ней."); }
+    if (SwitchMask & 1) { return LOCTEXT("CaughtMimic", "Мимик! Сравните оставшиеся замки с оттиском."); }
+    if (SwitchMask & 4) { return LOCTEXT("OldBoot", "Только старый сапог. Сравните замки с оттиском."); }
+    return LOCTEXT("Inscription", "Припасы под целой печатью");
 }
 
 void FGirlSaviorSideChallenge::Refresh(bool bAnimateChoiceLids)
@@ -76,6 +94,11 @@ void FGirlSaviorSideChallenge::Refresh(bool bAnimateChoiceLids)
         const bool bAutoAward = Role == TEXT("SpurElite");
         Reward->SetActorHiddenInGame(bAutoAward || !bSolved);
         if (bAutoAward && bSolved) { Reward->SetActorEnableCollision(false); }
+    }
+    if (auto* Presentation = ChestPresentation.Get())
+    {
+        Presentation->Project(SwitchMask, bSolved, bAnimateChoiceLids);
+        return;
     }
     for (int32 Index = 0; Index < Indicators.Num(); ++Index)
     {
@@ -130,7 +153,7 @@ bool FGirlSaviorSideChallenge::TryUse(int32 Index, UGirlSaviorExpeditionLootComp
     const uint8 Bit = 1 << Index;
     if (Role == TEXT("ThreeChests"))
     {
-        if (Index == 1) { return TryResolve(Loot, true); }
+        if (Index == GirlSavior::ThreeChests::Seal) { return TryResolve(Loot, true); }
         if (SwitchMask & Bit) { return false; }
         ++Errors;
         SwitchMask |= Bit;

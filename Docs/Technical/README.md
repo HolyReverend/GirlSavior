@@ -29,6 +29,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Finite encounter groups and comparable route workload | [Step 37 implementation plan](ExpeditionEncounterRebalance/ImplementationPlan.md) |
 | Abyss doors and gates | [Step 45 plan](AbyssDoors/ImplementationPlan.md) · [Verification record](AbyssDoors/Execution.md) |
 | Procedural Abyss chests | [Step 46 plan](AbyssChests/ImplementationPlan.md) · [Verification record](AbyssChests/Execution.md) |
+| Three Chests, tier I | [Step 51 plan](ThreeChests/ImplementationPlan.md) · [Execution](ThreeChests/Execution.md) |
 | Capricious Door, tier I | [Step 50 plan](CapriciousDoor/ImplementationPlan.md) · [Execution](CapriciousDoor/Execution.md) |
 | Runaway Key, tier I | [Step 49 plan](RunawayKey/ImplementationPlan.md) · [Execution](RunawayKey/Execution.md) |
 | Procedural art for playable expedition puzzles | [Step 47 plan](PuzzleVisuals/ImplementationPlan.md) · [Verification record](PuzzleVisuals/Execution.md) |

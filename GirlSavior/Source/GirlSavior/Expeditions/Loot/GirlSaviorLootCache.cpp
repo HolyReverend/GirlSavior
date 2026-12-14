@@ -223,6 +223,19 @@ bool AGirlSaviorLootCache::TryInstallPuzzleChoiceVisual(FName ActionId, int32 Ch
     return true;
 }
 
+void AGirlSaviorLootCache::PosePuzzleChoice(float LidDegrees, float LiftCm, float PawExtension, float SealPress)
+{
+    const FVector Lift(0,0,LiftCm);
+    if (IsValid(ChestBody)) { ChestBody->SetRelativeLocation(Lift); }
+    LidHinge->SetRelativeLocationAndRotation(FVector(-32.5,0,42) + Lift, FRotator(LidDegrees,0,0));
+    if (IsValid(DiscoveredMimic))
+    {
+        DiscoveredMimic->SetVisibility(PawExtension > 0.f);
+        DiscoveredMimic->SetRelativeScale3D(FVector(1,1,FMath::Max(.01f, PawExtension)));
+    }
+    if (IsValid(PuzzleChoiceClue)) { PuzzleChoiceClue->SetRelativeLocation(FVector(-2.45,0,-2.45) * SealPress); }
+}
+
 void AGirlSaviorLootCache::LogChestWitness() const
 {
 #if !UE_BUILD_SHIPPING

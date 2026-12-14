@@ -16,6 +16,8 @@ A lid can clear the case throughout its sweep while appearing detached when open
 
 ## Instanced visuals and state replacement
 
+When an unlocked reward travels into view, synchronize the prompt and interaction with the first visible frame. Hiding an actor leaves its interaction volume active. Test from inside the volume during the hidden delay, then claim during travel and check the final pose and a single credit on Continue. [Three Chests](../ThreeChests/Execution.md#integration)
+
 For ordered contacts sampled along a movement segment, an empty counter can still have a previous position in the gap between marks. Invalidate the sampling history when control or pursuit interrupts the puzzle. Keep an existing retry deadline. Test a gap-to-gap move across a mark while input is blocked and verify zero accepted steps after the block. [Footprint regression](../../../GirlSavior/Source/GirlSavior/Tests/CapriciousDoorTests.cpp)
 
 For a path the player must stay on, derive the visible edges and contact positions from the movement rule. Check a trace just inside and outside each border and repeat with the Torch behind the prop. The first Capricious Door ring showed only 36 cm of the allowed 75 cm on either side. A backlit view also hid the entire portrait, even with clear floor marks. Compare both sides of a complete lap before judging readability. [Step 50 evidence](../CapriciousDoor/Execution.md#integration-and-first-checks)

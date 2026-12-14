@@ -29,6 +29,8 @@
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
+#include "Expeditions/Puzzles/GirlSaviorThreeChestsPresentation.h"
+#include "Expeditions/Puzzles/ThreeChestsLayout.h"
 #include "Expeditions/Puzzles/RunawayKeyLayout.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzleDefinition.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
@@ -312,7 +314,7 @@ bool InstallMirrorBeam(AStaticMeshActor& Beam, const FVector& SpanCm, bool bMiss
 }
 
 bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEncounter& Encounter,
-    const FGirlSaviorResolvedExpeditionLayout& Layout, TArray<TWeakObjectPtr<AActor>>& Owned)
+    const FGirlSaviorResolvedExpeditionLayout& Layout, TArray<TWeakObjectPtr<AActor>>& Owned, const auto& Seams)
 {
     auto& World = *Route.GetWorld();
     auto& Level = *Route.GetLevel();
@@ -414,21 +416,17 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
             };
             auto* Bronze = LoadObject<UMaterialInterface>(nullptr,
                 TEXT("/Game/Art/Materials/Expeditions/Loot/M_LootCache_Bronze.M_LootCache_Bronze"));
-            // Frozen layout seed gives all six permutations stable positions on Continue.
-            constexpr int32 Positions[6][3] = {{0,1,2}, {0,2,1}, {1,0,2}, {1,2,0}, {2,0,1}, {2,1,0}};
-            FRandomStream ChestRandom(Layout.Request.Seed ^ 0x1ADE3FC2);
-            const int32 Permutation = ChestRandom.RandHelper(6);
+            const GirlSavior::ThreeChests::FLayout Chests(Center, Layout.Request.Seed);
             for (int32 Index = 0; Index < (bMirrors ? 2 : 3); ++Index)
             {
-                const int32 Position = Positions[Permutation][Index];
                 const FVector Offset = bMirrors ? FVector(Index ? 260 : -260, 0, 0)
-                    : FVector(Position == 1 ? 120 : 0, (Position - 1) * 400, 0);
+                    : Chests.Choice(Index).GetLocation() - Center;
                 auto* Point = SpawnOwned<AGirlSaviorExpeditionInteractionPoint>(World, Level, Owned,
-                    FTransform(Center + Offset + FVector(0, 0, 90)));
+                    bMirrors ? FTransform(Center + Offset + FVector(0, 0, 90)) : Chests.Actions[Index]);
                 if (!Point) { return false; }
                 Point->InteractionKind = EGirlSaviorExpeditionInteractionKind::PuzzleAction;
                 Point->SourceId = FName(*FString::Printf(TEXT("%s.Action%d"), *Row.SlotId.ToString(), Index));
-                Point->InteractionVolume->SetBoxExtent(FVector(145, 145, 100));
+                Point->InteractionVolume->SetBoxExtent(bMirrors ? FVector(145,145,100) : GirlSavior::ThreeChests::ActionExtentCm);
                 Challenge.Actions.Add(Point);
                 if (bMirrors)
                 {
@@ -446,13 +444,12 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
                 }
                 else
                 {
-                    auto* Chest = SpawnOwned<AGirlSaviorLootCache>(World, Level, Owned, FTransform(Center + Offset), CacheClass);
+                    auto* Chest = SpawnOwned<AGirlSaviorLootCache>(World, Level, Owned, Chests.Choice(Index), CacheClass);
                     if (!Chest) { return false; }
                     Chest->SetActorEnableCollision(false);
                     Challenge.Indicators.Add(Chest);
                     if (Chest->TryInstallPuzzleChoiceVisual(Point->SourceId, Index, Encounter.GetCampRunId()))
                     {
-                        Chest->SetActorRotation(FRotator(0, -135, 0));
                         continue;
                     }
                     const int32 Marks = Index == 0 ? 5 : Index == 1 ? 1 : 2;
@@ -518,14 +515,29 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
             }
             else
             {
-                const FVector PlateOffset(-150, 0, 0);
-                if (auto* Plate = PropAnchor(PlateOffset))
+                Reward->SetActorTransform(Chests.Reward);
+                const auto* Link = Layout.Connections.FindByPredicate([&Row](const auto& Edge)
                 {
-                    const uint32 Seed = CosmeticSeed(Row.SlotId, Center + PlateOffset, 1, Encounter.GetCampRunId());
-                    FMesh Mesh;
-                    BuildChestCluePlate(Mesh, Seed);
-                    if (!MountProp(*Plate, Mesh, Seed, TEXT("PuzzleChestSealPlate"))) { DropProp(Plate); }
+                    return Edge.First.RoomInstanceId == Row.SlotId || Edge.Second.RoomInstanceId == Row.SlotId;
+                });
+                const auto* Entrance = Link ? Seams.FindByPredicate([Link](const auto& Seam)
+                    { return Seam.Id == Link->ConnectionId; }) : nullptr;
+                if (!Entrance) { return false; }
+                const FVector IntoApproach = (Entrance->Threshold - Center).GetSafeNormal2D();
+                Challenge.EntranceSign = SpawnOwned<AGirlSaviorMusicalPlatesDisplay>(World, Level, Owned,
+                    FTransform(FRotator(0,135,0),Entrance->Threshold + IntoApproach * 265.));
+                if (!Challenge.EntranceSign.IsValid()) { return false; }
+                Challenge.EntranceSign->ShowEntrancePreview(1,false);
+                auto* Scenery = PropAnchor(FVector::ZeroVector);
+                if (!Scenery) { return false; }
+                auto* Presentation = NewObject<UGirlSaviorThreeChestsPresentation>(Scenery, NAME_None, RF_Transient);
+                Presentation->RegisterComponent();
+                if (!Presentation->Install(Chests, Challenge, Encounter))
+                {
+                    DropProp(Scenery);
+                    UE_LOG(LogTemp, Warning, TEXT("Three Chests scenery unavailable for %s"), *Row.SlotId.ToString());
                 }
+                else { Challenge.ChestPresentation = Presentation; }
             }
         }
         Challenge.Refresh();
@@ -898,7 +910,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorExpeditionL
             Binding.SecondLandmarkRoomId = LiveRooms.SecondLandmark->RoomId;
             Binding.FinalGateConnectionId = FinalConnection->ConnectionId;
         }
-        return PlaceTableChallenges(Route, Encounter, Layout, SpawnedActors);
+        return PlaceTableChallenges(Route, Encounter, Layout, SpawnedActors, Seams);
     }
     AGirlSaviorExpeditionRoomModule* Fork = nullptr;
     AGirlSaviorExpeditionRoomModule* Merge = nullptr;
@@ -989,7 +1001,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::Build(const FGirlSaviorExpeditionL
         Binding.FinalRoomId = LiveRooms.Final->RoomId;
         Binding.FinalGateConnectionId = FinalConnection->ConnectionId;
     }
-    if (!PlaceTableChallenges(Route, Encounter, Layout, SpawnedActors))
+    if (!PlaceTableChallenges(Route, Encounter, Layout, SpawnedActors, Seams))
     {
         return Fail(OutError, TEXT("Failed to place the side challenge."));
     }
