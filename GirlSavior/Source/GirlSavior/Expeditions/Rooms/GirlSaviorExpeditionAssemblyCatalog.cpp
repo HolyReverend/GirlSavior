@@ -1,6 +1,7 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 
 #include "Encounters/GirlSaviorWaveSettings.h"
+#include "Expeditions/Puzzles/RunawayKeyLayout.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzleDefinition.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDefinition.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
@@ -70,7 +71,16 @@ bool FGirlSaviorExpeditionAssemblyVariant::HasValidPuzzleDefinition() const
     if (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Blocking)
     {
         const auto* Door = Cast<UGirlSaviorExpeditionPuzzleDefinition>(Definition);
-        return Tier == 1 && IsValid(Door) && Door->IsValidDefinition(Reason);
+        using namespace GirlSavior::RunawayKey;
+        if (Tier != 1 || !IsValid(Door) || !Door->IsValidDefinition(Reason) || Door->bRunawayKey != (FamilyId == GirlSavior::RunawayKey::FamilyId))
+        {
+            return false;
+        }
+        return !Door->bRunawayKey || (TemplateIds.Num() == 1 && TemplateIds.Contains(TEXT("Rescue.Room.MediumStraight"))
+            && AllowedYawQuarterTurns.Num() == 1 && AllowedYawQuarterTurns.Contains(0)
+            && PuzzleAnchors.PrimaryAction.GetLocation().Equals(Lock + ActionHeight)
+            && PuzzleAnchors.SecondaryAction.GetLocation().Equals(Plinth + ActionHeight)
+            && PuzzleAnchors.Cache.GetLocation().Equals(Cache));
     }
     if (PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Side)
     {

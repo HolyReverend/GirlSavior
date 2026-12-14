@@ -2,12 +2,16 @@
 
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Expeditions/Puzzles/CapriciousDoorLap.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionAdmission.h"
+#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionStandard.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionCardSettings.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
@@ -190,6 +194,146 @@ bool FGirlSaviorTableLoadTest::RunTest(const FString&)
     TestEqual(TEXT("Shared rooms counted once"), Load.WholeMap, 31);
     Settings.ElitePoints = 7;
     TestEqual(TEXT("Card price override"), MeasureTableRouteLoad(Plan, *Catalog, Settings).WholeMap, 33);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorHuntBlockingPuzzleGenerationTest,
+    "GirlSavior.ExpeditionRuntimeGeneration.HuntBlockingPuzzle",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorHuntBlockingPuzzleGenerationTest::RunTest(const FString&)
+{
+    FTableLaunchFixture Fixture;
+    if (!Fixture.Load(TEXT("Hunt.Stonebreaker"), *this)) { return false; }
+
+    const auto& Rules = Fixture.Launch.PermanentBuild.ExperienceRules;
+    const auto* Catalog = Fixture.Card->LaunchPolicy.AssemblyCatalog.Get();
+    const FName KeyVariant(TEXT("Hunt.Stonebreaker.Variant.RunawayKeyI"));
+    const FName VaseVariant(TEXT("Hunt.Stonebreaker.Variant.CapriciousDoorI"));
+    {
+        auto Launch = Fixture.Launch;
+        FText Error;
+        TestTrue(TEXT("A low-budget Hunt keeps its ordinary side puzzle route"),
+            TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, 0, Launch, Error)
+            && Launch.AssemblyRecord.IsValid() && Launch.AssemblyRecord->RuntimePlan.IsValid()
+            && Launch.AssemblyRecord->RuntimePlan->PuzzleGateIds.IsEmpty()
+            && Launch.AssemblyRecord->Layout.Puzzle.IsSet()
+            && Launch.AssemblyRecord->Layout.Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Side);
+    }
+    const int32 WitnessLevel = Rules.MaximumLevel - 2;
+    const int32 TargetRooms = Catalog->TableSettings.ResolveRoomCount(Fixture.Table->RouteSize,
+        Fixture.Card->Mode, false, WitnessLevel, Rules.MaximumLevel);
+    if (!TestTrue(TEXT("Witness size has room for a gate and no more than three spurs"),
+        FMath::IsWithinInclusive(TargetRooms, 30, 40))) { return false; }
+    Fixture.Campaign.Progression.BankedExperience = (WitnessLevel - 1) * Rules.ExperiencePerLevel;
+    TSet<FName> Blockers;
+    TSet<FName> Requests;
+    TSet<int32> Directions;
+    for (int32 Seed = 0; Seed < 128 && (Blockers.Num() < 2 || Requests.Num() < 2 || Directions.Num() < 2); ++Seed)
+    {
+        auto Launch = Fixture.Launch;
+        FText Error;
+        if (!TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
+            || !Launch.AssemblyRecord.IsValid() || !Launch.AssemblyRecord->RuntimePlan.IsValid())
+        {
+            AddError(FString::Printf(TEXT("Hunt seed %d did not prepare: %s"), Seed, *Error.ToString()));
+            continue;
+        }
+        const auto& Record = *Launch.AssemblyRecord;
+        const auto& Plan = *Record.RuntimePlan;
+        if (!Record.Layout.Puzzle.IsSet() || Record.Layout.Puzzle->Role != EGirlSaviorExpeditionPuzzleRole::Blocking)
+        {
+            continue;
+        }
+        const auto& Puzzle = *Record.Layout.Puzzle;
+        if (Puzzle.VariantId == VaseVariant && Puzzle.InputOrder.Num() == 2)
+        {
+            const FName Action = Puzzle.InputOrder[1];
+            if (Action == GirlSavior::CapriciousDoor::StatueSourceId)
+            {
+                const int32 Direction = GirlSavior::CapriciousDoor::ChoosePrintDirection(Record.Layout.Request.Seed);
+                if (!Directions.Contains(Direction))
+                {
+                    Directions.Add(Direction);
+                    AddInfo(FString::Printf(TEXT("Statue travel seed=%d direction=%d"), Seed, Direction));
+                }
+            }
+            if (!Requests.Contains(Action))
+            {
+                AddInfo(FString::Printf(TEXT("Door request %s seed %d level %d rooms %d"),
+                    *Action.ToString(), Seed, WitnessLevel, Plan.SelectedPhysicalRoomCount));
+                Requests.Add(Action);
+            }
+        }
+        if (Blockers.Contains(Puzzle.VariantId)) { continue; }
+        AddInfo(FString::Printf(TEXT("Hunt level %d seed %d variant %s physical rooms %d"),
+            WitnessLevel, Seed, *Puzzle.VariantId.ToString(), Plan.SelectedPhysicalRoomCount));
+        Blockers.Add(Puzzle.VariantId);
+        const auto* Room = Record.Layout.Rooms.FindByPredicate([&Puzzle](const auto& Row) { return Row.SlotId == Puzzle.RoomId; });
+        const auto* Gate = Record.Layout.Connections.FindByPredicate([&Puzzle](const auto& Link)
+            { return Link.ConnectionId == Puzzle.GateConnectionId; });
+        TestTrue(TEXT("One tier I blocker owns its outbound gate; the objective gate is independent"),
+            Puzzle.Tier == 1 && Plan.PuzzleGateIds.Num() == 1 && Gate && Gate->First.RoomInstanceId == Puzzle.RoomId
+            && Gate->ConnectionId != Plan.Milestones.FinalGateId);
+        TestTrue(TEXT("The blocking room uses the straight medium kit"), Room && Room->TemplateId == TEXT("Rescue.Room.MediumStraight"));
+        if (Puzzle.VariantId == KeyVariant)
+        {
+            if (!TestTrue(TEXT("The chase plan uses its authored east-facing orientation"), Room && Room->YawQuarterTurns == 0)) { return false; }
+            const auto* Variant = Catalog->Variants.FindByPredicate([KeyVariant](const auto& Row) { return Row.VariantId == KeyVariant; });
+            const auto* Module = Catalog->Templates.FindByPredicate([Room](const auto& Row) { return Row.TemplateId == Room->TemplateId; });
+            if (!Variant || !Module) { AddError(TEXT("Missing admitted variant or module")); return false; }
+            FGirlSaviorExpeditionAssemblySlot Slot;
+            Slot.SlotId = Room->SlotId;
+            Slot.bRequiresBlockingPuzzle = true;
+            Slot.PuzzleGateConnectionId = Puzzle.GateConnectionId;
+            FGirlSaviorResolvedExpeditionPuzzle Restored;
+            auto Links = Record.Layout.Connections;
+            TestTrue(TEXT("The original key assignment is replayable"),
+                TryResolveRuntimeSlotPuzzle(*Catalog->Standard, Slot, *Variant, *Module, *Room, Links, Restored));
+            for (auto& Link : Links)
+            {
+                for (auto* Endpoint : {&Link.First, &Link.Second})
+                {
+                    if (Endpoint->RoomInstanceId == Room->SlotId)
+                    {
+                        Endpoint->OpeningId = Endpoint->OpeningId == TEXT("East") ? TEXT("West") : TEXT("East");
+                    }
+                }
+            }
+            TestFalse(TEXT("Reject a western gate before materialization"),
+                TryResolveRuntimeSlotPuzzle(*Catalog->Standard, Slot, *Variant, *Module, *Room, Links, Restored));
+        }
+        const auto Density = MeasureTableCombatDensity(Plan, *Catalog, Plan.PrimaryPath);
+        TestTrue(TEXT("Finite fights still cover challenges"), Density.Challenges >= 1 && Density.OrdinaryRooms >= 2 * Density.Challenges);
+        TestTrue(TEXT("A separate puzzle remains at a detour end"), Plan.Spurs.ContainsByPredicate([&Plan](const auto& Spur)
+        {
+            const auto* Terminal = Plan.Layout.Rooms.FindByPredicate([&Spur](const auto& Row) { return Row.SlotId == Spur.RoomIds.Last(); });
+            return Terminal && (Terminal->RoleId == TEXT("ThreeChests") || Terminal->RoleId == TEXT("MagicMirrors"));
+        }));
+        auto Invalid = Plan;
+        const auto EarlyIndex = Invalid.PrimaryPath.IndexOfByKey(Plan.Milestones.EarlyExitSourceId);
+        const int32 GateIndex = Invalid.Layout.Connections.IndexOfByPredicate([&Puzzle](const auto& Link)
+            { return Link.ConnectionId == Puzzle.GateConnectionId; });
+        if (TestTrue(TEXT("The test can locate the early return and original gate"), EarlyIndex > 0 && GateIndex != INDEX_NONE))
+        {
+            auto& Original = Invalid.Layout.Connections[GateIndex];
+            auto* BeforeEarly = Invalid.Layout.Connections.FindByPredicate([&Invalid, EarlyIndex](const auto& Link)
+                { return Link.Second.RoomInstanceId == Invalid.PrimaryPath[EarlyIndex]; });
+            if (TestNotNull(TEXT("The test can locate the seam before early extraction"), BeforeEarly))
+            {
+                Swap(Original.InsertKind, BeforeEarly->InsertKind);
+                Swap(Original.GatePurpose, BeforeEarly->GatePurpose);
+                Invalid.PuzzleGateIds = {BeforeEarly->ConnectionId};
+                FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
+                TestFalse(TEXT("Admission rejects a gate cutting off early retreat"), ValidateRuntimeExpeditionTopology(Invalid, Diagnostics));
+            }
+        }
+    }
+    TestTrue(TEXT("Both mandatory directions occur on admitted Hunt layouts"), Directions.Contains(1) && Directions.Contains(-1));
+    TestTrue(TEXT("The same family offers both request actions"), Requests.Contains(TEXT("CapriciousDoor.Vase"))
+        && Requests.Contains(TEXT("CapriciousDoor.Statue")));
+    TestTrue(TEXT("Fresh Hunt generation produces the Runaway Key"), Blockers.Contains(KeyVariant));
+    TestTrue(TEXT("Fresh Hunt generation also produces the Capricious Door"), Blockers.Contains(VaseVariant));
     return true;
 }
 
@@ -382,7 +526,16 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
         }
         TestTrue(TEXT("Guaranteed side puzzle at a terminal"), Record.Layout.Puzzle.IsSet()
             && Record.RuntimePlan->Spurs.ContainsByPredicate([&Record](const auto& Spur)
-                { return !Spur.RoomIds.IsEmpty() && Spur.RoomIds.Last() == Record.Layout.Puzzle->RoomId; }));
+            {
+                if (Spur.RoomIds.IsEmpty()) { return false; }
+                const FName End = Spur.RoomIds.Last();
+                if (Record.Layout.Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Side)
+                {
+                    return End == Record.Layout.Puzzle->RoomId;
+                }
+                return Record.Layout.Rooms.ContainsByPredicate([End](const auto& Room)
+                    { return Room.SlotId == End && (Room.RoleId == TEXT("MagicMirrors") || Room.RoleId == TEXT("ThreeChests")); });
+            }));
     }
 
     AddInfo(FString::Printf(TEXT("Table variety supplies=%d puzzles=%d floors=%d riskHosts=%d forkLengths=%d riskDeltas=%d"),

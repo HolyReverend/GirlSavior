@@ -8,7 +8,10 @@
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Characters/GirlSaviorCharacter.h"
+#include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
+#include "Combat/GirlSaviorFireComponent.h"
+#include "Characters/GirlSaviorDashSettings.h"
 #include "Components/BoxComponent.h"
 #include "Components/TextBlock.h"
 #include "Containers/Ticker.h"
@@ -28,11 +31,14 @@
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
+#include "Expeditions/Puzzles/CapriciousDoorLap.h"
+#include "Expeditions/Puzzles/RunawayKeyLayout.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "InputAction.h"
 #include "InputKeyEventArgs.h"
@@ -45,6 +51,7 @@
 #include "NavigationSystem.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
+#include "UnrealClient.h"
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorHuntPackageProbe, Log, All);
@@ -75,6 +82,19 @@ enum class EHuntPackageStep : uint8
     OpenGate, OpenFinalCache, FinalCacheOpened, FinalCacheRepeated, Extract, RetryExtract, Defeat,
     CampReceipt, Acknowledge, ReadDismissed,
     ReadRequest, ApproachVase, UseVase, CheckPuzzleGate, ClaimPuzzleCache, RepeatPuzzleCache, CrossPuzzleGate
+};
+
+enum class ERunawayKeyStep : uint8
+{
+    Approach, RunOut, Reenter, FindRestingKey, Held, Insert, Open, Cross, ReturnToChest, Claimed, Repeat,
+    ThreatReset, DashStart, DashLanding, HeldThreat
+};
+
+enum class ECapriciousDoorStep : uint8
+{
+    Approach, RepeatRequest, CheckHint, ReachProp, InterruptLap, Threat, RecoverAfterThreat, ResetLap, LapBlackout,
+    Aim, Fire, Dash, Solve,
+    CrossSolved, Claim, RepeatClaim, CrossClaimed
 };
 
 bool FinishHuntProbe(const FString& Case, bool bPassed, const FString& Detail)
@@ -219,6 +239,16 @@ public:
 private:
     bool Fail(const FString& Reason) const
     {
+        if (IsCapriciousCase())
+        {
+            return FinishHuntProbe(Case, false, FString::Printf(TEXT("STEP50 hunt=%d puzzle=%d print=%d %s"),
+                static_cast<int32>(Step), static_cast<int32>(CapriciousStep), CapriciousPrint, *Reason));
+        }
+        if (IsRunawayKeyCase())
+        {
+            return FinishHuntProbe(Case, false, FString::Printf(TEXT("STEP49 hunt=%d puzzle=%d %s"),
+                static_cast<int32>(Step), static_cast<int32>(KeyStep), *Reason));
+        }
         return FinishHuntProbe(Case, false, FString::Printf(TEXT("step=%d %s"), static_cast<int32>(Step), *Reason));
     }
 
@@ -238,6 +268,10 @@ private:
     bool IsHit() const { return Case == TEXT("Hit"); }
     bool IsRetreat() const { return Case == TEXT("Retreat"); }
     bool IsCheckpointRead() const { return Case == TEXT("ReadBefore") || Case == TEXT("ReadAfter"); }
+    bool IsRunawayKeyCase() const { return Case.StartsWith(TEXT("RunawayKey")); }
+    bool IsRunawayKeyRead() const { return Case.StartsWith(TEXT("RunawayKeyRead")); }
+    bool IsCapriciousCase() const { return Case.StartsWith(TEXT("Capricious")); }
+    bool IsCapriciousRead() const { return IsCapriciousCase() && Case.Contains(TEXT("Read")); }
     bool IsFrameOrder() const { return Case == TEXT("EliteThenHero") || Case == TEXT("HeroThenElite"); }
     bool IsDefeat() const { return IsFrameOrder() || Case == TEXT("DefeatBefore") || Case == TEXT("DefeatAfter"); }
     bool IsCompleted() const
@@ -366,7 +400,8 @@ private:
         {
             return !Elapsed(0.5) || SendSlateKey(EKeys::Enter) || Fail(TEXT("CAMP_ENTRY_STATUS_KEY_FAILED"));
         }
-        if (IsCheckpointRead() && Step == EHuntPackageStep::CampEntry && Page == EGirlSaviorCampPage::Walking)
+        if ((IsCheckpointRead() || IsRunawayKeyRead() || IsCapriciousRead())
+            && Step == EHuntPackageStep::CampEntry && Page == EGirlSaviorCampPage::Walking)
         {
             const auto* Saved = State->GetActiveExpeditionCheckpoint();
             if (!Saved || !Saved->IsStructurallyValid() || Saved->MissionId != HuntMission
@@ -375,6 +410,12 @@ private:
                 return Fail(TEXT("HUNT_CHECKPOINT_WRITER_IDENTITY_MISSING"));
             }
             ReadCheckpoint = *Saved;
+            if (IsRunawayKeyRead() || IsCapriciousRead())
+            {
+                Table->Interact(Camp);
+                Advance(EHuntPackageStep::OpenTable);
+                return true;
+            }
             Table->Interact(Camp);
             if (Camp.GetCurrentPage() != EGirlSaviorCampPage::ContinueExpedition)
             {
@@ -384,6 +425,17 @@ private:
             if (!Session.IsLaunchPendingFrom(World))
             {
                 return Fail(TEXT("TABLE_CONTINUE_DID_NOT_TRAVEL"));
+            }
+            Advance(EHuntPackageStep::Arrival);
+            return true;
+        }
+        if ((IsRunawayKeyRead() || IsCapriciousRead())
+            && Step == EHuntPackageStep::OpenTable && Page == EGirlSaviorCampPage::ContinueExpedition)
+        {
+            Camp.RequestResume();
+            if (!Session.IsLaunchPendingFrom(World))
+            {
+                return Fail(TEXT("PUZZLE_CONTINUE_DID_NOT_TRAVEL"));
             }
             Advance(EHuntPackageStep::Arrival);
             return true;
@@ -442,6 +494,11 @@ private:
         {
             const FGuid CampaignId = Campaign.GetCampaignId();
             const bool bCommittedRescue = Campaign.HasCommittedHeroineRescue(CampaignId, Liora);
+            if ((IsRunawayKeyCase() || IsCapriciousCase())
+                && (!Campaign.UsesIsolatedCampaignStorage() || State->GetActiveExpeditionCheckpoint()))
+            {
+                return Fail(TEXT("PUZZLE_FRESH_WRITE_REQUIRES_ISOLATED_PROFILE_WITHOUT_ACTIVE_RUN"));
+            }
             if (!CampaignId.IsValid() || bCommittedRescue == IsLock() || Campaign.GetPendingExpeditionResult())
             {
                 return Fail(TEXT("PROFILE_RESCUE_OR_PENDING_REPORT_PRECONDITION"));
@@ -567,11 +624,928 @@ private:
         return true;
     }
 
+    const FGirlSaviorExpeditionCheckpointPuzzle* FindSavedKey(const FGirlSaviorExpeditionCheckpoint& Saved) const
+    {
+        return Saved.Route.Runtime.Puzzles.FindByPredicate([](const auto& Row)
+        {
+            return Row.FamilyId == GirlSavior::RunawayKey::FamilyId;
+        });
+    }
+
+    bool VerifySavedKey(const FGirlSaviorExpeditionCheckpoint& Saved, const AGirlSaviorExpeditionPuzzle& Puzzle,
+        const UGirlSaviorExpeditionLootComponent& Loot, bool bHeld, bool bInserted, bool bClaimed) const
+    {
+        const auto* Key = FindSavedKey(Saved);
+        const auto* Connection = Saved.Route.Connections.FindByPredicate([&Puzzle](const auto& Row)
+        {
+            return Row.ConnectionId == Puzzle.GateConnectionId;
+        });
+        const auto* Cache = Saved.Loot.Caches.Find(Puzzle.RewardCache->CacheId);
+        return Saved.IsStructurallyValid() && Saved.MissionId == HuntMission && Saved.Route.IsRuntimeGenerated()
+            && !Saved.Objective.bCompleted && Saved.Marker.RoomId == Puzzle.RoomId
+            && Key && Key->PuzzleId == Puzzle.PuzzleId && Key->RoomId == Puzzle.RoomId
+            && Key->SwitchMask == (bHeld ? 1 : 0) && Key->bSolved == bInserted
+            && Connection && Connection->bGateOpen == bInserted && Cache && Cache->bOpened == bClaimed
+            && Saved.Loot.Bag.MaterialCounts.OrderIndependentCompareEqual(Loot.GetBagState().MaterialCounts);
+    }
+
+    bool SaveKeyBanks(const TCHAR* Label, const FGirlSaviorExpeditionCheckpoint& Saved, int64 Generation) const
+    {
+        const auto* Key = FindSavedKey(Saved);
+        return Key && SavePuzzleBanks(Label, Saved, *Key, Generation);
+    }
+
+    bool SavePuzzleBanks(const TCHAR* Label, const FGirlSaviorExpeditionCheckpoint& Saved,
+        const FGirlSaviorExpeditionCheckpointPuzzle& Puzzle, int64 Generation) const
+    {
+        const FString Directory = PuzzleEvidenceDir() / Label;
+        if (!IFileManager::Get().MakeDirectory(*Directory, true))
+        {
+            return false;
+        }
+        bool bCopied = false;
+        for (const TCHAR* Bank : { TEXT("A"), TEXT("B") })
+        {
+            TArray<uint8> Bytes;
+            if (!ReadBank(Bank, Bytes))
+            {
+                continue;
+            }
+            const FString FileName = FString::Printf(TEXT("CampaignTest_%s_%s.sav"), *Profile.ToString(EGuidFormats::Digits), Bank);
+            if (!FFileHelper::SaveArrayToFile(Bytes, *(Directory / FileName), &IFileManager::Get(), FILEWRITE_NoReplaceExisting))
+            {
+                return false;
+            }
+            bCopied = true;
+        }
+        Log(FString::Printf(TEXT("STEP%d CHECKPOINT state=%s run=%s generation=%lld seed=%d room=%s variant=%s marker=%s dir=%s"),
+            IsCapriciousCase() ? 50 : 49, Label, *Saved.RunId.ToString(), Generation, Saved.Route.Assembly.Seed,
+            *Saved.Marker.RoomId.ToString(), *Puzzle.VariantId.ToString(), *Saved.Marker.MarkerId.ToString(), *Directory));
+        return bCopied;
+    }
+
+    FString PuzzleEvidenceDir() const
+    {
+        return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()
+            / (IsCapriciousCase() ? TEXT("CapriciousDoorProbe") : TEXT("RunawayKeyProbe")) / Case);
+    }
+
+    void CaptureKey(const TCHAR* Label)
+    {
+        if (FParse::Param(FCommandLine::Get(),
+            IsCapriciousCase() ? TEXT("GirlSaviorCapriciousDoorNoCapture") : TEXT("GirlSaviorRunawayKeyNoCapture")))
+        {
+            return;
+        }
+        IFileManager::Get().MakeDirectory(*PuzzleEvidenceDir(), true);
+        const FString Path = PuzzleEvidenceDir() / (FString(Label) + TEXT(".png"));
+        FScreenshotRequest::RequestScreenshot(Path, true, false, false, FIntRect(), true);
+        KeyCaptures.Add(Path);
+    }
+
+    void AdvanceKey(ERunawayKeyStep Next, const UWorld& World)
+    {
+        KeyStep = Next;
+        KeyStepGameSeconds = World.GetTimeSeconds();
+    }
+
+    bool TickRunawayKey(AGirlSaviorPlayerController& Controller, AGirlSaviorCharacter& Hero,
+        AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        UGirlSaviorCampaignSaveSubsystem& Campaign, UGirlSaviorExpeditionSessionSubsystem& Session)
+    {
+        using namespace GirlSavior::RunawayKey;
+        UWorld& World = *Hero.GetWorld();
+        if (Encounter.GetRunState() == EGirlSaviorRunState::Recovery || Encounter.GetRunState() == EGirlSaviorRunState::Defeated)
+        {
+            return Fail(TEXT("RUNAWAY_KEY_RUN_RECOVERED_OR_HERO_DEFEATED"));
+        }
+        Controller.SetAllowBackgroundViewportInputForTest(true);
+        if (!IsRunawayKeyRead() && Encounter.GetRunState() == EGirlSaviorRunState::Waiting)
+        {
+            const auto* Start = Encounter.Rooms.IsEmpty() ? nullptr : Encounter.Rooms[0].Get();
+            return (Start && Walk(Controller, Hero, Start->GetActorLocation())) || Fail(TEXT("ENTRY_MOVE_MISSING"));
+        }
+        const auto* Saved = Session.GetVerifiedCheckpoint(World);
+        if (!Saved || (!IsRunawayKeyRead() && Encounter.GetRunState() != EGirlSaviorRunState::Active))
+        {
+            return true;
+        }
+        const auto& Loot = Encounter.GetExpeditionLoot();
+        auto* Puzzle = Route.FixedPuzzle.Get();
+        if (!Puzzle || !Puzzle->IsRunawayKey() || !Puzzle->GetSecondaryPoint() || !Puzzle->RequestPoint
+            || !Puzzle->RewardCache || !FindSavedKey(*Saved))
+        {
+            return Fail(FString::Printf(TEXT("NO_RUNAWAY_KEY seed=%d rooms=%d"),
+                Saved->Route.Assembly.Seed, Saved->Route.Rooms.Num()));
+        }
+        if (!Route.GeneratedPuzzleGate || Route.GeneratedPuzzleGate->IsOpen() != Puzzle->IsSolved() || Route.IsObjectiveComplete()
+            || !Route.GeneratedObjectiveGate || Route.GeneratedObjectiveGate->IsOpen())
+        {
+            return Fail(TEXT("HUNT_OBJECTIVE_OR_FINAL_GATE_CHANGED"));
+        }
+        const FName CacheId = Puzzle->RewardCache->CacheId;
+        const FTransform RoomTransform = Puzzle->GetActorTransform();
+        const auto AtLocal = [&Hero, &RoomTransform](const FVector& Local, double Radius = 43.0)
+        {
+            return FVector::Dist2D(Hero.GetActorLocation(), RoomTransform.TransformPosition(Local)) <= Radius;
+        };
+        const auto WalkLocal = [this, &Controller, &Hero, &RoomTransform](const FVector& Local)
+        {
+            return Walk(Controller, Hero, RoomTransform.TransformPosition(Local)) || Fail(TEXT("MOVE_ACTION_UNAVAILABLE"));
+        };
+        const auto KeyNear = [Puzzle, &RoomTransform](const FVector& Local)
+        {
+            return FVector::Dist2D(Puzzle->GetSecondaryPoint()->GetActorLocation(), RoomTransform.TransformPosition(Local)) <= 55.0;
+        };
+        const auto* PhysicalRoom = Encounter.GetPhysicalHeroRoom();
+        const bool bInKeyRoom = PhysicalRoom && PhysicalRoom->RoomId == Puzzle->RoomId;
+        const bool bOpened = Loot.IsCacheOpened(CacheId);
+        const auto CopyCheckpoint = [this, &Campaign, Saved, Puzzle, &Loot](const TCHAR* Label, bool bHeld, bool bInserted, bool bClaimed)
+        {
+            return VerifySavedKey(*Saved, *Puzzle, Loot, bHeld, bInserted, bClaimed)
+                && SaveKeyBanks(Label, *Saved, Campaign.GetGeneration());
+        };
+        if (IsRunawayKeyRead())
+        {
+            const bool bHeld = Case != TEXT("RunawayKeyReadBefore");
+            const bool bClaimed = Case == TEXT("RunawayKeyReadClaimed");
+            const bool bInserted = bClaimed || Case == TEXT("RunawayKeyReadInserted");
+            const bool bMatches = ReadCheckpoint && Saved->RunId == ReadCheckpoint->RunId && Saved->Marker.MarkerId == ReadCheckpoint->Marker.MarkerId
+                && Saved->Route.BindingSignature == ReadCheckpoint->Route.BindingSignature
+                && Saved->Route.Assembly.Seed == ReadCheckpoint->Route.Assembly.Seed
+                && bInKeyRoom && Puzzle->HasCapturedKey() == bHeld && Puzzle->IsSolved() == bInserted
+                && bOpened == bClaimed && Loot.IsPuzzleCacheUnlocked(CacheId) == bInserted
+                && (bHeld || (!Puzzle->CanCatchKey() && KeyNear(Plinth)))
+                && VerifySavedKey(*Saved, *Puzzle, Loot, bHeld, bInserted, bClaimed);
+            return FinishHuntProbe(Case, bMatches, FString::Printf(TEXT("STEP49 COLD_REPLAY held=%d inserted=%d claimed=%d room=%s"),
+                bHeld, bInserted, bClaimed, *Saved->Marker.RoomId.ToString()));
+        }
+        if (!Controller.GetGameplayInputAvailable())
+        {
+            return true;
+        }
+        const FVector ApproachLane(525, 0, 0);
+        const FVector LaunchChase(525, 225, 0);
+        const FVector WestOutside(-1050, 0, 0);
+        const FVector EastLane(770, 0, 0);
+        const FVector EastOutside(1040, 0, 0);
+        const FVector RestLane(-390, 0, 0);
+        const FVector CacheLane(450, 0, 0);
+        const bool bFirstIntercept = Case == TEXT("RunawayKeyFirst");
+        const double StepAge = World.GetTimeSeconds() - KeyStepGameSeconds;
+        switch (KeyStep)
+        {
+        case ERunawayKeyStep::Approach:
+            if (!bKeyStaged)
+            {
+                Controller.SetAllowBackgroundViewportInputForTest(true);
+                UWidgetBlueprintLibrary::SetFocusToGameViewport();
+                StagePawn(Hero, RoomTransform.TransformPosition(WestOutside));
+                Route.ResetCheckpointArrival(Hero.GetActorLocation());
+                bKeyStaged = true;
+                Log(TEXT("STEP49 FIXTURE staged outside west puzzle entrance"));
+                return true;
+            }
+            if (!AtLocal(ApproachLane))
+            {
+                return WalkLocal(ApproachLane);
+            }
+            if (!bInKeyRoom || !KeyNear(Plinth) || bOpened || !CopyCheckpoint(TEXT("Before"), false, false, false))
+            {
+                return Fail(TEXT("BEFORE_CAPTURE_CHECKPOINT_OR_PLINTH_MISMATCH"));
+            }
+            if (Case == TEXT("RunawayKeyManual"))
+            {
+                Controller.SetAllowBackgroundViewportInputForTest(false);
+                Log(TEXT("STEP49 MANUAL_READY controller=player"));
+                return false;
+            }
+            CaptureKey(TEXT("01-approach"));
+            AdvanceKey(ERunawayKeyStep::RunOut, World);
+            return true;
+        case ERunawayKeyStep::RunOut:
+            if (KeyNear(Plinth) && !bKeyChaseCaptured)
+            {
+                return WalkLocal(LaunchChase);
+            }
+            if (!bKeyChaseCaptured)
+            {
+                CaptureKey(TEXT("02-chase"));
+                bKeyChaseCaptured = true;
+            }
+            if (!AtLocal(ApproachLane) && !bKeyInRetreatLane)
+            {
+                return WalkLocal(ApproachLane);
+            }
+            bKeyInRetreatLane = true;
+            if (bInKeyRoom || !AtLocal(WestOutside))
+            {
+                return WalkLocal(WestOutside);
+            }
+            if (Puzzle->HasCapturedKey() || !KeyNear(Plinth) || Puzzle->CanCatchKey())
+            {
+                return Fail(TEXT("UNCAUGHT_RETREAT_DID_NOT_RESET"));
+            }
+            Log(TEXT("STEP49 UNCAUGHT_RETREAT reset_to_plinth=1"));
+            AdvanceKey(ERunawayKeyStep::Reenter, World);
+            return true;
+        case ERunawayKeyStep::Reenter:
+            if (!bKeyReturnedToApproach && !AtLocal(ApproachLane))
+            {
+                return WalkLocal(ApproachLane);
+            }
+            bKeyReturnedToApproach = true;
+            if (KeyNear(Plinth) && !Puzzle->CanCatchKey())
+            {
+                return WalkLocal(LaunchChase);
+            }
+            AdvanceKey(ERunawayKeyStep::FindRestingKey, World);
+            return true;
+        case ERunawayKeyStep::ThreatReset:
+            if (StepAge < .35) { return true; }
+            if (!KeyPursuer.IsValid() || !AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero)
+                || !KeyNear(Plinth) || Puzzle->CanCatchKey() || Puzzle->HasCapturedKey())
+            {
+                return Fail(TEXT("THREAT_DID_NOT_RESET_KEY"));
+            }
+            CaptureKey(TEXT("PressureReset"));
+            Log(TEXT("STEP49 ACTIVE_PURSUER reset_to_plinth=1 controlled_removal=1"));
+            ApplyFixtureDamage(*KeyPursuer->GetDamageReceiver(), EGirlSaviorFaction::Hero, 99999.f, TEXT("KeyPressureEnd"));
+            StagePawn(Hero, RoomTransform.TransformPosition(ApproachLane));
+            AdvanceKey(ERunawayKeyStep::DashStart, World);
+            return true;
+        case ERunawayKeyStep::DashStart:
+            if (StepAge < .5) { return true; }
+            if (FVector::Dist2D(Puzzle->GetSecondaryPoint()->GetActorLocation(), RoomTransform.TransformPosition(Plinth)) < 100.)
+            {
+                return WalkLocal(LaunchChase);
+            }
+            if (!CastChecked<UGirlSaviorCharacterMovementComponent>(Hero.GetCharacterMovement())->TryStartDash(
+                RoomTransform.TransformVectorNoScale(FVector::RightVector))) { return Fail(TEXT("DASH_REJECTED")); }
+            AdvanceKey(ERunawayKeyStep::DashLanding, World);
+            return true;
+        case ERunawayKeyStep::DashLanding:
+            if (StepAge < .45) { return true; }
+            if (!Puzzle->CanCatchKey() || !Puzzle->GetSecondaryPoint()->IsPawnInReach(Hero)
+                || KeyNear(FirstExit) || KeyNear(SecondCorner)) { return Fail(TEXT("DASH_DID_NOT_INTERCEPT")); }
+            CaptureKey(TEXT("DashCatch"));
+            Log(TEXT("STEP49 DASH_ENDPOINT stopped_off_corner=1"));
+            if (!Press(Controller, EKeys::E)) { return Fail(TEXT("DASH_CATCH_E_FAILED")); }
+            AdvanceKey(ERunawayKeyStep::Held, World);
+            return true;
+        case ERunawayKeyStep::HeldThreat:
+        {
+            if (StepAge < .25) { return true; }
+            FText BlockReason;
+            if (!KeyPursuer.IsValid() || !Puzzle->HasCapturedKey() || !Puzzle->RequestPoint->IsPawnInReach(Hero)
+                || Route.TryInteract(Hero, BlockReason) || BlockReason.IsEmpty() || Puzzle->IsSolved())
+            {
+                return Fail(TEXT("HELD_PRESSURE_DID_NOT_BLOCK_INSERTION"));
+            }
+            Log(FString::Printf(TEXT("STEP49 HELD_PRESERVED blocked=%s"), *BlockReason.ToString()));
+            return FinishHuntProbe(Case, true, TEXT("STEP49 pressure_reset dash_catch held_threat"));
+        }
+        case ERunawayKeyStep::FindRestingKey:
+            if (Case == TEXT("RunawayKeyPressure"))
+            {
+                KeyPursuer = Encounter.SpawnPuzzlePressurePursuerForTest(RoomTransform.TransformPosition(FVector(230,110,0)));
+                if (!KeyPursuer.IsValid()) { return Fail(TEXT("PRESSURE_SPAWN_FAILED")); }
+                AdvanceKey(ERunawayKeyStep::ThreatReset, World);
+                return true;
+            }
+            if (bFirstIntercept && !Puzzle->CanCatchKey())
+            {
+                return WalkLocal(FirstExit - FVector(0, 60, 0));
+            }
+            if (!bKeyReachedRestLane)
+            {
+                if (!bFirstIntercept)
+                {
+                    if (!AtLocal(FVector(-80,650,0)))
+                    {
+                        const FVector Local = RoomTransform.InverseTransformPosition(Hero.GetActorLocation());
+                        return WalkLocal(Local.X > 10 ? FVector(-80,90,0) : FVector(-80,650,0));
+                    }
+                }
+                bKeyReachedRestLane = true;
+            }
+            if (!bFirstIntercept && !Puzzle->CanCatchKey() && StepAge > 12. && !bLimpCaptured)
+            {
+                bLimpCaptured = true;
+                CaptureKey(TEXT("Limp"));
+            }
+            if (!bFirstIntercept && Puzzle->CanCatchKey() && !bFallCaptured)
+            {
+                bFallCaptured = true;
+                CaptureKey(TEXT("Fall"));
+                Log(FString::Printf(TEXT("STEP49 EXHAUSTED after chase movement seconds=%.3f"), StepAge));
+            }
+            if (StepAge < 4.0 || !Puzzle->CanCatchKey())
+            {
+                return true;
+            }
+            if (!KeyFirstWaitingSeconds)
+            {
+                KeyFirstWaitingSeconds = World.GetTimeSeconds();
+            }
+            if (World.GetTimeSeconds() - *KeyFirstWaitingSeconds < 1.0)
+            {
+                return true;
+            }
+            const FVector CatchAt = bFirstIntercept ? FirstExit : SecondCorner;
+            if (!KeyNear(CatchAt))
+            {
+                return Fail(bFirstIntercept ? TEXT("FIRST_EXIT_INTERCEPT_MISSED") : TEXT("LATE_CHASE_DID_NOT_WAIT_AT_SECOND_CORNER"));
+            }
+            if (!Puzzle->GetSecondaryPoint()->IsPawnInReach(Hero))
+            {
+                return WalkLocal(CatchAt);
+            }
+            if (!bKeySeatedCaptured)
+            {
+                CaptureKey(bFirstIntercept ? TEXT("03-first-exit") : TEXT("03-second-corner"));
+                bKeySeatedCaptured = true;
+                return true;
+            }
+            if (!Press(Controller, EKeys::E)) { return Fail(TEXT("CATCH_E_FAILED")); }
+            AdvanceKey(ERunawayKeyStep::Held, World);
+            return true;
+        case ERunawayKeyStep::Held:
+            if (!Puzzle->HasCapturedKey() || StepAge < 0.3) { return true; }
+            if (Puzzle->IsSolved() || bOpened || !CopyCheckpoint(TEXT("Held"), true, false, false))
+            {
+                return Fail(TEXT("CATCH_E_CHECKPOINT_MISMATCH"));
+            }
+            if (Case == TEXT("RunawayKeyPressure"))
+            {
+                StagePawn(Hero, RoomTransform.TransformPosition(Lock));
+                KeyPursuer = Encounter.SpawnPuzzlePressurePursuerForTest(RoomTransform.TransformPosition(FVector(440,80,0)));
+                if (!KeyPursuer.IsValid()) { return Fail(TEXT("HELD_PRESSURE_SPAWN_FAILED")); }
+                AdvanceKey(ERunawayKeyStep::HeldThreat, World);
+                return true;
+            }
+            CaptureKey(TEXT("03b-held"));
+            AdvanceKey(ERunawayKeyStep::Insert, World);
+            return true;
+        case ERunawayKeyStep::Insert:
+            if (!bKeyLeftRestLane)
+            {
+                if (!AtLocal(RestLane)) { return WalkLocal(RestLane); }
+                bKeyLeftRestLane = true;
+            }
+            if (!bKeyReachedEastLane)
+            {
+                if (!AtLocal(EastLane)) { return WalkLocal(EastLane); }
+                bKeyReachedEastLane = true;
+            }
+            if (!Puzzle->RequestPoint->IsPawnInReach(Hero))
+            {
+                return WalkLocal(Lock);
+            }
+            if (!Press(Controller, EKeys::E)) { return Fail(TEXT("INSERT_E_FAILED")); }
+            AdvanceKey(ERunawayKeyStep::Open, World);
+            return true;
+        case ERunawayKeyStep::Open:
+            if (!Puzzle->IsSolved() || StepAge < 0.65) { return true; }
+            if (bOpened || !Loot.IsPuzzleCacheUnlocked(CacheId) || !CopyCheckpoint(TEXT("Inserted"), true, true, false))
+            {
+                return Fail(TEXT("INSERT_E_CHECKPOINT_MISMATCH"));
+            }
+            BagBeforeKeyChest = Loot.GetBagState().MaterialCounts;
+            CaptureKey(TEXT("04-inserted"));
+            AdvanceKey(ERunawayKeyStep::Cross, World);
+            return true;
+        case ERunawayKeyStep::Cross:
+            if (bOpened) { return Fail(TEXT("CHEST_OPENED_BEFORE_CROSSING")); }
+            if (!bKeyReturnedToEastLane)
+            {
+                if (!AtLocal(EastLane)) { return WalkLocal(EastLane); }
+                bKeyReturnedToEastLane = true;
+            }
+            if (bInKeyRoom || !PhysicalRoom)
+            {
+                return WalkLocal(EastOutside);
+            }
+            CaptureKey(TEXT("04b-crossing"));
+            Log(FString::Printf(TEXT("STEP49 WALKED_OUTBOUND_GATE room=%s chest_closed=1"), *PhysicalRoom->RoomId.ToString()));
+            AdvanceKey(ERunawayKeyStep::ReturnToChest, World);
+            return true;
+        case ERunawayKeyStep::ReturnToChest:
+            if (!bKeyReachedCacheLane)
+            {
+                if (!AtLocal(CacheLane)) { return WalkLocal(CacheLane); }
+                bKeyReachedCacheLane = true;
+            }
+            if (!Puzzle->RewardCache->IsPawnInReach(Hero))
+            {
+                return WalkLocal(Cache);
+            }
+            if (!bKeyChestCaptured)
+            {
+                if (bOpened || !bInKeyRoom) { return Fail(TEXT("CLOSED_CACHE_NOT_IN_PUZZLE_ROOM")); }
+                if (!Route.GetInteractionView(Hero).Status.ToString().Contains(TEXT("сбежавшего ключа")))
+                {
+                    return Fail(TEXT("WRONG_KEY_CACHE_LABEL"));
+                }
+                CaptureKey(TEXT("05-closed-reward"));
+                bKeyChestCaptured = true;
+                return true;
+            }
+            if (!Press(Controller, EKeys::E)) { return Fail(TEXT("REWARD_E_FAILED")); }
+            AdvanceKey(ERunawayKeyStep::Claimed, World);
+            return true;
+        case ERunawayKeyStep::Claimed:
+            if (!bOpened || StepAge < 0.3) { return true; }
+            for (const auto& Award : FindSavedKey(*Saved)->Awards)
+            {
+                BagBeforeKeyChest.FindOrAdd(Award.MaterialId) += Award.Count;
+            }
+            if (!BagBeforeKeyChest.OrderIndependentCompareEqual(Loot.GetBagState().MaterialCounts)
+                || !CopyCheckpoint(TEXT("Claimed"), true, true, true))
+            {
+                return Fail(TEXT("REWARD_ONCE_CHECKPOINT_MISMATCH"));
+            }
+            CaptureKey(TEXT("06-claimed"));
+            if (!Press(Controller, EKeys::E)) { return Fail(TEXT("REPEAT_REWARD_E_FAILED")); }
+            AdvanceKey(ERunawayKeyStep::Repeat, World);
+            return true;
+        case ERunawayKeyStep::Repeat:
+            if (StepAge < 0.5) { return true; }
+            return FinishHuntProbe(Case, bOpened && BagBeforeKeyChest.OrderIndependentCompareEqual(Loot.GetBagState().MaterialCounts)
+                && !KeyCaptures.ContainsByPredicate([](const FString& File) { return !IFileManager::Get().FileExists(*File); }),
+                FString::Printf(TEXT("STEP49 REWARD_ONCE capture_requests=%d"), KeyCaptures.Num()));
+        }
+        return Fail(TEXT("UNEXPECTED_RUNAWAY_KEY_STEP"));
+    }
+
+    bool TickCapriciousDoor(AGirlSaviorPlayerController& Controller, AGirlSaviorCharacter& Hero,
+        AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
+        UGirlSaviorCampaignSaveSubsystem& Campaign, UGirlSaviorExpeditionSessionSubsystem& Session)
+    {
+        using namespace GirlSavior::CapriciousDoor;
+        UWorld& World = *Hero.GetWorld();
+        const auto RunState = Encounter.GetRunState();
+        if (RunState == EGirlSaviorRunState::Recovery || RunState == EGirlSaviorRunState::Defeated)
+        {
+            return Fail(TEXT("CAPRICIOUS_RUN_RECOVERED_OR_HERO_DEFEATED"));
+        }
+        Controller.SetAllowBackgroundViewportInputForTest(true);
+        const auto* Saved = Session.GetVerifiedCheckpoint(World);
+        if (!IsCapriciousRead() && RunState == EGirlSaviorRunState::Waiting)
+        {
+            const auto* Start = Encounter.Rooms.IsEmpty() ? nullptr : Encounter.Rooms[0].Get();
+            return (Start && Walk(Controller, Hero, Start->GetActorLocation())) || Fail(TEXT("ENTRY_MOVE_MISSING"));
+        }
+        if (!Campaign.UsesIsolatedCampaignStorage()) { return Fail(TEXT("CAPRICIOUS_REQUIRES_ISOLATED_PROFILE")); }
+        if (!Saved) { return true; }
+        const auto* Puzzle = Route.FixedPuzzle.Get();
+        const auto* Gate = Route.GeneratedPuzzleGate.Get();
+        const bool bStatue = Case.StartsWith(TEXT("CapriciousStatue"));
+        if (!Puzzle || Puzzle->IsRunawayKey() || Puzzle->IsStatueRequest() != bStatue || !Puzzle->RequestPoint
+            || !Puzzle->GetSecondaryPoint() || !Puzzle->RewardCache || !Gate)
+        {
+            return Fail(FString::Printf(TEXT("WRONG_CAPRICIOUS_REQUEST expected_statue=%d seed=%d puzzle=%s"),
+                bStatue, Saved->Route.Assembly.Seed, Puzzle ? *Puzzle->PuzzleId.ToString() : TEXT("none")));
+        }
+        if (Gate->IsOpen() != Puzzle->IsSolved() || Route.IsObjectiveComplete()
+            || !Route.GeneratedObjectiveGate || Route.GeneratedObjectiveGate->IsOpen())
+        {
+            return Fail(TEXT("CAPRICIOUS_GATE_OR_OBJECTIVE_CHANGED"));
+        }
+        const int32 LapDirection = bStatue ? Puzzle->GetLapDirection() : 0;
+        if (bStatue && CapriciousLapDirection == 0)
+        {
+            int32 ExpectedDirection = LapDirection;
+            FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorExpectedLapDirection="), ExpectedDirection);
+            if ((LapDirection != 1 && LapDirection != -1) || LapDirection != ExpectedDirection)
+            {
+                return Fail(FString::Printf(TEXT("CAPRICIOUS_LAP_DIRECTION actual=%d expected=%d"), LapDirection, ExpectedDirection));
+            }
+            CapriciousLapDirection = LapDirection;
+            Log(FString::Printf(TEXT("STEP50 LAP_DIRECTION direction=%d seed=%d read=%d"),
+                LapDirection, Saved->Route.Assembly.Seed, IsCapriciousRead()));
+        }
+        if (LapDirection != CapriciousLapDirection) { return Fail(TEXT("CAPRICIOUS_LAP_DIRECTION_CHANGED")); }
+        const auto* Row = Saved->Route.Runtime.Puzzles.FindByPredicate([Puzzle](const auto& Entry)
+        {
+            return Entry.PuzzleId == Puzzle->PuzzleId;
+        });
+        const auto& Loot = Encounter.GetExpeditionLoot();
+        const FName CacheId = Puzzle->RewardCache->CacheId;
+        const auto* SavedCache = Saved->Loot.Caches.Find(CacheId);
+        if (!Row || Row->InputOrder.Num() != 2 || Row->InputOrder[0] != Puzzle->RequestPoint->SourceId
+            || Row->InputOrder[1] != Puzzle->GetSecondaryPoint()->SourceId || !SavedCache
+            || Row->Awards.Num() != 1 || Row->Awards[0].MaterialId != Loot.GetOrdinaryMaterialId()
+            || Row->Awards[0].Count <= 0)
+        {
+            return Fail(TEXT("CAPRICIOUS_PAIR_OR_ORDINARY_CHIP_MISMATCH"));
+        }
+        const bool bOpened = Loot.IsCacheOpened(CacheId);
+        const bool bUnlocked = Loot.IsPuzzleCacheUnlocked(CacheId);
+        const auto* PhysicalRoom = Encounter.GetPhysicalHeroRoom();
+        const bool bInPuzzleRoom = PhysicalRoom && PhysicalRoom->RoomId == Puzzle->RoomId;
+        const auto VerifySavedState = [&](bool bSolved, bool bClaimed)
+        {
+            const auto* Connection = Saved->Route.Connections.FindByPredicate([Puzzle](const auto& Entry)
+            {
+                return Entry.ConnectionId == Puzzle->GateConnectionId;
+            });
+            return Saved->IsStructurallyValid() && Saved->MissionId == HuntMission && Saved->Route.IsRuntimeGenerated()
+                && !Saved->Objective.bCompleted && Row->bSolved == bSolved && Connection && Connection->bGateOpen == bSolved
+                && SavedCache->bOpened == bClaimed && Puzzle->IsSolved() == bSolved && bUnlocked == bSolved && bOpened == bClaimed
+                && Saved->Loot.Bag.MaterialCounts.OrderIndependentCompareEqual(Loot.GetBagState().MaterialCounts);
+        };
+        if (IsCapriciousRead())
+        {
+            const bool bClaimed = Case.EndsWith(TEXT("Claimed"));
+            const bool bSolved = bClaimed || Case.EndsWith(TEXT("Solved"));
+            const auto* BeforeTravel = ReadCheckpoint ? ReadCheckpoint->Route.Runtime.Puzzles.FindByPredicate([Row](const auto& Entry)
+            {
+                return Entry.PuzzleId == Row->PuzzleId;
+            }) : nullptr;
+            if (!PhysicalRoom) { return true; }
+            const bool bMatches = BeforeTravel && BeforeTravel->InputOrder == Row->InputOrder
+                && BeforeTravel->VariantId == Row->VariantId && BeforeTravel->Awards == Row->Awards
+                && PhysicalRoom->RoomId == Saved->Marker.RoomId
+                && Saved->RunId == ReadCheckpoint->RunId && Saved->Marker.MarkerId == ReadCheckpoint->Marker.MarkerId
+                && Saved->Route.Assembly.Seed == ReadCheckpoint->Route.Assembly.Seed
+                && Saved->Route.BindingSignature == ReadCheckpoint->Route.BindingSignature
+                && (bSolved || Puzzle->GetLapProgress() == 0) && VerifySavedState(bSolved, bClaimed);
+            return FinishHuntProbe(Case, bMatches, FString::Printf(TEXT("STEP50 COLD_REPLAY statue=%d solved=%d claimed=%d direction=%d room=%s"),
+                bStatue, bSolved, bClaimed, LapDirection, *Saved->Marker.RoomId.ToString()));
+        }
+        if (RunState != EGirlSaviorRunState::Active || !Controller.GetGameplayInputAvailable()) { return true; }
+
+        const FTransform Room = Puzzle->GetActorTransform();
+        const FVector Threshold = Gate->Bounds->GetComponentLocation();
+        const FVector Outward = (Threshold - Room.GetLocation()).GetSafeNormal2D();
+        const FVector Request = Puzzle->RequestPoint->InteractionVolume->GetComponentLocation();
+        const FVector Secondary = Puzzle->GetSecondaryPoint()->InteractionVolume->GetComponentLocation();
+        const FVector RingCenter = Puzzle->GetSecondaryPoint()->GetFloorCueLocation();
+        const FVector Cache = Puzzle->RewardCache->InteractionVolume->GetComponentLocation();
+        const bool bClaimBeforeCrossing = Case.EndsWith(TEXT("WriteClaimed"));
+        const bool bWrongFirstNeighbor = Case == TEXT("CapriciousStatueWrongWay");
+        const bool bReverseLap = Case == TEXT("CapriciousStatueReverse");
+        const int32 RetryStartPrint = (bWrongFirstNeighbor || bReverseLap) ? 0 : LapDirection;
+        const auto Near = [&Hero](const FVector& Target, double ToleranceCm = 25.0)
+        {
+            return FVector::Dist2D(Hero.GetActorLocation(), Target) <= ToleranceCm;
+        };
+        const auto Move = [&](const FVector& Target)
+        {
+            return Walk(Controller, Hero, Target) || Fail(TEXT("CAPRICIOUS_MOVE_ACTION_UNAVAILABLE"));
+        };
+        const auto SetStep = [this](ECapriciousDoorStep Next)
+        {
+            CapriciousStep = Next;
+            StepStarted = FPlatformTime::Seconds();
+        };
+        const auto Print = [&](int32 Index, double RadiusScale = 1.0)
+        {
+            const int32 Wrapped = (Index % PrintCount + PrintCount) % PrintCount;
+            return RingCenter + Room.TransformVectorNoScale(PrintOffset(Wrapped) * RadiusScale);
+        };
+        const auto CaptureLapPose = [&](const TCHAR* Label)
+        {
+            if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorCapriciousDoorNoCapture"))) { return true; }
+            FVector2D HeroPixel;
+            int32 ViewWidth = 0;
+            int32 ViewHeight = 0;
+            Controller.GetViewportSize(ViewWidth, ViewHeight);
+            if (!Controller.ProjectWorldLocationToScreen(Hero.GetActorLocation(), HeroPixel)
+                || HeroPixel.X < 0 || HeroPixel.Y < 0 || HeroPixel.X >= ViewWidth || HeroPixel.Y >= ViewHeight)
+            {
+                return Fail(FString::Printf(TEXT("CAPRICIOUS_HERO_OUT_OF_VIEW capture=%s"), Label));
+            }
+            CaptureKey(Label);
+            return true;
+        };
+        const auto Finish = [&]()
+        {
+            return FinishHuntProbe(Case, bOpened && PuzzleMaterials.OrderIndependentCompareEqual(Loot.GetBagState().MaterialCounts)
+                && !KeyCaptures.ContainsByPredicate([](const FString& File) { return !IFileManager::Get().FileExists(*File); }),
+                FString::Printf(TEXT("STEP50 CROSSED_GATE REWARD_ONCE statue=%d capture_requests=%d"), bStatue, KeyCaptures.Num()));
+        };
+        switch (CapriciousStep)
+        {
+        case ECapriciousDoorStep::Approach:
+            if (!bCapriciousStaged)
+            {
+                UWidgetBlueprintLibrary::SetFocusToGameViewport();
+                StagePawn(Hero, Room.TransformPosition(FVector(-1050, 0, 0)));
+                Route.ResetCheckpointArrival(Hero.GetActorLocation());
+                bCapriciousStaged = true;
+                Log(TEXT("STEP50 FIXTURE staged outside west puzzle entrance"));
+                return true;
+            }
+            if (!bInPuzzleRoom || !Near(Room.TransformPosition(FVector(475, 0, 0)), 45.0))
+            {
+                return Move(Room.TransformPosition(FVector(475, 0, 0)));
+            }
+            if (Saved->Marker.RoomId != Puzzle->RoomId) { return true; }
+            if (Row->bRequestRead || !VerifySavedState(false, false)
+                || !SavePuzzleBanks(TEXT("Before"), *Saved, *Row, Campaign.GetGeneration()))
+            {
+                return Fail(TEXT("CAPRICIOUS_BEFORE_CHECKPOINT_MISMATCH"));
+            }
+            if (Case.EndsWith(TEXT("Manual")))
+            {
+                Controller.SetAllowBackgroundViewportInputForTest(false);
+                Log(TEXT("STEP50 MANUAL_READY controller=player"));
+                return false;
+            }
+            CapriciousGeneration = Campaign.GetGeneration();
+            CaptureKey(TEXT("01-approach"));
+            SetStep(ECapriciousDoorStep::RepeatRequest);
+            return true;
+        case ECapriciousDoorStep::RepeatRequest:
+        {
+            if (!Puzzle->RequestPoint->IsPawnInReach(Hero)) { return Move(Request); }
+            if (!Elapsed(0.35)) { return true; }
+            const FString RequestStatus = Puzzle->GetActionStatus(*Puzzle->RequestPoint, Hero).ToString();
+            if (RequestStatus.IsEmpty() || (CapriciousPrint == 1 && RequestStatus == CapriciousRequestStatus))
+            {
+                return Fail(TEXT("CAPRICIOUS_REQUEST_HINT_DID_NOT_APPEAR"));
+            }
+            CapriciousRequestStatus = RequestStatus;
+            if (!Press(Controller, EKeys::E)) { return Fail(TEXT("CAPRICIOUS_REQUEST_E_FAILED")); }
+            ++CapriciousPrint;
+            if (CapriciousPrint == 2)
+            {
+                CaptureKey(TEXT("02-request"));
+                CapriciousPrint = 0;
+                SetStep(ECapriciousDoorStep::CheckHint);
+            }
+            else { SetStep(ECapriciousDoorStep::RepeatRequest); }
+            return true;
+        }
+        case ECapriciousDoorStep::CheckHint:
+            if (!Elapsed(0.35)) { return true; }
+            if (Puzzle->IsSolved() || Campaign.GetGeneration() != CapriciousGeneration
+                || Puzzle->GetActionStatus(*Puzzle->RequestPoint, Hero).ToString() != CapriciousRequestStatus)
+            {
+                return Fail(TEXT("CAPRICIOUS_REQUEST_CHANGED_CHECKPOINT_OR_GATE"));
+            }
+            SetStep(ECapriciousDoorStep::ReachProp);
+            return true;
+        case ECapriciousDoorStep::ReachProp:
+            if (Case == TEXT("CapriciousVaseImpact"))
+            {
+                auto* Movement = CastChecked<UGirlSaviorCharacterMovementComponent>(Hero.GetCharacterMovement());
+                if (!Movement->DashSettings) { return Fail(TEXT("MISSING_DASH")); }
+                const FVector Start = Secondary + FVector(Movement->DashSettings->Distance, 0, 0);
+                if (!Near(Start)) { return Move(Start); }
+                SetStep(ECapriciousDoorStep::Aim);
+                return true;
+            }
+            if (!bStatue)
+            {
+                if (!Puzzle->GetSecondaryPoint()->IsPawnInReach(Hero)) { return Move(Secondary); }
+                CaptureKey(TEXT("03-cracked-vase"));
+                SetStep(ECapriciousDoorStep::Solve);
+                return true;
+            }
+            if (!Near(Print(0))) { return Move(Print(0)); }
+            if (Puzzle->GetLapProgress() != 1 || !Puzzle->CanStartLap()) { return Fail(TEXT("CAPRICIOUS_FIRST_PRINT")); }
+            if (bWrongFirstNeighbor && !CaptureLapPose(TEXT("03-partial-lap"))) { return false; }
+            SetStep(ECapriciousDoorStep::InterruptLap);
+            return true;
+        case ECapriciousDoorStep::Aim:
+        {
+            FVector2D Pixel;
+            if (!Controller.ProjectWorldLocationToScreen(Secondary, Pixel)) { return Fail(TEXT("VASE_OUT_OF_VIEW")); }
+            Controller.SetMouseLocation(FMath::RoundToInt(Pixel.X), FMath::RoundToInt(Pixel.Y));
+            if (!Elapsed(.4)) { return true; }
+            NextFireChange = Hero.GetFireComponent()->GetNextShotGameTime();
+            if (!SendGameKey(Controller, EKeys::LeftMouseButton, IE_Pressed)) { return Fail(TEXT("VASE_INPUT")); }
+            SetStep(ECapriciousDoorStep::Fire);
+            return true;
+        }
+        case ECapriciousDoorStep::Fire:
+            if (!Elapsed(.35)) { return true; }
+            if (!SendGameKey(Controller, EKeys::LeftMouseButton, IE_Released)
+                || Hero.GetFireComponent()->GetNextShotGameTime() <= NextFireChange || Puzzle->IsSolved()
+                || !CastChecked<UGirlSaviorCharacterMovementComponent>(Hero.GetCharacterMovement())->TryStartDash(
+                    (Secondary - Hero.GetActorLocation()).GetSafeNormal2D()))
+            {
+                return Fail(TEXT("VASE_FIRE_OR_DASH"));
+            }
+            SetStep(ECapriciousDoorStep::Dash);
+            return true;
+        case ECapriciousDoorStep::Dash:
+            if (!Elapsed(.5)) { return true; }
+            if (Puzzle->IsSolved() || !Puzzle->GetSecondaryPoint()->IsPawnInReach(Hero))
+            {
+                return Fail(TEXT("VASE_IMPACT"));
+            }
+            CaptureKey(TEXT("03-vase-after-impact"));
+            Log(TEXT("STEP50 MAPPED_SHOT_AND_DASH vase_intact=1"));
+            SetStep(ECapriciousDoorStep::Solve);
+            return true;
+        case ECapriciousDoorStep::InterruptLap:
+            if (bWrongFirstNeighbor)
+            {
+                if (!Puzzle->CanStartLap())
+                {
+                    if (Puzzle->GetLapProgress() != 0) { return Fail(TEXT("CAPRICIOUS_WRONG_FIRST_NEIGHBOR_ACCEPTED")); }
+                    CapriciousResetGameSeconds = World.GetTimeSeconds();
+                    SetStep(ECapriciousDoorStep::LapBlackout);
+                    return true;
+                }
+                if (Near(Print(-LapDirection), 19.0)) { return Fail(TEXT("CAPRICIOUS_WRONG_FIRST_NEIGHBOR_DID_NOT_FAIL")); }
+                return Move(Print(-LapDirection));
+            }
+            if (!Near(Print(LapDirection))) { return Move(Print(LapDirection)); }
+            if (Puzzle->GetLapProgress() < 2) { return Fail(TEXT("CAPRICIOUS_LAP_DID_NOT_ADVANCE")); }
+            if (!CaptureLapPose(TEXT("03-partial-lap"))) { return false; }
+            if (Case == TEXT("CapriciousStatuePressure"))
+            {
+                KeyPursuer = Encounter.SpawnPuzzlePressurePursuerForTest(Room.TransformPosition(FVector(260, 210, 0)));
+                if (!KeyPursuer.IsValid()) { return Fail(TEXT("STATUE_PURSUER_SPAWN")); }
+                SetStep(ECapriciousDoorStep::Threat);
+                return true;
+            }
+            SetStep(ECapriciousDoorStep::ResetLap);
+            return true;
+        case ECapriciousDoorStep::Threat:
+            if (!Elapsed(.35)) { return true; }
+            if (!KeyPursuer.IsValid() || !AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter,Hero)
+                || Puzzle->GetLapProgress() != 0 || Puzzle->IsSolved()) { return Fail(TEXT("STATUE_THREAT_RESET")); }
+            if (!bCapriciousThreatCaptured)
+            {
+                CaptureKey(TEXT("03-interruption"));
+                bCapriciousThreatCaptured = true;
+            }
+            if (!Near(Print(RetryStartPrint, 1.65))) { return Move(Print(RetryStartPrint, 1.65)); }
+            Log(TEXT("STEP50 PURSUER reset=1 controlled_removal=1"));
+            ApplyFixtureDamage(*KeyPursuer->GetDamageReceiver(), EGirlSaviorFaction::Hero, 99999.f, TEXT("StatuePressureEnd"));
+            SetStep(ECapriciousDoorStep::RecoverAfterThreat);
+            return true;
+        case ECapriciousDoorStep::RecoverAfterThreat:
+            if (!Near(Print(RetryStartPrint, 1.65))) { return Move(Print(RetryStartPrint, 1.65)); }
+            if (!Puzzle->CanStartLap()) { return !Elapsed(5.) || Fail(TEXT("CAPRICIOUS_THREAT_DID_NOT_CLEAR")); }
+            SetStep(ECapriciousDoorStep::Solve);
+            return true;
+        case ECapriciousDoorStep::ResetLap:
+            if (Puzzle->CanStartLap())
+            {
+                const FVector Misstep = bReverseLap ? Print(0) : Print(RetryStartPrint, 1.65);
+                if (Near(Misstep, 19.0)) { return Fail(TEXT("CAPRICIOUS_PHYSICAL_MISSTEP_DID_NOT_FAIL")); }
+                return Move(Misstep);
+            }
+            CapriciousResetGameSeconds = World.GetTimeSeconds();
+            SetStep(ECapriciousDoorStep::LapBlackout);
+            return true;
+        case ECapriciousDoorStep::LapBlackout:
+        {
+            const double ResetAge = World.GetTimeSeconds() - CapriciousResetGameSeconds;
+            const bool bReady = Puzzle->CanStartLap();
+            if (Puzzle->GetLapProgress() != 0 || Puzzle->IsSolved() || Campaign.GetGeneration() != CapriciousGeneration
+                || (bReady && ResetAge + World.GetDeltaSeconds() < 3.99))
+            {
+                return Fail(TEXT("CAPRICIOUS_BLACKOUT_ACCEPTED_INPUT_OR_ENDED_EARLY"));
+            }
+            if (!bCapriciousResetCaptured && ResetAge >= .20)
+            {
+                bCapriciousResetCaptured = true;
+                if (ResetAge >= .75) { return Fail(TEXT("CAPRICIOUS_RESET_CAPTURE_WINDOW")); }
+                return CaptureLapPose(TEXT("04-lap-reset"));
+            }
+            if (ResetAge < 1.0) { return true; }
+            if (!bCapriciousVisitedHiddenPrint)
+            {
+                if (ResetAge >= 3.35) { return Fail(TEXT("CAPRICIOUS_HIDDEN_PRINT_NOT_REACHED")); }
+                if (!Near(Print(RetryStartPrint), 27.0)) { return Move(Print(RetryStartPrint)); }
+                bCapriciousVisitedHiddenPrint = true;
+                return CaptureLapPose(TEXT("04-hidden"));
+            }
+            const FVector Outside = Print(RetryStartPrint, 1.65);
+            if (!Near(Outside))
+            {
+                if (ResetAge >= 3.95) { return Fail(TEXT("CAPRICIOUS_DID_NOT_LEAVE_HIDDEN_PRINT")); }
+                return Move(Outside);
+            }
+            if (!bReady) { return ResetAge < 4.6 || Fail(TEXT("CAPRICIOUS_LAP_DID_NOT_BECOME_READY")); }
+            if (!CaptureLapPose(TEXT("04-ready"))) { return false; }
+            Log(FString::Printf(TEXT("STEP50 LAP_BLACKOUT wrong_first=%d reverse=%d direction=%d hidden_contact_ignored=1 reset_seconds=%.2f"),
+                bWrongFirstNeighbor, bReverseLap, LapDirection, ResetAge));
+            SetStep(ECapriciousDoorStep::Solve);
+            return true;
+        }
+        case ECapriciousDoorStep::Solve:
+            if (!Elapsed(0.35)) { return true; }
+            if (!Puzzle->IsSolved())
+            {
+                if (bStatue)
+                {
+                    if (CapriciousPrint > PrintCount) { return Fail(TEXT("CAPRICIOUS_LAP_FAILED_TO_SOLVE")); }
+                    if (!Puzzle->CanStartLap()) { return Fail(TEXT("CAPRICIOUS_ASSIGNED_LAP_INTERRUPTED")); }
+                    const FVector Target = Print(RetryStartPrint + CapriciousPrint * LapDirection);
+                    if (!Near(Target, 19.0)) { return Move(Target); }
+                    if (CapriciousPrint == PrintCount || Puzzle->GetLapProgress() != CapriciousPrint + 1)
+                    {
+                        return Fail(FString::Printf(TEXT("CAPRICIOUS_ASSIGNED_PRINT_NOT_COUNTED actual=%d"),
+                            Puzzle->GetLapProgress()));
+                    }
+                    ++CapriciousPrint;
+                    return true;
+                }
+                return Press(Controller, EKeys::E) || Fail(TEXT("CAPRICIOUS_VASE_E_FAILED"));
+            }
+            if (Campaign.GetGeneration() != CapriciousGeneration || bOpened || !bUnlocked)
+            {
+                return Fail(TEXT("CAPRICIOUS_SOLVE_COMMITTED_CHECKPOINT_OR_DELIVERED_REWARD"));
+            }
+            PuzzleMaterials = Loot.GetBagState().MaterialCounts;
+            PuzzleMaterials.FindOrAdd(Row->Awards[0].MaterialId) += Row->Awards[0].Count;
+            SetStep(bClaimBeforeCrossing ? ECapriciousDoorStep::Claim : ECapriciousDoorStep::CrossSolved);
+            Log(TEXT("STEP50 SOLVED chest_closed=1 checkpoint_unchanged=1"));
+            return true;
+        case ECapriciousDoorStep::CrossSolved:
+        case ECapriciousDoorStep::CrossClaimed:
+        {
+            const bool bClaimed = CapriciousStep == ECapriciousDoorStep::CrossClaimed;
+            if (bOpened != bClaimed) { return Fail(TEXT("CAPRICIOUS_CROSSING_CHEST_STATE")); }
+            if (Elapsed(0.55) && !bCapriciousCrossCapture)
+            {
+                CaptureKey(TEXT("05-solved"));
+                bCapriciousCrossCapture = true;
+            }
+            if (!Elapsed(0.60)) { return true; }
+            if (Campaign.GetGeneration() == CapriciousGeneration || bInPuzzleRoom || !PhysicalRoom)
+            {
+                const FVector Inside = Threshold - Outward * 160.0;
+                if (!bCapriciousGateApproach)
+                {
+                    if (!Near(Inside, 40.0)) { return Move(Inside); }
+                    bCapriciousGateApproach = true;
+                }
+                return Move(Threshold + Outward * 430.0);
+            }
+            if (Saved->Marker.RoomId != PhysicalRoom->RoomId || !Row->bRequestRead || !VerifySavedState(true, bClaimed)
+                || !SavePuzzleBanks(bClaimed ? TEXT("Claimed") : TEXT("Solved"), *Saved, *Row, Campaign.GetGeneration()))
+            {
+                return Fail(TEXT("CAPRICIOUS_CROSSING_CHECKPOINT_MISMATCH"));
+            }
+            if (bClaimed) { return Finish(); }
+            Log(TEXT("STEP50 WALKED_OUTBOUND_GATE chest_closed=1"));
+            SetStep(ECapriciousDoorStep::Claim);
+            return true;
+        }
+        case ECapriciousDoorStep::Claim:
+            if (!bInPuzzleRoom)
+            {
+                CapriciousGeneration = Campaign.GetGeneration();
+                return Move(Threshold - Outward * 160.0);
+            }
+            if (!Elapsed(0.6)) { return true; }
+            if (bClaimBeforeCrossing && !bCapriciousCrossCapture)
+            {
+                CaptureKey(TEXT("05-solved"));
+                bCapriciousCrossCapture = true;
+            }
+            if (!Puzzle->RewardCache->IsPawnInReach(Hero)) { return Move(Cache); }
+            if (bOpened) { return Fail(TEXT("CAPRICIOUS_CACHE_ALREADY_OPEN")); }
+            CaptureKey(TEXT("06-closed-reward"));
+            CapriciousGeneration = Campaign.GetGeneration();
+            if (!Press(Controller, EKeys::E)) { return Fail(TEXT("CAPRICIOUS_CLAIM_E_FAILED")); }
+            SetStep(ECapriciousDoorStep::RepeatClaim);
+            return true;
+        case ECapriciousDoorStep::RepeatClaim:
+            if (!Elapsed(0.5)) { return true; }
+            if (!bOpened || !PuzzleMaterials.OrderIndependentCompareEqual(Loot.GetBagState().MaterialCounts)
+                || Campaign.GetGeneration() != CapriciousGeneration)
+            {
+                return Fail(TEXT("CAPRICIOUS_CLAIM_REWARD_OR_CHECKPOINT_MISMATCH"));
+            }
+            if (!bCapriciousRepeatSent)
+            {
+                CaptureKey(TEXT("07-claimed"));
+                if (!Press(Controller, EKeys::E)) { return Fail(TEXT("CAPRICIOUS_REPEAT_CLAIM_E_FAILED")); }
+                bCapriciousRepeatSent = true;
+                SetStep(ECapriciousDoorStep::RepeatClaim);
+                return true;
+            }
+            if (!bClaimBeforeCrossing) { return Finish(); }
+            SetStep(ECapriciousDoorStep::CrossClaimed);
+            return true;
+        }
+        return Fail(TEXT("UNEXPECTED_CAPRICIOUS_STEP"));
+    }
+
     bool TickHunt(AGirlSaviorPlayerController& Controller, AGirlSaviorCharacter& Hero, AGirlSaviorCombatHUD& HUD,
         AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         UGirlSaviorCampaignSaveSubsystem& Campaign, UGirlSaviorExpeditionSessionSubsystem& Session)
     {
         UWorld& World = *Hero.GetWorld();
+        if (IsCapriciousCase())
+        {
+            return TickCapriciousDoor(Controller, Hero, Encounter, Route, Campaign, Session);
+        }
+        if (IsRunawayKeyCase())
+        {
+            return TickRunawayKey(Controller, Hero, Encounter, Route, Campaign, Session);
+        }
         const TActorIterator<AGirlSaviorCombatDoor> FirstDoor(&World);
         auto* Gate = Route.GeneratedObjectiveGate ? Route.GeneratedObjectiveGate.Get() : (FirstDoor ? *FirstDoor : nullptr);
         AGirlSaviorEnemyCharacter* Target = Route.MarkedHuntTarget.Get();
@@ -645,6 +1619,10 @@ private:
             }
             if (Step == EHuntPackageStep::ApproachVase)
             {
+                if (!Puzzle->VasePoint || !Puzzle->VasePoint->InteractionVolume)
+                {
+                    return Fail(TEXT("LEGACY_VASE_PROBE_REQUIRES_VASE_REQUEST"));
+                }
                 StagePawn(Hero, Puzzle->VasePoint->InteractionVolume->GetComponentLocation());
                 Advance(EHuntPackageStep::UseVase);
                 return true;
@@ -1440,6 +2418,38 @@ private:
     }
 
     bool bAtPuzzleThreshold = false;
+    ECapriciousDoorStep CapriciousStep = ECapriciousDoorStep::Approach;
+    int32 CapriciousPrint = 0;
+    int32 CapriciousLapDirection = 0;
+    double CapriciousResetGameSeconds = 0.;
+    bool bCapriciousResetCaptured = false;
+    bool bCapriciousVisitedHiddenPrint = false;
+    bool bCapriciousThreatCaptured = false;
+    FString CapriciousRequestStatus;
+    int64 CapriciousGeneration = 0;
+    bool bCapriciousStaged = false;
+    bool bCapriciousCrossCapture = false;
+    bool bCapriciousGateApproach = false;
+    bool bCapriciousRepeatSent = false;
+    ERunawayKeyStep KeyStep = ERunawayKeyStep::Approach;
+    double KeyStepGameSeconds = 0.0;
+    TOptional<double> KeyFirstWaitingSeconds;
+    TWeakObjectPtr<AGirlSaviorEnemyCharacter> KeyPursuer;
+    bool bLimpCaptured = false;
+    bool bFallCaptured = false;
+    bool bKeyStaged = false;
+    bool bKeyChaseCaptured = false;
+    bool bKeyInRetreatLane = false;
+    bool bKeyReturnedToApproach = false;
+    bool bKeyReachedRestLane = false;
+    bool bKeySeatedCaptured = false;
+    bool bKeyLeftRestLane = false;
+    bool bKeyReachedEastLane = false;
+    bool bKeyReturnedToEastLane = false;
+    bool bKeyReachedCacheLane = false;
+    bool bKeyChestCaptured = false;
+    TArray<FString> KeyCaptures;
+    TMap<FName, int32> BagBeforeKeyChest;
     TMap<FName, int32> PuzzleMaterials;
     const FString Case;
     const FGuid Profile;
@@ -1482,7 +2492,14 @@ const FDelegateHandle StartHuntPackageProbe = FCoreDelegates::OnFEngineLoopInitC
         TEXT("Lock"), TEXT("LockSupport"), TEXT("Retreat"), TEXT("Miss"), TEXT("Hit"),
         TEXT("DefeatBefore"), TEXT("DefeatAfter"), TEXT("EliteThenHero"), TEXT("HeroThenElite"),
         TEXT("Uncredited"), TEXT("Read"), TEXT("ReadAcknowledged"), TEXT("Manual"),
-        TEXT("WriteBefore"), TEXT("ReadBefore"), TEXT("WriteAfter"), TEXT("ReadAfter")
+        TEXT("WriteBefore"), TEXT("ReadBefore"), TEXT("WriteAfter"), TEXT("ReadAfter"),
+        TEXT("RunawayKey"), TEXT("RunawayKeyManual"), TEXT("RunawayKeyFirst"), TEXT("RunawayKeyPressure"), TEXT("RunawayKeyReadBefore"), TEXT("RunawayKeyReadHeld"),
+        TEXT("RunawayKeyReadInserted"), TEXT("RunawayKeyReadClaimed"),
+        TEXT("CapriciousStatuePressure"), TEXT("CapriciousStatueWrongWay"), TEXT("CapriciousStatueReverse"), TEXT("CapriciousVaseImpact"),
+        TEXT("CapriciousStatue"), TEXT("CapriciousStatueManual"), TEXT("CapriciousStatueReadBefore"),
+        TEXT("CapriciousStatueReadSolved"), TEXT("CapriciousStatueReadClaimed"), TEXT("CapriciousStatueWriteClaimed"),
+        TEXT("CapriciousVase"), TEXT("CapriciousVaseManual"), TEXT("CapriciousVaseReadBefore"),
+        TEXT("CapriciousVaseReadSolved"), TEXT("CapriciousVaseReadClaimed"), TEXT("CapriciousVaseWriteClaimed")
     };
     FString ProfileText;
     FGuid Profile;

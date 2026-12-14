@@ -208,14 +208,17 @@ FGirlSaviorResolvedExpeditionPuzzle ResolveAuthoredPuzzle(const FGirlSaviorExped
 }
 #endif
 
-bool PreparePuzzleSpec(FGirlSaviorResolvedExpeditionLayout& Layout, FGirlSaviorExpeditionLaunch& Launch, bool bKeepRecordedAwards,
-    bool bUseFrozenRuntimeAwards = false)
+enum class EPuzzleAssignment { Authored, NewTableRun, RestoreTableRun };
+
+bool PreparePuzzleSpec(FGirlSaviorResolvedExpeditionLayout& Layout, FGirlSaviorExpeditionLaunch& Launch,
+    EPuzzleAssignment Assignment)
 {
     if (!Layout.Puzzle.IsSet())
     {
         return true;
     }
     auto& Puzzle = Layout.Puzzle.GetValue();
+    const bool bRestore = Assignment == EPuzzleAssignment::RestoreTableRun;
     auto& Spec = Launch.MissionSpec;
     if (!Spec.CombatLootProfile || Puzzle.PuzzleId.IsNone())
     {
@@ -232,15 +235,31 @@ bool PreparePuzzleSpec(FGirlSaviorResolvedExpeditionLayout& Layout, FGirlSaviorE
     {
         const auto* Gate = Cast<UGirlSaviorExpeditionPuzzleDefinition>(Definition);
         if (!Gate || !Gate->IsValidDefinition(Error) || Puzzle.Tier != 1
-            || (!bUseFrozenRuntimeAwards && !GirlSavior::Puzzles::TryResolveGateReward(Budget, *Spec.CombatLootProfile, ExpectedAwards)))
+            || (!bRestore && !GirlSavior::Puzzles::TryResolveGateReward(Budget, *Spec.CombatLootProfile, ExpectedAwards)))
         {
             return false;
         }
-        ExpectedInputs = {Gate->RequestSourceId, Gate->VaseSourceId};
+        ExpectedInputs = {Gate->GetPrimarySourceId(), Gate->GetSecondarySourceId()};
+        if (!Gate->bRunawayKey && Puzzle.VariantId == TEXT("Hunt.Stonebreaker.Variant.CapriciousDoorI")
+            && Layout.Request.MissionId == HuntMissionId && Layout.Rooms.ContainsByPredicate([&Puzzle](const auto& Room)
+            {
+                return Room.SlotId == Puzzle.RoomId && Room.TemplateId == TEXT("Rescue.Room.MediumStraight")
+                    && Room.YawQuarterTurns == 0;
+            }))
+        {
+            // Freeze the second action in the same source pair as legacy vase departures.
+            const bool bRecordedStatue = bRestore && Puzzle.InputOrder.Num() == 2
+                && Puzzle.InputOrder[1] == CapriciousDoor::StatueSourceId;
+            if (bRecordedStatue || (Assignment == EPuzzleAssignment::NewTableRun
+                && FRandomStream(Layout.Request.Seed ^ 0x5029AC).RandHelper(2) == 1))
+            {
+                ExpectedInputs[1] = CapriciousDoor::StatueSourceId;
+            }
+        }
     }
     else if (Puzzle.Role != EGirlSaviorExpeditionPuzzleRole::Side || !Plates || Plates->Tier != Puzzle.Tier
         || !Plates->IsValidDefinition(Error)
-        || (!bUseFrozenRuntimeAwards && (GirlSavior::ExpeditionSelection::ResolveExpeditionContentTier(Layout.Request.Budget, false) < Puzzle.Tier
+        || (!bRestore && (GirlSavior::ExpeditionSelection::ResolveExpeditionContentTier(Layout.Request.Budget, false) < Puzzle.Tier
             || !GirlSavior::Puzzles::TryResolveSidePuzzleReward(Budget, Puzzle.Tier, *Spec.CombatLootProfile, ExpectedAwards))))
     {
         return false;
@@ -252,11 +271,9 @@ bool PreparePuzzleSpec(FGirlSaviorResolvedExpeditionLayout& Layout, FGirlSaviorE
             ExpectedInputs.Add(FName(*StaticEnum<EGirlSaviorMusicalPlateSymbol>()->GetNameStringByValue(int64(Symbol))));
         }
     }
-    if (bKeepRecordedAwards)
+    if (bRestore)
     {
-        if (Puzzle.InputOrder != ExpectedInputs || (!bUseFrozenRuntimeAwards && (Puzzle.Awards.Num() != ExpectedAwards.Num()
-            || ExpectedAwards.ContainsByPredicate([&Puzzle](const auto& Row)
-            { return !Puzzle.Awards.Contains(Row); }))))
+        if (Puzzle.InputOrder != ExpectedInputs)
         {
             return false;
         }
@@ -747,7 +764,7 @@ bool TryReadRecordedPuzzleFixture(const UGirlSaviorExpeditionAssemblyCatalog& Ca
     }
     Actual = Recorded;
     if (!ReadFixedPuzzleFixture(Catalog, Launch.MissionSpec, Recorded.Layout.Request, Actual, OutReason, Witness, Variant)
-        || !PreparePuzzleSpec(Actual.Layout, Launch, false))
+        || !PreparePuzzleSpec(Actual.Layout, Launch, EPuzzleAssignment::Authored))
     {
         return false;
     }
@@ -1164,7 +1181,8 @@ bool TryPrepareGeneratedCheckpointLaunch(const FGirlSaviorExpeditionCheckpoint& 
         Candidate.AssemblyDependencies.Reset();
         Candidate.AssemblyReadinessTest = EGirlSaviorAssemblyReadinessTest::None;
         if (!MatchesCanonicalEntry(Record) || !HasRecordedLayoutSources(Record)
-            || !PreparePuzzleSpec(Record.Layout, Candidate, true, true) || !PrepareGeneratedSpec(*Catalog, Record.Layout, Candidate, Plan.Get()))
+            || !PreparePuzzleSpec(Record.Layout, Candidate, EPuzzleAssignment::RestoreTableRun)
+            || !PrepareGeneratedSpec(*Catalog, Record.Layout, Candidate, Plan.Get()))
         {
             return Reject(TEXT("The saved runtime entry, mission bindings or puzzle definition is incompatible."));
         }
@@ -1238,7 +1256,7 @@ bool TryRecordFixedPuzzleWitness(const UGirlSaviorExpeditionDefinition& Definiti
     Request.Budget = Budget;
     FString Reason;
     if (!Variant || !ReadFixedPuzzleFixture(*Catalog, Launch.MissionSpec, Request, *Record, Reason, &Definition, Variant)
-        || !PreparePuzzleSpec(Record->Layout, Launch, false))
+        || !PreparePuzzleSpec(Record->Layout, Launch, EPuzzleAssignment::Authored))
     {
         UE_LOG(LogGirlSaviorGeneratedExpedition, Warning, TEXT("Authored puzzle record rejected: %s"), *Reason);
         OutError = LOCTEXT("WitnessRecord", "Не удалось записать раскладку тестовой загадки.");
@@ -1408,7 +1426,7 @@ bool TryCaptureGeneratedLayoutSources(const AGirlSaviorExpeditionRoute& Route, c
         const auto* Cache = bBlocking ? Gate->RewardCache.Get() : Side->RewardCache.Get();
         const AGirlSaviorExpeditionInteractionPoint* Actions[] = {
             bBlocking ? static_cast<const AGirlSaviorExpeditionInteractionPoint*>(Gate->RequestPoint.Get()) : Side->ShowPoint.Get(),
-            bBlocking ? static_cast<const AGirlSaviorExpeditionInteractionPoint*>(Gate->VasePoint.Get()) : Side->HintPoint.Get()
+            bBlocking ? static_cast<const AGirlSaviorExpeditionInteractionPoint*>(Gate->GetSecondaryPoint()) : Side->HintPoint.Get()
         };
         if (!Cache || !Route.LootCaches.Contains(Cache) || Cache->CacheId != Puzzle.CacheId || Actions[0] == Actions[1])
         {
@@ -1504,7 +1522,7 @@ bool TryPrepareRuntimeTableDeparture(const UGirlSaviorExpeditionCatalog* Table,
     Record->RequestedPathLength = Plan->PrimaryPath.Num();
     Record->Layout = Plan->Layout;
     Record->Layout.Puzzle = MoveTemp(Puzzle);
-    if (!ReadEntry(Record->Layout, *Record) || !PreparePuzzleSpec(Record->Layout, Candidate, false)
+    if (!ReadEntry(Record->Layout, *Record) || !PreparePuzzleSpec(Record->Layout, Candidate, EPuzzleAssignment::NewTableRun)
         || !PrepareGeneratedSpec(*Modules, Record->Layout, Candidate, Plan.Get()))
     {
         return Reject(TEXT("Entry, puzzle or mission payload failed admission."));

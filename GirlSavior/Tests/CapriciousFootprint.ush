@@ -1,0 +1,29 @@
+// The dark enamel keyline stays legible when the hero's Torch crosses the inlay.
+float enamel = 1.0 - step(.12, Kind);
+float tread = step(.38, Kind) * (1.0 - step(.63, Kind));
+float edge = step(.63, Kind);
+float3 patina = float3(.14, .55, .33);
+float3 jade = float3(.44, .91, .61);
+float3 ember = float3(.82, .135, .089);
+float3 rose = float3(1.34, .35, .22);
+float3 accepted = lerp(patina, jade, .44*tread + edge);
+float3 missed = lerp(ember, rose, .46*tread + edge);
+missed *= lerp(1., 2.15, saturate(Emphasis));
+float3 color = lerp(Palette, accepted, saturate(Correct));
+color = lerp(color, missed, saturate(Failure));
+// The footprint quad carries normalised, tangent-local coordinates in its red and green channels.
+float halo = step(.90, Kind);
+float2 local = Palette.rg * 2. - 1.;
+float falloff = 1. - smoothstep(.22, 1., length(local));
+float glow = lerp(.38 * Correct, .48 + .24 * Emphasis, Failure);
+float3 spill = lerp(patina, ember * (1. + Emphasis), Failure);
+// The crest travels past each inlay once, settling to a warm steady glow.
+float gold = saturate(Success);
+float crest = saturate(Success - 1.);
+float3 amber = float3(1.28, .74, .115);
+float3 honey = float3(2.12, 1.43, .37);
+color = lerp(color, lerp(amber, honey, .5*tread + edge) * (1. + 1.45*crest), gold);
+spill = lerp(spill, amber * (1. + crest), gold);
+glow = lerp(glow, .62 + .33*crest, gold);
+PrintOpacity = saturate(Visibility) * lerp(1., falloff * glow, halo);
+return lerp(lerp(color, Palette, enamel), spill, halo);

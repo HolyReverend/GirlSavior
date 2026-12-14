@@ -11,6 +11,8 @@
 
 AGirlSaviorPuzzleInteractionPoint::AGirlSaviorPuzzleInteractionPoint()
 {
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = false;
     InteractionKind = EGirlSaviorExpeditionInteractionKind::PuzzleAction;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -68,7 +70,7 @@ FVector AGirlSaviorPuzzleInteractionPoint::GetFloorCueLocation() const
 void AGirlSaviorPuzzleInteractionPoint::InstallPuzzleArt(FGuid RunId)
 {
     using namespace GirlSavior::PuzzleArt;
-    if (bMarkedVase ? IsValid(IntactVaseArt) && IsValid(BrokenVaseArt) : IsValid(RequestArt))
+    if (bMarkedVase ? IsValid(IntactVaseArt) && IsValid(BrokenVaseArt) && IsValid(VaseMarkArt) : IsValid(RequestArt))
     {
         return;
     }
@@ -104,6 +106,20 @@ void AGirlSaviorPuzzleInteractionPoint::InstallPuzzleArt(FGuid RunId)
             BuildVase(Mesh, true, Seed);
             BrokenVaseArt = Mount(BrokenVase, Mesh, TEXT("PuzzleVaseBroken"));
         }
+        if (!IsValid(VaseMarkArt))
+        {
+            FMesh Mark;
+            BuildVaseMark(Mark);
+            VaseMarkArt = Mount(IntactVase, Mark, TEXT("PuzzleVaseMark"));
+            if (IsValid(VaseMarkArt))
+            {
+                const FRotator FacingCamera(45, 45 - GetActorRotation().Yaw, 0);
+                const FVector Centre(0, 0, 124);
+                VaseMarkArt->SetRelativeLocationAndRotation(
+                    Centre - FacingCamera.RotateVector(FVector(0, 0, 12.5)), FacingCamera);
+                VaseMarkArt->SetCastShadow(false);
+            }
+        }
     }
     else
     {
@@ -114,6 +130,13 @@ void AGirlSaviorPuzzleInteractionPoint::InstallPuzzleArt(FGuid RunId)
 
 void AGirlSaviorPuzzleInteractionPoint::ApplyPuzzleVisual(bool bPuzzleSolved)
 {
+    SetActorTickEnabled(false);
+    VaseTipSeconds = 0.f;
+    VasePose = bPuzzleSolved ? EVasePose::Broken : EVasePose::Standing;
+    if (IsValid(IntactVaseArt))
+    {
+        IntactVaseArt->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator(0, -GetActorRotation().Yaw, 0));
+    }
     const FVector OffsetFromAnchor(0, 0, FloorOffsetFromPointCm);
     RequestSign->SetRelativeLocation(OffsetFromAnchor);
     IntactVase->SetRelativeLocation(OffsetFromAnchor);
@@ -145,4 +168,40 @@ void AGirlSaviorPuzzleInteractionPoint::ApplyPuzzleVisual(bool bPuzzleSolved)
     };
     UpdateBlockout(ClayPieces, FLinearColor(0.78f, 0.31f, 0.13f));
     UpdateBlockout(CrackPieces, FLinearColor(0.025f, 0.019f, 0.014f));
+}
+
+void AGirlSaviorPuzzleInteractionPoint::PlayVaseTip()
+{
+    if (!bMarkedVase || VasePose != EVasePose::Broken || !IsValid(IntactVaseArt) || !IsValid(BrokenVaseArt)) { return; }
+    VasePose = EVasePose::Tipping;
+    BrokenVase->SetVisibility(false, true);
+    IntactVase->SetVisibility(true);
+    IntactVaseArt->SetVisibility(true);
+    SetActorTickEnabled(true);
+}
+
+void AGirlSaviorPuzzleInteractionPoint::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (VasePose != EVasePose::Tipping) { SetActorTickEnabled(false); return; }
+    constexpr float TipDurationSeconds = .32f;
+    VaseTipSeconds += DeltaSeconds;
+    if (VaseTipSeconds >= TipDurationSeconds || !IsValid(IntactVaseArt))
+    {
+        ApplyPuzzleVisual(true);
+        return;
+    }
+
+    // Pivot on the foot's forward edge until the rounded belly strikes the floor.
+    const double Progress = VaseTipSeconds / TipDurationSeconds;
+    const FQuat Tip = FRotator(-65. * Progress * (.35 + .65 * Progress), 0, 0).Quaternion();
+    const FVector Pivot(18, 0, 0);
+    const FQuat ToAnchor = FRotator(0, -GetActorRotation().Yaw, 0).Quaternion();
+    IntactVaseArt->SetRelativeLocationAndRotation(ToAnchor.RotateVector(Pivot - Tip.RotateVector(Pivot)), ToAnchor * Tip);
+}
+
+void AGirlSaviorPuzzleInteractionPoint::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (VasePose == EVasePose::Tipping) { ApplyPuzzleVisual(true); }
+    Super::EndPlay(EndPlayReason);
 }

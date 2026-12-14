@@ -68,6 +68,10 @@ The Floor components on the 16 `BP_RescueRoom*` modules reference `/Game/Art/Mat
 
 ### Procedural puzzle props
 
+[Capricious Door I](../CapriciousDoor/Runtime.md) uses the Hunt catalog's original `DA_Puzzle_CapriciousDoor_Vase_I`, `BP_Puzzle_CapriciousDoor` and `DA_LootCache_CapriciousDoor` for both requests. The native definition supplies the second request and hint. The medium straight layout places the procedural bust or marked pot at the same floor anchor. The [directed footprint inlay](../CapriciousDoor/Presentation.md#footprint-material) uses a separate cooked M_CapriciousFootprint in the puzzle material folder. The Blueprint and map remain shared.
+
+Hunt's `DA_ExpeditionAssembly_HuntStonebreakerEncounterRebalance` also references `/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_RunawayKey_I` with its two sound waves. [AuthorRunawayKey.py](../../../GirlSavior/Tests/AuthorRunawayKey.py) appends the single east-facing medium-room variant with `-WriteRunawayKey` and verifies the saved catalog without that flag. Its native actor uses the shared puzzle surface, lock and moving catch anchors and a separate `DA_LootCache_RunawayKey` with the shared puzzle chest style. [Step 49](../RunawayKey/ImplementationPlan.md)
+
 The mirror path uses the cooked `/Game/Art/Materials/Expeditions/Puzzles/M_AbyssMirrorShaft` and one low-intensity point light per visible segment. [Shader inputs and visibility](../PuzzleVisuals/Binding.md#mirror-light)
 
 The runtime module builds the puzzle shapes at their existing interaction anchors. Its shared `/Game/Art/Materials/Expeditions/Puzzles/M_AbyssPuzzleSurface` reads vertex color, mesh-local face coordinates and a stable seed. The packaging settings include the puzzle material directory for the native runtime lookup. The editor authoring source is [AuthorPuzzleSurface.py](../../../GirlSavior/Tests/AuthorPuzzleSurface.py). [Runtime bindings](../PuzzleVisuals/Binding.md)

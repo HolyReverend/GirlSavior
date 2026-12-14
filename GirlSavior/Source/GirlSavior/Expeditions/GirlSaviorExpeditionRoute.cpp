@@ -1,5 +1,6 @@
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
+#include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDefinition.h"
@@ -1010,7 +1011,7 @@ TArray<AGirlSaviorExpeditionInteractionPoint*, TInlineAllocator<2>> AGirlSaviorE
 {
     if (IsValid(FixedPuzzle))
     {
-        return {FixedPuzzle->RequestPoint.Get(), FixedPuzzle->VasePoint.Get()};
+        return {FixedPuzzle->RequestPoint.Get(), FixedPuzzle->GetSecondaryPoint()};
     }
     if (IsValid(FixedSidePuzzle))
     {
@@ -1235,7 +1236,7 @@ void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Ini
                     Awards.Sort([](const auto& A, const auto& B) { return A.MaterialId.LexicalLess(B.MaterialId); });
                 }
             }
-            else { Awards = FixedPuzzleAwards; }
+            else { Awards = GirlSavior::Puzzles::GetTableSideAwards(FixedPuzzleAwards, IsValid(FixedPuzzle)); }
         }
         if (Cache == GetFixedPuzzleRewardCache())
         {
@@ -1279,6 +1280,7 @@ void AGirlSaviorExpeditionRoute::RefreshLootPresentation()
         if (IsValid(FixedPuzzle) && IsValid(FixedPuzzle->RewardCache))
         {
             FixedPuzzle->ApplySolvedState(BoundLoot->IsPuzzleCacheUnlocked(FixedPuzzle->RewardCache->CacheId));
+            FixedPuzzle->SetRewardClaimed(BoundLoot->IsCacheOpened(FixedPuzzle->RewardCache->CacheId));
         }
         if (IsValid(FixedSidePuzzle) && IsValid(FixedSidePuzzle->RewardCache))
         {
@@ -1785,6 +1787,10 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
                 Controller->GetExpeditionInteractionKeyText(), View.Prompt);
         }
     }
+    if (View.Status.IsEmpty() && IsValid(FixedPuzzle))
+    {
+        View.Status = FixedPuzzle->GetDoorRoomStatus(Hero);
+    }
     if (View.Status.IsEmpty() && IsValid(FixedPuzzle) && GetWorld()->GetTimeSeconds() < PuzzleSolveStatusUntilSeconds)
     {
         if (const auto* Room = BoundEncounter->GetPhysicalHeroRoom(); Room && Room->RoomId == FixedPuzzle->RoomId)
@@ -1887,7 +1893,11 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         {
             return false;
         }
-        if (FixedPuzzle->IsSolved())
+        if (FixedPuzzle->IsRunawayKey() && FixedPuzzle->HasCapturedKey())
+        {
+            PendingSideCheckpointRoom = FixedPuzzle->RoomId;
+        }
+        if (FixedPuzzle->IsSolved() || FixedPuzzle->HasCapturedKey())
         {
             PuzzleSolveStatus = OutError;
             PuzzleSolveStatusUntilSeconds = GetWorld()->GetTimeSeconds() + 3.0;
@@ -1920,10 +1930,12 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         {
             return false;
         }
-        if (SideChallenges.ContainsByPredicate([Cache](const auto& Entry) { return Entry.Reward.Get() == Cache; }))
+        if ((IsValid(FixedPuzzle) && FixedPuzzle->IsRunawayKey() && Cache == FixedPuzzle->RewardCache)
+            || SideChallenges.ContainsByPredicate([Cache](const auto& Entry) { return Entry.Reward.Get() == Cache; }))
         {
             PendingSideCheckpointRoom = Cache->RequiredRoomId;
         }
+        if (FixedPuzzle && Cache == FixedPuzzle->RewardCache) { FixedPuzzle->SetRewardClaimed(true); }
         Cache->ApplyOpenedVisual(true, true);
         RefreshSidePuzzlePreview();
         RefreshNavigationCues();

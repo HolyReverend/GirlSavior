@@ -93,7 +93,7 @@ void AGirlSaviorCombatDoor::SetOpen(bool bNewOpen)
     bOpen = bNewOpen;
     Visual->SetRelativeScale3D(Bounds->GetUnscaledBoxExtent() / 50.0);
     Bounds->SetCollisionEnabled(bOpen ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
-    Visual->SetVisibility(!GateSurface && !bOpen, true);
+    Visual->SetVisibility(!GateSurface && !bOpen && !PortcullisOwner.IsValid(), true);
     if (bPanelProbesCamera && !GateSurface)
     {
         Visual->SetCollisionEnabled(bOpen ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);

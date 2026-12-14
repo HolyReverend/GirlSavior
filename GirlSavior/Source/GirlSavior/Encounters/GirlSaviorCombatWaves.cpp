@@ -37,11 +37,16 @@ AGirlSaviorEnemyCharacter* AGirlSaviorCombatEncounter::SpawnPuzzlePressurePursue
     const auto EnemyRole = EGirlSaviorEnemyRole::Pursuer;
     const auto Class = EnemyClasses.FindRef(EnemyRole);
     const auto* Defaults = GetEnemyDefaults(EnemyRole);
-    if (!Campaign || !Campaign->UsesIsolatedCampaignStorage() || !bCampOrigin
-        || !FParse::Param(CommandLine, TEXT("GirlSaviorRescueLivePuzzlePressure"))
-        || !FParse::Param(CommandLine, TEXT("GirlSaviorRescueLiveAttacks"))
+    FString HuntCase;
+    const bool bHuntTest = Route && Route->MissionId == TEXT("Hunt.Stonebreaker")
+        && FParse::Value(CommandLine, TEXT("GirlSaviorHuntPackageProbe="), HuntCase)
+        && (HuntCase == TEXT("RunawayKeyPressure") || HuntCase == TEXT("CapriciousStatuePressure"));
+    const bool bRescueTest = Route && Route->MissionId == TEXT("Rescue.Liora")
+        && FParse::Param(CommandLine, TEXT("GirlSaviorRescueLivePuzzlePressure"))
+        && FParse::Param(CommandLine, TEXT("GirlSaviorRescueLiveAttacks"));
+    if (!Campaign || !Campaign->UsesIsolatedCampaignStorage() || !bCampOrigin || (!bHuntTest && !bRescueTest)
         || RunState != EGirlSaviorRunState::Active || !Hero.IsValid() || IsHeroProtected()
-        || !Route || Route->MissionId != FName(TEXT("Rescue.Liora")) || (!Route->FixedPuzzle && !Route->FixedSidePuzzle)
+        || !Route || (!Route->FixedPuzzle && !Route->FixedSidePuzzle)
         || !Room || Room->bAllowsReinforcements || !Class || !Defaults || !Defaults->Definition)
     {
         return nullptr;

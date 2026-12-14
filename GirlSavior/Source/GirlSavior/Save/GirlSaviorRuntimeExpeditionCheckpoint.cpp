@@ -2,6 +2,7 @@
 
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionAdmission.h"
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
+#include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Misc/PackageName.h"
 #include "Misc/SecureHash.h"
@@ -381,6 +382,8 @@ bool HasValidRuntimeContentState(const FGirlSaviorExpeditionCheckpoint& Checkpoi
         {
             return false;
         }
+        if (Puzzle.FamilyId == TEXT("RunawayKey") && (!bBlocking || Puzzle.Tier != 1
+            || Puzzle.SwitchMask > 1 || (Puzzle.bSolved && Puzzle.SwitchMask != 1))) { return false; }
         if (bBlocking)
         {
             const auto* Gate = Route.Connections.FindByPredicate([&Puzzle](const auto& Link)
@@ -627,7 +630,8 @@ bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionP
 
     if (Plan.ProfileRevision == 4 && Runtime.Puzzles.Num() == 1)
     {
-        const auto Awards = Runtime.Puzzles[0].Awards;
+        const auto Awards = GirlSavior::Puzzles::GetTableSideAwards(Runtime.Puzzles[0].Awards,
+            Runtime.Puzzles[0].Role == EGirlSaviorExpeditionPuzzleRole::Blocking);
         Runtime.SideContent.Reset();
         for (const auto& Room : Plan.Layout.Rooms)
         {
@@ -808,7 +812,8 @@ bool FGirlSaviorExpeditionCheckpointRoute::PreservesRuntimeRouteProgressFrom(con
     {
         const auto& Old = Previous.Runtime.Puzzles[Index];
         const auto& New = Runtime.Puzzles[Index];
-        if ((Old.bSolved && !New.bSolved) || (Old.bHintRevealed && !New.bHintRevealed) || New.ErrorCount < Old.ErrorCount)
+        if ((Old.FamilyId == TEXT("RunawayKey") && New.SwitchMask < Old.SwitchMask)
+            || (Old.bSolved && !New.bSolved) || (Old.bHintRevealed && !New.bHintRevealed) || New.ErrorCount < Old.ErrorCount)
         {
             return false;
         }

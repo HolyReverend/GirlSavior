@@ -37,7 +37,7 @@ constexpr int32 HeroTab = 0;
 constexpr int32 WeaponTab = 1;
 constexpr int32 AbilitiesTab = 2;
 constexpr float NarrowViewportWidth = 1120.f;
-const FLinearColor Surface(0.026f, 0.034f, 0.043f, 0.99f);
+const FLinearColor UpgradePanelSurface(0.026f, 0.034f, 0.043f, 0.99f);
 const FLinearColor CardSurface(0.045f, 0.052f, 0.062f);
 const FLinearColor Frame(0.15f, 0.13f, 0.12f);
 const FLinearColor PrimaryText(0.89f, 0.92f, 0.94f);
@@ -98,7 +98,7 @@ UVerticalBox* BuildModalFrame(UWidgetTree& Tree, const FAnchors& PanelAnchors)
     auto* ModalSlot = Root->AddChildToCanvas(Outline);
     ModalSlot->SetAnchors(PanelAnchors);
     ModalSlot->SetOffsets(FMargin(0));
-    auto* Panel = MakeBorder(Tree, Surface, FMargin(26, 19, 26, 20));
+    auto* Panel = MakeBorder(Tree, UpgradePanelSurface, FMargin(26, 19, 26, 20));
     Outline->SetContent(Panel);
     auto* Layout = Tree.ConstructWidget<UVerticalBox>();
     Panel->SetContent(Layout);
@@ -324,7 +324,7 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::BuildChoiceLayout()
     BodyGrid->AddChildToGrid(Cards, 0, 0)->SetPadding(FMargin(0, 0, 12, 12));
     for (int32 Index = 0; Index < FGirlSaviorUpgradeOffer::CardCount; ++Index)
     {
-        auto* FocusFrame = MakeBorder(Tree, Surface, FMargin(2));
+        auto* FocusFrame = MakeBorder(Tree, UpgradePanelSurface, FMargin(2));
         auto* SelectionFrame = MakeBorder(Tree, Frame, FMargin(1));
         FocusFrame->SetContent(SelectionFrame);
         auto* Button = Tree.ConstructWidget<UGirlSaviorExpeditionUpgradeEntryButton>();
@@ -372,7 +372,7 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::BuildChoiceLayout()
     BuildColumn->AddChildToVerticalBox(BuildDetails);
 
     auto* FooterFrame = MakeBorder(Tree, Frame, FMargin(0, 1, 0, 0));
-    auto* FooterSurface = MakeBorder(Tree, Surface, FMargin(0, 13, 0, 0));
+    auto* FooterSurface = MakeBorder(Tree, UpgradePanelSurface, FMargin(0, 13, 0, 0));
     auto* Footer = Tree.ConstructWidget<UHorizontalBox>();
     Layout->AddChildToVerticalBox(FooterFrame);
     FooterFrame->SetContent(FooterSurface);
@@ -501,7 +501,7 @@ void UGirlSaviorExpeditionUpgradeChoiceWidget::RefreshCardFocus()
     {
         if (CardFocusFrames.IsValidIndex(FocusedCardIndex))
         {
-            CardFocusFrames[FocusedCardIndex]->SetBrushColor(Surface);
+            CardFocusFrames[FocusedCardIndex]->SetBrushColor(UpgradePanelSurface);
         }
         FocusedCardIndex = NewFocus;
         if (CardFocusFrames.IsValidIndex(NewFocus))

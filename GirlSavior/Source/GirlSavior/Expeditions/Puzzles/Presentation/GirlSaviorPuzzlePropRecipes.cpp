@@ -1,6 +1,7 @@
 #include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzlePropRecipes.h"
 
 #include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzleMesh.h"
+#include "ProceduralMeshComponent.h"
 
 namespace GirlSavior::PuzzleArt
 {
@@ -111,7 +112,7 @@ namespace PropDetail
         }
     }
 
-    void AddClayBody(FMesh& Mesh, int32 Sides)
+    void AddClayBody(FMesh& Mesh, int32 Sides, uint32 Seed)
     {
         struct FProfileKnot
         {
@@ -135,12 +136,20 @@ namespace PropDetail
                 const double Height = A.HeightCm + Rise * T;
                 const double Radius = FMath::CubicInterp(A.RadiusCm, A.Slope * Rise, B.RadiusCm, B.Slope * Rise, T);
                 const double Slope = FMath::CubicInterpDerivative(A.RadiusCm, A.Slope * Rise, B.RadiusCm, B.Slope * Rise, T) / Rise;
+                const int32 RingStart = Mesh.Colors.Num();
                 AddSmoothRing(Mesh, Sides, Step == 0, Clay, [&](double Angle, double Progress)
                 {
                     const FVector Radial(FMath::Cos(Angle), FMath::Sin(Angle), 0);
                     return FSurfacePoint{Radial * Radius + Z * Height, (Radial - Z * Slope).GetSafeNormal(),
                         {Progress * UE_DOUBLE_TWO_PI * 30, Height}};
                 });
+                // Fired slip darkens around the foot. Wrap the mottling across the UV seam.
+                for (int32 Side = 0; Side <= Sides; ++Side)
+                {
+                    const uint32 Patch = HashCombineFast(Seed, (Side % Sides) + Sides * I);
+                    const float Patina = .76f + .24f * float(FMath::Min(Height / 30., 1.));
+                    Mesh.Colors[RingStart + Side] = Shade(Clay, Patina * (.89f + .01f * (Patch % 21)));
+                }
             }
         }
     }
@@ -230,13 +239,15 @@ void BuildDoorFace(FMesh& Mesh, bool bPositiveYLeaf, uint32 Seed)
                     Point(0, End * .92 * Edge[I].X, Edge[I].Y), -Across, Brass);
             }
         }
-        const bool bRaised = Side == Front;
-        const double Arch = bRaised ? 38 : 26;
+        const bool bMovingBrow = Side == Front;
         FTurned{Mesh, Point(33, 6, 21), Across, Z * .51, Forward, 12}.Boss(22, 7, DarkStone);
         FTurned{Mesh, Point(33, 5, 26), Across, Z * .37, Forward, 12}.Boss(17, 4, Ivory);
-        FTurned{Mesh, Point(bRaised ? 38 : 28, 5, 29), Across, Z, Forward, 8}.Boss(5.5, 2, Iron);
-        Mesh.Bar(Point(5, 14, 29), Point(32, Arch, 26), 11, 10, Shade(Brass, .52f));
-        Mesh.Bar(Point(32, Arch, 26), Point(56, 21, 21), 10, 9, Shade(Brass, .52f));
+        FTurned{Mesh, Point(bMovingBrow ? 38 : 28, 5, 29), Across, Z, Forward, 8}.Boss(5.5, 2, Iron);
+        if (!bMovingBrow)
+        {
+            Mesh.Bar(Point(5, 14, 29), Point(32, 26, 26), 11, 10, Shade(Brass, .52f));
+            Mesh.Bar(Point(32, 26, 26), Point(56, 21, 21), 10, 9, Shade(Brass, .52f));
+        }
         Mesh.Bar(Point(7, 8, 29), Point(8, -9, 34), 8, 12, Brass);
         Mesh.Bar(Point(2, -24, 27), Point(16, -25, 27), 6, 6, DarkStone);
         Mesh.Bar(Point(16, -25, 27), Point(32, -37, 25), 6, 6, DarkStone);
@@ -250,10 +261,26 @@ void BuildDoorFace(FMesh& Mesh, bool bPositiveYLeaf, uint32 Seed)
     }
 }
 
+void BuildDoorBrow(FMesh& Mesh, bool bPositiveYLeaf)
+{
+    using namespace PropDetail;
+    // Opposite faces present the same raised eyebrow when viewed from either room.
+    const double Sign = bPositiveYLeaf ? 1. : -1.;
+    const FVector Arch(35 * Sign, 32.6 * Sign, 49);
+    Mesh.Bar({38 * Sign, 5.6 * Sign, 34}, Arch, 11, 10, Shade(Brass, .52f));
+    Mesh.Bar(Arch, {30 * Sign, 56.6 * Sign, 41}, 10, 9, Shade(Brass, .52f));
+}
+
 void BuildRequestPlaque(FMesh& Mesh, uint32 Seed)
 {
     using namespace PropDetail;
     AddTablet(Mesh, Seed);
+    BuildVaseMark(Mesh);
+}
+
+void BuildVaseMark(FMesh& Mesh)
+{
+    using namespace PropDetail;
     // Flat amphora silhouette with the same single lightning-shaped fracture as the vessel.
     const FVector2D Outline[] = {{20, 10}, {16, 11}, {11, 6}, {6, 14}, {-2, 16}, {-10, 13}, {-18, 8}, {-20, 9}};
     for (int32 I = 1; I < UE_ARRAY_COUNT(Outline); ++I)
@@ -268,6 +295,50 @@ void BuildRequestPlaque(FMesh& Mesh, uint32 Seed)
     {
         Mesh.Bar(Path[I - 1], Path[I], 4, 1.5, Iron);
     }
+}
+
+bool InstallDoorGuide(UProceduralMeshComponent& Target, const TArray<FVector>& FloorPath, uint32 Seed)
+{
+    using namespace PropDetail;
+    if (FloorPath.Num() < 2 || FloorPath.Num() > 12) { return false; }
+    FMesh Mesh;
+    const FLinearColor Inlay = Shade(GoldenLight, .45f);
+    const auto Strip = [&](FVector Centre, FVector Along, FVector Across, FLinearColor Finish)
+    {
+        const FVector A = Centre - Along - Across, B = Centre - Along + Across;
+        const FVector C = Centre + Along + Across, D = Centre + Along - Across;
+        Mesh.Triangle(A, B, C, Z, Finish);
+        Mesh.Triangle(A, C, D, Z, Finish);
+    };
+    for (int32 Index = 1; Index < FloorPath.Num(); ++Index)
+    {
+        const FVector Start = FloorPath[Index - 1], End = FloorPath[Index];
+        const FVector Span = End - Start;
+        const double Length = Span.Size2D();
+        if (Span.ContainsNaN() || Length < 1. || Length > 5000.) { return false; }
+        const FVector Along = Span / Length;
+        const FVector Across = FVector::CrossProduct(Z, Along);
+        const double Margin = FMath::Min(20., Length * .3);
+        const double Run = Length - 2 * Margin;
+        const int32 Count = FMath::Max(1, FMath::RoundToInt(Run / 47.));
+        const double Spacing = Run / Count;
+        for (int32 Dash = 0; Dash < Count; ++Dash)
+        {
+            const FVector Centre = Start + Along * (Margin + (Dash + .5) * Spacing);
+            Strip(Centre + Z * 1.1, Along * (.39 * Spacing), Across * 5., Brass);
+            Strip(Centre + Z * 1.5, Along * (.33 * Spacing), Across * 2.8, Inlay);
+        }
+        if (Index + 1 < FloorPath.Num())
+        {
+            const FRotator Turn(0, Along.Rotation().Yaw + 45., 0);
+            Mesh.Box(End + Z * 1., {24, 24, 1.8}, Brass, .4, Turn);
+            Mesh.Box(End + Z * 2., {16, 16, 1.2}, DarkStone, .25, Turn);
+            Mesh.Box(End + Z * 2.7, {10, 10, 1.}, Inlay, .2, Turn);
+        }
+    }
+    if (!Install(Target, Mesh, Seed)) { return false; }
+    Target.SetCastShadow(false);
+    return true;
 }
 
 void BuildVase(FMesh& Mesh, bool bBroken, uint32 Seed)
@@ -314,7 +385,7 @@ void BuildVase(FMesh& Mesh, bool bBroken, uint32 Seed)
     Pot.Course(0, 0, 18, 0, Clay);
     Pot.Course(18, 0, 20, 5, Clay);
     Pot.Course(20, 5, 17, 8, Brass);
-    AddClayBody(Mesh, Pot.Sides);
+    AddClayBody(Mesh, Pot.Sides, Seed);
     Pot.Course(12, 76, 16.56, 78, Brass);
     const FTurned Lip{Mesh, Z * 78, X, Y, Z, Pot.Sides};
     Lip.Lip(18, 7, Clay, Seed);

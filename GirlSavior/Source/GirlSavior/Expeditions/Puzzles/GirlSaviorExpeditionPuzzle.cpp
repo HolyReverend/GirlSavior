@@ -7,6 +7,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Encounters/GirlSaviorWaveSpatial.h"
@@ -19,6 +20,9 @@
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzleDefinition.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleCheckpoint.h"
+#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzleMesh.h"
+#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzlePropRecipes.h"
+#include "ProceduralMeshComponent.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -28,6 +32,9 @@
 
 AGirlSaviorExpeditionPuzzle::AGirlSaviorExpeditionPuzzle()
 {
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = false;
+    PrimaryActorTick.TickGroup = TG_PostPhysics;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("PuzzleAnchor")));
     FloorGuide = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("FloorGuide"));
     FloorGuide->SetupAttachment(GetRootComponent());
@@ -41,6 +48,27 @@ AGirlSaviorExpeditionPuzzle::AGirlSaviorExpeditionPuzzle()
 void AGirlSaviorExpeditionPuzzle::OnConstruction(const FTransform& Transform)
 {
     Super::OnConstruction(Transform);
+    if (IsRunawayKey() && !IsValid(PierBlocker))
+    {
+        PierBlocker = NewObject<UBoxComponent>(this, NAME_None, RF_Transient);
+        PierBlocker->SetupAttachment(GetRootComponent());
+        PierBlocker->SetRelativeLocation(GirlSavior::RunawayKey::Pier + FVector(0, 0, 47.5));
+        PierBlocker->InitBoxExtent(FVector(70, 70, 47.5));
+        PierBlocker->SetCollisionProfileName(TEXT("BlockAll"));
+        PierBlocker->SetCanEverAffectNavigation(true);
+        PierBlocker->RegisterComponent();
+    }
+    if (IsValid(StatuePoint) && !IsValid(StatueBlocker))
+    {
+        StatueBlocker = NewObject<UBoxComponent>(this, NAME_None, RF_Transient);
+        StatueBlocker->SetupAttachment(GetRootComponent());
+        StatueBlocker->SetRelativeLocation(GetActorTransform().InverseTransformPosition(StatuePoint->GetFloorCueLocation())
+            + FVector(0., 0., 75.));
+        StatueBlocker->InitBoxExtent(FVector(53., 49., 75.));
+        StatueBlocker->SetCollisionProfileName(TEXT("BlockAll"));
+        StatueBlocker->SetCanEverAffectNavigation(true);
+        StatueBlocker->RegisterComponent();
+    }
     RefreshFloorGuide();
 }
 
@@ -57,6 +85,7 @@ bool AGirlSaviorExpeditionPuzzle::BindPuzzle(AGirlSaviorCombatEncounter& Encount
         return false;
     }
 
+    auto* Secondary = GetSecondaryPoint();
     const auto IsApproachPoint = [this, &Room](const AActor* Point)
     {
         return IsValid(Point) && Point->GetWorld() == GetWorld() && Room.ContainsPoint(Point->GetActorLocation());
@@ -64,16 +93,19 @@ bool AGirlSaviorExpeditionPuzzle::BindPuzzle(AGirlSaviorCombatEncounter& Encount
     if (PuzzleId.IsNone() || GateConnectionId.IsNone() || RoomId.IsNone() || RoomId != Room.RoomId
         || Encounter.GetWorld() != GetWorld() || Room.GetWorld() != GetWorld() || Gate.GetWorld() != GetWorld()
         || !IsValid(Room.Volume) || Room.bAllowsReinforcements || Room.Profile || !Room.Entrances.IsEmpty()
-        || !IsApproachPoint(RequestPoint) || !IsApproachPoint(VasePoint) || !IsApproachPoint(RewardCache))
+        || !IsApproachPoint(RequestPoint) || !IsApproachPoint(Secondary) || !IsApproachPoint(RewardCache))
     {
         OutError = LOCTEXT("InvalidPuzzleRoom", "Точки загадки должны находиться в её комнате без подкреплений.");
         return false;
     }
 
     constexpr auto PuzzleAction = EGirlSaviorExpeditionInteractionKind::PuzzleAction;
-    if (RequestPoint == VasePoint || RequestPoint->InteractionKind != PuzzleAction || VasePoint->InteractionKind != PuzzleAction
-        || RequestPoint->SourceId != Definition->RequestSourceId || VasePoint->SourceId != Definition->VaseSourceId
-        || RequestPoint->bMarkedVase || !VasePoint->bMarkedVase)
+    if (RequestPoint == Secondary || RequestPoint->InteractionKind != PuzzleAction || Secondary->InteractionKind != PuzzleAction
+        || RequestPoint->SourceId != Definition->GetPrimarySourceId()
+        || Secondary->SourceId != (IsStatueRequest() ? GirlSavior::CapriciousDoor::StatueSourceId : Definition->GetSecondarySourceId())
+        || (IsStatueRequest() && (IsRunawayKey() || VasePoint || !IsValid(StatueBlocker) || !StatueBlocker->IsRegistered()
+            || Definition->StatueRequest.IsEmptyOrWhitespace() || Definition->StatueHint.IsEmptyOrWhitespace()))
+        || RequestPoint->bMarkedVase || Secondary->bMarkedVase != (!IsRunawayKey() && !IsStatueRequest()))
     {
         OutError = LOCTEXT("InvalidPuzzlePoints", "Просьба и отмеченная ваза должны соответствовать описанию загадки.");
         return false;
@@ -102,6 +134,38 @@ bool AGirlSaviorExpeditionPuzzle::BindPuzzle(AGirlSaviorCombatEncounter& Encount
         return false;
     }
 
+    StatueArt.Reset();
+    if (IsStatueRequest())
+    {
+        const FTransform LocalToWorld = GetActorTransform();
+        const FVector Centre = StatuePoint->GetFloorCueLocation();
+        const uint32 Seed = GirlSavior::PuzzleArt::CosmeticSeed(PuzzleId, Centre, 50, Encounter.GetCampRunId());
+        if (!StatueArt.Install(*this, LocalToWorld.InverseTransformPosition(Centre),
+            LocalToWorld.InverseTransformPosition(RequestPoint->GetFloorCueLocation()), Seed, Lap.Direction))
+        {
+            StatueArt.Reset();
+            OutError = LOCTEXT("StatueSetup", "Не удалось подготовить статую и кольцо следов.");
+            return false;
+        }
+        // The hero's Torch passes behind the head for half the lap. Keep the carved expression legible.
+        if (!IsValid(PortraitLight))
+        {
+            PortraitLight = NewObject<UPointLightComponent>(this, NAME_None, RF_Transient);
+            PortraitLight->SetupAttachment(GetRootComponent());
+            PortraitLight->SetMobility(EComponentMobility::Movable);
+            PortraitLight->SetIntensityUnits(ELightUnits::Lumens);
+            PortraitLight->SetIntensity(90.f);
+            PortraitLight->SetAttenuationRadius(205.f);
+            PortraitLight->SetLightColor(FLinearColor(1.f, .72f, .46f));
+            PortraitLight->SetSourceRadius(28.f);
+            PortraitLight->SetSpecularScale(.32f);
+            PortraitLight->SetIndirectLightingIntensity(0.f);
+            PortraitLight->SetVolumetricScatteringIntensity(0.f);
+            PortraitLight->SetCastShadows(false);
+            PortraitLight->RegisterComponent();
+        }
+        PortraitLight->SetRelativeLocation(LocalToWorld.InverseTransformPosition(Centre) + FVector(-94, -66, 207));
+    }
     BoundEncounter = &Encounter;
     BoundRoom = &Room;
     BoundGate = &Gate;
@@ -110,11 +174,29 @@ bool AGirlSaviorExpeditionPuzzle::BindPuzzle(AGirlSaviorCombatEncounter& Encount
     bThreatPreview = false;
     NextThreatPreviewSeconds = 0.0;
     const FGuid RunId = Encounter.GetCampRunId();
+    if (IsRunawayKey())
+    {
+        if (!InstallRunawayKey(RunId))
+        {
+            OutError = LOCTEXT("KeySetup", "Не удалось подготовить решётку и площадку для ключа.");
+            return false;
+        }
+        RewardCache->SetActorHiddenInGame(true);
+        OutError = FText::GetEmpty();
+        return true;
+    }
     Gate.InstallCapriciousDoorFace(GateConnectionId, RunId);
-    RequestPoint->InstallPuzzleArt(RunId);
-    VasePoint->InstallPuzzleArt(RunId);
-    RequestPoint->ApplyPuzzleVisual(false);
-    VasePoint->ApplyPuzzleVisual(false);
+    ResetDoorAttempt();
+    bRewardClaimed = false;
+    if (IsStatueRequest()) { ProjectRing(); }
+    else
+    {
+        RequestPoint->InstallPuzzleArt(RunId);
+        VasePoint->InstallPuzzleArt(RunId);
+        RequestPoint->ApplyPuzzleVisual(false);
+        VasePoint->ApplyPuzzleVisual(false);
+    }
+    SetActorTickEnabled(true);
     RewardCache->SetActorHiddenInGame(true);
     RefreshFloorGuide();
     OutError = FText::GetEmpty();
@@ -123,7 +205,7 @@ bool AGirlSaviorExpeditionPuzzle::BindPuzzle(AGirlSaviorCombatEncounter& Encount
 
 bool AGirlSaviorExpeditionPuzzle::OwnsPoint(const AGirlSaviorExpeditionInteractionPoint& Point) const
 {
-    return &Point == RequestPoint.Get() || &Point == VasePoint.Get();
+    return &Point == RequestPoint.Get() || &Point == GetSecondaryPoint();
 }
 
 FText AGirlSaviorExpeditionPuzzle::GetActionPrompt(const AGirlSaviorExpeditionInteractionPoint& Point) const
@@ -132,6 +214,15 @@ FText AGirlSaviorExpeditionPuzzle::GetActionPrompt(const AGirlSaviorExpeditionIn
     {
         return FText::GetEmpty();
     }
+    if (IsRunawayKey())
+    {
+        if (&Point == RequestPoint.Get())
+        {
+            return HasCapturedKey() ? LOCTEXT("InsertKey", "Вставить ключ") : LOCTEXT("ReadLock", "Осмотреть замок");
+        }
+        return CanCatchKey() ? LOCTEXT("CatchKey", "Поймать ключ") : FText::GetEmpty();
+    }
+    if (IsStatueRequest() && &Point != RequestPoint.Get()) { return FText::GetEmpty(); }
     return &Point == RequestPoint.Get()
         ? LOCTEXT("ReadRequest", "Прочесть просьбу")
         : LOCTEXT("TipVase", "Опрокинуть вазу");
@@ -139,7 +230,9 @@ FText AGirlSaviorExpeditionPuzzle::GetActionPrompt(const AGirlSaviorExpeditionIn
 
 FText AGirlSaviorExpeditionPuzzle::GetRequestAndHint() const
 {
-    return FText::Format(LOCTEXT("RequestWithHint", "{0}\n{1}"), Definition->RequestText, Definition->DirectHint);
+    return FText::Format(LOCTEXT("RequestWithHint", "{0}\n{1}"),
+        IsStatueRequest() ? Definition->StatueRequest : Definition->RequestText,
+        IsStatueRequest() ? Definition->StatueHint : Definition->DirectHint);
 }
 
 FText AGirlSaviorExpeditionPuzzle::GetActionStatus(const AGirlSaviorExpeditionInteractionPoint& Point,
@@ -149,9 +242,15 @@ FText AGirlSaviorExpeditionPuzzle::GetActionStatus(const AGirlSaviorExpeditionIn
     {
         return FText::GetEmpty();
     }
+    if (IsRunawayKey())
+    {
+        if (bThreatPreview) { return LOCTEXT("KeyThreat", "Сначала разберитесь с врагами"); }
+        return &Point == RequestPoint.Get() && !HasCapturedKey() ? GetKeyHint() : FText::GetEmpty();
+    }
     if (&Point == RequestPoint.Get())
     {
-        return bReadRequest ? GetRequestAndHint() : Definition->RequestText;
+        if (bThreatPreview) { return LOCTEXT("ThreatAtVase", "Сначала разберитесь с врагами"); }
+        return bReadRequest ? GetRequestAndHint() : (IsStatueRequest() ? Definition->StatueRequest : Definition->RequestText);
     }
 
     constexpr double ThreatPreviewIntervalSeconds = 0.25;
@@ -175,7 +274,7 @@ bool AGirlSaviorExpeditionPuzzle::CanUsePuzzle(const AGirlSaviorCharacter& Hero)
         && Gate && IsValid(Gate->Bounds) && !Gate->IsOpen() && Gate->Bounds->IsQueryCollisionEnabled()
         && Gate->Bounds->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block
         && Gate->Bounds->GetCollisionResponseToChannel(GirlSaviorCombatChannels::Occluder) == ECR_Block
-        && IsValid(Definition) && IsValid(RequestPoint) && IsValid(VasePoint) && IsValid(RewardCache);
+        && IsValid(Definition) && IsValid(RequestPoint) && IsValid(GetSecondaryPoint()) && IsValid(RewardCache);
 }
 
 bool AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(const AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorCharacter& Hero)
@@ -237,30 +336,52 @@ bool AGirlSaviorExpeditionPuzzle::TryUsePuzzleAction(FName SourceId, AGirlSavior
         return false;
     }
     const AGirlSaviorPuzzleInteractionPoint* Point = nullptr;
-    if (SourceId == Definition->RequestSourceId && SourceId == RequestPoint->SourceId)
+    if (SourceId == Definition->GetPrimarySourceId() && SourceId == RequestPoint->SourceId)
     {
         Point = RequestPoint;
     }
-    else if (SourceId == Definition->VaseSourceId && SourceId == VasePoint->SourceId)
+    else if (!IsStatueRequest() && SourceId == Definition->GetSecondarySourceId() && SourceId == GetSecondaryPoint()->SourceId)
     {
-        Point = VasePoint;
+        Point = GetSecondaryPoint();
     }
     if (!Point || !Point->IsPawnInReach(Hero))
     {
         OutStatus = LOCTEXT("OutOfReach", "Подойдите к нужному предмету.");
         return false;
     }
-    if (Point == RequestPoint.Get())
+    if (IsRunawayKey())
+    {
+        if (HasThreatAtPuzzle(*BoundEncounter.Get(), Hero))
+        {
+            Chase.ResetUncaught();
+            bThreatPreview = true;
+            ProjectKeyState();
+            OutStatus = LOCTEXT("KeyThreat", "Сначала разберитесь с врагами");
+            return false;
+        }
+        if (Point != RequestPoint.Get() || !HasCapturedKey())
+        {
+            return TryUseKeyAction(Point == RequestPoint.Get(), OutStatus);
+        }
+    }
+    else if (Point == RequestPoint.Get())
     {
         bReadRequest = true;
+        SetReadingBrow(true);
         OutStatus = GetRequestAndHint();
         return true;
     }
-    if (HasThreatAtPuzzle(*BoundEncounter.Get(), Hero))
+    if (!IsRunawayKey() && HasThreatAtPuzzle(*BoundEncounter.Get(), Hero))
     {
         OutStatus = LOCTEXT("ThreatAtVase", "Сначала разберитесь с врагами");
         return false;
     }
+    return TryUnlockPassage(Loot, OutStatus);
+}
+
+bool AGirlSaviorExpeditionPuzzle::TryUnlockPassage(UGirlSaviorExpeditionLootComponent& Loot, FText& OutStatus)
+{
+    const int32 FirstPrint = IsStatueRequest() ? Lap.Start : INDEX_NONE;
     if (!Loot.TryUnlockPuzzleCache(RewardCache->CacheId))
     {
         OutStatus = LOCTEXT("CacheUnavailable", "Сундук загадки сейчас недоступен.");
@@ -268,6 +389,13 @@ bool AGirlSaviorExpeditionPuzzle::TryUsePuzzleAction(FName SourceId, AGirlSavior
     }
 
     ApplySolvedState(true);
+    if (FirstPrint != INDEX_NONE)
+    {
+        SuccessFirstPrint = FirstPrint;
+        SuccessStartedSeconds = GetWorld()->GetTimeSeconds();
+        SetActorTickEnabled(StatueArt.UpdateSuccessWave(FirstPrint, 0.));
+    }
+    if (!IsRunawayKey() && !IsStatueRequest()) { VasePoint->PlayVaseTip(); }
     if (IsValid(Definition->SolveSound))
     {
         UGameplayStatics::PlaySoundAtLocation(this, Definition->SolveSound, BoundGate->GetActorLocation(), 0.65f);
@@ -279,15 +407,28 @@ bool AGirlSaviorExpeditionPuzzle::TryUsePuzzleAction(FName SourceId, AGirlSavior
 
 void AGirlSaviorExpeditionPuzzle::ApplySolvedState(bool bNewSolved)
 {
-    if (bSolved == bNewSolved || !BoundGate.IsValid() || !IsValid(VasePoint)
+    if (bSolved == bNewSolved || !BoundGate.IsValid() || !IsValid(GetSecondaryPoint())
         || !IsValid(RequestPoint) || !IsValid(RewardCache))
     {
         return;
     }
     bSolved = bNewSolved;
+    if (IsRunawayKey())
+    {
+        Chase = {};
+        if (bSolved) { Chase.Phase = GirlSavior::RunawayKey::EPhase::Inserted; }
+        GateLift = 0.f;
+        SetActorTickEnabled(true);
+    }
+    else
+    {
+        ResetDoorAttempt();
+        SetActorTickEnabled(!bSolved);
+    }
     if (!bSolved)
     {
         bReadRequest = false;
+        bRewardClaimed = false;
     }
     ProjectSolvedPresentation();
 }
@@ -296,8 +437,9 @@ bool AGirlSaviorExpeditionPuzzle::TryBuildCheckpointAssignment(FName FamilyId, F
     TConstArrayView<FGirlSaviorMaterialAward> AdmittedAwards, FGirlSaviorExpeditionCheckpointPuzzle& OutPuzzle) const
 {
     if (!BoundEncounter.IsValid() || !BoundRoom.IsValid() || !BoundGate.IsValid() || !IsValid(Definition)
-        || !IsValid(RequestPoint) || !IsValid(VasePoint) || !IsValid(RewardCache)
-        || FamilyId.IsNone() || VariantId.IsNone() || AdmittedAwards.IsEmpty())
+        || !IsValid(RequestPoint) || !IsValid(GetSecondaryPoint()) || !IsValid(RewardCache)
+        || FamilyId.IsNone() || IsRunawayKey() != (FamilyId == GirlSavior::RunawayKey::FamilyId)
+        || VariantId.IsNone() || AdmittedAwards.IsEmpty())
     {
         return false;
     }
@@ -310,7 +452,8 @@ bool AGirlSaviorExpeditionPuzzle::TryBuildCheckpointAssignment(FName FamilyId, F
     OutPuzzle.Role = EGirlSaviorExpeditionPuzzleRole::Blocking;
     OutPuzzle.Tier = 1;
     OutPuzzle.Definition = FSoftObjectPath(Definition.Get());
-    OutPuzzle.InputOrder = {Definition->RequestSourceId, Definition->VaseSourceId};
+    OutPuzzle.InputOrder = {Definition->GetPrimarySourceId(),
+        IsStatueRequest() ? GirlSavior::CapriciousDoor::StatueSourceId : Definition->GetSecondarySourceId()};
     OutPuzzle.Awards.Append(AdmittedAwards.GetData(), AdmittedAwards.Num());
     return true;
 }
@@ -326,6 +469,7 @@ bool AGirlSaviorExpeditionPuzzle::TryCaptureCheckpoint(const FGirlSaviorRunLootS
     }
     Puzzle.bSolved = bSolved;
     Puzzle.bRequestRead = bReadRequest;
+    if (IsRunawayKey()) { Puzzle.SwitchMask = uint8(HasCapturedKey()); }
     if (!GirlSavior::Puzzles::MatchesCheckpointLoot(Puzzle, Loot))
     {
         return false;
@@ -341,6 +485,8 @@ bool AGirlSaviorExpeditionPuzzle::CanRestoreCheckpoint(const FGirlSaviorExpediti
     FGirlSaviorExpeditionCheckpointPuzzle Admitted;
     return TryBuildCheckpointAssignment(FamilyId, VariantId, AdmittedAwards, Admitted)
         && GirlSavior::Puzzles::MatchesCheckpointAssignment(SavedPuzzle, Admitted)
+        && (IsRunawayKey() ? SavedPuzzle.SwitchMask <= 1 && (!SavedPuzzle.bSolved || SavedPuzzle.SwitchMask == 1)
+            : SavedPuzzle.SwitchMask == 0)
         && SavedPuzzle.ErrorCount == 0 && !SavedPuzzle.bHintUnlocked && !SavedPuzzle.bHintRevealed
         && SavedPuzzle.bSolved == bSavedGateOpen && GirlSavior::Puzzles::MatchesCheckpointLoot(SavedPuzzle, SavedLoot);
 }
@@ -349,6 +495,21 @@ void AGirlSaviorExpeditionPuzzle::ApplyCheckpoint(const FGirlSaviorExpeditionChe
 {
     bSolved = SavedPuzzle.bSolved;
     bReadRequest = SavedPuzzle.bRequestRead;
+    if (IsRunawayKey())
+    {
+        using GirlSavior::RunawayKey::EPhase;
+        Chase = {};
+        Chase.AttemptSeed = BoundEncounter.IsValid() ? GetTypeHash(BoundEncounter->GetCampRunId()) : 0;
+        Chase.Phase = bSolved ? EPhase::Inserted : (SavedPuzzle.SwitchMask ? EPhase::Captured : EPhase::Perched);
+        GateLift = bSolved ? 1.f : 0.f;
+        SetActorTickEnabled(!bSolved);
+    }
+    else
+    {
+        ResetDoorAttempt();
+        SetActorTickEnabled(!bSolved);
+        bRewardClaimed = BoundEncounter->GetExpeditionLoot().IsCacheOpened(RewardCache->CacheId);
+    }
     bThreatPreview = false;
     NextThreatPreviewSeconds = 0.0;
     ProjectSolvedPresentation();
@@ -356,8 +517,13 @@ void AGirlSaviorExpeditionPuzzle::ApplyCheckpoint(const FGirlSaviorExpeditionChe
 
 void AGirlSaviorExpeditionPuzzle::ProjectSolvedPresentation()
 {
-    VasePoint->ApplyPuzzleVisual(bSolved);
-    RequestPoint->ApplyPuzzleVisual(bSolved);
+    if (IsRunawayKey()) { ProjectKeyState(); }
+    else if (IsStatueRequest()) { ProjectRing(); }
+    else
+    {
+        VasePoint->ApplyPuzzleVisual(bSolved);
+        RequestPoint->ApplyPuzzleVisual(bSolved);
+    }
     RewardCache->SetActorHiddenInGame(!bSolved);
     RefreshFloorGuide();
     BoundGate->SetOpen(bSolved);
@@ -366,22 +532,49 @@ void AGirlSaviorExpeditionPuzzle::ProjectSolvedPresentation()
 void AGirlSaviorExpeditionPuzzle::RefreshFloorGuide()
 {
     FloorGuide->ClearInstances();
-    if (!IsValid(RequestPoint) || !IsValid(VasePoint))
+    if (IsValid(DoorInlay)) { DoorInlay->SetVisibility(false); }
+    if (IsRunawayKey() || !IsValid(RequestPoint) || !IsValid(GetSecondaryPoint()) || bRewardClaimed)
     {
         return;
     }
 
     const FVector RequestFloor = RequestPoint->GetFloorCueLocation();
-    const FVector VaseFloor = VasePoint->GetFloorCueLocation();
-    if (bSolved && IsValid(RewardCache))
+    FVector TargetFloor = GetSecondaryPoint()->GetFloorCueLocation();
+    TArray<FVector> Path;
+    if (bSolved && IsValid(RewardCache) && BoundGate.IsValid())
     {
-        AddFloorGuide(VaseFloor, RequestFloor);
-        AddFloorGuide(VaseFloor, RewardCache->GetActorLocation());
+        const FVector GateFloor(BoundGate->GetActorLocation().X, BoundGate->GetActorLocation().Y, TargetFloor.Z);
+        const FVector ToGate = (GateFloor - TargetFloor).GetSafeNormal2D();
+        if (IsStatueRequest()) { TargetFloor += ToGate * GirlSavior::CapriciousDoor::RadiusCm; }
+        const FVector Turn = GateFloor - ToGate * 125.;
+        Path = {TargetFloor, Turn, RewardCache->GetActorLocation()};
     }
-    else
+    else if (!IsStatueRequest())
     {
-        AddFloorGuide(RequestFloor, VaseFloor);
+        Path = {RequestFloor, TargetFloor};
     }
+    if (Path.IsEmpty()) { return; }
+    if (BoundEncounter.IsValid())
+    {
+        using namespace GirlSavior::PuzzleArt;
+        if (!IsValid(DoorInlay))
+        {
+            DoorInlay = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
+            DoorInlay->SetupAttachment(GetRootComponent());
+            Configure(*DoorInlay);
+            DoorInlay->SetCastShadow(false);
+            DoorInlay->RegisterComponent();
+        }
+        TArray<FVector> LocalPath;
+        for (const FVector& Point : Path) { LocalPath.Add(GetActorTransform().InverseTransformPosition(Point)); }
+        const uint32 Seed = CosmeticSeed(PuzzleId, TargetFloor, 51, BoundEncounter->GetCampRunId());
+        if (InstallDoorGuide(*DoorInlay, LocalPath, Seed))
+        {
+            DoorInlay->SetVisibility(true);
+            return;
+        }
+    }
+    for (int32 Index = 1; Index < Path.Num(); ++Index) { AddFloorGuide(Path[Index - 1], Path[Index]); }
 }
 
 void AGirlSaviorExpeditionPuzzle::AddFloorGuide(const FVector& Start, const FVector& End)

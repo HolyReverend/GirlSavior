@@ -6,7 +6,7 @@
 
 За исходные примеры подключения можно брать сохранённые сундуки, ворота и принятые варианты загадок. Для ловушек проектные правила и сценарии проверки описаны в геймдизайне и GS-041. Готовность конкретной ловушки к подключению определяйте по её реализации и приёмке. [Сундук в Unreal](../Technical/ExpeditionLoot/Stage02-Caches.md) · [Принятые варианты загадок](../Technical/ExpeditionPuzzles/Acceptance.md) · [Открытая проверка ловушек](../OpenItems/GS-041-ExpeditionTrapsPlaytest.md)
 
-В [шаге 46](../Technical/Roadmap/PlayableBaseline.md#step-46) приняты процедурные сундуки Бездны. [Привязка к наградам](../Technical/AbyssChests/Binding.md) В [шагах 49–59](../Technical/Roadmap/FurtherMechanics.md) проверяем механику и процедурный реквизит каждого испытания вместе.
+В [шаге 46](../Technical/Roadmap/PlayableBaseline.md#step-46) приняты процедурные сундуки Бездны. [Привязка к наградам](../Technical/AbyssChests/Binding.md) В [шагах 51–59](../Technical/Roadmap/FurtherMechanics.md) проверяем механику и процедурный реквизит каждого испытания вместе.
 
 ## 1. Описать механику и нарисовать состояния
 

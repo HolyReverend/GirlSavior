@@ -24,8 +24,20 @@ public:
     FVector GetFloorCueLocation() const;
     void InstallPuzzleArt(FGuid RunId);
     void ApplyPuzzleVisual(bool bPuzzleSolved);
+    void PlayVaseTip();
+    virtual void Tick(float DeltaSeconds) override;
+
+protected:
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    enum class EVasePose : uint8 { Standing, Tipping, Broken };
+    EVasePose VasePose = EVasePose::Standing;
+    float VaseTipSeconds = 0.f;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> VaseMarkArt;
+
     UPROPERTY()
     TObjectPtr<USceneComponent> RequestSign;
 

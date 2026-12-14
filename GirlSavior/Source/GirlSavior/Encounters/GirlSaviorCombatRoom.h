@@ -7,6 +7,7 @@
 #include "GirlSaviorCombatRoom.generated.h"
 
 class AGirlSaviorCombatRoom;
+class AGirlSaviorExpeditionPuzzle;
 class UBoxComponent;
 class UGirlSaviorWaveProfile;
 class UStaticMeshComponent;
@@ -49,6 +50,8 @@ public:
     bool TryInstallAbyssGate(const UGirlSaviorRoomConnectionStandard& Standard, UMaterialInterface* Material,
         int32 LayoutSeed, FName ConnectionId);
     void InstallCapriciousDoorFace(FName ConnectionId, FGuid RunId = {});
+    void SetCapriciousBrowRaised(bool bRaised);
+    void SetPortcullisOwner(AGirlSaviorExpeditionPuzzle* Puzzle);
     void SetFaceHiddenByCamera(bool bCameraObstructed);
     void RestoreOpenState(bool bSavedOpen);
     virtual void Tick(float DeltaSeconds) override;
@@ -74,6 +77,13 @@ private:
     UPROPERTY(Transient)
     TArray<TObjectPtr<UProceduralMeshComponent>> CapriciousFaceHalves;
 
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UProceduralMeshComponent>> CapriciousBrows;
+
+    TWeakObjectPtr<AGirlSaviorExpeditionPuzzle> PortcullisOwner;
+    void ProjectCapriciousBrow(float LiftFraction);
+    float BrowLiftFraction = 0.f;
+    bool bBrowRaised = false;
     void SnapGateToCurrentState();
     void ProjectCapriciousFaceTravel(float TravelCm);
     float OpeningSeconds = 0.f;

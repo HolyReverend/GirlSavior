@@ -29,6 +29,7 @@
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
+#include "Expeditions/Puzzles/RunawayKeyLayout.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzleDefinition.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDisplay.h"
@@ -569,7 +570,9 @@ bool MatchesRuntimePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, con
     }
     if (Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Blocking)
     {
-        return Plan.Spurs.IsEmpty() && Plan.PuzzleGateIds.Num() == 1 && Plan.PuzzleGateIds.Contains(Puzzle.GateConnectionId)
+        return (Plan.Spurs.IsEmpty() || (Plan.ProfileRevision == 4 && Plan.PrimaryPath.Contains(Puzzle.RoomId)
+                && (Plan.AlternatePath.IsEmpty() || Plan.AlternatePath.Contains(Puzzle.RoomId))))
+            && Plan.PuzzleGateIds.Num() == 1 && Plan.PuzzleGateIds.Contains(Puzzle.GateConnectionId)
             && Layout.Connections.ContainsByPredicate([&Puzzle](const auto& Connection)
             {
                 return Connection.ConnectionId == Puzzle.GateConnectionId
@@ -1527,9 +1530,11 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlacePuzzle(const FGirlSaviorResol
     const auto AtAnchor = [&RoomTransform](const FTransform& Local) { return Local * RoomTransform; };
     UClass* CacheClass = LoadClass<AGirlSaviorLootCache>(nullptr,
         TEXT("/Game/Blueprints/Expeditions/Loot/BP_ExpeditionLootCache.BP_ExpeditionLootCache_C"));
-    auto* CacheDefinition = LoadObject<UGirlSaviorLootCacheDefinition>(nullptr, bBlocking
-        ? TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_LootCache_CapriciousDoor.DA_LootCache_CapriciousDoor")
-        : TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_LootCache_MusicalPlates.DA_LootCache_MusicalPlates"));
+    const TCHAR* CachePath = Resolved.FamilyId == GirlSavior::RunawayKey::FamilyId
+        ? TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_LootCache_RunawayKey.DA_LootCache_RunawayKey")
+        : bBlocking ? TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_LootCache_CapriciousDoor.DA_LootCache_CapriciousDoor")
+            : TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_LootCache_MusicalPlates.DA_LootCache_MusicalPlates");
+    auto* CacheDefinition = LoadObject<UGirlSaviorLootCacheDefinition>(nullptr, CachePath);
     auto* Cache = CacheClass && CacheDefinition
         ? SpawnOwned<AGirlSaviorLootCache>(World, Level, SpawnedActors, AtAnchor(Anchors.Cache), CacheClass) : nullptr;
     if (!Cache)
@@ -1545,25 +1550,40 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlacePuzzle(const FGirlSaviorResol
     if (bBlocking)
     {
         auto* Definition = Cast<UGirlSaviorExpeditionPuzzleDefinition>(Resolved.Definition.TryLoad());
-        UClass* PuzzleClass = LoadClass<AGirlSaviorExpeditionPuzzle>(nullptr,
+        const bool bKey = Definition && Definition->bRunawayKey;
+        UClass* PuzzleClass = bKey ? AGirlSaviorExpeditionPuzzle::StaticClass() : LoadClass<AGirlSaviorExpeditionPuzzle>(nullptr,
             TEXT("/Game/Blueprints/Expeditions/Puzzles/BP_Puzzle_CapriciousDoor.BP_Puzzle_CapriciousDoor_C"));
         auto* Request = SpawnOwned<AGirlSaviorPuzzleInteractionPoint>(World, Level, SpawnedActors, AtAnchor(Anchors.PrimaryAction));
-        auto* Vase = SpawnOwned<AGirlSaviorPuzzleInteractionPoint>(World, Level, SpawnedActors, AtAnchor(Anchors.SecondaryAction));
+        auto* Secondary = SpawnOwned<AGirlSaviorPuzzleInteractionPoint>(World, Level, SpawnedActors, AtAnchor(Anchors.SecondaryAction));
         auto* Puzzle = PuzzleClass ? SpawnOwned<AGirlSaviorExpeditionPuzzle>(World, Level, SpawnedActors, RoomTransform,
             PuzzleClass, true) : nullptr;
-        if (!Definition || !Request || !Vase || !Puzzle)
+        if (!Definition || !Request || !Secondary || !Puzzle)
         {
             return Fail(OutError, TEXT("The blocking puzzle's definition, request or vase is unavailable."));
         }
-        Request->SourceId = Definition->RequestSourceId;
-        Vase->SourceId = Definition->VaseSourceId;
-        Vase->bMarkedVase = true;
+        Request->SourceId = Definition->GetPrimarySourceId();
+        const bool bStatue = !bKey && Resolved.InputOrder.Num() == 2
+            && Resolved.InputOrder[1] == GirlSavior::CapriciousDoor::StatueSourceId;
+        Secondary->SourceId = bStatue ? GirlSavior::CapriciousDoor::StatueSourceId : Definition->GetSecondarySourceId();
+        Secondary->bMarkedVase = !bKey && !bStatue;
         Puzzle->PuzzleId = Resolved.PuzzleId;
         Puzzle->RoomId = Resolved.RoomId;
         Puzzle->GateConnectionId = Resolved.GateConnectionId;
         Puzzle->Definition = Definition;
         Puzzle->RequestPoint = Request;
-        Puzzle->VasePoint = Vase;
+        if (bKey)
+        {
+            Puzzle->CatchPoint = Secondary;
+            Request->SetActorHiddenInGame(true);
+            Secondary->SetActorHiddenInGame(true);
+        }
+        else if (bStatue)
+        {
+            Puzzle->ConfigureStatueRequest(*Secondary, Layout.Request.Seed);
+            Request->SetActorHiddenInGame(true);
+            Secondary->SetActorHiddenInGame(true);
+        }
+        else { Puzzle->VasePoint = Secondary; }
         Puzzle->RewardCache = Cache;
         Puzzle->FinishSpawning(RoomTransform);
         Route.FixedPuzzle = Puzzle;
@@ -2569,17 +2589,46 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
     {
         const auto* Puzzle = Route->FixedPuzzle.Get();
         const auto* Seam = Seams.FindByPredicate([Route](const FSeam& Row) { return Row.Gate.Get() == Route->GeneratedPuzzleGate.Get(); });
-        if (!Puzzle || !Seam || !IsValid(Puzzle->RequestPoint) || !IsValid(Puzzle->VasePoint) || !IsValid(Puzzle->RewardCache))
+        if (!Puzzle || !Seam || !IsValid(Puzzle->RequestPoint) || !IsValid(Puzzle->GetSecondaryPoint()) || !IsValid(Puzzle->RewardCache))
         {
             return Failed(TEXT("The blocking puzzle's live gate and interaction points are unavailable."));
         }
         const FVector RequestFloor = PayloadFloor(*Puzzle->RequestPoint);
+        FVector ActionFloor = PayloadFloor(*Puzzle->GetSecondaryPoint());
+        if (Puzzle->IsStatueRequest())
+        {
+            using namespace GirlSavior::CapriciousDoor;
+            const FVector Centre = ActionFloor;
+            ActionFloor = Centre + PrintOffset(0);
+            for (int32 Index = 0; Index < PrintCount; ++Index)
+            {
+                const FVector Floor = Centre + PrintOffset(Index);
+                const FVector Next = Centre + PrintOffset((Index + 1) % PrintCount);
+                if (!FloorSupported(Floor) || !CapsuleClear(Floor + CapsuleBaseOffset)
+                    || !CapsuleClear((Floor + Next) * .5 + CapsuleBaseOffset) || !PathBothWays(Floor, Next))
+                {
+                    return NavFailure(TEXT("Capricious Door footprint ring"));
+                }
+            }
+        }
+        if (Puzzle->IsRunawayKey())
+        {
+            using namespace GirlSavior::RunawayKey;
+            for (const FVector& Local : {FirstExit, SecondCorner, FVector(500, 220, 0), Path[1], Path[2]})
+            {
+                const FVector Floor = Puzzle->GetActorTransform().TransformPosition(Local);
+                if (!FloorSupported(Floor) || !CapsuleClear(Floor + CapsuleBaseOffset) || !PathBothWays(RequestFloor, Floor))
+                {
+                    return NavFailure(TEXT("Runaway Key shortcuts"));
+                }
+            }
+        }
         const bool bFirstIsApproach = PathBothWays(RequestFloor, Seam->FirstFloor);
         const FVector ApproachFloor = bFirstIsApproach ? Seam->FirstFloor : Seam->SecondFloor;
         const FVector BeyondGateFloor = bFirstIsApproach ? Seam->SecondFloor : Seam->FirstFloor;
         const FVector ObjectiveFloor = bHunt ? PayloadFloor(*Route->MarkedHuntTarget) : PayloadFloor(*Route->RescuePortal);
         if (!PathBothWays(EntryLandingFloor, RequestFloor) || !PathBothWays(EarlyFloor, RequestFloor)
-            || !PathBothWays(RequestFloor, ApproachFloor) || !PathBothWays(RequestFloor, PayloadFloor(*Puzzle->VasePoint))
+            || !PathBothWays(RequestFloor, ApproachFloor) || !PathBothWays(RequestFloor, ActionFloor)
             || !PathBothWays(RequestFloor, PayloadFloor(*Puzzle->RewardCache))
             || !PathBothWays(BeyondGateFloor, ObjectiveFloor) || PathBothWays(EntryLandingFloor, ObjectiveFloor))
         {

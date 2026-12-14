@@ -92,7 +92,8 @@
 ### Головоломки
 
 - [Общие правила головоломок](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md)
-- [Капризная дверь](Mechanics/Expeditions/Puzzles/CapriciousDoor.md)
+- [Капризная дверь I](Mechanics/Expeditions/Puzzles/CapriciousDoor.md) · 14 декабря 2026 года игрок принял просьбы с вазой и статуей, направленные следы и золотую волну. [Приёмка шага 50](../Technical/CapriciousDoor/Execution.md#player-acceptance-and-cleanup)
+- [Сбежавший ключ I](Mechanics/Expeditions/Puzzles/RunawayKey.md) · 14 декабря 2026 года игрок принял погоню, замок и награду на Охоте. [Приёмка шага 49](../Technical/RunawayKey/Execution.md#player-acceptance-and-cleanup)
 - [Музыкальные плиты](Mechanics/Expeditions/Puzzles/MusicalPlates.md)
 
 На шаге 15 приняты «Капризная дверь» и «Музыкальные плиты» на сгенерированном маршруте под боевым давлением. На шаге 35 проверили «Музыкальные плиты I и III» в среднем зале спасения Лиоры и «Капризную дверь I» на Охоте, включая возврат к сохранённым состояниям. Первое самостоятельное решение, темп и баланс наград остаются открытыми. [Приёмка 15E](../Technical/ExpeditionPuzzles/Acceptance.md#15e-execution-record) · [Проверки шага 35](../Technical/MediumExpeditionRooms/Execution.md) · [GS-037](../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md)
@@ -188,7 +189,6 @@
 
 - [Магические зеркала](Mechanics/Expeditions/Puzzles/MagicMirrors.md)
 - [Магический тир](Mechanics/Expeditions/Puzzles/MagicShootingGallery.md)
-- [Сбежавший ключ](Mechanics/Expeditions/Puzzles/RunawayKey.md)
 - [Три сундука](Mechanics/Expeditions/Puzzles/ThreeChests.md)
 
 ### Звуковое окружение и музыка

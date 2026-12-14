@@ -922,7 +922,13 @@ bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
                 || (Checkpoint.Route.Runtime.PrimaryPath.Contains(Marker.RoomId)
                     && Checkpoint.Route.Runtime.Puzzles.ContainsByPredicate([&Marker](const auto& Puzzle)
                     {
-                        return Puzzle.RoomId == Marker.RoomId && Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Side
+                        if (Puzzle.RoomId != Marker.RoomId) { return false; }
+                        if (Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Blocking)
+                        {
+                            return Puzzle.FamilyId == TEXT("RunawayKey") && Puzzle.SwitchMask == 1
+                                && Puzzle.GateConnectionId != Marker.ConnectionId;
+                        }
+                        return Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Side
                             && Puzzle.VariantId.ToString().StartsWith(TEXT("Runtime.Transit."));
                     })));
     case EGirlSaviorExpeditionCheckpointTrigger::FirstRoomEntry:

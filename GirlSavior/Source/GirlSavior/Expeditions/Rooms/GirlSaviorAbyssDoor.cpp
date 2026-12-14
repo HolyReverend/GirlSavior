@@ -1,6 +1,7 @@
 #include "Encounters/GirlSaviorCombatRoom.h"
 
 #include "Camera/GirlSaviorCameraChannels.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzleMesh.h"
@@ -16,6 +17,7 @@ namespace
 {
     constexpr float GateOpeningSeconds = .35f;
     constexpr float GateTravelCm = 174.f;
+    constexpr float BrowLiftSeconds = .18f;
     constexpr int32 TravelDataSlot = 1;
     constexpr int32 EngravingDataSlot = 2;
 }
@@ -113,24 +115,37 @@ void AGirlSaviorCombatDoor::InstallCapriciousDoorFace(FName ConnectionId, FGuid 
         TryInstallAbyssGate(*GetDefault<UGirlSaviorRoomConnectionStandard>(),
             GetDefault<AGirlSaviorExpeditionRoomModule>()->GateMaterial, static_cast<int32>(Seed), ConnectionId);
     }
+    const auto Mount = [this, Seed](USceneComponent* Parent, const FMesh& Mesh, FName Tag)
+    {
+        auto* Part = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
+        Part->SetupAttachment(Parent);
+        Configure(*Part);
+        Part->ComponentTags.Add(Tag);
+        if (Install(*Part, Mesh, Seed))
+        {
+            Part->RegisterComponent();
+            if (Part->IsRegistered()) { return Part; }
+        }
+        Part->DestroyComponent();
+        return static_cast<UProceduralMeshComponent*>(nullptr);
+    };
     for (const bool bPositiveY : {false, true})
     {
-        FMesh Mesh;
-        BuildDoorFace(Mesh, bPositiveY, Seed);
-        auto* Half = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
-        Half->SetupAttachment(Bounds);
-        Configure(*Half);
-        Half->ComponentTags.Add(TEXT("CapriciousDoorFace"));
-        if (Install(*Half, Mesh, Seed))
+        FMesh FaceMesh;
+        BuildDoorFace(FaceMesh, bPositiveY, Seed);
+        if (auto* Half = Mount(Bounds, FaceMesh, TEXT("CapriciousDoorFace")))
         {
-            Half->RegisterComponent();
-            if (Half->IsRegistered())
+            CapriciousFaceHalves.Add(Half);
+            FMesh BrowMesh;
+            BuildDoorBrow(BrowMesh, bPositiveY);
+            if (auto* Brow = Mount(Half, BrowMesh, TEXT("CapriciousDoorBrow")))
             {
-                CapriciousFaceHalves.Add(Half);
+                CapriciousBrows.Add(Brow);
                 continue;
             }
         }
-        Half->DestroyComponent();
+        for (UProceduralMeshComponent* AddedBrow : CapriciousBrows) { AddedBrow->DestroyComponent(); }
+        CapriciousBrows.Reset();
         for (UProceduralMeshComponent* AddedHalf : CapriciousFaceHalves) { AddedHalf->DestroyComponent(); }
         CapriciousFaceHalves.Reset();
         return;
@@ -138,10 +153,36 @@ void AGirlSaviorCombatDoor::InstallCapriciousDoorFace(FName ConnectionId, FGuid 
     ProjectCapriciousFaceTravel(bOpen ? GateTravelCm : 0.f);
 }
 
+void AGirlSaviorCombatDoor::SetPortcullisOwner(AGirlSaviorExpeditionPuzzle* Puzzle)
+{
+    PortcullisOwner = Puzzle;
+    // Keep the registered foreground probe even when the ordinary sliding panel is replaced.
+    if (IsValid(GateSurface)) { GateSurface->SetVisibility(!Puzzle); }
+    Visual->SetVisibility(!Puzzle && !GateSurface && !bOpen);
+}
+
 void AGirlSaviorCombatDoor::SetFaceHiddenByCamera(bool bCameraObstructed)
 {
+    if (auto* Puzzle = PortcullisOwner.Get()) { Puzzle->SetGateHiddenByCamera(bCameraObstructed); }
     // HiddenInGame and travel visibility are independent. Clearing the camera must keep a parked face hidden.
-    for (UProceduralMeshComponent* Half : CapriciousFaceHalves) { Half->SetHiddenInGame(bCameraObstructed); }
+    for (UProceduralMeshComponent* Half : CapriciousFaceHalves) { Half->SetHiddenInGame(bCameraObstructed, true); }
+}
+
+void AGirlSaviorCombatDoor::SetCapriciousBrowRaised(bool bRaised)
+{
+    if (bOpen || CapriciousBrows.IsEmpty() || bBrowRaised == bRaised) { return; }
+    bBrowRaised = bRaised;
+    SetActorTickEnabled(true);
+}
+
+void AGirlSaviorCombatDoor::ProjectCapriciousBrow(float LiftFraction)
+{
+    BrowLiftFraction = LiftFraction;
+    const float LiftCm = 16.f * FMath::SmoothStep(0.f, 1.f, LiftFraction);
+    for (UProceduralMeshComponent* Brow : CapriciousBrows)
+    {
+        Brow->SetRelativeLocation(FVector(0, 0, LiftCm));
+    }
 }
 
 void AGirlSaviorCombatDoor::ProjectCapriciousFaceTravel(float TravelCm)
@@ -150,7 +191,7 @@ void AGirlSaviorCombatDoor::ProjectCapriciousFaceTravel(float TravelCm)
     for (int32 Index = 0; Index < CapriciousFaceHalves.Num(); ++Index)
     {
         auto* Half = CapriciousFaceHalves[Index].Get();
-        Half->SetVisibility(!bParked);
+        Half->SetVisibility(!bParked, true);
         Half->SetRelativeLocation(FVector(0, bParked ? 0.f : (Index == 0 ? -TravelCm : TravelCm), 0));
     }
 }
@@ -158,9 +199,11 @@ void AGirlSaviorCombatDoor::ProjectCapriciousFaceTravel(float TravelCm)
 void AGirlSaviorCombatDoor::SnapGateToCurrentState()
 {
     const float TravelCm = bOpen ? GateTravelCm : 0.f;
+    bBrowRaised = false;
+    ProjectCapriciousBrow(0.f);
+    SetActorTickEnabled(false);
     if (IsValid(GateSurface))
     {
-        SetActorTickEnabled(false);
         OpeningSeconds = 0.f;
         GateSurface->SetCustomPrimitiveDataFloat(TravelDataSlot, TravelCm);
     }
@@ -170,7 +213,14 @@ void AGirlSaviorCombatDoor::SnapGateToCurrentState()
 void AGirlSaviorCombatDoor::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    if (!IsValid(GateSurface) || !bOpen) { return; }
+    if (!bOpen)
+    {
+        const float Target = bBrowRaised ? 1.f : 0.f;
+        ProjectCapriciousBrow(FMath::FInterpConstantTo(BrowLiftFraction, Target, DeltaSeconds, 1.f / BrowLiftSeconds));
+        if (BrowLiftFraction == Target) { SetActorTickEnabled(false); }
+        return;
+    }
+    if (!IsValid(GateSurface)) { SetActorTickEnabled(false); return; }
 
     OpeningSeconds += DeltaSeconds;
     if (OpeningSeconds >= GateOpeningSeconds)

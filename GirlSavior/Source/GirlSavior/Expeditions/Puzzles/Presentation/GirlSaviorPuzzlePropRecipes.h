@@ -2,13 +2,18 @@
 
 #include "CoreMinimal.h"
 
+class UProceduralMeshComponent;
+
 namespace GirlSavior::PuzzleArt
 {
     struct FMesh;
 
     // Gate centre at 150 cm. Each half carries its own relief on both sides.
     void BuildDoorFace(FMesh& Mesh, bool bPositiveYLeaf, uint32 Seed);
+    void BuildDoorBrow(FMesh& Mesh, bool bPositiveYLeaf);
     void BuildRequestPlaque(FMesh& Mesh, uint32 Seed);
+    void BuildVaseMark(FMesh& Mesh);
+    bool InstallDoorGuide(UProceduralMeshComponent& Target, const TArray<FVector>& FloorPath, uint32 Seed);
     void BuildVase(FMesh& Mesh, bool bBroken, uint32 Seed);
 
     // Supply lid hinge space. All other free-standing props use the floor as their origin.

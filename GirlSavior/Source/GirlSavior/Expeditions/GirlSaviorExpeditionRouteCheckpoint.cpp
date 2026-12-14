@@ -863,7 +863,12 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     if (Trigger == ETrigger::SideChallengeUpdated)
     {
         const auto* Seam = Binding.Seams.FindByPredicate([this](const auto& Link)
-            { return Link.Entries[0].Identity.RoomId == PendingSideCheckpointRoom || Link.Entries[1].Identity.RoomId == PendingSideCheckpointRoom; });
+            {
+                if (FixedPuzzle && PendingSideCheckpointRoom == FixedPuzzle->RoomId
+                    && Link.Entries[0].Identity.ConnectionId == FixedPuzzle->GateConnectionId) { return false; }
+                return Link.Entries[0].Identity.RoomId == PendingSideCheckpointRoom
+                    || Link.Entries[1].Identity.RoomId == PendingSideCheckpointRoom;
+            });
         if (!Seam) { return false; }
         Candidate.Marker = Seam->Entries[Seam->Entries[0].Identity.RoomId == PendingSideCheckpointRoom ? 0 : 1].Identity;
     }

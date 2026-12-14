@@ -1,6 +1,7 @@
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h"
 #include "Encounters/GirlSaviorWavePolicy.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlate.h"
+#include "Expeditions/Puzzles/RunawayKeyLayout.h"
 
 #include "Algo/AllOf.h"
 #include "Algo/Count.h"
@@ -342,7 +343,9 @@ bool TryResolveCandidatePuzzle(const FGirlSaviorExpeditionAssemblySlot& Slot, co
     if (Variant.PuzzleRole == EPuzzleRole::Blocking)
     {
         const auto* GateEnd = Out.Ends.Find(Slot.PuzzleGateConnectionId);
-        if (!GateEnd || !GateEnd->bAllowsGate)
+        if (!GateEnd || !GateEnd->bAllowsGate
+            || (Variant.FamilyId == GirlSavior::RunawayKey::FamilyId
+                && (Out.Room.YawQuarterTurns != 0 || GateEnd->Geometry.Normal != FIntPoint(1, 0))))
         {
             return false;
         }

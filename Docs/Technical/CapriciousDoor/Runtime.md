@@ -1,0 +1,23 @@
+# Request assignment and gameplay
+
+[Plan](ImplementationPlan.md) · [Mechanic](../../GameDesign/Mechanics/Expeditions/Puzzles/CapriciousDoor.md) · [Runtime module](../../../GirlSavior/Source/GirlSavior/Expeditions/)
+
+## Assignment
+
+Use the saved Hunt catalog row `Hunt.Stonebreaker.Variant.CapriciousDoorI` and the existing definition `/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_CapriciousDoor_Vase_I`. Retain legacy IDs and paths. Add editable statue request and direct hint defaults on UGirlSaviorExpeditionPuzzleDefinition. The existing vase fields, sound and cache remain authoritative for their roles. Read back the saved definition and anchors after rebuilding.
+
+In GirlSaviorExpeditionLaunchAssembly.cpp, after Table layout selection, use a separate salted seed for an equal request draw on the medium straight Hunt blocker at yaw zero. Preserve the old choice on other layouts. Store the request point and either the original vase ID or CapriciousDoor.Statue in the existing InputOrder. On Continue validate the full recorded pair against its admitted room. Never draw again or infer the request from transient lap progress. Retain the old fixed map and key paths. No new save field, loot roll, catalog weight or quota.
+
+In GirlSaviorExpeditionLayoutMaterializer.cpp use BP_Puzzle_CapriciousDoor and the existing two point slots. The statue's secondary point is a silent anchor, excluded from action selection. The local floor origin of the bust is the secondary anchor projected to Z zero at (−180, 420) cm. The plaque is at (650, 400), the cache at (450, −430). Keep the 340 cm passage clear. Use a simple base blocker installed before readiness. Test short paths around the ring, access from the request and withdrawal to the entry. Reject bad bindings before play. No map or Blueprint resave should be necessary.
+
+## Lap
+
+Build CapriciousDoorLap under Expeditions/Puzzles. Track the hero centre projected into local XY after movement. Start with 12 equally spaced footprints on a 225 cm radius, a 75 cm half-width and separated landing zones. Use the same dimensions for [art](Presentation.md). Sample the travelled segment through gaps. Reject shortcuts through the centre and discontinuous jumps. First contact records the start at any print. As revised on 14 December, ChoosePrintDirection uses a separate salted hash of the recorded route seed and an equal binary draw. The same signed tangent drives every boot, the next marker and the expected neighbour including the very first move. Reconstruct the same sign from the frozen seed on Continue. Advance through successive prints including the original one at the end. Remaining still, moving inside a gap, and aim rotation do nothing. Entering the previous print in reverse, skipping a required print or leaving the annulus cancels the lap. Reject all samples during the [failure sequence](Presentation.md#footprint-material), including adjacent contacts during the return. Drop historical positions on failure. The first ready sample may start anywhere. There is no deadline for a valid lap. Combat clears an unfinished lap without starting a new failure pulse. Leaving during an existing pause must not bypass it.
+
+AGirlSaviorExpeditionPuzzle owns the attempt and presentation. Check the bound hero, room, active run, gate and living threat via HasThreatAtPuzzle. Interrupt on departure or pursuit, recheck before solve, never advance during a block. Reading the request repeats the direct hint. Reject secondary interaction for the statue. Use the existing vase action exclusively for the vase. Share the live unlock transaction, apply solved state only after TryUnlockPuzzleCache succeeds, show the closed chest, open the gate, issue one cough and one solve event. Discard failed completion safely and permit retry. Keep movement and interaction available during visual reactions.
+
+Capture the exact admitted pair with the ordinary solved and read flags. Restore after loot validation, clear sampling and transient feedback, project the solved prop, gate and chest silently. No checkpoint on a footstep, solve or claim. Test the next normal checkpoint after each state. EndPlay must retire presentation and stop work. Rebinding must not accumulate geometry.
+
+## Required skills
+
+Use `girlsavior-puzzle-design` for feedback, `girlsavior-expedition-content-validation` and `girlsavior-expedition-world-assembly` for placement, `ue-cpp-foundations` and `ue-actor-component-architecture` for actor lifetime, `ue-data-assets-tables` for defaults, `ue-physics-collision` for clearance and `ue-serialization-savegames` for replay.
