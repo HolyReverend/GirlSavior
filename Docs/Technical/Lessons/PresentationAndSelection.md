@@ -4,6 +4,8 @@
 
 ## Procedural stone bevels
 
+For turned pottery or swept handles, use the profile derivative and shared ring normals on curved surfaces. The original flat triangle normals made a round vase look angular under a moving Torch. Keep a normal split at deliberate hard lips and chips. Verify that every interpolated corner normal points outward, include a check for actual variation from flat face normals, and compare the silhouette and moving highlight in play. [Vase recipe](../../../GirlSavior/Source/GirlSavior/Expeditions/Puzzles/Presentation/GirlSaviorPuzzlePropRecipes.cpp)
+
 For a material that slides geometry into a fixed pocket and clamps vertices at its back, keep each moving triangle narrower along the travel axis than the pocket. Otherwise one vertex stops while the rest of the face is still visible, stretching its pattern relative to adjacent hardware. Check every moving triangle against the pocket width, then compare the moving and fixed details halfway through travel. [Gate motion](../AbyssDoors/Execution.md#assembly-and-verification)
 
 When a hard-edged quad joins a sloping frieze or arch wedge to its inset face, keep the same perpendicular inset along both ends of each edge. Unequal offsets twist the quad. Validate both triangle normals against the shared face normal, including asymmetric corners. A first-triangle winding check alone missed this defect in [the wall generator](../AbyssWalls/Execution.md#geometry-and-assembly).
@@ -13,6 +15,10 @@ When a hard-edged quad joins a sloping frieze or arch wedge to its inset face, k
 A lid can clear the case throughout its sweep while appearing detached when open. The first chest barrels sat below the rotation axis. Center the knuckles on the actual pivot and check that both moving leaves reach their barrel volumes. Compare both endpoints from the same angle after the material is ready. A fixed delay on a cold editor cache let the first studio frame show the default grid. Wait for shader completion in the capture tool only. [Chest comparison](../AbyssChests/Execution.md#first-implementation)
 
 ## Instanced visuals and state replacement
+
+When adding opaque trim to a gate that the foreground camera already fades, trace the camera hit to the precise mesh receiving the fade. A newly mounted face is rendered separately and can cover the hero after the gate yields. Apply the camera state to the trim as well. Test clearing a fade on both a closed and a parked gate so restoring the camera cannot reopen the visual. [Step 47 gate relief check](../../../GirlSavior/Source/GirlSavior/Tests/PuzzleVisualRecipeTests.cpp)
+
+For an emissive mesh representing a light path, disable shadow casting on the path itself. The opaque rod used for a mirror ray cast a dark second line under the Torch. Compare the floor beside the active path and the glass on the shadowed side of the mirror from the gameplay camera. [Mirror comparison](../PuzzleVisuals/Execution.md#generated-challenges)
 
 - When using offset camera rays to protect a warning, check whether the wall separates the camera and hero before fading it. A foot sample can extend behind a rear wall even while the hero is outside it. Use the thickness axis of the wall or panel, since a jamb hit normal can point along the wall. Test contact at both the far and near walls, in a corner and after withdrawal. [Step 44 contact regression](../AbyssWalls/Execution.md#rear-wall-contact)
 

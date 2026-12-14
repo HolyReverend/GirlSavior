@@ -5,17 +5,15 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Expeditions/Puzzles/Presentation/MusicalPuzzleArt.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
-constexpr double SlotPitchCm = 60.0;
-constexpr double PhraseGapCm = 22.0;
-constexpr double TileWidthCm = 52.0;
-
 void AddPiece(UInstancedStaticMeshComponent& Pieces, const FVector& CenterCm, const FVector& SizeCm)
 {
     Pieces.AddInstance(FTransform(FRotator::ZeroRotator, CenterCm, SizeCm / 100.0));
@@ -72,6 +70,9 @@ AGirlSaviorMusicalPlatesDisplay::AGirlSaviorMusicalPlatesDisplay()
     FaceCheeks = CreatePieces(TEXT("FaceCheeks"), Cylinder.Object);
     HintPlaqueBacking = CreatePieces(TEXT("HintPlaqueBacking"), Cube.Object);
     HintPlaqueStrokes = CreatePieces(TEXT("HintPlaqueStrokes"), Cube.Object);
+    PipeOrgan = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("PipeOrgan"));
+    PipeOrgan->SetupAttachment(GetRootComponent());
+    GirlSavior::PuzzleArt::Configure(*PipeOrgan);
 }
 
 void AGirlSaviorMusicalPlatesDisplay::OnConstruction(const FTransform& Transform)
@@ -92,6 +93,21 @@ void AGirlSaviorMusicalPlatesDisplay::BeginPlay()
     }
 }
 
+void AGirlSaviorMusicalPlatesDisplay::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    ResetErrorReaction();
+    Super::EndPlay(EndPlayReason);
+}
+
+void AGirlSaviorMusicalPlatesDisplay::ResetErrorReaction()
+{
+    if (FirstErrorReactionTimer.IsValid())
+    {
+        GetWorldTimerManager().ClearTimer(FirstErrorReactionTimer);
+    }
+    bFaceSighing = false;
+}
+
 void AGirlSaviorMusicalPlatesDisplay::DrawEditorDefaults()
 {
     if (EntrancePreviewTier > 0)
@@ -103,7 +119,7 @@ void AGirlSaviorMusicalPlatesDisplay::DrawEditorDefaults()
     const int32 SlotCount = DisplayTier == 3 ? MaxSequenceSlots : FMath::Clamp(DisplayTier + 1, 2, 3);
     const EGirlSaviorMusicalPlateSymbol PlaceholderSequence[MaxSequenceSlots] = {};
     DrawSequence(MakeArrayView(PlaceholderSequence, SlotCount), INDEX_NONE, 0, INDEX_NONE, false, false,
-        DisplayTier == 3 ? 3 : 0);
+        DisplayTier == 3 ? 3 : SlotCount);
 }
 
 void AGirlSaviorMusicalPlatesDisplay::ShowSequence(TConstArrayView<EGirlSaviorMusicalPlateSymbol> Sequence,
@@ -182,40 +198,62 @@ void AGirlSaviorMusicalPlatesDisplay::ClearDisplay()
     FaceCheeks->ClearInstances();
 }
 
+bool AGirlSaviorMusicalPlatesDisplay::TryShowPipeOrgan(int32 SlotCount, int32 FirstPhraseLength)
+{
+    using namespace GirlSavior::PuzzleArt;
+    const uint32 Seed = CosmeticSeed(TEXT("MusicalResonator"), GetActorLocation(),
+        SlotCount * (MaxSequenceSlots + 1) + FirstPhraseLength, CosmeticRunId);
+    if (!InstalledOrganSeed.IsSet() || InstalledOrganSeed.GetValue() != Seed)
+    {
+        InstalledOrganSeed.Reset();
+        if (Install(*PipeOrgan, BuildMusicalResonator(Seed, SlotCount, FirstPhraseLength), Seed))
+        {
+            InstalledOrganSeed = Seed;
+        }
+    }
+    PipeOrgan->SetVisibility(InstalledOrganSeed.IsSet());
+    return InstalledOrganSeed.IsSet();
+}
+
 void AGirlSaviorMusicalPlatesDisplay::DrawSequence(TConstArrayView<EGirlSaviorMusicalPlateSymbol> Sequence,
     int32 ActiveShowIndex, int32 EnteredCount, int32 ErrorStep, bool bRevealAll, bool bSolved, int32 FirstPhraseLength)
 {
+    using namespace GirlSavior::PuzzleArt;
     ClearDisplay();
     const int32 SlotCount = FMath::Min(Sequence.Num(), MaxSequenceSlots);
     if (SlotCount == 0)
     {
+        PipeOrgan->SetVisibility(false);
         return;
     }
 
     const bool bSplitPhrases = FirstPhraseLength > 0 && FirstPhraseLength < SlotCount;
-    const double RowHalfSpanCm = ((SlotCount - 1) * SlotPitchCm + (bSplitPhrases ? PhraseGapCm : 0.0)) * 0.5;
+    const double RowHalfSpanCm = ((SlotCount - 1) * MusicalSlotPitchCm + (bSplitPhrases ? MusicalPhraseGapCm : 0.0)) * 0.5;
     const auto SlotCenterX = [RowHalfSpanCm, bSplitPhrases, FirstPhraseLength](int32 Index)
     {
-        return Index * SlotPitchCm - RowHalfSpanCm
-            + (bSplitPhrases && Index >= FirstPhraseLength ? PhraseGapCm : 0.0);
+        return Index * MusicalSlotPitchCm - RowHalfSpanCm
+            + (bSplitPhrases && Index >= FirstPhraseLength ? MusicalPhraseGapCm : 0.0);
     };
     const auto AddPhraseBacking = [this, &SlotCenterX](int32 FirstSlot, int32 LastSlot)
     {
         const double FirstX = SlotCenterX(FirstSlot);
         const double LastX = SlotCenterX(LastSlot);
         AddPiece(*StoneBacking, FVector((FirstX + LastX) * 0.5, 0, 19.0),
-            FVector(LastX - FirstX + TileWidthCm + 14.0, 82.0, 38.0));
+            FVector(LastX - FirstX + MusicalTileWidthCm + 14.0, 82.0, 38.0));
     };
-    if (bSplitPhrases)
+    if (!TryShowPipeOrgan(SlotCount, FirstPhraseLength))
     {
-        AddPhraseBacking(0, FirstPhraseLength - 1);
-        AddPhraseBacking(FirstPhraseLength, SlotCount - 1);
+        if (bSplitPhrases)
+        {
+            AddPhraseBacking(0, FirstPhraseLength - 1);
+            AddPhraseBacking(FirstPhraseLength, SlotCount - 1);
+        }
+        else
+        {
+            AddPhraseBacking(0, SlotCount - 1);
+        }
+        AddPiece(*StoneBacking, FVector(0, 74, 17), FVector(67, 45, 34));
     }
-    else
-    {
-        AddPhraseBacking(0, SlotCount - 1);
-    }
-    AddPiece(*StoneBacking, FVector(0, 74, 17), FVector(67, 45, 34));
     DrawResonatorFace();
 
     for (int32 Index = 0; Index < SlotCount; ++Index)
@@ -225,9 +263,9 @@ void AGirlSaviorMusicalPlatesDisplay::DrawSequence(TConstArrayView<EGirlSaviorMu
         const double RaisedHeightCm = bHighlighted ? 4.0 : 0.0;
         if (bHighlighted)
         {
-            AddPiece(*LightStrokes, FVector(X, -4.0, 40.0 + RaisedHeightCm), FVector(56.0, 62.0, 3.0));
+            AddPiece(*LightStrokes, FVector(X, -4.0, 38.5 + RaisedHeightCm), FVector(56.0, 62.0, 6.0));
         }
-        AddPiece(*TileRecesses, FVector(X, -4.0, 42.0 + RaisedHeightCm), FVector(TileWidthCm, 58.0, 4.0));
+        AddPiece(*TileRecesses, FVector(X, -4.0, 42.0 + RaisedHeightCm), FVector(MusicalTileWidthCm, 58.0, 4.0));
         if (Index == ActiveShowIndex || bRevealAll || bSolved)
         {
             AGirlSaviorMusicalPlate::AddSymbol(*LightStrokes, Sequence[Index],
@@ -252,6 +290,13 @@ void AGirlSaviorMusicalPlatesDisplay::DrawSequence(TConstArrayView<EGirlSaviorMu
 
 void AGirlSaviorMusicalPlatesDisplay::DrawEntrancePreview(int32 Tier, bool bRewardClaimed)
 {
+    ResetErrorReaction();
+    if (InstalledOrganSeed.IsSet())
+    {
+        PipeOrgan->ClearAllMeshSections();
+        InstalledOrganSeed.Reset();
+    }
+    PipeOrgan->SetVisibility(false);
     ClearDisplay();
     AddPiece(*StoneBacking, FVector(0, 0, 4), FVector(148, 68, 8));
     AddPiece(*TileRecesses, FVector(0, 0, 8), FVector(137, 57, 4));

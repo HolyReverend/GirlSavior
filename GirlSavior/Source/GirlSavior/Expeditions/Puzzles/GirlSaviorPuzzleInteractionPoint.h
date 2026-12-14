@@ -4,6 +4,7 @@
 #include "GirlSaviorPuzzleInteractionPoint.generated.h"
 
 class USceneComponent;
+class UProceduralMeshComponent;
 
 UCLASS(Blueprintable)
 class GIRLSAVIOR_API AGirlSaviorPuzzleInteractionPoint : public AGirlSaviorExpeditionInteractionPoint
@@ -21,6 +22,7 @@ public:
     float FloorOffsetFromPointCm = -90.f;
 
     FVector GetFloorCueLocation() const;
+    void InstallPuzzleArt(FGuid RunId);
     void ApplyPuzzleVisual(bool bPuzzleSolved);
 
 private:
@@ -32,6 +34,15 @@ private:
 
     UPROPERTY()
     TObjectPtr<USceneComponent> BrokenVase;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> RequestArt;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> IntactVaseArt;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> BrokenVaseArt;
 
     UPROPERTY()
     TArray<TObjectPtr<UStaticMeshComponent>> ClayPieces;

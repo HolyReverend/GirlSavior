@@ -6,6 +6,7 @@
 #include "GirlSaviorMusicalPlatesDisplay.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UProceduralMeshComponent;
 
 UCLASS(Blueprintable)
 class GIRLSAVIOR_API AGirlSaviorMusicalPlatesDisplay : public AActor
@@ -27,14 +28,18 @@ public:
         int32 EnteredCount, int32 ErrorStep, bool bRevealAll, bool bSolved, int32 FirstPhraseLength);
     void ShowEntrancePreview(int32 Tier, bool bRewardClaimed);
     void PlayFirstErrorReaction();
+    void ResetErrorReaction();
+    void SetCosmeticRunId(FGuid RunId) { CosmeticRunId = RunId; }
     void SetHintPlaque(const FVector& FloorLocation, bool bVisible);
 
 protected:
     virtual void OnConstruction(const FTransform& Transform) override;
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
     static constexpr int32 MaxSequenceSlots = 6;
+    FGuid CosmeticRunId;
 
     void DrawEditorDefaults();
     void ClearDisplay();
@@ -43,6 +48,12 @@ private:
     void DrawEntrancePreview(int32 Tier, bool bRewardClaimed);
     void EndFirstErrorReaction();
     void DrawResonatorFace();
+    bool TryShowPipeOrgan(int32 SlotCount, int32 FirstPhraseLength);
+
+    UPROPERTY()
+    TObjectPtr<UProceduralMeshComponent> PipeOrgan;
+
+    TOptional<uint32> InstalledOrganSeed;
 
     UPROPERTY()
     TObjectPtr<UInstancedStaticMeshComponent> StoneBacking;

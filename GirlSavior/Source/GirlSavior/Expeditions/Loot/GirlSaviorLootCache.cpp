@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "Expeditions/Loot/GirlSaviorChestGeometry.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzleMesh.h"
+#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzlePropRecipes.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Crc.h"
@@ -17,7 +19,6 @@
 namespace
 {
 constexpr float OpeningDurationSeconds = 0.25f;
-constexpr float OpenAngleDegrees = 105.0f;
 }
 
 AGirlSaviorLootCache::AGirlSaviorLootCache()
@@ -106,6 +107,16 @@ bool AGirlSaviorLootCache::TryInstallChestVisual(FGuid RunId, EGirlSaviorChestSt
     constexpr uint32 RecipeVersion = 1;
     const uint32 Seed = FCrc::StrCrc32(*CacheId.ToString().ToLower(),
         FCrc::StrCrc32(*RunId.ToString(EGuidFormats::Digits), RecipeVersion));
+    return TryInstallChestGeometry(Seed, Style);
+}
+
+bool AGirlSaviorLootCache::TryInstallChestGeometry(uint32 Seed, EGirlSaviorChestStyle Style)
+{
+    if (!IsValid(ChestMaterial))
+    {
+        RestoreBoxVisuals();
+        return false;
+    }
     if (IsValid(ChestBody) && IsValid(ChestLid) && ChestBody->IsRegistered() && ChestLid->IsRegistered()
         && InstalledSeed == Seed && InstalledStyle == Style && ChestBody->GetMaterial(0) == ChestMaterial)
     {
@@ -159,6 +170,56 @@ bool AGirlSaviorLootCache::TryInstallChestVisual(FGuid RunId, EGirlSaviorChestSt
     InstalledSeed = Seed;
     for (UStaticMeshComponent* Part : WoodVisuals) { Part->SetVisibility(false); }
     for (UStaticMeshComponent* Part : MetalVisuals) { Part->SetVisibility(false); }
+    return true;
+}
+
+bool AGirlSaviorLootCache::TryInstallPuzzleChoiceVisual(FName ActionId, int32 ChoiceIndex, FGuid RunId)
+{
+    using namespace GirlSavior::PuzzleArt;
+    if (IsValid(PuzzleChoiceClue)) { return true; }
+    if (!CacheId.IsNone() || IsValid(CacheDefinition) || ActionId.IsNone() || ChoiceIndex < 0 || ChoiceIndex > 2)
+    {
+        return false;
+    }
+
+    const uint32 Seed = CosmeticSeed(ActionId, GetActorLocation(), 0, RunId);
+    if (!TryInstallChestGeometry(Seed, EGirlSaviorChestStyle::Supply)) { return false; }
+
+    const auto Mount = [&](USceneComponent* Parent, const FMesh& Mesh, FName Tag)
+    {
+        auto* Art = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
+        Art->SetupAttachment(Parent);
+        Configure(*Art);
+        Art->ComponentTags.Add(Tag);
+        if (Install(*Art, Mesh, Seed))
+        {
+            Art->RegisterComponent();
+            if (Art->IsRegistered()) { return Art; }
+        }
+        Art->DestroyComponent();
+        return static_cast<UProceduralMeshComponent*>(nullptr);
+    };
+
+    FMesh Mesh;
+    BuildChestClue(Mesh, ChoiceIndex, Seed);
+    PuzzleChoiceClue = Mount(LidHinge, Mesh, TEXT("PuzzleChestClue"));
+    if (!IsValid(PuzzleChoiceClue))
+    {
+        RestoreBoxVisuals();
+        return false;
+    }
+
+    if (ChoiceIndex == 0)
+    {
+        Mesh = {};
+        BuildMimicFeet(Mesh, Seed);
+        DiscoveredMimic = Mount(GetRootComponent(), Mesh, TEXT("PuzzleMimicDiscovered"));
+        if (IsValid(DiscoveredMimic))
+        {
+            DiscoveredMimic->SetVisibility(false);
+            OpeningAngleDegrees = 32.f;
+        }
+    }
     return true;
 }
 
@@ -220,6 +281,7 @@ void AGirlSaviorLootCache::ApplyOpenedVisual(bool bOpened, bool bAnimate)
 
     const bool bShouldAnimate = bOpened && bAnimate;
     bOpeningRequested = bOpened;
+    if (IsValid(DiscoveredMimic)) { DiscoveredMimic->SetVisibility(bOpened); }
     OpeningSeconds = bOpened && !bShouldAnimate ? OpeningDurationSeconds : 0.0f;
     SetLidProgress(OpeningSeconds / OpeningDurationSeconds);
     SetActorTickEnabled(bShouldAnimate);
@@ -241,5 +303,5 @@ void AGirlSaviorLootCache::Tick(float DeltaSeconds)
 
 void AGirlSaviorLootCache::SetLidProgress(float Progress)
 {
-    LidHinge->SetRelativeRotation(FRotator(FMath::InterpEaseInOut(0.0f, OpenAngleDegrees, Progress, 2.0f), 0, 0));
+    LidHinge->SetRelativeRotation(FRotator(FMath::InterpEaseInOut(0.0f, OpeningAngleDegrees, Progress, 2.0f), 0, 0));
 }

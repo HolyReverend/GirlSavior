@@ -48,6 +48,8 @@ public:
     void EnableClosedPanelCameraFade(UMaterialInterface& FadeMaterial);
     bool TryInstallAbyssGate(const UGirlSaviorRoomConnectionStandard& Standard, UMaterialInterface* Material,
         int32 LayoutSeed, FName ConnectionId);
+    void InstallCapriciousDoorFace(FName ConnectionId, FGuid RunId = {});
+    void SetFaceHiddenByCamera(bool bCameraObstructed);
     void RestoreOpenState(bool bSavedOpen);
     virtual void Tick(float DeltaSeconds) override;
 
@@ -69,7 +71,11 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UBoxComponent> GateCameraProbe;
 
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UProceduralMeshComponent>> CapriciousFaceHalves;
+
     void SnapGateToCurrentState();
+    void ProjectCapriciousFaceTravel(float TravelCm);
     float OpeningSeconds = 0.f;
 
     bool bOpen = true;

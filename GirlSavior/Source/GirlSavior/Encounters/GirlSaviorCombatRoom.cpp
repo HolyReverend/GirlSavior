@@ -99,6 +99,10 @@ void AGirlSaviorCombatDoor::SetOpen(bool bNewOpen)
         Visual->SetCollisionEnabled(bOpen ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
     }
     NavModifier->SetNavigationRelevancy(!bOpen);
+    if (!GateSurface)
+    {
+        SnapGateToCurrentState();
+    }
     if (bChanged)
     {
         if (GateSurface)

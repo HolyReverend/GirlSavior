@@ -33,6 +33,7 @@ public:
 
     void ApplyOpenedVisual(bool bOpened, bool bAnimate);
     bool TryInstallChestVisual(FGuid RunId, EGirlSaviorChestStyle Style);
+    bool TryInstallPuzzleChoiceVisual(FName ActionId, int32 ChoiceIndex, FGuid RunId);
 
     UPROPERTY(EditDefaultsOnly, Category = "Loot Cache")
     TObjectPtr<UMaterialInterface> ChestMaterial;
@@ -54,6 +55,7 @@ protected:
     TObjectPtr<UMaterialInterface> MetalMaterial;
 
 private:
+    bool TryInstallChestGeometry(uint32 Seed, EGirlSaviorChestStyle Style);
     void RestoreBoxVisuals();
     void LogChestWitness() const;
 
@@ -62,6 +64,12 @@ private:
 
     UPROPERTY(Transient, DuplicateTransient)
     TObjectPtr<UProceduralMeshComponent> ChestLid;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> PuzzleChoiceClue;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UProceduralMeshComponent> DiscoveredMimic;
 
     uint32 InstalledSeed = 0;
     EGirlSaviorChestStyle InstalledStyle = EGirlSaviorChestStyle::Supply;
@@ -76,5 +84,6 @@ private:
     TArray<TObjectPtr<UStaticMeshComponent>> MetalVisuals;
 
     float OpeningSeconds = 0.0f;
+    float OpeningAngleDegrees = 105.f;
     bool bOpeningRequested = false;
 };

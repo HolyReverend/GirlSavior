@@ -1,11 +1,11 @@
 # Technical development roadmap
 
-Updated 2026-12-14. The player accepted steps 1–46, including [procedural chests](Roadmap/PlayableBaseline.md#step-46). [Step 47, procedural assets for existing puzzles](Roadmap/ExpeditionInteractiveAssets.md#step-47), is next. [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-14. The player accepted steps 1–47, including [procedural chests](Roadmap/PlayableBaseline.md#step-46) and [puzzle visuals](Roadmap/PlayableBaseline.md#step-47). [Step 48, procedural small campfire](Roadmap/ExpeditionInteractiveAssets.md#step-48), is next. [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–46, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Encounter rebalance](Roadmap/PlayableBaseline.md#step-37) · [Runtime rollout](Roadmap/PlayableBaseline.md#step-42) · [Abyss floors, walls and doors](Roadmap/PlayableBaseline.md#step-43) |
-| Steps 47–48, assets for existing puzzles and small campfire | [Expedition interactive assets](Roadmap/ExpeditionInteractiveAssets.md) |
+| Steps 1–47, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Encounter rebalance](Roadmap/PlayableBaseline.md#step-37) · [Runtime rollout](Roadmap/PlayableBaseline.md#step-42) · [Abyss floors, walls and doors](Roadmap/PlayableBaseline.md#step-43) |
+| Step 48, procedural small campfire | [Expedition interactive assets](Roadmap/ExpeditionInteractiveAssets.md) |
 | Steps 49–59, six puzzles and five traps | [Further mechanics](Roadmap/FurtherMechanics.md) |
 | Steps 60–64, procedural Camp objects and their integration | [Camp objects in Unreal Engine](Roadmap/CampObjects.md) |
 | Steps 65–68, Shieldbearer, Summoner, Burrower and Rift Weaver | [Enemy mechanics](Roadmap/EnemyMechanics.md) |

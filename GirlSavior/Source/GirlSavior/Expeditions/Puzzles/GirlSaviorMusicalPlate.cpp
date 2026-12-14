@@ -6,8 +6,10 @@
 #include "Components/SceneComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
+#include "Expeditions/Puzzles/Presentation/MusicalPuzzleArt.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -80,6 +82,14 @@ AGirlSaviorMusicalPlate::AGirlSaviorMusicalPlate()
 
     GlyphStrokes = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("PlateGlyph"));
     ConfigurePiece(*GlyphStrokes, Cube.Object);
+
+    PlateBed = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("PlateBed"));
+    MovingSlab = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("MovingSlab"));
+    for (UProceduralMeshComponent* Piece : {PlateBed.Get(), MovingSlab.Get()})
+    {
+        Piece->SetupAttachment(GetRootComponent());
+        GirlSavior::PuzzleArt::Configure(*Piece);
+    }
 }
 
 bool AGirlSaviorMusicalPlate::HasOverlappingFootprint(const AGirlSaviorMusicalPlate& Other) const
@@ -95,12 +105,36 @@ bool AGirlSaviorMusicalPlate::DoFootprintsOverlap(const FVector& FirstCenter, co
 void AGirlSaviorMusicalPlate::OnConstruction(const FTransform& Transform)
 {
     Super::OnConstruction(Transform);
-    RefreshPlateVisual();
+    ConfigurePlateArt(PresentationTier, PresentationRunId);
 }
 
 void AGirlSaviorMusicalPlate::BeginPlay()
 {
     Super::BeginPlay();
+    ConfigurePlateArt(PresentationTier, PresentationRunId);
+}
+
+void AGirlSaviorMusicalPlate::ConfigurePlateArt(int32 Tier, FGuid RunId)
+{
+    using namespace GirlSavior::PuzzleArt;
+    PresentationTier = Tier;
+    PresentationRunId = RunId;
+    const uint32 Seed = CosmeticSeed(TEXT("MusicalPlate"), GetActorLocation(), Tier * 4 + static_cast<int32>(Symbol), RunId);
+    if (!InstalledPlateSeed.IsSet() || InstalledPlateSeed.GetValue() != Seed)
+    {
+        const bool bInstalled = Install(*PlateBed, BuildMusicalPlateBase(Seed), Seed)
+            && Install(*MovingSlab, BuildMusicalPlateFace(Seed, Tier == 3), Seed);
+        InstalledPlateSeed.Reset();
+        if (bInstalled)
+        {
+            InstalledPlateSeed = Seed;
+        }
+        PlateBed->SetVisibility(bInstalled);
+        MovingSlab->SetVisibility(bInstalled);
+        Base->SetVisibility(!bInstalled);
+        Rim->SetVisibility(!bInstalled);
+        Face->SetVisibility(!bInstalled);
+    }
     RefreshPlateVisual();
 }
 
@@ -133,6 +167,8 @@ void AGirlSaviorMusicalPlate::RefreshPlateVisual()
     const bool bCorrect = PlateVisual == EGirlSaviorMusicalPlateVisual::Correct;
     const bool bWrong = PlateVisual == EGirlSaviorMusicalPlateVisual::Wrong;
     const double RimHeightCm = bShowing ? 12.0 : 6.0;
+    const double LiftCm = RimHeightCm - 6.0;
+    MovingSlab->SetRelativeLocation(FVector(0, 0, LiftCm));
     Rim->SetRelativeLocation(FVector(0, 0, RimHeightCm));
     Face->SetRelativeLocation(FVector(0, 0, RimHeightCm + 3.0));
 
@@ -142,7 +178,17 @@ void AGirlSaviorMusicalPlate::RefreshPlateVisual()
     SetTint(*GlyphStrokes, bWrong ? FLinearColor(1.0f, 0.38f, 0.27f) : FLinearColor(0.91f, 0.86f, 0.67f));
 
     GlyphStrokes->ClearInstances();
-    const FVector GlyphCenterCm(0, 0, RimHeightCm + 9.0);
+    const FVector GlyphCenterCm(0, 0, InstalledPlateSeed.IsSet() ? LiftCm + 13.4 : RimHeightCm + 9.0);
+    if (bShowing && InstalledPlateSeed.IsSet())
+    {
+        const FVector2D Border[] = {{62, -35}, {62, 35}, {35, 62}, {-35, 62},
+            {-62, 35}, {-62, -35}, {-35, -62}, {35, -62}};
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Border); ++Index)
+        {
+            AddStroke(*GlyphStrokes, GlyphCenterCm + FVector(0, 0, 1),
+                Border[Index], Border[(Index + 1) % UE_ARRAY_COUNT(Border)], 6, Index);
+        }
+    }
     if (bWrong)
     {
         AddCross(*GlyphStrokes, GlyphCenterCm, 43.0, 12.0);

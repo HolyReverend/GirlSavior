@@ -3,7 +3,10 @@
 #include "Camera/GirlSaviorCameraChannels.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzleMesh.h"
+#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzlePropRecipes.h"
 #include "Expeditions/Rooms/GirlSaviorAbyssDoorGeometry.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionRoomModule.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionStandard.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/Crc.h"
@@ -94,12 +97,74 @@ void AGirlSaviorCombatDoor::RestoreOpenState(bool bSavedOpen)
     SnapGateToCurrentState();
 }
 
+void AGirlSaviorCombatDoor::InstallCapriciousDoorFace(FName ConnectionId, FGuid RunId)
+{
+    using namespace GirlSavior::PuzzleArt;
+    if (!CapriciousFaceHalves.IsEmpty() || !Bounds->GetUnscaledBoxExtent().Equals(FVector(20, 170, 150))
+        || !GetActorScale3D().Equals(FVector::OneVector))
+    {
+        return;
+    }
+
+    const uint32 Seed = CosmeticSeed(ConnectionId, GetActorLocation(), 0, RunId);
+    // Authored rescue rooms predate the generated seam pass that normally installs the two leaves.
+    if (!IsValid(GateSurface))
+    {
+        TryInstallAbyssGate(*GetDefault<UGirlSaviorRoomConnectionStandard>(),
+            GetDefault<AGirlSaviorExpeditionRoomModule>()->GateMaterial, static_cast<int32>(Seed), ConnectionId);
+    }
+    for (const bool bPositiveY : {false, true})
+    {
+        FMesh Mesh;
+        BuildDoorFace(Mesh, bPositiveY, Seed);
+        auto* Half = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
+        Half->SetupAttachment(Bounds);
+        Configure(*Half);
+        Half->ComponentTags.Add(TEXT("CapriciousDoorFace"));
+        if (Install(*Half, Mesh, Seed))
+        {
+            Half->RegisterComponent();
+            if (Half->IsRegistered())
+            {
+                CapriciousFaceHalves.Add(Half);
+                continue;
+            }
+        }
+        Half->DestroyComponent();
+        for (UProceduralMeshComponent* AddedHalf : CapriciousFaceHalves) { AddedHalf->DestroyComponent(); }
+        CapriciousFaceHalves.Reset();
+        return;
+    }
+    ProjectCapriciousFaceTravel(bOpen ? GateTravelCm : 0.f);
+}
+
+void AGirlSaviorCombatDoor::SetFaceHiddenByCamera(bool bCameraObstructed)
+{
+    // HiddenInGame and travel visibility are independent. Clearing the camera must keep a parked face hidden.
+    for (UProceduralMeshComponent* Half : CapriciousFaceHalves) { Half->SetHiddenInGame(bCameraObstructed); }
+}
+
+void AGirlSaviorCombatDoor::ProjectCapriciousFaceTravel(float TravelCm)
+{
+    const bool bParked = TravelCm >= GateTravelCm;
+    for (int32 Index = 0; Index < CapriciousFaceHalves.Num(); ++Index)
+    {
+        auto* Half = CapriciousFaceHalves[Index].Get();
+        Half->SetVisibility(!bParked);
+        Half->SetRelativeLocation(FVector(0, bParked ? 0.f : (Index == 0 ? -TravelCm : TravelCm), 0));
+    }
+}
+
 void AGirlSaviorCombatDoor::SnapGateToCurrentState()
 {
-    if (!IsValid(GateSurface)) { return; }
-    SetActorTickEnabled(false);
-    OpeningSeconds = 0.f;
-    GateSurface->SetCustomPrimitiveDataFloat(TravelDataSlot, bOpen ? GateTravelCm : 0.f);
+    const float TravelCm = bOpen ? GateTravelCm : 0.f;
+    if (IsValid(GateSurface))
+    {
+        SetActorTickEnabled(false);
+        OpeningSeconds = 0.f;
+        GateSurface->SetCustomPrimitiveDataFloat(TravelDataSlot, TravelCm);
+    }
+    ProjectCapriciousFaceTravel(TravelCm);
 }
 
 void AGirlSaviorCombatDoor::Tick(float DeltaSeconds)
@@ -114,5 +179,7 @@ void AGirlSaviorCombatDoor::Tick(float DeltaSeconds)
         return;
     }
     const float Remaining = 1.f - OpeningSeconds / GateOpeningSeconds;
-    GateSurface->SetCustomPrimitiveDataFloat(TravelDataSlot, GateTravelCm * (1.f - Remaining * Remaining));
+    const float TravelCm = GateTravelCm * (1.f - Remaining * Remaining);
+    GateSurface->SetCustomPrimitiveDataFloat(TravelDataSlot, TravelCm);
+    ProjectCapriciousFaceTravel(TravelCm);
 }

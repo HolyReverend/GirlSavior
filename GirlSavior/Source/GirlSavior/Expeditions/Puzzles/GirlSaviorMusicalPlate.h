@@ -7,6 +7,7 @@
 class AGirlSaviorCharacter;
 class AGirlSaviorMusicalPlatesDisplay;
 class UInstancedStaticMeshComponent;
+class UProceduralMeshComponent;
 class UStaticMeshComponent;
 
 UENUM(BlueprintType)
@@ -41,6 +42,7 @@ public:
     bool ContainsHeroAtFloor(const AGirlSaviorCharacter& Hero) const;
     bool HasOverlappingFootprint(const AGirlSaviorMusicalPlate& Other) const;
     static bool DoFootprintsOverlap(const FVector& FirstCenter, const FVector& SecondCenter);
+    void ConfigurePlateArt(int32 Tier, FGuid RunId);
     void SetPlateVisual(EGirlSaviorMusicalPlateVisual Visual);
 
 protected:
@@ -56,6 +58,16 @@ private:
         double HalfSpanCm, double StrokeWidthCm);
 
     void RefreshPlateVisual();
+
+    UPROPERTY()
+    TObjectPtr<UProceduralMeshComponent> PlateBed;
+
+    UPROPERTY()
+    TObjectPtr<UProceduralMeshComponent> MovingSlab;
+
+    TOptional<uint32> InstalledPlateSeed;
+    int32 PresentationTier = 1;
+    FGuid PresentationRunId;
 
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Base;

@@ -11,6 +11,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Encounters/GirlSaviorCombatRoom.h"
 #include "GameFramework/PlayerController.h"
 #include "Math/RotationMatrix.h"
 #include "SceneView.h"
@@ -20,6 +21,15 @@ DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorCamera, Log, All);
 
 namespace
 {
+void SetForegroundFade(UPrimitiveComponent& Component, float Amount)
+{
+	Component.SetCustomPrimitiveDataFloat(0, Amount);
+	if (auto* Door = Cast<AGirlSaviorCombatDoor>(Component.GetOwner()))
+	{
+		Door->SetFaceHiddenByCamera(Amount > UE_KINDA_SMALL_NUMBER);
+	}
+}
+
 bool ProjectInside(const FVector& Point, const FSceneViewProjectionData& Data, const FVector2D& Margin)
 {
 	const FVector4 Clip = Data.ComputeViewProjectionMatrix().TransformFVector4(FVector4(Point, 1.));
@@ -412,7 +422,7 @@ void AGirlSaviorPlayerCameraManager::UpdateOcclusion(float DeltaTime, bool bImme
 		if (!Component) { It.RemoveCurrent(); continue; }
 		const float Target = Obstructing.Contains(It.Key()) ? 1.f : 0.f;
 		It.Value() = bImmediate ? Target : FMath::FInterpConstantTo(It.Value(), Target, 1.f, Step);
-		Component->SetCustomPrimitiveDataFloat(0, It.Value() * (1.f - FMath::Clamp(GetCameraSettings().MinimumCoverage, 0.f, 1.f)));
+		SetForegroundFade(*Component, It.Value() * (1.f - FMath::Clamp(GetCameraSettings().MinimumCoverage, 0.f, 1.f)));
 		if (It.Value() == 0.f && Target == 0.f) It.RemoveCurrent();
 	}
 }
@@ -420,7 +430,7 @@ void AGirlSaviorPlayerCameraManager::UpdateOcclusion(float DeltaTime, bool bImme
 void AGirlSaviorPlayerCameraManager::RestoreOcclusion()
 {
 	for (const auto& Entry : Fades)
-		if (UPrimitiveComponent* Component = Entry.Key.Get()) Component->SetCustomPrimitiveDataFloat(0, 0.f);
+		if (UPrimitiveComponent* Component = Entry.Key.Get()) SetForegroundFade(*Component, 0.f);
 	Fades.Reset();
 }
 

@@ -3,7 +3,10 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzleMesh.h"
+#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzlePropRecipes.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 AGirlSaviorPuzzleInteractionPoint::AGirlSaviorPuzzleInteractionPoint()
@@ -62,6 +65,53 @@ FVector AGirlSaviorPuzzleInteractionPoint::GetFloorCueLocation() const
     return GetActorLocation() + FVector(0, 0, FloorOffsetFromPointCm);
 }
 
+void AGirlSaviorPuzzleInteractionPoint::InstallPuzzleArt(FGuid RunId)
+{
+    using namespace GirlSavior::PuzzleArt;
+    if (bMarkedVase ? IsValid(IntactVaseArt) && IsValid(BrokenVaseArt) : IsValid(RequestArt))
+    {
+        return;
+    }
+
+    const uint32 Seed = CosmeticSeed(SourceId, GetFloorCueLocation(), 0, RunId);
+    const auto Mount = [&](USceneComponent* Parent, const FMesh& Mesh, FName Tag)
+    {
+        auto* Art = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
+        Art->SetupAttachment(Parent);
+        Art->SetRelativeRotation(FRotator(0, -GetActorRotation().Yaw, 0));
+        Configure(*Art);
+        Art->ComponentTags.Add(Tag);
+        if (Install(*Art, Mesh, Seed))
+        {
+            Art->RegisterComponent();
+            if (Art->IsRegistered()) { return Art; }
+        }
+        Art->DestroyComponent();
+        return static_cast<UProceduralMeshComponent*>(nullptr);
+    };
+
+    FMesh Mesh;
+    if (bMarkedVase)
+    {
+        if (!IsValid(IntactVaseArt))
+        {
+            BuildVase(Mesh, false, Seed);
+            IntactVaseArt = Mount(IntactVase, Mesh, TEXT("PuzzleVaseIntact"));
+            Mesh = {};
+        }
+        if (!IsValid(BrokenVaseArt))
+        {
+            BuildVase(Mesh, true, Seed);
+            BrokenVaseArt = Mount(BrokenVase, Mesh, TEXT("PuzzleVaseBroken"));
+        }
+    }
+    else
+    {
+        BuildRequestPlaque(Mesh, Seed);
+        RequestArt = Mount(RequestSign, Mesh, TEXT("PuzzleVaseRequest"));
+    }
+}
+
 void AGirlSaviorPuzzleInteractionPoint::ApplyPuzzleVisual(bool bPuzzleSolved)
 {
     const FVector OffsetFromAnchor(0, 0, FloorOffsetFromPointCm);
@@ -72,10 +122,18 @@ void AGirlSaviorPuzzleInteractionPoint::ApplyPuzzleVisual(bool bPuzzleSolved)
     IntactVase->SetVisibility(bMarkedVase && !bPuzzleSolved, true);
     BrokenVase->SetVisibility(bMarkedVase && bPuzzleSolved, true);
 
-    const auto Tint = [](const TArray<TObjectPtr<UStaticMeshComponent>>& Pieces, FLinearColor Color)
+    const auto UpdateBlockout = [&](const TArray<TObjectPtr<UStaticMeshComponent>>& Pieces, FLinearColor Color)
     {
         for (UStaticMeshComponent* Piece : Pieces)
         {
+            const auto* Parent = Piece->GetAttachParent();
+            const bool bReplaced = Parent == RequestSign ? IsValid(RequestArt)
+                : Parent == IntactVase ? IsValid(IntactVaseArt) : IsValid(BrokenVaseArt);
+            if (bReplaced)
+            {
+                Piece->SetVisibility(false);
+                continue;
+            }
             if (!Cast<UMaterialInstanceDynamic>(Piece->GetMaterial(0)))
             {
                 if (auto* Material = Piece->CreateDynamicMaterialInstance(0))
@@ -85,6 +143,6 @@ void AGirlSaviorPuzzleInteractionPoint::ApplyPuzzleVisual(bool bPuzzleSolved)
             }
         }
     };
-    Tint(ClayPieces, FLinearColor(0.78f, 0.31f, 0.13f));
-    Tint(CrackPieces, FLinearColor(0.025f, 0.019f, 0.014f));
+    UpdateBlockout(ClayPieces, FLinearColor(0.78f, 0.31f, 0.13f));
+    UpdateBlockout(CrackPieces, FLinearColor(0.025f, 0.019f, 0.014f));
 }

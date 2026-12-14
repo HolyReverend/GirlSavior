@@ -1,8 +1,10 @@
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
 
+#include "Components/PointLightComponent.h"
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
+#include "ProceduralMeshComponent.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorSideChallenge"
@@ -66,7 +68,7 @@ FText FGirlSaviorSideChallenge::Status() const
         : LOCTEXT("Inspect", "Ищите следы взлома. Только один сундук хранит награду.");
 }
 
-void FGirlSaviorSideChallenge::Refresh()
+void FGirlSaviorSideChallenge::Refresh(bool bAnimateChoiceLids)
 {
     if (Reward.IsValid())
     {
@@ -86,7 +88,7 @@ void FGirlSaviorSideChallenge::Refresh()
         }
         else if (auto* Chest = Cast<AGirlSaviorLootCache>(Indicator))
         {
-            Chest->ApplyOpenedVisual(bTurned || (Index == 1 && bSolved), false);
+            Chest->ApplyOpenedVisual(bTurned || (Index == 1 && bSolved), bAnimateChoiceLids);
         }
     }
     for (int32 Index = 0; Index < Beams.Num(); ++Index)
@@ -96,11 +98,20 @@ void FGirlSaviorSideChallenge::Refresh()
             const bool bLit = Index == 0 || (Index == 1 && (SwitchMask & 1))
                 || (Index == 2 && bSolved) || (Index == 3 && !(SwitchMask & 1)) || (Index == 4 && SwitchMask == 1);
             Beam->SetActorHiddenInGame(!bLit);
+            if (auto* Spill = Beam->FindComponentByClass<UPointLightComponent>())
+            {
+                Spill->SetVisibility(bLit);
+            }
         }
+    }
+    if (IdleReceiver.IsValid() && LitReceiver.IsValid())
+    {
+        IdleReceiver->SetVisibility(!bSolved);
+        LitReceiver->SetVisibility(bSolved);
     }
 }
 
-bool FGirlSaviorSideChallenge::TryResolve(UGirlSaviorExpeditionLootComponent& Loot)
+bool FGirlSaviorSideChallenge::TryResolve(UGirlSaviorExpeditionLootComponent& Loot, bool bAnimateChoiceLids)
 {
     if (bSolved || !Reward.IsValid() || !Loot.TryUnlockPuzzleCache(Cache(RoomId))) { return false; }
     if (Role == TEXT("SpurElite"))
@@ -109,7 +120,7 @@ bool FGirlSaviorSideChallenge::TryResolve(UGirlSaviorExpeditionLootComponent& Lo
         if (!Loot.TryOpenCache(Cache(RoomId), Error)) { return false; }
     }
     bSolved = true;
-    Refresh();
+    Refresh(bAnimateChoiceLids);
     return true;
 }
 
@@ -119,7 +130,7 @@ bool FGirlSaviorSideChallenge::TryUse(int32 Index, UGirlSaviorExpeditionLootComp
     const uint8 Bit = 1 << Index;
     if (Role == TEXT("ThreeChests"))
     {
-        if (Index == 1) { return TryResolve(Loot); }
+        if (Index == 1) { return TryResolve(Loot, true); }
         if (SwitchMask & Bit) { return false; }
         ++Errors;
         SwitchMask |= Bit;
@@ -134,7 +145,7 @@ bool FGirlSaviorSideChallenge::TryUse(int32 Index, UGirlSaviorExpeditionLootComp
             return false;
         }
     }
-    Refresh();
+    Refresh(Role == TEXT("ThreeChests"));
     return true;
 }
 

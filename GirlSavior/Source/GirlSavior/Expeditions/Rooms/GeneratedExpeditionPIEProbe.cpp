@@ -38,6 +38,7 @@
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
+#include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
@@ -312,6 +313,68 @@ enum class ECheckpointRoundTripPhase : uint8
 
 struct FTableLaunchProbe
 {
+    FName ManualPuzzle;
+    FName ManualPuzzleRoom;
+    double ManualArrivalSeconds = 0;
+
+    bool TickManualPuzzle(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route)
+    {
+        auto* Hero = Encounter.GetHero();
+        if (!Hero) { return true; }
+        if (!bSideRunStarted)
+        {
+            bSideRunStarted = MoveWitnessOutOfShelter(*Encounter.GetWorld(), Encounter, *Hero, Hero->GetActorLocation());
+            return bSideRunStarted || Finish(false, TEXT("Cannot leave the starting shelter"));
+        }
+        if (Encounter.GetRunState() != EGirlSaviorRunState::Active) { return true; }
+        if (ManualPuzzleRoom.IsNone())
+        {
+            FVector Destination;
+            if (ManualPuzzle == TEXT("Door") && Route.FixedPuzzle && Route.FixedPuzzle->RequestPoint)
+            {
+                ManualPuzzleRoom = Route.FixedPuzzle->RoomId;
+                Destination = Route.FixedPuzzle->RequestPoint->GetActorLocation() - FVector(75, 0, 0);
+            }
+            else if (ManualPuzzle == TEXT("Plates") && Route.FixedSidePuzzle && Route.FixedSidePuzzle->ShowPoint)
+            {
+                ManualPuzzleRoom = Route.FixedSidePuzzle->RoomId;
+                Destination = Route.FixedSidePuzzle->ShowPoint->GetActorLocation();
+            }
+            else
+            {
+                const auto* Challenge = Route.SideChallenges.FindByPredicate([this](const auto& Row)
+                {
+                    return Row.Role == ManualPuzzle && !Row.bSolved;
+                });
+                if (!Challenge || Challenge->Actions.IsEmpty() || !Challenge->Actions[0].IsValid())
+                {
+                    return Finish(false, TEXT("Missing manual puzzle in the selected route"));
+                }
+                ManualPuzzleRoom = Challenge->RoomId;
+                const auto* Room = Encounter.Rooms.FindByPredicate([this](const auto& Entry)
+                {
+                    return IsValid(Entry.Get()) && Entry->RoomId == ManualPuzzleRoom;
+                });
+                if (!Room) { return Finish(false, TEXT("Missing manual puzzle room")); }
+                Destination = (*Room)->GetActorLocation() + (ManualPuzzle == TEXT("MagicMirrors")
+                    ? FVector(-220, -130, 0) : FVector(-280, 0, 0));
+            }
+            Destination.Z = Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2;
+            if (!Hero->SetActorLocation(Destination, false, nullptr, ETeleportType::TeleportPhysics))
+            {
+                return Finish(false, TEXT("Manual puzzle placement failed"));
+            }
+            ManualArrivalSeconds = Encounter.GetWorld()->GetTimeSeconds();
+            return true;
+        }
+        const auto* Current = Encounter.GetCurrentRoom();
+        if (!Current || Current->RoomId != ManualPuzzleRoom
+            || Encounter.GetWorld()->GetTimeSeconds() - ManualArrivalSeconds < .75) { return true; }
+        UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("Manual puzzle ready: %s room=%s hero=%s"),
+            *ManualPuzzle.ToString(), *ManualPuzzleRoom.ToString(), *Hero->GetActorLocation().ToString());
+        return false;
+    }
+
     TWeakObjectPtr<UGameInstance> Instance;
     TWeakObjectPtr<UWorld> OriginalCamp;
     TWeakObjectPtr<UWorld> FreshExpedition;
@@ -1050,6 +1113,10 @@ struct FTableLaunchProbe
         }
 
         auto* Route = Encounter->GetBoundExpeditionRoute();
+        if (!ManualPuzzle.IsNone())
+        {
+            return !Route || !Controller->GetGameplayInputAvailable() || TickManualPuzzle(*Encounter, *Route);
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessCombatCheckpointCapture")))
         {
             FGirlSaviorExpeditionCheckpoint Checkpoint;
@@ -1169,6 +1236,11 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
         return;
     }
     auto Probe = MakeShared<FTableLaunchProbe>();
+    FString ManualPuzzle;
+    if (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorManualPuzzle="), ManualPuzzle))
+    {
+        Probe->ManualPuzzle = FName(*ManualPuzzle);
+    }
     Probe->MissionId = MissionId;
     Probe->Instance = Instance;
     Probe->OriginalCamp = World;

@@ -2,7 +2,7 @@
 
 Руководства для комнат Бездны, Лагеря, персонажей и интерфейса. Каждый пайплайн ведёт от задачи ассета и концепта до его установки в Unreal и проверки через обычный игровой вход. Геймдизайн задаёт поведение и внешний вид. Техническая документация описывает, где и как ассет подключается. Для открытых решений и непроверенных сценариев используйте соответствующую карточку. [Геймдизайн](../GameDesign/GameDesign.md) · [Архитектура](../Technical/Architecture.md) · [Открытые вопросы](../OpenItems/Index.md)
 
-[Процедурные сундуки](../Technical/Roadmap/PlayableBaseline.md#step-46) приняты. В [шагах 47–48](../Technical/Roadmap/ExpeditionInteractiveAssets.md) создаём реквизит головоломок и малый костёр. В [шагах 49–59](../Technical/Roadmap/FurtherMechanics.md) каждую головоломку и ловушку доводим до рабочей механики с процедурными ассетами. [Персонажей](../Technical/Roadmap/BlenderCharacters.md) готовим в Blender, [объекты Лагеря](../Technical/Roadmap/CampObjects.md) создаём процедурно в Unreal Engine.
+[Процедурные сундуки](../Technical/Roadmap/PlayableBaseline.md#step-46) и [реквизит головоломок](../Technical/Roadmap/PlayableBaseline.md#step-47) приняты. В [шаге 48](../Technical/Roadmap/ExpeditionInteractiveAssets.md#step-48) создаём малый костёр. В [шагах 49–59](../Technical/Roadmap/FurtherMechanics.md) каждую головоломку и ловушку доводим до рабочей механики с процедурными ассетами. [Персонажей](../Technical/Roadmap/BlenderCharacters.md) готовим в Blender, [объекты Лагеря](../Technical/Roadmap/CampObjects.md) создаём процедурно в Unreal Engine.
 
 ## Указатель
 

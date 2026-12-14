@@ -66,6 +66,12 @@ An owned weapon uses the same location's replay settings. The level provides per
 
 The Floor components on the 16 `BP_RescueRoom*` modules reference `/Game/Art/Materials/Expeditions/MI_AbyssFloor`, a [constant instance](../AbyssFloor/Stone.md#making-variants) of `M_AbyssFloor`. The current seven catalogs select ten of those classes. After spawning each module, the layout materializer passes its rotated dimensions, active sides, opening width and layout seed to `TryConfigureStoneFloor`. The material reads the [component data](../AbyssFloor/Assembly.md) without a dynamic instance or extra geometry. The collapsing trap hides the original slab and keeps its own tiles. [Graph source and authoring](../AbyssFloor/Stone.md)
 
+### Procedural puzzle props
+
+The mirror path uses the cooked `/Game/Art/Materials/Expeditions/Puzzles/M_AbyssMirrorShaft` and one low-intensity point light per visible segment. [Shader inputs and visibility](../PuzzleVisuals/Binding.md#mirror-light)
+
+The runtime module builds the puzzle shapes at their existing interaction anchors. Its shared `/Game/Art/Materials/Expeditions/Puzzles/M_AbyssPuzzleSurface` reads vertex color, mesh-local face coordinates and a stable seed. The packaging settings include the puzzle material directory for the native runtime lookup. The editor authoring source is [AuthorPuzzleSurface.py](../../../GirlSavior/Tests/AuthorPuzzleSurface.py). [Runtime bindings](../PuzzleVisuals/Binding.md)
+
 ### Generated stone walls
 
 The room module constructor references `/Game/Art/Materials/Expeditions/MI_AbyssWall`, an editable instance of `M_AbyssWall`. The [authoring script](../../../GirlSavior/Tests/AuthorAbyssWall.py) embeds the [surface shader](../../../GirlSavior/Tests/AbyssWall.ush). The materializer installs four local procedural sides after slab or trap setup. The accepted floor owns the sill. The room owns the plinth, pilasters, arches and relief. A capped opening retains its physical insert and shows a solid blind bay. Authored wall visuals remain available if the kit fails the exact size and piece checks. [Assembly contract](../AbyssWalls/Assembly.md)

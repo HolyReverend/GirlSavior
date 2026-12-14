@@ -228,6 +228,12 @@ bool AGirlSaviorMusicalPlates::BindPuzzle(AGirlSaviorCombatEncounter& Encounter,
     bThreatAtPuzzle = false;
     bCacheUnavailable = false;
     RewardCache->SetActorHiddenInGame(true);
+    Display->SetCosmeticRunId(Encounter.GetCampRunId());
+    Display->ResetErrorReaction();
+    for (AGirlSaviorMusicalPlate* Plate : Plates)
+    {
+        Plate->ConfigurePlateArt(Definition.Tier, Encounter.GetCampRunId());
+    }
     RefreshPresentation();
     RefreshRewardGuide();
     OutError = FText::GetEmpty();
@@ -561,6 +567,10 @@ bool AGirlSaviorMusicalPlates::CanRestoreCheckpoint(const FGirlSaviorExpeditionC
 
 void AGirlSaviorMusicalPlates::ApplyCheckpoint(const FGirlSaviorExpeditionCheckpointPuzzle& SavedPuzzle)
 {
+    if (IsValid(Display))
+    {
+        Display->ResetErrorReaction();
+    }
     Attempt.RestoreCheckpointProgress(SavedPuzzle.ErrorCount, SavedPuzzle.bHintRevealed, SavedPuzzle.bSolved);
     NextThreatCheckSeconds = 0.0;
     bThreatAtPuzzle = false;

@@ -109,6 +109,10 @@ bool AGirlSaviorExpeditionPuzzle::BindPuzzle(AGirlSaviorCombatEncounter& Encount
     bReadRequest = false;
     bThreatPreview = false;
     NextThreatPreviewSeconds = 0.0;
+    const FGuid RunId = Encounter.GetCampRunId();
+    Gate.InstallCapriciousDoorFace(GateConnectionId, RunId);
+    RequestPoint->InstallPuzzleArt(RunId);
+    VasePoint->InstallPuzzleArt(RunId);
     RequestPoint->ApplyPuzzleVisual(false);
     VasePoint->ApplyPuzzleVisual(false);
     RewardCache->SetActorHiddenInGame(true);
