@@ -1297,6 +1297,14 @@ void AGirlSaviorExpeditionRoute::RefreshLootPresentation()
         {
             if (IsValid(Cache))
             {
+                if (IsValid(Cache->CacheDefinition))
+                {
+                    // A side battle shares a reward definition with puzzles, but has its own seal.
+                    const bool bGuarded = SideChallenges.ContainsByPredicate([Cache](const auto& Row)
+                        { return Row.Reward.Get() == Cache && Row.IsBattle(); });
+                    Cache->TryInstallChestVisual(BoundLoot->GetRunId(),
+                        bGuarded ? EGirlSaviorChestStyle::Sealed : Cache->CacheDefinition->ChestStyle);
+                }
                 Cache->ApplyOpenedVisual(BoundLoot->IsCacheOpened(Cache->CacheId), false);
             }
         }

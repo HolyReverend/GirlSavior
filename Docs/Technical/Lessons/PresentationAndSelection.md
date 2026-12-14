@@ -8,6 +8,10 @@ For a material that slides geometry into a fixed pocket and clamps vertices at i
 
 When a hard-edged quad joins a sloping frieze or arch wedge to its inset face, keep the same perpendicular inset along both ends of each edge. Unequal offsets twist the quad. Validate both triangle normals against the shared face normal, including asymmetric corners. A first-triangle winding check alone missed this defect in [the wall generator](../AbyssWalls/Execution.md#geometry-and-assembly).
 
+## Hinged props
+
+A lid can clear the case throughout its sweep while appearing detached when open. The first chest barrels sat below the rotation axis. Center the knuckles on the actual pivot and check that both moving leaves reach their barrel volumes. Compare both endpoints from the same angle after the material is ready. A fixed delay on a cold editor cache let the first studio frame show the default grid. Wait for shader completion in the capture tool only. [Chest comparison](../AbyssChests/Execution.md#first-implementation)
+
 ## Instanced visuals and state replacement
 
 - When using offset camera rays to protect a warning, check whether the wall separates the camera and hero before fading it. A foot sample can extend behind a rear wall even while the hero is outside it. Use the thickness axis of the wall or panel, since a jamb hit normal can point along the wall. Test contact at both the far and near walls, in a corner and after withdrawal. [Step 44 contact regression](../AbyssWalls/Execution.md#rear-wall-contact)

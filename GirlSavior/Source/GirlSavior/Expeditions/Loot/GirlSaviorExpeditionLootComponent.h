@@ -48,6 +48,7 @@ public:
 #endif
 
     bool HasActiveRun() const { return State.RunId.IsValid(); }
+    FGuid GetRunId() const { return State.RunId; }
     bool HasRoom(FName RoomId) const { return RoomIds.Contains(RoomId); }
     bool IsCacheOpened(FName CacheId) const;
     int32 GetResourceGatheringTargetCount() const;

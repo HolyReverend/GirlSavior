@@ -1,0 +1,13 @@
+# Step 46 verification
+
+[Plan](ImplementationPlan.md) · [Fixture lessons](../Lessons/FixturesAndEvidence.md) · [Evidence](Execution.md)
+
+1. Build GirlSaviorEditor Win64 Development using MSVC 14.50. Run the new GirlSavior chest Automation tests and the loot, Gathering and full project suite. Verify all six families over multiple seeds including zero and maximum, repeated identical buffers, changing geometric ornament and damage, finite aligned attributes, valid triangle area, normals, face direction, aperture, swept bounds and combined budget. Record generation time and section counts.
+2. Load the real Blueprint and authored data after a cold restart. Test rotated parents, duplicate setup, changed seed, fallback, no extra collision, unchanged interaction box and hinge at closed, mid and open angles. Restore both ways during movement and verify tick stops. Destroy and respawn. Compare the signed recipe and material offset before and after reload.
+3. Render a matched studio lineup, closed and empty with room for raised lids. Compare a changed seed to the same style, tracking grain, dirt, cuts and engraving separately from the family sign. Compare the fixed Gathering map under the base Torch and ordinary player camera. Inspect frame cost with six visible copies if measurable. Label diagnostic camera or forced poses separately.
+4. In rendered PIE and cooked Win64 Development use isolated profiles. Start at the Camp Table, choose Resource Gathering, follow ordinary preparation and record the seed and resolved layout. Check first-cache reach independently of early extraction, blocked shared cache, 0/2 to 1/2, exact bag delta, repeat and return. Cross a checkpoint, exit and use Continue. Compare the same ID, style, wear, open pose, count and bag. Claim shared for 2/2 and check the gate, optional final claim and return. Confirm puzzle and automatic rewards remain hidden when required. Inspect cook output and logs for missing or default materials. Keep logs, screenshots, hashes and fixtures under GirlSavior/Saved/AbyssChests46 apart from disposable package folders.
+5. Ask the player to judge the first and second signs, closed versus empty shape and wear at normal distance in motion under the Torch. Include a nearby threat and check the HUD and route markers. Keep unobserved checks open. Only after confirmation update the playable baseline and follow [test cleanup](../ImplementationRules.md#test-build-cleanup-after-roadmap-acceptance).
+
+## Required skills
+
+Use `ue-run-tests` and `ue-testing-debugging` for native checks, `ue-pie-python` and `ue5-performance-packaging` for rendered routes, `girlsavior-visual-review` for camera and state comparisons.

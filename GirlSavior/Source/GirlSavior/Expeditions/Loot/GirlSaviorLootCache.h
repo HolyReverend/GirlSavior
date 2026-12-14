@@ -1,10 +1,12 @@
 #pragma once
 
 #include "Expeditions/GirlSaviorExpeditionInteractionPoint.h"
+#include "Expeditions/Loot/GirlSaviorChestStyle.h"
 #include "GirlSaviorLootCache.generated.h"
 
 class UGirlSaviorLootCacheDefinition;
 class UMaterialInterface;
+class UProceduralMeshComponent;
 class USceneComponent;
 
 UCLASS(Blueprintable)
@@ -30,6 +32,10 @@ public:
     TObjectPtr<UGirlSaviorLootCacheDefinition> CacheDefinition;
 
     void ApplyOpenedVisual(bool bOpened, bool bAnimate);
+    bool TryInstallChestVisual(FGuid RunId, EGirlSaviorChestStyle Style);
+
+    UPROPERTY(EditDefaultsOnly, Category = "Loot Cache")
+    TObjectPtr<UMaterialInterface> ChestMaterial;
 
 protected:
     virtual void BeginPlay() override;
@@ -48,6 +54,18 @@ protected:
     TObjectPtr<UMaterialInterface> MetalMaterial;
 
 private:
+    void RestoreBoxVisuals();
+    void LogChestWitness() const;
+
+    UPROPERTY(Transient, DuplicateTransient)
+    TObjectPtr<UProceduralMeshComponent> ChestBody;
+
+    UPROPERTY(Transient, DuplicateTransient)
+    TObjectPtr<UProceduralMeshComponent> ChestLid;
+
+    uint32 InstalledSeed = 0;
+    EGirlSaviorChestStyle InstalledStyle = EGirlSaviorChestStyle::Supply;
+
     void ApplyVisualMaterials();
     void SetLidProgress(float Progress);
 

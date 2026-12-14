@@ -207,6 +207,41 @@ bool GetSeamLocations(const AGirlSaviorRoomConnectionLayout& Layout, const FGirl
     return true;
 }
 
+// A generated approach can contain several rooms and a dead-end branch before the fork.
+// Follow the admitted arches so the first post-claim checkpoint is the one the player crosses.
+TArray<FName> RoomsAfterEarlyHubThroughFork(const AGirlSaviorRoomConnectionLayout& Layout,
+    const FGirlSaviorFixedResourceGatheringRouteBindings& Bindings)
+{
+    TArray<FName> Queue{Bindings.ForkRoomId};
+    TMap<FName, FName> TowardFork;
+    TowardFork.Add(Bindings.ForkRoomId, NAME_None);
+    for (int32 Index = 0; Index < Queue.Num(); ++Index)
+    {
+        const FName Current = Queue[Index];
+        if (Current == Bindings.EarlyHubRoomId)
+        {
+            TArray<FName> Path;
+            for (FName Next = TowardFork.FindChecked(Current); !Next.IsNone(); Next = TowardFork.FindChecked(Next))
+            {
+                Path.Add(Next);
+            }
+            return Path;
+        }
+        for (const auto& Seam : Layout.Connections)
+        {
+            if (Seam.InsertKind != EGirlSaviorRoomInsert::Arch) { continue; }
+            const FName Neighbor = Seam.First.RoomInstanceId == Current ? Seam.Second.RoomInstanceId
+                : Seam.Second.RoomInstanceId == Current ? Seam.First.RoomInstanceId : NAME_None;
+            if (!Neighbor.IsNone() && !TowardFork.Contains(Neighbor))
+            {
+                TowardFork.Add(Neighbor, Current);
+                Queue.Add(Neighbor);
+            }
+        }
+    }
+    return {};
+}
+
 bool AppendUniqueArchPath(const AGirlSaviorRoomConnectionLayout& Layout, FName DestinationRoomId, TArray<FName>& Rooms)
 {
     while (Rooms.Last() != DestinationRoomId && Rooms.Num() < Layout.Rooms.Num())
@@ -239,7 +274,9 @@ bool AppendUniqueArchPath(const AGirlSaviorRoomConnectionLayout& Layout, FName D
 bool BuildBranchPath(const AGirlSaviorRoomConnectionLayout& Layout,
     const FGirlSaviorFixedResourceGatheringRouteBindings& Bindings, bool bRiskBranch, TArray<FName>& OutRooms)
 {
-    OutRooms = {Bindings.ForkRoomId, bRiskBranch ? Bindings.RiskBranchRoomId : Bindings.QuietBranchRoomId};
+    OutRooms = RoomsAfterEarlyHubThroughFork(Layout, Bindings);
+    if (OutRooms.IsEmpty()) { return false; }
+    OutRooms.Add(bRiskBranch ? Bindings.RiskBranchRoomId : Bindings.QuietBranchRoomId);
     if (!AppendUniqueArchPath(Layout, Bindings.MergeRoomId, OutRooms) || OutRooms.Contains(Bindings.SharedCacheRoomId))
     {
         return false;
@@ -805,9 +842,19 @@ private:
                 if (!RestoreHoldStarted.IsSet())
                 {
                     FVector Sides[2];
+                    const FName MarkerRoom = Checkpoint->Marker.RoomId;
+                    // Runtime Gathering restores on the approach side of the shared room.
+                    // The authored map retains the gate-side objective landmark.
                     const auto* Seam = Count == 2 ? GateSeam : Layout->Connections.FindByPredicate([Checkpoint](const auto& Entry)
                         { return Entry.ConnectionId == Checkpoint->Marker.ConnectionId; });
-                    const FName MarkerRoom = Checkpoint->Marker.RoomId;
+                    if (Count == 2 && Checkpoint->Route.IsRuntimeGenerated())
+                    {
+                        Seam = Layout->Connections.FindByPredicate([GateSeam, MarkerRoom](const auto& Entry)
+                        {
+                            return &Entry != GateSeam && (Entry.First.RoomInstanceId == MarkerRoom
+                                || Entry.Second.RoomInstanceId == MarkerRoom);
+                        });
+                    }
                     const bool bSharedGoalMarker = Count == 2 && MarkerRoom == Bindings.SharedCacheRoomId
                         && Checkpoint->Marker.MarkerId == TEXT("ObjectiveComplete")
                         && Checkpoint->Marker.ConnectionId.IsNone() && Checkpoint->Marker.OpeningId.IsNone();
@@ -888,6 +935,7 @@ private:
         case EGatheringStep::Early:
             return Interact(Hero, Route, *Early, EGatheringStep::EarlyExit);
         case EGatheringStep::EarlyExit:
+            if (Early->IsActorTickEnabled()) { return true; }
             if (Goal.CurrentCount != 1 || !Bag.OrderIndependentCompareEqual(EarlyMaterials()) || Gate->IsOpen())
             {
                 return Fail(TEXT("FIRST_CACHE_MISMATCH"));
@@ -909,7 +957,15 @@ private:
             return true;
         case EGatheringStep::BeforeFork:
         {
-            ApproachCheckpointRoomId = Bindings.ForkRoomId;
+            FText Error;
+            if (!StageInteraction(Hero, *Early) || Route.TryInteract(Hero, Error)
+                || !Bag.OrderIndependentCompareEqual(EarlyMaterials()))
+            {
+                return Fail(TEXT("FIRST_CACHE_REPEAT_MISMATCH"));
+            }
+            const TArray<FName> Approach = RoomsAfterEarlyHubThroughFork(*Layout, Bindings);
+            if (Approach.IsEmpty()) { return Fail(TEXT("MISSING_APPROACH_TO_FORK")); }
+            ApproachCheckpointRoomId = Approach[0];
             FVector Sides[2];
             const auto* Seam = FindConnection(*Layout, Bindings.EarlyHubRoomId, ApproachCheckpointRoomId);
             if (!Seam || !GetSeamLocations(*Layout, *Seam, Bindings.EarlyHubRoomId, Sides)
@@ -987,6 +1043,7 @@ private:
         case EGatheringStep::SavedFull:
             if (Goal.CurrentCount == 2)
             {
+                if (Shared->IsActorTickEnabled()) { return true; }
                 if (!Checkpoint || Checkpoint->Objective.CurrentCount != 2 || !Goal.bCompleted
                     || Checkpoint->Trigger != EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted
                     || Campaign.GetGeneration() != BeforeClaimGeneration + 1
@@ -1017,6 +1074,7 @@ private:
             return Interact(Hero, Route, *Final, EGatheringStep::FinalExit);
         }
         case EGatheringStep::FinalExit:
+            if (Final->IsActorTickEnabled()) { return true; }
             if (!Bag.OrderIndependentCompareEqual(FullMaterials(Draw)))
             {
                 return Fail(TEXT("FINAL_CACHE_DRAW_OR_EXACT_TOTAL_MISMATCH"));

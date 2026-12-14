@@ -1,0 +1,69 @@
+// Face coordinates are centimetres along and across the grain. All marks move with the hinge.
+struct FChestFinish
+{
+    float Hash(float2 p)
+    {
+        float3 v = frac(p.xyx * float3(.1031,.1030,.0973));
+        v += dot(v, v.yzx + 33.33);
+        return frac((v.x + v.y) * v.z);
+    }
+
+    float Noise(float2 p)
+    {
+        float2 i = floor(p);
+        float2 f = frac(p);
+        f = f*f*(3-2*f);
+        return lerp(lerp(Hash(i), Hash(i+float2(1,0)), f.x),
+                    lerp(Hash(i+float2(0,1)), Hash(i+1), f.x), f.y);
+    }
+};
+FChestFinish finish;
+float wood = 1-step(.25, Masks.r);
+float bronze = step(.75, Masks.r);
+float iron = 1-wood-bronze;
+float edge = Masks.g;
+float2 p = FaceCm + float2(Seed, frac(Seed * .173) * 157);
+float px = max(length(ddx(FaceCm)), length(ddy(FaceCm)));
+float detail = 1-smoothstep(1.3, 4.0, px);
+float wash = finish.Noise(p / 17);
+float mottling = finish.Noise(p / 4.8);
+float2 grainUV = float2(p.x, p.y + 2.4*wash + .63*mottling);
+float grain = finish.Noise(grainUV / float2(19,1.15));
+float stroke = finish.Noise((grainUV + float2(1,-.22)*mottling) / float2(6,.48));
+float dirt = saturate(Dust * smoothstep(.49,.86,.63*wash+.37*mottling));
+float rub = Wear * smoothstep(.56,.87, .46*mottling+.54*grain) * (.4 + edge);
+float scratch = detail * Wear * smoothstep(.77,.94,stroke) * smoothstep(.36,.60,mottling);
+float2 cell = p / 9.5;
+float2 dentCenter = .25 + .5 * float2(finish.Hash(floor(cell)+7), finish.Hash(floor(cell)-3));
+float hole = length((frac(cell)-dentCenter)*float2(.86,1.45)) + .12*(stroke-.5);
+float pits = Wear * detail * step(.80, finish.Hash(floor(cell))) * (1-smoothstep(.035,.165,hole));
+float chips = edge * Wear * smoothstep(.62,.85,.58*mottling+.42*stroke);
+
+// Rotate the secondary tooling through three related motifs without changing the reward sign.
+float variant = fmod(floor(Seed),3);
+float2 tile = abs(frac(FaceCm/float2(13,10)+.5)-.5);
+float groove = variant < 1 ? tile.x+tile.y-.35 :
+               variant < 2 ? max(tile.x,tile.y)-.28 : tile.x-.68*tile.y-.12;
+float engraving = (1-wood) * detail * Tooling * (1-smoothstep(.024,.068+.022*px,abs(groove)));
+
+float x = LidCm.x;
+float y = abs(LidCm.y);
+float slope = x + .76*y;
+float stripe = Style < .5 ? abs(slope-42)-5 :
+               Style < 1.5 ? min(abs(slope-32),abs(slope-48))-4 :
+               Style > 4.5 ? abs(y-16)-7 : 100;
+float endCut = Style > 4.5 ? abs(x-32.5)-25 : y-25;
+float aa = clamp(.45*fwidth(slope),.32,1.6);
+float signDistance = max(stripe,endCut)+.85*(mottling-.5);
+float paint = Masks.b * (1-smoothstep(-aa,aa,signDistance));
+paint *= 1-.56*saturate(scratch+pits+.27*dirt);
+float3 base = wood ? TimberTint.rgb : bronze ? BronzeTint.rgb : IronTint.rgb;
+// A dark stain under the paint preserves the one/two chevron read directly under the Torch.
+float stain = 1-smoothstep(1.2-aa,1.2+aa,signDistance);
+base *= 1-Masks.b*(.52+.34*stain);
+base = lerp(base, PaintTint.rgb, paint);
+float tone = (.8+.2*Shade) * (1+.28*(wash-.5)+.19*(mottling-.5)+detail*(grain-.5)*(.13+.33*wood));
+tone *= Shade * (1+.57*edge+.41*rub+.56*scratch) * (1-.7*saturate(chips+.72*pits)) * (1-.31*engraving);
+ChestMetallic = (.48*iron+.63*bronze) * (1-.85*dirt);
+ChestRoughness = clamp(.78-.28*bronze-.19*iron+.14*dirt-.13*rub-.11*edge+.08*pits,.30,.97);
+return saturate(lerp(base, base*float3(.56,.53,.58)+float3(.012,.009,.006),dirt)*tone);

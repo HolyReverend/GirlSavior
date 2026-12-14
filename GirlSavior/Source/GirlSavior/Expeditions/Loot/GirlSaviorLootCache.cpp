@@ -4,7 +4,14 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Expeditions/Loot/GirlSaviorChestGeometry.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Crc.h"
+#include "Misc/Parse.h"
+#include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -23,6 +30,9 @@ AGirlSaviorLootCache::AGirlSaviorLootCache()
     LidHinge = CreateDefaultSubobject<USceneComponent>(TEXT("LidHinge"));
     LidHinge->SetupAttachment(GetRootComponent());
     LidHinge->SetRelativeLocation(FVector(-32.5, 0, 42));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Finish(
+        TEXT("/Game/Art/Materials/Expeditions/Loot/MI_AbyssChest.MI_AbyssChest"));
+    ChestMaterial = Finish.Object;
 
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
     const auto MakeBox = [this](FName Name, USceneComponent* Parent, const FVector& CenterCm, const FVector& SizeCm,
@@ -53,12 +63,129 @@ void AGirlSaviorLootCache::OnConstruction(const FTransform& Transform)
 {
     Super::OnConstruction(Transform);
     ApplyVisualMaterials();
+#if WITH_EDITOR
+    if (GetWorld() && !GetWorld()->IsGameWorld())
+    {
+        if (IsValid(CacheDefinition) && !CacheId.IsNone())
+        {
+            TryInstallChestVisual(FGuid(), CacheDefinition->ChestStyle);
+        }
+        else
+        {
+            RestoreBoxVisuals();
+        }
+    }
+#endif
 }
 
 void AGirlSaviorLootCache::BeginPlay()
 {
     Super::BeginPlay();
     ApplyVisualMaterials();
+    if (!IsValid(ChestBody)) { RestoreBoxVisuals(); }
+}
+
+void AGirlSaviorLootCache::RestoreBoxVisuals()
+{
+    if (IsValid(ChestBody)) { ChestBody->DestroyComponent(); }
+    if (IsValid(ChestLid)) { ChestLid->DestroyComponent(); }
+    ChestBody = ChestLid = nullptr;
+    for (UStaticMeshComponent* Part : WoodVisuals) { Part->SetVisibility(true); }
+    for (UStaticMeshComponent* Part : MetalVisuals) { Part->SetVisibility(true); }
+}
+
+bool AGirlSaviorLootCache::TryInstallChestVisual(FGuid RunId, EGirlSaviorChestStyle Style)
+{
+    if (!IsValid(ChestMaterial) || CacheId.IsNone())
+    {
+        RestoreBoxVisuals();
+        return false;
+    }
+
+    // Hash the stable spelling. FName indices and actor names can change across cold loads.
+    constexpr uint32 RecipeVersion = 1;
+    const uint32 Seed = FCrc::StrCrc32(*CacheId.ToString().ToLower(),
+        FCrc::StrCrc32(*RunId.ToString(EGuidFormats::Digits), RecipeVersion));
+    if (IsValid(ChestBody) && IsValid(ChestLid) && ChestBody->IsRegistered() && ChestLid->IsRegistered()
+        && InstalledSeed == Seed && InstalledStyle == Style && ChestBody->GetMaterial(0) == ChestMaterial)
+    {
+        return true;
+    }
+
+    GirlSavior::Chest::FMesh Body, Lid;
+    if (!GirlSavior::Chest::TryBuildChest(Style, Seed, Body, Lid))
+    {
+        RestoreBoxVisuals();
+        return false;
+    }
+    const auto MountPart = [&](USceneComponent* Parent, const GirlSavior::Chest::FMesh& Mesh, FName Tag)
+    {
+        TArray<FProcMeshTangent> Tangents;
+        Tangents.Reserve(Mesh.Normals.Num());
+        for (const FVector& Normal : Mesh.Normals)
+        {
+            const FVector Axis = FMath::Abs(Normal.Z) < .99 ? FVector::UpVector : FVector::RightVector;
+            Tangents.Emplace(FVector::CrossProduct(Axis, Normal).GetSafeNormal(), false);
+        }
+        auto* Part = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
+        Part->SetupAttachment(Parent);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetGenerateOverlapEvents(false);
+        Part->SetComponentTickEnabled(false);
+        Part->ComponentTags.Add(Tag);
+        Part->SetMaterial(0, ChestMaterial);
+        Part->SetCustomPrimitiveDataFloat(0, static_cast<float>(Seed % 65536u) / 64.f);
+        Part->SetCustomPrimitiveDataFloat(1, static_cast<float>(Style));
+        Part->CreateMeshSection_LinearColor(0, Mesh.Positions, Mesh.Indices, Mesh.Normals, Mesh.UVs, Mesh.LidCoords,
+            {}, {}, Mesh.Colors, Tangents, false, false);
+        Part->RegisterComponent();
+        return Part;
+    };
+    auto* NewBody = MountPart(GetRootComponent(), Body, TEXT("AbyssChestBody"));
+    auto* NewLid = MountPart(LidHinge, Lid, TEXT("AbyssChestLid"));
+    if (!NewBody->IsRegistered() || !NewLid->IsRegistered())
+    {
+        NewBody->DestroyComponent();
+        NewLid->DestroyComponent();
+        RestoreBoxVisuals();
+        return false;
+    }
+    if (IsValid(ChestBody)) { ChestBody->DestroyComponent(); }
+    if (IsValid(ChestLid)) { ChestLid->DestroyComponent(); }
+    ChestBody = NewBody;
+    ChestLid = NewLid;
+    InstalledStyle = Style;
+    InstalledSeed = Seed;
+    for (UStaticMeshComponent* Part : WoodVisuals) { Part->SetVisibility(false); }
+    for (UStaticMeshComponent* Part : MetalVisuals) { Part->SetVisibility(false); }
+    return true;
+}
+
+void AGirlSaviorLootCache::LogChestWitness() const
+{
+#if !UE_BUILD_SHIPPING
+    if (IsValid(ChestBody) && IsValid(ChestLid) && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorChestWitness")))
+    {
+        uint32 Digest = 0;
+        for (auto* Part : {ChestBody.Get(), ChestLid.Get()})
+        {
+            const auto* Section = Part->GetProcMeshSection(0);
+            for (const auto& Vertex : Section->ProcVertexBuffer)
+            {
+                Digest = FCrc::MemCrc32(&Vertex.Position, sizeof(Vertex.Position), Digest);
+            }
+            Digest = FCrc::MemCrc32(Section->ProcIndexBuffer.GetData(), Section->ProcIndexBuffer.Num() * sizeof(uint32), Digest);
+        }
+        const auto& BodyData = ChestBody->GetCustomPrimitiveData().Data;
+        const auto& LidData = ChestLid->GetCustomPrimitiveData().Data;
+        UE_LOG(LogTemp, Display, TEXT("Chest46 id=%s style=%d seed=%u mesh=%08x finish=%s opened=%d hinge=%s moving=%d hidden=%d body=%.6f/%.0f lid=%.6f/%.0f"),
+            *CacheId.ToString(), static_cast<int32>(InstalledStyle), InstalledSeed, Digest, *GetNameSafe(ChestBody->GetMaterial(0)),
+            bOpeningRequested, *LidHinge->GetRelativeRotation().ToString(), IsActorTickEnabled(), IsHidden(),
+            BodyData.IsValidIndex(0) ? BodyData[0] : -1.f, BodyData.IsValidIndex(1) ? BodyData[1] : -1.f,
+            LidData.IsValidIndex(0) ? LidData[0] : -1.f, LidData.IsValidIndex(1) ? LidData[1] : -1.f);
+    }
+#endif
 }
 
 FVector AGirlSaviorLootCache::GetInteractionTraceAnchor() const
@@ -97,6 +224,7 @@ void AGirlSaviorLootCache::ApplyOpenedVisual(bool bOpened, bool bAnimate)
     SetLidProgress(OpeningSeconds / OpeningDurationSeconds);
     SetActorTickEnabled(bShouldAnimate);
     OnOpenedVisualChanged(bOpened, bShouldAnimate);
+    LogChestWitness();
 }
 
 void AGirlSaviorLootCache::Tick(float DeltaSeconds)
@@ -107,6 +235,7 @@ void AGirlSaviorLootCache::Tick(float DeltaSeconds)
     if (OpeningSeconds >= OpeningDurationSeconds)
     {
         SetActorTickEnabled(false);
+        LogChestWitness();
     }
 }
 

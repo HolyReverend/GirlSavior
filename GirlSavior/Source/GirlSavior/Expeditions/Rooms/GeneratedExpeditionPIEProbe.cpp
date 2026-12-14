@@ -27,6 +27,7 @@
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -726,6 +727,8 @@ struct FTableLaunchProbe
 
     int32 GatheringStep = 0;
     FName ConfirmedUpgrade;
+    int32 ChestCaptureIndex = 0;
+    double ChestCaptureAt = 0;
 
     bool TickGathering(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route,
         AGirlSaviorCharacter& Hero, const FGirlSaviorExpeditionCheckpoint& Checkpoint)
@@ -736,6 +739,35 @@ struct FTableLaunchProbe
         auto* Puzzle = Route.FixedSidePuzzle.Get();
         if (!Run || Fires.IsEmpty() || !Puzzle || !Puzzle->RewardCache) { return Finish(false, TEXT("Missing gathering fixture")); }
         FText Error;
+        if (GatheringStep >= 3 && ChestCaptureIndex < 4 && GatheringStep == 3 + (ChestCaptureIndex + 1) / 2
+            && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorChestWitness")))
+        {
+            const bool bEarly = ChestCaptureIndex < 2;
+            const bool bSpent = (ChestCaptureIndex % 2) != 0;
+            if (bSpent && !bEarly && !Checkpoint.Objective.bCompleted) { return true; }
+            const FName Id = bEarly ? Checkpoint.ResourceGatheringEarlyTargetCacheId : Checkpoint.ResourceGatheringSharedTargetCacheId;
+            const auto* Found = Route.LootCaches.FindByPredicate([Id](const auto& Entry) { return Entry && Entry->CacheId == Id; });
+            if (!Found || Loot.IsCacheOpened(Id) != bSpent) { return Finish(false, TEXT("Chest capture state mismatch")); }
+            if (FScreenshotRequest::IsScreenshotRequested()) { return true; }
+            if (ChestCaptureAt == 0)
+            {
+                FVector Position = (*Found)->GetActorLocation() + (*Found)->GetActorForwardVector() * 185.;
+                Position.Z = Hero.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2;
+                if (!Hero.SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics))
+                {
+                    return Finish(false, TEXT("Chest approach staging failed"));
+                }
+                ChestCaptureAt = Hero.GetWorld()->GetTimeSeconds() + .65;
+                return true;
+            }
+            if (Hero.GetWorld()->GetTimeSeconds() < ChestCaptureAt) { return true; }
+            const FString Shot = FString::Printf(TEXT("Chest46%s%s.png"), bEarly ? TEXT("Early") : TEXT("Shared"),
+                bSpent ? TEXT("Spent") : TEXT("Closed"));
+            FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Shot), true, false);
+            ++ChestCaptureIndex;
+            ChestCaptureAt = 0;
+            return true;
+        }
         if (GatheringStep == 1)
         {
             const auto* Offer = Run->GetPendingOffer();

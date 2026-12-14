@@ -4,6 +4,7 @@
 #include "Enemies/GirlSaviorEnemyDefinition.h"
 #include "Engine/DataAsset.h"
 #include "Engine/DataTable.h"
+#include "Expeditions/Loot/GirlSaviorChestStyle.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "GirlSaviorLootDefinitions.generated.h"
 
@@ -110,6 +111,10 @@ class GIRLSAVIOR_API UGirlSaviorLootCacheDefinition : public UDataAsset
     GENERATED_BODY()
 
 public:
+    // Определяет силуэт, фурнитуру и знак на крышке. Состав награды и условия открытия задаются отдельно.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot Cache")
+    EGirlSaviorChestStyle ChestStyle = EGirlSaviorChestStyle::Supply;
+
     // Название сундука в подсказке взаимодействия.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Loot Cache")
     FText DisplayName;

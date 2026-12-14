@@ -88,6 +88,12 @@ Reconnaissance starts in `Abyss.Start` at Table II. The generated shell supplies
 
 Borderland Gathering shares the room kit and cache definitions with Starting Gathering. Its shell owns the regional interaction actors. [Camp and region presentation](../RegionsAndReconnaissance/CampAndRegions.md#20c--table-and-results)
 
+## Expedition chest appearance
+
+`/Game/Blueprints/Expeditions/Loot/BP_ExpeditionLootCache` inherits the native reference to `/Game/Art/Materials/Expeditions/Loot/MI_AbyssChest`. Set Chest Style on the reward definition. The first marked Gathering target uses Supply. Both the shared and optional final Gathering caches use Expedition. A guarded side reward uses Sealed because its definition is shared with puzzle rewards. The elite reward remains hidden. Three Chests clue actors have no reward definition and keep their separate presentation. [Role table](../AbyssChests/Binding.md#authored-data)
+
+Run [AuthorAbyssChest.py](../../../GirlSavior/Tests/AuthorAbyssChest.py) in the editor Python commandlet with `GS_CHEST_MODE=Material` to update the shared graph from [AbyssChest.ush](../../../GirlSavior/Tests/AbyssChest.ush). Use `Styles` only to apply the role table. The default mode checks saved data and the material without writing.
+
 ## Liora rescue and weapon expeditions
 
 The first Liora rescue uses the same generator as later departures. The three ordered teaching encounters use stable IDs. The authored rescue, fixed puzzle worlds and separate Development test expedition retain their own actor bindings. [Rescue bindings](../HeroineRescue/UnrealAuthoringAndInterface.md) · [Fixed test expedition](../FixedTestExpedition/ImplementationPlan.md)

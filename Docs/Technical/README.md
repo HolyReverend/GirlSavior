@@ -28,6 +28,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Mixed room sizes across generated Table expeditions | [Expedition room formation](ExpeditionRoomFormation/ImplementationPlan.md) |
 | Finite encounter groups and comparable route workload | [Step 37 implementation plan](ExpeditionEncounterRebalance/ImplementationPlan.md) |
 | Abyss doors and gates | [Step 45 plan](AbyssDoors/ImplementationPlan.md) · [Verification record](AbyssDoors/Execution.md) |
+| Procedural Abyss chests | [Step 46 plan](AbyssChests/ImplementationPlan.md) · [Verification record](AbyssChests/Execution.md) |
 | Abyss walls | [Step 44 plan](AbyssWalls/ImplementationPlan.md) · [Verification record](AbyssWalls/Execution.md) |
 | Abyss floor and threshold | [Step 43 plan](AbyssFloor/ImplementationPlan.md) · [Verification record](AbyssFloor/Execution.md) |
 | Procedural generation at the Table, route checks and exact Continue | [Steps 38–42 implementation plan](RuntimeExpeditionGeneration/ImplementationPlan.md) · [Active cards and catalogs](Architecture/EntryPoints.md#table-catalogs) · [Cleanup and verification](RuntimeExpeditionGeneration/Execution.md#catalog-consolidation-13-december-2026) · [Checkpoint contract](RuntimeExpeditionGeneration/CheckpointAndContinue.md) |
