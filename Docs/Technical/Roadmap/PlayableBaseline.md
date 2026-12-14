@@ -1,6 +1,6 @@
 # Playable baseline
 
-Steps 1–45 establish the current playable baseline. For technical details, use the system owner and its dated acceptance record. [Roadmap](../DevelopmentRoadmap.md) · [Next step, procedural room interiors](FirstSession.md#step-46)
+Steps 1–46 establish the current playable baseline. For technical details, use the system owner and its dated acceptance record. [Roadmap](../DevelopmentRoadmap.md) · [Next step, procedural puzzle assets](ExpeditionInteractiveAssets.md#step-47)
 
 ## Starting point
 
@@ -44,11 +44,11 @@ The [combat tuning playtests](../ExpeditionCombat/CombatExperiments.md) cover th
 
 ### Step 9 heroine support in mixed combat
 
-Keep the focused [ability regression](../MixedCombatSupport/ImplementationPlan.md) and the [three-weapon comparison](../MixedCombatSupport/Acceptance.md#comparison-sheet). Check with the base Torch and muted audio, including overlaps with enemy warnings and cleanup on return. Use an isolated rescue fixture when support must be present in the rescue arena. Step 47 owns final props and comparative frame cost. [Turret decision](../ExpeditionCombat/CombatExperiments.md#ida-turret-timing) · [GS-018](../../OpenItems/GS-018-HeroineSupportPlaytest.md)
+Keep the focused [ability regression](../MixedCombatSupport/ImplementationPlan.md) and the [three-weapon comparison](../MixedCombatSupport/Acceptance.md#comparison-sheet). Check with the base Torch and muted audio, including overlaps with enemy warnings and cleanup on return. Use an isolated rescue fixture when support must be present in the rescue arena. Final prop readability and comparative frame cost remain in [the art playtest](../../OpenItems/GS-009-ArtDirection.md). [Turret decision](../ExpeditionCombat/CombatExperiments.md#ida-turret-timing) · [GS-018](../../OpenItems/GS-018-HeroineSupportPlaytest.md)
 
 ### Expedition room assembly
 
-Use the [accepted room connection fixture](../ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02) as the regression baseline. Steps 13 and 14 supply the accepted authored and generated routes. Compare both paths and exits on short and long layouts. Step 17 verifies that resuming restores the same layout, entry opening and shared gate state. Step 46 adds a separate interior pass after the room and encounter have been chosen.
+Use the [accepted room connection fixture](../ExpeditionRoomConnections/Acceptance.md#12d-execution-record--2026-12-02) as the regression baseline. Steps 13 and 14 supply the accepted authored and generated routes. Compare both paths and exits on short and long layouts. Step 17 verifies that resuming restores the same layout, entry opening and shared gate state. [Interior dressing](../../OpenItems/GS-040-ExpeditionRoomInteriors.md) follows room and encounter selection.
 
 ### Step 14 semi-random assembly
 
@@ -94,12 +94,13 @@ Use the [Step 15 plan](../ExpeditionPuzzles/ImplementationPlan.md) for guidance,
 | <a id="step-43"></a>43 | **Abyss floors accepted on 2026-12-13.** Procedural stone, stable wear, wall edging and joined sills on the existing slabs. | [Plan](../AbyssFloor/ImplementationPlan.md) · [Acceptance and follow-up](../AbyssFloor/Execution.md#player-acceptance-and-variants) |
 | <a id="step-44"></a>44 | **Abyss walls accepted on 2026-12-13 after the camera correction.** Generated rooms use Deep Masonry with real passages, blind niches and anomalies on compatible solid bays. Near walls fade to reveal the hero and warnings while rear walls stay full height. | [Plan](../AbyssWalls/ImplementationPlan.md) · [Wall design](../../GameDesign/Mechanics/Expeditions/AbyssRoomDesign.md#как-собирать-комнаты) · [Player acceptance](../AbyssWalls/Execution.md#acceptance) · [Gameplay views](../AbyssWalls/Execution.md#final-gameplay-views) |
 | <a id="step-45"></a>45 | **Abyss doors and gates accepted on 2026-12-13.** Generated connections share a procedural frame and sliding leaves. Keep the closed barrier, Torch shadow, retreat route and saved open state consistent from both sides. | [Plan](../AbyssDoors/ImplementationPlan.md) · [Player acceptance](../AbyssDoors/Execution.md#player-acceptance-and-cleanup) · [Rendered checks](../AbyssDoors/Execution.md#rendered-gate-checks) |
+| <a id="step-46"></a>46 | **Procedural Abyss chests accepted on 2026-12-14.** Six reward styles share a generated case, hinged lid and seeded finish. Preserve one-time loot, the marked Gathering targets and the same appearance, pose and bag on Continue. TrapTrial is ready for later placement. | [Plan](../AbyssChests/ImplementationPlan.md) · [Player acceptance](../AbyssChests/Execution.md#player-acceptance-and-cleanup) · [Gameplay checks](../AbyssChests/Execution.md#rendered-gathering) |
 
 **Remaining pacing check.** On one new profile, follow Liora's rescue, repeatable Resource Gathering, the first purchase and Reconnaissance after Table II. Observe the first attempt without coaching and compare a familiar repeat. Record time, decisions, warehouse income, the next affordable purchase and recovery after an early return or defeat. Use step 18 as the reward and replay reference. [First playable loop](../../GameDesign/FirstSession.md) · [Loot comparisons](../../GameDesign/Mechanics/Progression/UpgradeLootBalance.md#как-сравнить-темп-и-доступные-покупки) · [Expedition pacing](../../OpenItems/GS-006-ExpeditionPacing.md) · [Camp economy](../../OpenItems/GS-007-ShelterEconomy.md)
 
 Keep XP earned during an active run through resume without crediting it twice. The six scripted outings that funded both first ranks supply a pacing reference. [Clean campaign evidence](../HeroWeaponProgression/Acceptance.md#earning-both-purchases-from-a-clean-campaign) · [Checkpoint acceptance](../ExpeditionCheckpoints/Acceptance.md)
 
-For checkpoint follow-up, steps 46, 41 and 49 extend the snapshot with the selected interior, trap and altar state respectively. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md)
+The checkpoint scope for traps and heroine liberation follows step 41 and [steps 69–72](HeroineRescue.md). The [interior pilot](../ExpeditionInteriors/RuntimeIntegration.md) covers the restoration of selected decor. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md)
 
 <a id="step-33-original-scope"></a>
 
@@ -125,7 +126,7 @@ For each card, include consecutive pre-unlock starts at the same progress and a 
 
 Make the middle of each route include encounters or optional gameplay choices with a clear purpose, such as a compatible puzzle, trap or upgrade opportunity. Preserve the encounter introductions, weapon clearance gates and accessible retreat. Record where quiet rooms give recovery and time the stretch between early retreat and the required encounter. Check the actual population, usable interactions and optional rewards in rendered play so a valid inventory of empty modules cannot satisfy this check. [Pacing check](../../OpenItems/GS-006-ExpeditionPacing.md)
 
-In the acquired state, verify that both cards launch their own generated Gathering route during normal operation and settle resources without granting a second weapon. Verify authored fallback and earlier checkpoint Continue using their respective recorded routes. Assess interior dressing under the separate Step 46 checks. [Replay contract](../ExpeditionLoot/RepeatRuns.md) · [Interior checks](FirstSession.md#steps-46-and-47)
+In the acquired state, verify that both cards launch their own generated Gathering route during normal operation and settle resources without granting a second weapon. Verify authored fallback and earlier checkpoint Continue using their respective recorded routes. Check interior dressing under its separate playtest. [Replay contract](../ExpeditionLoot/RepeatRuns.md) · [Interior checks](../../OpenItems/GS-040-ExpeditionRoomInteriors.md)
 
 <a id="step-34-original-scope"></a>
 

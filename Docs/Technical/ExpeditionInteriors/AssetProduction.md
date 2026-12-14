@@ -1,6 +1,6 @@
 # Expedition interior asset production
 
-Proposed pilot pipeline. Catalog size, example dimensions and preset names are starting points. [Interior design](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriors.md) owns placement and gameplay constraints. [Runtime integration](RuntimeIntegration.md) owns loading and placement.
+Proposed pilot pipeline. Catalog size, example dimensions and preset names are starting points. [Interior design](../../GameDesign/Mechanics/Expeditions/Interiors/README.md) owns placement and gameplay constraints. [Runtime integration](RuntimeIntegration.md) owns loading and placement.
 
 ## Source and release ownership
 
@@ -53,7 +53,7 @@ The pilot uses approved groups, saved meshes and catalog records. Editor PCG is 
 | Entry | Required data |
 | --- | --- |
 | Family and variant | Stable family and variant IDs, release version, mesh and approved material references, mount type, local bounds in centimeters, orientation, allowed zones and rotation. Record effect bounds. |
-| Gameplay properties | Simple collision and its bounds, effects on movement, visibility and projectiles. Link each interactive variant to its owning gameplay mechanic. [Protected space and decor](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriors.md#из-чего-состоит-комната) |
+| Gameplay properties | Simple collision and its bounds, effects on movement, visibility and projectiles. Link each interactive variant to its owning gameplay mechanic. [Protected space and decor](../../GameDesign/Mechanics/Expeditions/Interiors/README.md#из-чего-состоит-комната) |
 | Cost | Instance, triangle and slot counts. Include nested parts in group counts and record light and effect counts and profile limits. Filter by those values and measure actual frame cost. [Asset budget](../../GameDesign/ArtAndPerformance/AssetBudget.md) · [Scene budget](../../GameDesign/ArtAndPerformance/SceneBudget.md) |
 | Composition recipe | Purpose and focal prop, compatible themes and zones, local placement, required and optional parts, approved variants and weights, bounds across legal transforms, visual repeat markers and part-removal order. |
 | Source record | Source path, generator version, preset, production seed and QA results. Keep editable sources for reproduction. Ship ready references and placement rules. |

@@ -11,7 +11,7 @@
 
 Аномалия редкая, рассеянная или связана с видимой средой. Для неё подходят растянутый резонанс и необычное затухание. Тембр и ритм предупреждений, голос героини, звон награды и призыв от выхода зарезервированы за реальными событиями. Тишина в комнате оставляет пространство для осмотра.
 
-[Интерьеры комнат](../Expeditions/ExpeditionRoomInteriors.md) · [Подбор комнат](../Expeditions/ExpeditionRoomSelection.md) · [Отклики окружения](../Expeditions/ExpeditionNavigationFeedback.md)
+[Звуки обычного зала Бездны](../Expeditions/Interiors/Atmosphere.md#тишина-обычного-зала) · [Темы героинь](../Expeditions/Interiors/Atmosphere.md#вспомогательные-темы-героинь) · [Подбор комнат](../Expeditions/ExpeditionRoomSelection.md) · [Отклики окружения](../Expeditions/ExpeditionNavigationFeedback.md)
 
 ## Гул самой Бездны
 

@@ -2,7 +2,7 @@
 
 [Общий порядок производства](README.md) · [Сборка маршрута](../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md) · [Враги и элита](EnemyAssets.md)
 
-Это порядок для будущей авторской встречи, разрешённой сценарием миссии. Камнелом относится к элите. Его Охота показывает, как размечать арену, предупреждения и цель заданного противника. Состав фаз, победу и состояние маршрута для босса определяет отдельное задание. [Дальнейшие этапы](../Technical/Roadmap/FurtherProduction.md) · [Камнелом](../GameDesign/Mechanics/Enemies/Stonebreaker/README.md) · [Охота в Unreal](../Technical/EliteHunt/HuntRoute.md)
+Это порядок для будущей авторской встречи, разрешённой сценарием миссии. Камнелом относится к элите. Его Охота показывает, как размечать арену, предупреждения и цель заданного противника. Состав фаз, победу и состояние маршрута для босса определяет отдельное задание. [Дальнейшие этапы](../Technical/Roadmap/FurtherMechanics.md) · [Камнелом](../GameDesign/Mechanics/Enemies/Stonebreaker/README.md) · [Охота в Unreal](../Technical/EliteHunt/HuntRoute.md)
 
 ## 1. Зафиксировать цель миссии и правила встречи
 

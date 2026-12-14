@@ -73,7 +73,7 @@
 - [Головоломки](Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) — шесть вариантов, обязательные и боковые загадки, автоматический подбор и расчёт сундуков.
 - [Ловушки](Mechanics/Expeditions/Traps/ExpeditionTraps.md) — пять вариантов, правила обхода, смешанные встречи и призовые испытания.
 - [Комнаты Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) — облик, атмосфера, отсылки к мирам героинь и сборка декораций.
-- [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md) — темы, зоны размещения и воспроизведение оформления. [Примеры для одного зала](Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md) · [Настройка и приёмка](Mechanics/Expeditions/ExpeditionRoomInteriorValidation.md).
+- [Процедурный интерьер](Mechanics/Expeditions/Interiors/README.md) — [основная тема Бездны](Mechanics/Expeditions/Interiors/Abyss.md), вспомогательные темы героинь, зоны размещения и воспроизведение оформления. [Примеры для одного зала](Mechanics/Expeditions/Interiors/Examples.md) · [Настройка и приёмка](Mechanics/Expeditions/Interiors/Validation.md).
 - [Жертвенники и спасение героинь](Mechanics/Expeditions/HeroineRescue.md) — выбор авторской комнаты, освобождение, настройка волн и эвакуация. [Лор портала](Mechanics/Expeditions/RescuePortalLore.md) · [Лиора](Mechanics/Expeditions/SacrificeAltars/LioraStormShackles.md) · [Ида](Mechanics/Expeditions/SacrificeAltars/IdaRuneMachine.md) · [Сайра](Mechanics/Expeditions/SacrificeAltars/SairaSanctuarySeal.md)
 - [Возвращение из экспедиции](Mechanics/Expeditions/ExpeditionReturn.md) — выходы, перенос добычи и последствия гибели.
 

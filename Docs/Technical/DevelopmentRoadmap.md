@@ -1,16 +1,20 @@
 # Technical development roadmap
 
-Updated 2026-12-13. The player accepted steps 1–45, including the Abyss floors, walls and doors. [Step 46, procedural room interiors](Roadmap/FirstSession.md#step-46), is next. [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-14. The player accepted steps 1–46, including [procedural chests](Roadmap/PlayableBaseline.md#step-46). [Step 47, procedural assets for existing puzzles](Roadmap/ExpeditionInteractiveAssets.md#step-47), is next. [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–45, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Encounter rebalance](Roadmap/PlayableBaseline.md#step-37) · [Runtime rollout](Roadmap/PlayableBaseline.md#step-42) · [Abyss floors, walls and doors](Roadmap/PlayableBaseline.md#step-43) |
-| Steps 46–47, procedural interiors and representative environments | [First-session environments](Roadmap/FirstSession.md#steps-46-and-47) |
-| Steps 48–51, traps, altars, audio, graphics and later heroines | [Further mechanics and production](Roadmap/FurtherProduction.md) |
-| Steps 52–53, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |
-| Steps 54–57, Liora via Blender and three procedural Unreal Engine assets | [Asset production pilots](Roadmap/AssetProduction.md) |
-| Step 58, lighting on integrated assets | [Post-integration lighting](Roadmap/AssetProduction.md#post-integration-lighting) |
-| Steps 59–61, camera movement, combat feedback and low health | [Gameplay camera effects](Roadmap/CameraEffects.md) |
+| Steps 1–46, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Encounter rebalance](Roadmap/PlayableBaseline.md#step-37) · [Runtime rollout](Roadmap/PlayableBaseline.md#step-42) · [Abyss floors, walls and doors](Roadmap/PlayableBaseline.md#step-43) |
+| Steps 47–48, assets for existing puzzles and small campfire | [Expedition interactive assets](Roadmap/ExpeditionInteractiveAssets.md) |
+| Steps 49–59, six puzzles and five traps | [Further mechanics](Roadmap/FurtherMechanics.md) |
+| Steps 60–64, procedural Camp objects and their integration | [Camp objects in Unreal Engine](Roadmap/CampObjects.md) |
+| Steps 65–68, Shieldbearer, Summoner, Burrower and Rift Weaver | [Enemy mechanics](Roadmap/EnemyMechanics.md) |
+| Steps 69–72, three heroine rescues and two new Expedition Table cards | [Heroine rescue mechanics](Roadmap/HeroineRescue.md) |
+| Steps 73–84, the player character, three heroines and eight enemies | [Blender character production](Roadmap/BlenderCharacters.md) |
+| Steps 85–88, lighting, fog, quality presets and performance | [Graphics](Roadmap/Graphics.md) |
+| Steps 89–90, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |
+| Steps 91–93, camera movement, combat feedback and low health | [Gameplay camera effects](Roadmap/CameraEffects.md) |
+| Steps 94–98, gameplay cues, acoustics, Camp, story, music and mix | [Audio](Roadmap/Audio.md) |
 
 When expanding a step, carry its purpose, current design requirements and acceptance checks into the detailed plan. [Technical planning guide](../../Codex/TechnicalPlanning.md#carry-the-steps-intent-into-implementation)
 

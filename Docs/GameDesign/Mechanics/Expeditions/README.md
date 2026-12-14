@@ -15,6 +15,6 @@
 
 - [Каталог головоломок](Puzzles/ExpeditionPuzzles.md) · [Каталог ловушек](Traps/ExpeditionTraps.md)
 - [Знаки и назначение проходов](ExpeditionNavigation.md) · [Развилки, слияния и обратный путь](ExpeditionNavigationLayout.md) · [Отклики окружения](ExpeditionNavigationFeedback.md)
-- [Облик Бездны](AbyssRoomDesign.md) · [Процедурный интерьер](ExpeditionRoomInteriors.md) · [Примеры оформления](ExpeditionRoomInteriorExamples.md) · [Проверка интерьеров](ExpeditionRoomInteriorValidation.md)
+- [Облик Бездны](AbyssRoomDesign.md) · [Бездна · основная тема](Interiors/Abyss.md) · [Процедурный интерьер](Interiors/README.md) · [Декор](Interiors/Decor.md) · [Атмосфера](Interiors/Atmosphere.md) · [Хрупкие предметы](Interiors/Breakables.md) · [Примеры оформления](Interiors/Examples.md) · [Проверка интерьеров](Interiors/Validation.md)
 
 [Технический план шагов 38–42](../../../Technical/RuntimeExpeditionGeneration/ImplementationPlan.md) · [Открытая проверка сборки маршрутов](../../../OpenItems/GS-036-ExpeditionRoomSelection.md)

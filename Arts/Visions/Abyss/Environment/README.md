@@ -2,15 +2,17 @@
 
 Эскизы для обсуждения. Свет местами усилен для обзора деталей. Геометрию, радиус Факела и доступность действий определяют правила игры. Нажмите на изображение, чтобы открыть оригинал.
 
+[Облик и атмосфера](../../../../Docs/GameDesign/Mechanics/Expeditions/Interiors/Atmosphere.md) · [Группы предметов](../../../../Docs/GameDesign/Mechanics/Expeditions/Interiors/Decor.md)
+
 ## Один зал в пяти раскладках
 
 | Концепт | Что сравнить |
 | --- | --- |
-| [![Причал Лиоры · 1042](Interior-1042-v1.png)](Interior-1042-v1.png) | **[Причал Лиоры · 1042](../../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md)** · Кольцо и бухта каната собраны слева. Справа остались пустые крепления. |
-| [![Второй причал · 1048](Interior-1048-v1.png)](Interior-1048-v1.png) | **[Второй причал · 1048](../../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md)** · Две тумбы и провисший канат смещают акцент вправо. Слева виден рельеф островов. |
-| [![Рунный двигатель Иды · 2117](Interior-2117-v1.png)](Interior-2117-v1.png) | **[Рунный двигатель Иды · 2117](../../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md)** · Общий центр двух зубчатых дуг скрыт за каменным простенком. |
-| [![Стоянка Сайры · 3506](Interior-3506-v1.png)](Interior-3506-v1.png) | **[Стоянка Сайры · 3506](../../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md)** · Под печатью струя песка застывает в воздухе над скамьёй. |
-| [![Стоянка с музыкальными плитами · 4122](Interior-4122-v1.png)](Interior-4122-v1.png) | **[Стоянка с музыкальными плитами · 4122](../../../../Docs/GameDesign/Mechanics/Expeditions/ExpeditionRoomInteriorExamples.md)** · Четыре знака видны от резонатора. Справа проход заложен, ниша свободна для награды. |
+| [![Причал Лиоры · 1042](Interior-1042-v1.png)](Interior-1042-v1.png) | **[Причал Лиоры · 1042](../../../../Docs/GameDesign/Mechanics/Expeditions/Interiors/Examples.md)** · Кольцо и бухта каната собраны слева. Справа остались пустые крепления. |
+| [![Второй причал · 1048](Interior-1048-v1.png)](Interior-1048-v1.png) | **[Второй причал · 1048](../../../../Docs/GameDesign/Mechanics/Expeditions/Interiors/Examples.md)** · Две тумбы и провисший канат смещают акцент вправо. Слева виден рельеф островов. |
+| [![Рунный двигатель Иды · 2117](Interior-2117-v1.png)](Interior-2117-v1.png) | **[Рунный двигатель Иды · 2117](../../../../Docs/GameDesign/Mechanics/Expeditions/Interiors/Examples.md)** · Общий центр двух зубчатых дуг скрыт за каменным простенком. |
+| [![Стоянка Сайры · 3506](Interior-3506-v1.png)](Interior-3506-v1.png) | **[Стоянка Сайры · 3506](../../../../Docs/GameDesign/Mechanics/Expeditions/Interiors/Examples.md)** · Под печатью струя песка застывает в воздухе над скамьёй. |
+| [![Стоянка с музыкальными плитами · 4122](Interior-4122-v1.png)](Interior-4122-v1.png) | **[Стоянка с музыкальными плитами · 4122](../../../../Docs/GameDesign/Mechanics/Expeditions/Interiors/Examples.md)** · Четыре знака видны от резонатора. Справа проход заложен, ниша свободна для награды. |
 
 ## Архитектура и выбор пути
 

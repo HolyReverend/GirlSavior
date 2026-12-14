@@ -164,7 +164,7 @@
 
 ### Вылазки
 
-- [Художественное оформление комнат Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) · [Процедурный интерьер](Mechanics/Expeditions/ExpeditionRoomInteriors.md)
+- [Художественное оформление комнат Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) · [Процедурный интерьер](Mechanics/Expeditions/Interiors/README.md)
 - [Генерация маршрута из модулей при отправлении](Mechanics/Expeditions/ExpeditionProceduralGeneration.md)
 
 13 декабря 2026 года игрок принял [этапы 38–42](../Technical/RuntimeExpeditionGeneration/Execution.md#player-acceptance-and-cleanup). При отправлении от Стола общий генератор собирает маршрут по параметрам карточки, включая развилки, тупики и отдельные малые комнаты для обоих выходов. При продолжении восстанавливается сохранённая карта.
