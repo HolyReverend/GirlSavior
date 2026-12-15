@@ -31,6 +31,10 @@ Keep BP_ExpeditionLootCache, its saved overrides and the actors placed in /Game/
 | Confirmed | Existing claim grants once and starts hinge motion. Shared target waits for the verified transaction. |
 | Spent and restored | Raised lid and empty dark case. Repeat gives nothing. Silent restoration sets the saved endpoint without animation, a second grant or a fresh feed event. |
 
+## Instance verification
+
+Bind a material instance to both generated sections. A directly assigned base material fails installation and returns to the box fallback. With a matching recipe, check both slots and restore a changed override on its existing component. The [actor test](../../../GirlSavior/Source/GirlSavior/Tests/AbyssChestActorTests.cpp) deliberately replaces the lid finish alone and checks component identity and the restored instance. This catches a bad lid binding even when the case looks correct.
+
 ## Required skills
 
 Use `ue-actor-component-architecture` for ownership, `ue-data-assets-tables` for style wiring, `girlsavior-procedural-objects` for moving parts and `ue-testing-debugging` for state tests.

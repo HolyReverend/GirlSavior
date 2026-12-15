@@ -42,13 +42,17 @@ float variant = fmod(floor(Pattern + PatternOffset), 3);
 float2 q = abs(frac(FaceCm / float2(37, 24) + .5) - .5);
 float path = variant < 1 ? q.x + q.y - .37 :
              variant < 2 ? q.x - .70*q.y - .10 : max(q.x, q.y) - .29;
-float engraving = iron * Engraving * detail * (1 - smoothstep(.025,.075 + .02*px,abs(path)));
+float aa = clamp(.5*fwidth(path), .018, .08);
+float engraving = iron * Engraving * detail * (1 - smoothstep(.06-aa,.06+aa,abs(path)));
+// Reuse the grain and inlay masks so the highlights stay on the moving leaves.
+ReliefHeightCm = detail * (1-step(3.5,surface)) *
+    (.22*(grit-.5) + lerp(.08,.24,wood)*(stroke-.5) - .35*pits - .21*chips - .16*engraving);
 float3 base = surface == 0 ? StoneTint.rgb : wood ? TimberTint.rgb :
               iron ? IronTint.rgb : bronze ? BronzeTint.rgb : float3(.012,.009,.015);
 float tone = 1 + (key-.5)*ToneVariation + (wash-.5)*.29 + (grit-.5)*.17
              + (stroke-.5)*detail*lerp(.13,.41,wood);
 tone *= (1 + edge*EdgeLight + .43*scuff) * (1 - .25*foot) * (1 - .68*saturate(pits+chips));
-base = lerp(base, BronzeTint.rgb, .37*engraving);
+base = lerp(base, BronzeTint.rgb, .28*engraving);
 base = lerp(base, base * float3(.51,.43,.36), saturate(dirt));
 GateMetallic = (iron*.47 + bronze*.59) * (1-.6*saturate(dirt));
 GateRoughness = clamp(BaseRoughness - .14*wood - .22*iron - .31*bronze

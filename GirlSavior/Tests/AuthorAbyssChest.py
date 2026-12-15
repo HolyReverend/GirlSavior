@@ -1,7 +1,12 @@
 """Run in the UE 5.9 Python commandlet. GS_CHEST_MODE = Material, Styles or Verify (default)."""
 import os
 from pathlib import Path
+import sys
 import unreal as ue
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import AbyssSurfaceRelief as relief
 
 ASSETS = ue.EditorAssetLibrary
 GRAPH = ue.MaterialEditingLibrary
@@ -9,8 +14,8 @@ PROPS = ue.MaterialProperty
 ROOT = "/Game/Art/Materials/Expeditions/Loot"
 MODE = os.environ.get("GS_CHEST_MODE", "Verify")
 SOURCE = Path(__file__).with_name("AbyssChest.ush").read_text(encoding="utf-8")
-TINTS = {"TimberTint": (.068, .026, .026), "BronzeTint": (.31, .145, .055),
-         "IronTint": (.062, .049, .060), "PaintTint": (.43, .202, .065)}
+TINTS = {"TimberTint": (.079, .032, .027), "BronzeTint": (.255, .124, .053),
+         "IronTint": (.052, .043, .057), "PaintTint": (.43, .202, .065)}
 CONTROLS = {"Wear": 1., "Dust": .93, "Tooling": .92}
 
 
@@ -88,6 +93,7 @@ def build(parent):
         sheen = GRAPH.create_material_expression(parent, ue.MaterialExpressionConstant, -350, 430)
         sheen.set_editor_property("r", .14)
         assert GRAPH.connect_material_property(sheen, "", PROPS.MP_SPECULAR)
+    relief.install(parent, surface)
     GRAPH.recompile_material(parent)
     assert ASSETS.save_loaded_asset(parent, False)
 
@@ -106,6 +112,7 @@ assert parent.get_editor_property("shading_model") == ue.MaterialShadingModel.MS
 assert abs(GRAPH.get_material_property_input_node(parent, PROPS.MP_SPECULAR).get_editor_property("r") - .14) < .001
 surface = GRAPH.get_material_property_input_node(parent, PROPS.MP_BASE_COLOR)
 assert surface.get_editor_property("code").strip() == SOURCE.strip()
+relief.verify(parent, surface)
 for prop, output in [(PROPS.MP_BASE_COLOR, "return"), (PROPS.MP_ROUGHNESS, "ChestRoughness"),
                      (PROPS.MP_METALLIC, "ChestMetallic")]:
     assert GRAPH.get_material_property_input_node(parent, prop) == surface

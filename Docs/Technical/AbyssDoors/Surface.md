@@ -8,6 +8,10 @@ The installed recipe uses 174 cm of travel. At each vertex the permitted shift i
 
 Use the UE 5.9 Python commandlet with rendering enabled to create, connect, compile and save. Update loaded expressions in place on reruns. In a fresh process compare embedded source, graph outputs, parent, primitive data indices and native module references. Inspect cooked shader logs and rendered views for fallback.
 
+## Relief and contrast
+
+The [surface revision](../AbyssWalls/SurfaceAudit.md) separates the dark iron straps from the wood and bronze under the base Torch. The incised pattern uses its projected screen width for edge filtering. Feed grain, pits, chips and engraving into the [shared relief graph](../../../GirlSavior/Tests/AbyssSurfaceRelief.py) using the existing face coordinates. `SurfaceRelief` controls the resulting normal on the instance. Check that the marks move with the wood, the brass silhouette remains clear and the opening retains a continuous sill.
+
 ## Required skills
 
 Use `ue-master-material-authoring` for controls, `ue-material-graph-effects` for motion, masking and shadow coverage, and `girlsavior-visual-review` for rendered comparisons.

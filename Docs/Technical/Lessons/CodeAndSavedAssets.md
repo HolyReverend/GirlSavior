@@ -4,6 +4,8 @@
 
 ## Moving C++ ownership while preserving saved assets
 
+- When changing a native constructor's hard asset reference, rebuild the Editor target before cooking. The cooker loads its defaults from the Editor module. A Game build alone let the new executable request a panel instance while the older cooker collected only the parent. Check the cooked asset list and startup log for missing packages and constructor errors even if the primary visual works. [Panel instance regression](../AbyssWalls/SurfaceAudit.md#verification)
+
 - When native class defaults start loading an editor-generated material on startup, rerun its authoring script on the existing asset. Update graph nodes in place if startup references keep the expressions rooted. Deleting all expressions hit an engine assertion on the second authoring pass for [Deep Masonry](../AbyssWalls/Execution.md#visual-iteration). Verify the compiler log for shader fallback and read back the graph, instance and defaults in a new process.
 
 The audit found cycles between feature groups. The resolved file-level `#include` graph was already acyclic. The expedition session reached into the Camp draft, and saved receipts pulled in runtime loot and enemy types through an aggregate header. Four direct group dependencies were removed.

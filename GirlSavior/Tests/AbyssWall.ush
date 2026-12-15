@@ -24,18 +24,33 @@ float pixel = max(length(ddx(FaceCm)), length(ddy(FaceCm)));
 float detail = 1.0 - smoothstep(2.0, 7.0, pixel);
 float foot = 1.0 - smoothstep(.005, .235, HeightFraction);
 float large = stone.Wash(p / float2(67.0, 42.0));
-float grain = stone.Wash(p / float2(12.0, 17.0));
-float stroke = stone.Wash((p + 3.0*grain) / float2(9.0, 3.4));
-float2 cell = p / 16.0;
-float2 delta = frac(cell) - .5;
+// Keep the coarse wash, tooling and mineral flecks on different axes. Break up
+// the edge of each scuff before thresholding so it cannot trace a noise cell.
+float2 bedding = float2(.8*p.x + .6*p.y, -.6*p.x + .8*p.y);
+float grain = stone.Wash(bedding / float2(11.0, 15.0));
+float2 flow = p + float2(5.5*(grain-.5), 3.5*(grain-.5) + 4.0*(large-.5));
+float stroke = stone.Wash(float2(flow.x + .18*flow.y, flow.y - .18*flow.x) / float2(7.8, 3.1));
+float fineWeight = 1.0 - smoothstep(.45, 1.65, pixel);
+float2 fleckUV = float2(.6*flow.x - .8*flow.y, .8*flow.x + .6*flow.y);
+float fleck = (stone.Wash(fleckUV / float2(1.45, 2.25)) - .5) * fineWeight;
+float2 cell = bedding / 16.0;
 float pick = stone.Hash(floor(cell));
-float cavity = length(delta * float2(1.0, 1.42)) + .07 * (stroke - .5);
-float pits = Pitting * detail * step(.84, pick) * (1.0 - smoothstep(.07, .19, cavity));
-float chips = Chipping * bevel * smoothstep(.53, .84, .6*grain + .4*stroke);
+float2 centre = .29 + .42*frac(pick*float2(37.0, 113.0));
+float2 delta = (frac(cell) - centre) * float2(1.0, 1.16 + .58*frac(pick*71.0));
+float cavity = length(delta) + .075*(stroke-.5) + .055*fleck;
+float pitWidth = .055 + .025*pixel;
+float pitRadius = .075 + .065*frac(pick*53.0);
+float pits = Pitting * detail * step(.84, pick) *
+    (1.0 - smoothstep(pitRadius-pitWidth, pitRadius+pitWidth, cavity));
+float chips = Chipping * bevel * smoothstep(.53, .84, .6*grain + .4*stroke + .19*fleck);
 float dust = Dirt * smoothstep(.44, .85, large*.68 + grain*.32 + foot*.18);
-float worn = Scuffing * detail * smoothstep(.63, .85, stroke*.56 + grain*.44);
-float tone = 1.0 + (key - .5)*ToneVariation + (large-.5)*.24 + (grain-.5)*.12;
-tone *= lerp(.12, 1.48, Masks.b) * (1.0 + bevel*EdgeLight + .25*worn);
+float abrasion = .48*stroke + .35*grain + .17*large + .29*fleck;
+float worn = Scuffing * detail * smoothstep(.54, .87, abrasion);
+// Keep the mortar quiet. Broad stone tooling survives at play distance.
+ReliefHeightCm = smoothstep(.18, .4, Masks.b) * detail *
+    (.36*(grain-.5) + .125*(stroke-.5) + .065*fleck - .32*pits - .25*chips);
+float tone = 1.0 + (key - .5)*ToneVariation + (large-.5)*.24 + (grain-.5)*.12 + .085*fleck;
+tone *= lerp(.12, 1.48, Masks.b) * (1.0 + bevel*EdgeLight + .18*worn);
 tone *= (1.0 - .28*foot) * (1.0 - .63*saturate(pits + chips));
 float3 pigment = lerp(StoneTint.rgb, StoneTint.rgb*float3(.56,.45,.36), saturate(dust));
 StoneRoughness = clamp(BaseRoughness + .11*dust + .07*pits - .13*worn - .09*bevel, .35, .99);

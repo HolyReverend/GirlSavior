@@ -23,8 +23,10 @@ bool FGirlSaviorAbyssDoorTest::RunTest(const FString& Parameters)
     const auto* Standard = Catalog ? Catalog->Standard.Get() : nullptr;
     const auto* Defaults = GetDefault<AGirlSaviorExpeditionRoomModule>();
     auto* Material = Cast<UMaterialInstanceConstant>(Defaults->GateMaterial);
+    auto* Panel = Cast<UMaterialInstanceConstant>(Defaults->ClosedPanelMaterial);
     if (!TestNotNull(TEXT("Saved standard"), Standard) || !TestNotNull(TEXT("Gate instance"), Material)
-        || !TestNotNull(TEXT("Closed fallback"), Defaults->ClosedPanelMaterial.Get())) { return false; }
+        || !TestNotNull(TEXT("Closed fallback instance"), Panel)) { return false; }
+    TestEqual(TEXT("Closed fallback asset"), Panel->GetName(), FString(TEXT("MI_AbyssClosedPanel")));
     TestEqual(TEXT("Door instance"), Material->GetName(), FString(TEXT("MI_AbyssDoor")));
     auto* World = UWorld::CreateWorld(EWorldType::Game, false);
     if (!TestNotNull(TEXT("Gate world"), World)) { return false; }
@@ -54,6 +56,7 @@ bool FGirlSaviorAbyssDoorTest::RunTest(const FString& Parameters)
         const FName Id(TEXT("Route.Link.07"));
         TestFalse(TEXT("Reject undersized reserve"), Door->TryInstallAbyssGate(*TooSmall, Material, 10, Id));
         TestTrue(TEXT("Fallback remains"), Door->Visual->IsVisible() && Door->Visual->IsQueryCollisionEnabled());
+        TestTrue(TEXT("Fallback keeps its editable instance"), Door->Visual->GetMaterial(0) == Panel);
         const auto Install = [&]() { return Door->TryInstallAbyssGate(*Standard, Material, 10, Id); };
         const double Start = FPlatformTime::Seconds();
         if (!TestTrue(TEXT("Fit saved opening"), Install())) { return false; }

@@ -3,7 +3,7 @@
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 
 #include "Components/SceneComponent.h"
-#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITOR
@@ -14,13 +14,13 @@ AGirlSaviorExpeditionRoomModule::AGirlSaviorExpeditionRoomModule()
 {
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("RoomFloorCenter")));
     RootComponent->SetMobility(EComponentMobility::Static);
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Stone(
+    static ConstructorHelpers::FObjectFinder<UMaterialInstanceConstant> Stone(
         TEXT("/Game/Art/Materials/Expeditions/MI_AbyssWall.MI_AbyssWall"));
     WallMaterial = Stone.Object;
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Panel(
-        TEXT("/Game/Art/Materials/Expeditions/M_AbyssClosedPanel.M_AbyssClosedPanel"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInstanceConstant> Panel(
+        TEXT("/Game/Art/Materials/Expeditions/MI_AbyssClosedPanel.MI_AbyssClosedPanel"));
     ClosedPanelMaterial = Panel.Object;
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Gate(
+    static ConstructorHelpers::FObjectFinder<UMaterialInstanceConstant> Gate(
         TEXT("/Game/Art/Materials/Expeditions/MI_AbyssDoor.MI_AbyssDoor"));
     GateMaterial = Gate.Object;
 }

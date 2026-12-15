@@ -7,6 +7,7 @@ import unreal as ue
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import AuthorRuntimeExpeditionReturns as rooms
+import AbyssSurfaceRelief as relief
 
 ASSETS = ue.EditorAssetLibrary
 GRAPH = ue.MaterialEditingLibrary
@@ -28,8 +29,8 @@ float remaining = 1 - saturate(Fade);
 float cut = .089 + .94 * remaining * remaining;
 return Presence * step(HeightFraction, cut + .033 * (threshold - .5));
 """
-TINTS = {"StoneTint": (.047,.040,.063), "TimberTint": (.048,.021,.020),
-         "IronTint": (.049,.041,.050), "BronzeTint": (.19,.113,.054)}
+TINTS = {"StoneTint": (.034,.029,.047), "TimberTint": (.035,.014,.014),
+         "IronTint": (.024,.022,.031), "BronzeTint": (.135,.075,.035)}
 CONTROLS = {"ToneVariation": .42, "BaseRoughness": .84, "EdgeLight": .66,
             "Dirt": .91, "Pitting": 1., "Scuffing": 1., "Chipping": .94,
             "Engraving": 1., "PatternOffset": 0.}
@@ -75,6 +76,7 @@ def build(parent):
                 if name in CONTROLS:
                     parameter.modify()
                     parameter.set_editor_property("default_value", CONTROLS[name])
+        relief.install(parent, nodes[0][0])
         GRAPH.recompile_material(parent)
         assert ASSETS.save_loaded_asset(parent, False)
         return
@@ -140,6 +142,7 @@ def build(parent):
     assert GRAPH.connect_material_expressions(mask, "", shadow, "Default")
     assert GRAPH.connect_material_expressions(presence, "", shadow, "Shadow")
     assert GRAPH.connect_material_property(shadow, "", PROPS.MP_OPACITY_MASK)
+    relief.install(parent, surface)
     GRAPH.recompile_material(parent)
     assert ASSETS.save_loaded_asset(parent, False)
 
@@ -159,6 +162,7 @@ for expression, code in expressions(parent):
 for prop, output in [(PROPS.MP_ROUGHNESS, "GateRoughness"), (PROPS.MP_METALLIC, "GateMetallic")]:
     assert GRAPH.get_material_property_input_node_output_name(parent, prop) == output
 surface, travel, presence, mask = [entry[0] for entry in expressions(parent)]
+relief.verify(parent, surface)
 inputs = dict(zip(GRAPH.get_material_expression_input_names(surface),
                   GRAPH.get_inputs_for_material_expression(parent, surface), strict=True))
 for name, rgb in TINTS.items():
@@ -184,7 +188,7 @@ if not AUTHOR:
     for path in paths:
         defaults = ue.get_default_object(ASSETS.load_asset(path).generated_class())
         assert defaults.get_editor_property("gate_material") == instance, path
-        assert defaults.get_editor_property("closed_panel_material").get_name() == "M_AbyssClosedPanel"
+        assert defaults.get_editor_property("closed_panel_material").get_name() == "MI_AbyssClosedPanel"
         modules.discard(defaults.get_class().get_path_name())
     assert not modules, modules
     ue.log("Door45 verified 7 catalogs, 10 referenced classes and 16 module defaults")

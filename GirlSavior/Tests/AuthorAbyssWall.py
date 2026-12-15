@@ -7,6 +7,7 @@ import unreal as ue
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import AuthorRuntimeExpeditionReturns as rooms
+import AbyssSurfaceRelief as relief
 
 ASSETS = ue.EditorAssetLibrary
 GRAPH = ue.MaterialEditingLibrary
@@ -27,7 +28,7 @@ CONTROLS = {
     "02 Weathering": [("Dirt", .85, 0, 2), ("Chipping", .9, 0, 2), ("Scuffing", 1, 0, 2),
                       ("Pitting", 1, 0, 2), ("PatternOffset", 0, 0, 1024)],
 }
-TINT = ue.LinearColor(.047, .040, .063, 1)
+TINT = ue.LinearColor(.034, .029, .047, 1)
 PANEL_MASK = """
 float heightCm = PositionCm.z - CentreCm.z + 150.0;
 float remaining = 1.0 - saturate(Fade);
@@ -67,6 +68,7 @@ def build(parent):
             for name, default, low, high in controls:
                 sources[name].modify()
                 sources[name].set_editor_property("default_value", default)
+        relief.install(parent, stone)
         GRAPH.recompile_material(parent)
         assert ASSETS.save_loaded_asset(parent, False)
         return
@@ -116,6 +118,7 @@ def build(parent):
     assert GRAPH.connect_material_expressions(coverage, "", shadow, "Default")
     assert GRAPH.connect_material_expressions(node(ue.MaterialExpressionConstant, -490, 1010, r=1), "", shadow, "Shadow")
     assert GRAPH.connect_material_property(shadow, "", PROPS.MP_OPACITY_MASK)
+    relief.install(parent, stone)
     GRAPH.recompile_material(parent)
     assert ASSETS.save_loaded_asset(parent, False)
 
@@ -125,6 +128,7 @@ def verify(parent, instance):
     assert parent.get_editor_property("blend_mode") == ue.BlendMode.BLEND_MASKED
     stone = GRAPH.get_material_property_input_node(parent, PROPS.MP_BASE_COLOR)
     assert stone.get_editor_property("code").strip() == SOURCE.strip()
+    relief.verify(parent, stone)
     assert GRAPH.get_material_property_input_node(parent, PROPS.MP_ROUGHNESS) == stone
     assert GRAPH.get_material_property_input_node_output_name(parent, PROPS.MP_ROUGHNESS) == "StoneRoughness"
     sources = dict(zip(GRAPH.get_material_expression_input_names(stone),
@@ -148,7 +152,7 @@ def closed_panel_mask():
     # Keep the existing rectangular panel until the moving gate art pass.
     panel = asset("M_AbyssClosedPanel", ue.Material, ue.MaterialFactoryNew)
     shadow = GRAPH.get_material_property_input_node(panel, PROPS.MP_OPACITY_MASK)
-    if MODE in ("Material", "Panel"):
+    if MODE == "Panel" or (MODE == "Material" and not shadow):
         panel.modify()
         if not shadow:
             panel.set_editor_property("blend_mode", ue.BlendMode.BLEND_MASKED)
@@ -192,7 +196,13 @@ def closed_panel_mask():
     _, _, fade = GRAPH.get_inputs_for_material_expression(panel, cut)
     assert fade.get_editor_property("use_custom_primitive_data") and fade.get_editor_property("primitive_data_index") == 0
     ue.log("Wall44 verified closed panel mask")
-    return panel
+    instance = asset("MI_AbyssClosedPanel", ue.MaterialInstanceConstant, ue.MaterialInstanceConstantFactoryNew)
+    if MODE != "Verify" and not instance.get_editor_property("parent"):
+        GRAPH.set_material_instance_parent(instance, panel)
+        GRAPH.update_material_instance(instance)
+        assert ASSETS.save_loaded_asset(instance, False)
+    assert instance.get_editor_property("parent") == panel
+    return instance
 
 
 assert MODE in ("Material", "Panel", "Verify")

@@ -25,6 +25,12 @@ Generate `/Game/Art/Materials/Expeditions/Loot/M_AbyssChest` and `MI_AbyssChest`
 
 Use warped grain, broad dusty stains, edge rub, chips, narrow scuffs, dark pits and a secondary engraved or painted pattern selected by the seed. Protect the main sign. Vary roughness and metallic independently, keep dirt matte. Expose palette and intensity controls on the parent. Compile, save, update expressions in place on reauthoring and verify source, inputs, outputs, parent and hard reference in a fresh process. See [saved asset lessons](../Lessons/CodeAndSavedAssets.md).
 
+## Hardware and wear after the surface review
+
+The [six-family comparison](SurfaceAudit.md) keeps the flat timber boards, crisp latch plates and pointed Final ridge. The Expedition grip follows tangent quarter circles between two mounts, with eight samples around the tube. Use radial normals on the grip and hinge barrels, include the axial slope on tapered bosses, and split flat end caps. The Sealed medallion has a 32-sided rim. Sweep continuous normals and distance coordinates along rounded bands, with a split at the pointed ridge. Each end of the Final lid carries two nested arches with a sharp centre join.
+
+The [chest shader](../../../GirlSavior/Tests/AbyssChest.ush) uses board-aligned fibres on wood and shorter rotated grain on metal. It filters scratches and the edge of the engraved motif by pixel footprint. The [shared relief graph](../../../GirlSavior/Tests/AbyssSurfaceRelief.py) reads `ReliefHeightCm` and exposes `SurfaceRelief` on the instance. Keep the paint legible by limiting relief under the large sign. Verify the input pin after a fresh load, then compare the lid under two light directions and in motion.
+
 ## Required skills
 
 Use `girlsavior-procedural-objects` and `ue-procedural-generation` for topology, `ue-master-material-authoring` and `unreal-engine-skills-for-codex:unreal-mcp` for the surface and editor, `girlsavior-art-direction-and-readability` and `girlsavior-visual-review` for matched comparisons.

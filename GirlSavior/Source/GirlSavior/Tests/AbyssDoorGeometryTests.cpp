@@ -17,6 +17,23 @@ namespace GirlSavior::AbyssDoor::Tests
         }
 
         FBox Bounds(ForceInit);
+        // The bottom corner of the mounting diamond touches the tube. Distinguish shared
+        // loop vertices from the separate hard faces there, even at identical positions.
+        TArray<int32> IncidentTriangles;
+        IncidentTriangles.SetNumZeroed(Count);
+        for (const int32 Index : Mesh.Indices)
+        {
+            if (!IncidentTriangles.IsValidIndex(Index))
+            {
+                Test.AddError(TEXT("Gate index out of range"));
+                return false;
+            }
+            ++IncidentTriangles[Index];
+        }
+        TSet<int32> TubeVertices;
+        TSet<FIntPoint> TubeEdges;
+        int32 TubeCounts[2][2] = {};
+        float TubeWear[2][2] = {};
         int32 SurfaceMask = 0;
         bool bHasBevel = false;
         for (int32 I = 0; I < Count; ++I)
@@ -41,6 +58,28 @@ namespace GirlSavior::AbyssDoor::Tests
                 return false;
             }
             Bounds += P;
+            if (!bFixed && Color.B == .75f && IncidentTriangles[I] == 6)
+            {
+                const FVector Centre(FMath::Sign(P.X) * 16., Motion.Y * 64., 119.);
+                const FVector Radial(0, P.Y - Centre.Y, P.Z - Centre.Z);
+                const FVector Offset = P - (Centre + 18. * Radial.GetSafeNormal());
+                if (FMath::IsNearlyEqual(Offset.Size(), 3., 1.e-6))
+                {
+                    const int32 Face = P.X > 0 ? 1 : 0;
+                    const int32 Leaf = Motion.Y > 0 ? 1 : 0;
+                    if (TubeCounts[Face][Leaf]++ == 0)
+                    {
+                        TubeWear[Face][Leaf] = Color.R;
+                    }
+                    if (!Mesh.Normals[I].Equals(Offset / 3., 1.e-6) || Color.R != TubeWear[Face][Leaf]
+                        || Color.G != .5f || Mesh.UVs[I] != FVector2D(P.Y, P.Z))
+                    {
+                        Test.AddError(TEXT("Knocker tube must have radial normals and continuous bronze wear"));
+                        return false;
+                    }
+                    TubeVertices.Add(I);
+                }
+            }
             SurfaceMask |= 1 << Surface;
             bHasBevel |= Color.G == 1;
         }
@@ -54,11 +93,6 @@ namespace GirlSavior::AbyssDoor::Tests
             const int32 A = Mesh.Indices[I];
             const int32 B = Mesh.Indices[I+1];
             const int32 C = Mesh.Indices[I+2];
-            if (!Mesh.Positions.IsValidIndex(A) || !Mesh.Positions.IsValidIndex(B) || !Mesh.Positions.IsValidIndex(C))
-            {
-                Test.AddError(TEXT("Gate index out of range"));
-                return false;
-            }
             const FVector& P = Mesh.Positions[A];
             const FVector& Q = Mesh.Positions[B];
             const FVector& R = Mesh.Positions[C];
@@ -68,13 +102,29 @@ namespace GirlSavior::AbyssDoor::Tests
             const double MinZ = FMath::Min3(P.Z, Q.Z, R.Z);
             const double MinY = FMath::Min3(P.Y, Q.Y, R.Y);
             const double MaxY = FMath::Max3(P.Y, Q.Y, R.Y);
-            if ((Normal | Mesh.Normals[A]) < .99999 || (Normal | Mesh.Normals[B]) < .99999
-                || (Normal | Mesh.Normals[C]) < .99999 || Mesh.Motion[B].Y != Travel || Mesh.Motion[C].Y != Travel
+            const bool bTube = TubeVertices.Contains(A);
+            // Half a hexagonal section plus half a loop step gives at most ~31 degrees.
+            const double MinAlignment = bTube ? .85 : .99999;
+            if (bTube != TubeVertices.Contains(B) || bTube != TubeVertices.Contains(C)
+                || (Normal | Mesh.Normals[A]) < MinAlignment || (Normal | Mesh.Normals[B]) < MinAlignment
+                || (Normal | Mesh.Normals[C]) < MinAlignment || Mesh.Motion[B].Y != Travel || Mesh.Motion[C].Y != Travel
                 || (Travel == 0 && MinZ < 300 && MinY < 170 && MaxY > -170))
             {
                 Test.AddError(FString::Printf(TEXT("Gate triangle %d at %s / %s / %s has invalid winding, motion or clearance"),
                     I/3, *P.ToString(), *Q.ToString(), *R.ToString()));
                 return false;
+            }
+            if (bTube)
+            {
+                for (const FIntPoint Edge : {FIntPoint(A,B), FIntPoint(B,C), FIntPoint(C,A)})
+                {
+                    if (TubeEdges.Contains(Edge) || FVector::Dist(Mesh.Positions[Edge.X], Mesh.Positions[Edge.Y]) > 6.3)
+                    {
+                        Test.AddError(TEXT("Repeated or oversized knocker triangle edge"));
+                        return false;
+                    }
+                    TubeEdges.Add(Edge);
+                }
             }
             if (Travel != 0)
             {
@@ -119,11 +169,24 @@ namespace GirlSavior::AbyssDoor::Tests
                 }
             }
         }
+        for (const FIntPoint Edge : TubeEdges)
+        {
+            if (!TubeEdges.Contains(FIntPoint(Edge.Y, Edge.X)))
+            {
+                Test.AddError(TEXT("Open seam in the knocker loop or tube section"));
+                return false;
+            }
+        }
+        if (!Test.TestEqual(TEXT("Closed triangulated tubes share all edges"), TubeEdges.Num(), TubeVertices.Num() * 6))
+        {
+            return false;
+        }
         for (int32 Face : {0, 1})
         {
             for (int32 Leaf : {0, 1})
             {
-                if (!Test.TestTrue(TEXT("Solid outward-facing half-door in square cm"),
+                if (!Test.TestTrue(TEXT("Each knocker samples a 24 by 6 round tube"), TubeCounts[Face][Leaf] >= 24 * 6)
+                    || !Test.TestTrue(TEXT("Solid outward-facing half-door in square cm"),
                         FMath::IsNearlyEqual(BackingArea[Face][Leaf], 170. * 300., 1.e-6))
                     || !Test.TestTrue(TEXT("Meeting edge and knocker on each leaf"), bHasSeam[Face][Leaf] && bHasRing[Face][Leaf]))
                 {

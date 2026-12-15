@@ -94,9 +94,12 @@ namespace
             WriteFacet(Points, Surface, Variation, Bevel);
         }
 
+        enum class EEdge { Stepped, Sloped };
+
         // Convex counterclockwise outline in the YZ elevation. The supporting layer covers the back.
         template<int32 N>
-        void Relief(const FVector2D (&Outline)[N], double Base, double Depth, double Bevel, float Surface)
+        void Relief(const FVector2D (&Outline)[N], double Base, double Depth, double Bevel, float Surface,
+            EEdge Edge = EEdge::Stepped)
         {
             const float Variation = Wear.FRand();
             FVector Cap[N];
@@ -117,6 +120,12 @@ namespace
             for (int32 I = 0; I < N; ++I)
             {
                 const int32 J = (I + 1) % N;
+                // A shallow applique needs only one slope between its backing and its inset face.
+                if (Edge == EEdge::Sloped)
+                {
+                    Facet<4>({Point(Base, Outline[I]), Point(Base, Outline[J]), Cap[J], Cap[I]}, Surface, Variation, .5f);
+                    continue;
+                }
                 const FVector A = Point(Depth - Bevel, Outline[I]);
                 const FVector B = Point(Depth - Bevel, Outline[J]);
                 Facet<4>({Point(Base, Outline[I]), Point(Base, Outline[J]), B, A}, Surface, Variation);
@@ -175,7 +184,7 @@ namespace
         void Diamond(double Y, double Z, double Radius, double Base, double Depth, float Surface)
         {
             Relief<4>({{Y, Z-Radius}, {Y+Radius, Z}, {Y, Z+Radius}, {Y-Radius, Z}},
-                Base, Depth, FMath::Min(2., (Depth-Base) * .65), Surface);
+                Base, Depth, FMath::Min(2., (Depth-Base) * .65), Surface, EEdge::Sloped);
         }
 
         void Knocker(double Y, double Z)
@@ -186,29 +195,41 @@ namespace
             Diamond(Y, Z, 15, 16, 19.5, Bronze);
             WeatheredBlock(Y-5, Y+5, Z-23, Z-9, 12, 20, 1.2, Bronze);
 
-            // A diamond section keeps the outer silhouette and gives the ring two lit facets.
-            constexpr int32 Segments = 12;
-            constexpr int32 ProfileSides = 4;
-            const FVector2D RadiusDepth[ProfileSides] = {{21,16}, {18,20}, {15,16}, {18,12}};
-            FVector Ring[Segments][ProfileSides];
+            // Share the two closing seams. Project the whole loop onto the leaf so grain and
+            // wear follow the handle continuously, even where the normal turns away from it.
+            constexpr int32 Segments = 24;
+            constexpr int32 ProfileSides = 6;
+            constexpr double LoopRadiusCm = 18;
+            constexpr double TubeRadiusCm = 3;
+            const FVector Centre = Point(16, {Y, Z-36});
+            const int32 First = Mesh.Positions.Num();
+            const float Variation = Wear.FRand();
+            const bool bReverse = FaceSign == LeafSign;
             for (int32 I = 0; I < Segments; ++I)
             {
                 const double Angle = I * 2 * UE_DOUBLE_PI / Segments;
-                const FVector2D Spoke(FMath::Cos(Angle), FMath::Sin(Angle));
+                const FVector Spoke(0, LeafSign * FMath::Cos(Angle), FMath::Sin(Angle));
+                const FVector AxisPoint = Centre + LoopRadiusCm * Spoke;
                 for (int32 J = 0; J < ProfileSides; ++J)
                 {
-                    Ring[I][J] = Point(RadiusDepth[J].Y, FVector2D(Y, Z-36) + Spoke * RadiusDepth[J].X);
-                }
-            }
-            const float Variation = Wear.FRand();
-            for (int32 I = 0; I < Segments; ++I)
-            {
-                const int32 Next = (I+1) % Segments;
-                for (int32 J = 0; J < ProfileSides; ++J)
-                {
+                    const double SectionAngle = J * 2 * UE_DOUBLE_PI / ProfileSides;
+                    const FVector Normal = Spoke * FMath::Cos(SectionAngle)
+                        + FVector(FaceSign * FMath::Sin(SectionAngle), 0, 0);
+                    const FVector P = AxisPoint + TubeRadiusCm * Normal;
+                    Mesh.Positions.Add(P);
+                    Mesh.Normals.Add(Normal);
+                    Mesh.UVs.Emplace(P.Y, P.Z);
+                    Mesh.Motion.Emplace(FMath::Abs(P.Y), TravelSign);
+                    Mesh.Colors.Emplace(Variation, .5f, Bronze, static_cast<float>(P.Z / 330));
+
+                    const int32 Next = (I+1) % Segments;
                     const int32 K = (J+1) % ProfileSides;
-                    Facet<4>({Ring[I][J], Ring[Next][J], Ring[Next][K], Ring[I][K]},
-                        Bronze, Variation, J == 0 || J == 1 ? 1.f : 0.f);
+                    const int32 A = First + I * ProfileSides + J;
+                    const int32 B = First + Next * ProfileSides + J;
+                    const int32 C = First + Next * ProfileSides + K;
+                    const int32 D = First + I * ProfileSides + K;
+                    Mesh.Indices.Append({A, bReverse ? C : B, bReverse ? B : C,
+                        A, bReverse ? D : C, bReverse ? C : D});
                 }
             }
         }
@@ -236,8 +257,8 @@ namespace
 
         void Strap(double Z)
         {
-            Block(12, 168, Z-10, Z+10, 6, 10.5, 1.5, Iron);
-            Relief<4>({{13,Z-26}, {37,Z-8}, {37,Z+8}, {13,Z+26}}, 7, 11.5, 1.4, Iron);
+            Relief<4>({{12,Z-10}, {168,Z-10}, {168,Z+10}, {12,Z+10}}, 6, 10.5, 1.5, Iron, EEdge::Sloped);
+            Relief<4>({{13,Z-26}, {37,Z-8}, {37,Z+8}, {13,Z+26}}, 7, 11.5, 1.4, Iron, EEdge::Sloped);
             for (double Y : {24., 68., 110., 150.})
             {
                 if (Z == 155 && Y == 68)
@@ -279,7 +300,7 @@ namespace
                         const double Y = 33 + 29 * I;
                         const double A = Height + (I % 2 == 0 ? 0 : 14);
                         const double B = Height + (I % 2 == 0 ? 14 : 0);
-                        Relief<4>({{Y,A-4}, {Y+29,B-4}, {Y+29,B+4}, {Y,A+4}}, 6, 10, 1, Iron);
+                        Relief<4>({{Y,A-4}, {Y+29,B-4}, {Y+29,B+4}, {Y,A+4}}, 6, 10, 1, Iron, EEdge::Sloped);
                     }
                 }
             }
@@ -298,7 +319,7 @@ namespace
                         const FVector2D A(FMath::Cos(Start), FMath::Sin(Start));
                         const FVector2D B(FMath::Cos(End), FMath::Sin(End));
                         Relief<4>({Centre + A*(Radius-9), Centre + A*Radius,
-                            Centre + B*Radius, Centre + B*(Radius-9)}, 6, 10, 1.2, Iron);
+                            Centre + B*Radius, Centre + B*(Radius-9)}, 6, 10, 1.2, Iron, EEdge::Sloped);
                     }
                 }
             }

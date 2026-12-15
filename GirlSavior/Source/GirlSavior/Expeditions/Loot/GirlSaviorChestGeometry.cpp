@@ -89,25 +89,124 @@ namespace
             Plate((Start + End) * .5, (End - Start) * .5, Side * (.5 * Width), Rise, Surface);
         }
 
+        int32 CurvedVertex(FVector Point, FVector Normal, FVector2D UV, FLinearColor Surface)
+        {
+            Mesh.Normals.Add(Normal);
+            Mesh.UVs.Add(UV);
+            Mesh.LidCoords.Emplace(Point.X, Point.Y);
+            Mesh.Colors.Add(Surface);
+            return Mesh.Positions.Add(Point);
+        }
+
+        void CurvedTriangle(int32 A, int32 B, int32 C)
+        {
+            const FVector Normal = FVector::CrossProduct(Mesh.Positions[C] - Mesh.Positions[A],
+                Mesh.Positions[B] - Mesh.Positions[A]).GetSafeNormal();
+            const bool bReverse = (Normal | Mesh.Normals[A]) < 0;
+            const FVector Outside = bReverse ? -Normal : Normal;
+            if ((Outside | Mesh.Normals[A]) < .8 || (Outside | Mesh.Normals[B]) < .8 || (Outside | Mesh.Normals[C]) < .8)
+            {
+                bValid = false;
+                return;
+            }
+            Mesh.Indices.Append({A, bReverse ? C : B, bReverse ? B : C});
+        }
+
+        void CurvedQuad(int32 A, int32 B, int32 C, int32 D)
+        {
+            CurvedTriangle(A, B, C);
+            CurvedTriangle(A, C, D);
+        }
+
+        void Grip(double Sign)
+        {
+            // Quarter circles with tangent straight runs. Both ends terminate inside the mounts.
+            constexpr int32 BendSteps = 5;
+            constexpr int32 Sides = 8;
+            constexpr double Radius = 2;
+            int32 Previous = INDEX_NONE;
+            const auto Section = [&](double CentreX, double CentreZ, FVector Out)
+            {
+                const int32 First = Mesh.Positions.Num();
+                for (int32 J = 0; J < Sides; ++J)
+                {
+                    const double Angle = J * 2 * UE_DOUBLE_PI / Sides;
+                    const FVector Normal = Out * FMath::Cos(Angle) + Y * FMath::Sin(Angle);
+                    const FVector P = FVector(CentreX, Sign * 47.8, CentreZ) + Radius * Normal;
+                    CurvedVertex(P, Normal, {P.X, P.Z}, FLinearColor(1, .42f, 0, .98f));
+                }
+                if (Previous != INDEX_NONE)
+                {
+                    for (int32 J = 0; J < Sides; ++J)
+                    {
+                        const int32 K = (J + 1) % Sides;
+                        CurvedQuad(Previous + J, Previous + K, First + K, First + J);
+                    }
+                }
+                Previous = First;
+            };
+            Section(-13, 30, -X);
+            for (double Side : {-1., 1.})
+            {
+                for (int32 I = 0; I <= BendSteps; ++I)
+                {
+                    const double Angle = (Side < 0 ? I : BendSteps - I) * UE_DOUBLE_PI / (2 * BendSteps);
+                    const FVector Out(Side * FMath::Cos(Angle), 0, -FMath::Sin(Angle));
+                    Section(Side * 5 + 8 * Out.X, 27 + 8 * Out.Z, Out);
+                }
+            }
+            Section(13, 30, X);
+        }
+
         void Boss(FVector Base, FVector Rise, double Radius, int32 Sides = 7, double CapScale = .64)
         {
             const FVector Axis = Rise.GetSafeNormal();
             const FVector U = FVector::CrossProduct(Axis, FMath::Abs(Axis.Z) < .85 ? Z : X).GetSafeNormal();
             const FVector V = FVector::CrossProduct(Axis, U);
+            const bool bRound = Sides >= 7;
+            const int32 First = Mesh.Positions.Num();
+            if (bRound)
+            {
+                // The normal of a truncated cone includes its axial slope. Keep cap edges sharp.
+                const double Slope = Radius * (1 - CapScale) / Rise.Size();
+                for (int32 I = 0; I < Sides; ++I)
+                {
+                    const double Angle = I * (2 * UE_DOUBLE_PI / Sides);
+                    const FVector Radial = U * FMath::Cos(Angle) + V * FMath::Sin(Angle);
+                    const FVector Normal = (Radial + Axis * Slope).GetSafeNormal();
+                    const FVector A = Base + Radial * Radius;
+                    const FVector B = Base + Rise + Radial * (Radius * CapScale);
+                    for (const FVector& P : {A, B})
+                    {
+                        const FVector2D UV = CapScale == 1 ? FVector2D(P.Y, P.Z) : FVector2D(P | U, P | V);
+                        CurvedVertex(P, Normal, UV, Rubbed(Bronze));
+                    }
+                }
+            }
             FVector Previous = U * Radius;
             for (int32 I = 1; I <= Sides; ++I)
             {
-                const double Angle = I * (2 * UE_DOUBLE_PI / Sides);
-                const FVector Next = (U * FMath::Cos(Angle) + V * FMath::Sin(Angle)) * Radius;
-                const FVector A = Base + Rise + Previous * CapScale;
-                const FVector B = Base + Rise + Next * CapScale;
-                Face<4>({Base + Previous, Base + Next, B, A}, Previous + Next, Rubbed(Bronze));
-                Face<3>({A, B, Base + Rise}, Rise, Bronze);
-                if (CapScale == 1 || Radius >= 10)
+                if (bRound)
                 {
-                    Face<3>({Base, Base + Previous, Base + Next}, -Rise, Bronze);
+                    const int32 Start = First + (I - 1) * 2;
+                    const int32 End = First + (I % Sides) * 2;
+                    CurvedQuad(Start, End, End + 1, Start + 1);
+                    Face<3>({Mesh.Positions[Start + 1], Mesh.Positions[End + 1], Base + Rise}, Rise, Bronze);
+                    if (CapScale == 1 || Radius >= 10)
+                    {
+                        Face<3>({Base, Mesh.Positions[Start], Mesh.Positions[End]}, -Rise, Bronze);
+                    }
                 }
-                Previous = Next;
+                else
+                {
+                    const double Angle = I * (2 * UE_DOUBLE_PI / Sides);
+                    const FVector Next = I == Sides ? U * Radius : (U * FMath::Cos(Angle) + V * FMath::Sin(Angle)) * Radius;
+                    const FVector A = Base + Rise + Previous * CapScale;
+                    const FVector B = Base + Rise + Next * CapScale;
+                    Face<4>({Base + Previous, Base + Next, B, A}, Previous + Next, Rubbed(Bronze));
+                    Face<3>({A, B, Base + Rise}, Rise, Bronze);
+                    Previous = Next;
+                }
             }
         }
 
@@ -186,16 +285,15 @@ namespace
             }
             // Both knuckles share the actor's actual rotation axis. The fixed leaf reaches the rear wall.
             W.Plate({-27.5, Sign * 26, 36.5}, Y * 5, Z * 5, -X * 5, Bronze);
-            W.Boss({-32.5, Sign * 26 - 6, 42}, Y * 12, 3, 10, 1);
+            W.Boss({-32.5, Sign * 26 - 6, 42}, Y * 12, 3, 12, 1);
             if (Style == EStyle::Expedition)
             {
                 const FVector Out = Y * Sign;
                 for (double End : {-1., 1.})
                 {
-                    W.Plate({End * 13, Sign * 44.8, 29}, X * 4, Z * 4, Out * 2.5, Bronze);
-                    W.Bar({End * 13, Sign * 46.7, 30}, {End * 9, Sign * 46.7, 19}, Out * 3, 3.9, Iron);
+                    W.Plate({End * 13, Sign * 44.8, 29}, X * 4, Z * 4, Out * 5.15, Bronze);
                 }
-                W.Plate({0, Sign * 46.65, 19}, X * 10, Z * 2.1, Out * 3.3, Bronze);
+                W.Grip(Sign);
             }
             for (double Side : {-1., 1.})
             {
@@ -323,11 +421,14 @@ namespace
     }
 
     // Miter the two ends of each strap segment against its neighbours, including the ridge.
-    void Hoop(FWriter& W, const FProfile& Path, double Across, double HalfWidth, bool bTeeth)
+    void Hoop(FWriter& W, const FProfile& Path, double Across, double HalfWidth, EStyle Style)
     {
+        const bool bTeeth = Style == EStyle::TrapTrial;
         const FLinearColor Surface = bTeeth ? Iron : Bronze;
         const double Height = bTeeth ? 2 : 2.45;
         FVector Previous[6];
+        int32 PreviousStrip[3] = {};
+        double Distance = 0;
         for (int32 I = 0; I < Path.Num(); ++I)
         {
             const FVector P = OnProfile(Path[I], Across);
@@ -341,6 +442,31 @@ namespace
             const FVector Edge = Y * HalfWidth;
             const FVector TopEdge = Y * (HalfWidth - .62);
             const FVector Ring[] = {P - Edge, Shoulder - Edge, Outer - TopEdge, Outer + TopEdge, Shoulder + Edge, P + Edge};
+            Distance += (P - Prev).Size();
+            const bool bRidge = Style == EStyle::Final && I == Path.Num() / 2;
+            // The broad crown and two edge bevels have separate normals but continuous metric UVs.
+            const auto AddStrip = [&](int32 J, FVector CrownNormal)
+            {
+                const FVector Direction = J == 2 ? CrownNormal :
+                    (CrownNormal * .62 + Y * (J == 1 ? -.52 : .52)).GetSafeNormal();
+                const FLinearColor Finish = J == 2 ? Surface : Rubbed(Surface);
+                const int32 First = W.CurvedVertex(Ring[J], Direction, {Ring[J].Y, Distance}, Finish);
+                W.CurvedVertex(Ring[J + 1], Direction, {Ring[J + 1].Y, Distance}, Finish);
+                return First;
+            };
+            if (Style != EStyle::Expedition)
+            {
+                for (int32 J = 1; J <= 3; ++J)
+                {
+                    const int32 Current = AddStrip(J, bRidge ? Incoming : Miter.GetSafeNormal());
+                    if (I > 0)
+                    {
+                        const int32 Start = PreviousStrip[J - 1];
+                        W.CurvedQuad(Start, Start + 1, Current + 1, Current);
+                    }
+                    PreviousStrip[J - 1] = bRidge ? AddStrip(J, Outgoing) : Current;
+                }
+            }
             if (I == 0 || I == Path.Num() - 1)
             {
                 W.Face(Ring, I == 0 ? P - Next : P - Prev, Surface);
@@ -350,6 +476,10 @@ namespace
                 const FVector Directions[] = {-Y, -Y + Incoming, Incoming, Y + Incoming, Y, -Incoming};
                 for (int32 J = 0; J < 6; ++J)
                 {
+                    if (Style != EStyle::Expedition && J >= 1 && J <= 3)
+                    {
+                        continue;
+                    }
                     const int32 K = (J + 1) % 6;
                     W.Face<4>({Previous[J], Previous[K], Ring[K], Ring[J]}, Directions[J],
                         J == 1 || J == 3 ? Rubbed(Surface) : Surface);
@@ -362,6 +492,49 @@ namespace
             for (int32 J = 0; J < 6; ++J)
             {
                 Previous[J] = Ring[J];
+            }
+        }
+    }
+
+    void PointedArch(FWriter& W, double Sign, double Height)
+    {
+        // Two quadratic shoulders meet at a hard miter. Embed the back in the wooden end panel.
+        constexpr int32 Steps = 6;
+        const FVector Out = Sign * Y;
+        const double Depth = Height == 0 ? 2.5 : 1.75;
+        for (double Side : {-1., 1.})
+        {
+            const FVector Foot(32.5 + Side * (Height == 0 ? 26. : 24.5), Sign * 44.9, 2 + Height);
+            const FVector Control(32.5 + Side * (Height == 0 ? 22. : 20.5), Sign * 44.9, 16 + Height);
+            const FVector Peak(32.5, Sign * 44.9, 28 + Height);
+            int32 Previous[3] = {};
+            for (int32 I = 0; I <= Steps; ++I)
+            {
+                const double T = static_cast<double>(I) / Steps;
+                const FVector A = FMath::Lerp(Foot, Control, T);
+                const FVector B = FMath::Lerp(Control, Peak, T);
+                const FVector Centre = FMath::Lerp(A, B, T);
+                const FVector Tangent = (B - A).GetSafeNormal();
+                const FVector Radial = FVector::CrossProduct(Tangent, Y) * -Side;
+                const FVector Offset = I == Steps ? Z / Radial.Z : Radial;
+                const FVector Ring[] = {Centre - Offset * 1.85, Centre - Offset * 1.18 + Out * Depth,
+                    Centre + Offset * 1.18 + Out * Depth, Centre + Offset * 1.85};
+                if (I == 0)
+                {
+                    W.Face(Ring, -Tangent, Bronze);
+                }
+                for (int32 J = 0; J < 3; ++J)
+                {
+                    const FVector Normal = (Out * .67 + Radial * (Depth * (J - 1))).GetSafeNormal();
+                    const FLinearColor Surface = J == 1 ? Bronze : Rubbed(Bronze);
+                    const int32 Current = W.CurvedVertex(Ring[J], Normal, {Ring[J].X, Ring[J].Z}, Surface);
+                    W.CurvedVertex(Ring[J + 1], Normal, {Ring[J + 1].X, Ring[J + 1].Z}, Surface);
+                    if (I > 0)
+                    {
+                        W.CurvedQuad(Previous[J], Previous[J] + 1, Current + 1, Current);
+                    }
+                    Previous[J] = Current;
+                }
             }
         }
     }
@@ -385,7 +558,7 @@ namespace
     {
         if (Style == EStyle::Sealed)
         {
-            W.Boss({61, 0, 1}, X * 2.3, 15, 16, .9);
+            W.Boss({61, 0, 1}, X * 2.3, 15, 32, .9);
             W.Plate({63.15, 0, 1}, {0, 4.65, 4.65}, {0, -4.65, 4.65}, X * .85, Iron);
             for (double Sign : {-1., 1.})
             {
@@ -411,7 +584,7 @@ namespace
         {
             W.Plate({58.5, 0, 3.2}, Y * 10, Z * 3, X * 3, Iron);
         }
-        W.Boss({62.2, -10, 2.9}, Y * 20, 2.3, 10, 1);
+        W.Boss({62.2, -10, 2.9}, Y * 20, 2.3, 12, 1);
         if (Style == EStyle::Puzzle)
         {
             W.Plate({61.1, 0, -9}, Y * 12, Z * 11, X * 2.2, Iron);
@@ -459,16 +632,10 @@ namespace
             switch (Style)
             {
             case EStyle::Final:
-                Hoop(Lid, Profile, Sign * 42.8, 5, false);
+                Hoop(Lid, Profile, Sign * 42.8, 5, Style);
                 for (double Height : {0., 8.})
                 {
-                    const FProfile Arch = {{6, 2 + Height}, {11, 12 + Height}, {21, 21 + Height},
-                        {32.5, 28 + Height}, {44, 21 + Height}, {54, 12 + Height}, {59, 2 + Height}};
-                    for (int32 I = 1; I < Arch.Num(); ++I)
-                    {
-                        Lid.Bar(OnProfile(Arch[I - 1], Sign * 44.9), OnProfile(Arch[I], Sign * 44.9),
-                            Sign * Y * (Height == 0 ? 2.5 : 1.75), 3.7, Bronze);
-                    }
+                    PointedArch(Lid, Sign, Height);
                 }
                 Lid.Bar({60.4, Sign * 9, 3.6}, {60.4, Sign * 47, 3.6}, X * 2.7, 7, Bronze);
                 for (double Offset : {17., 30., 42.})
@@ -488,12 +655,12 @@ namespace
                 Lid.Boss({15, Sign * 33, 19.65}, Z * 2.05, 3.4);
                 break;
             case EStyle::TrapTrial:
-                Hoop(Lid, Profile, Sign * 43, 4.2, true);
+                Hoop(Lid, Profile, Sign * 43, 4.2, Style);
                 Hoop(Case, {{27.7, 41.8}, {27, 30}, {24.4, 17}, {19, 7}, {0, 3}, {-19, 7},
-                    {-24.4, 17}, {-27, 30}, {-27.7, 41.8}}, Sign * 43, 4.2, true);
+                    {-24.4, 17}, {-27, 30}, {-27.7, 41.8}}, Sign * 43, 4.2, Style);
                 break;
             default:
-                Hoop(Lid, Profile, Sign * 32, 4.75, false);
+                Hoop(Lid, Profile, Sign * 32, 4.75, Style);
                 Lid.Boss({63.1, Sign * 32, 3.5}, X * 1.8, 2.25);
                 break;
             }

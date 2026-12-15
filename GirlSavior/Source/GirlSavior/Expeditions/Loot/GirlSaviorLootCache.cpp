@@ -9,7 +9,7 @@
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzleMesh.h"
 #include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzlePropRecipes.h"
-#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstance.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Crc.h"
 #include "Misc/Parse.h"
@@ -31,7 +31,7 @@ AGirlSaviorLootCache::AGirlSaviorLootCache()
     LidHinge = CreateDefaultSubobject<USceneComponent>(TEXT("LidHinge"));
     LidHinge->SetupAttachment(GetRootComponent());
     LidHinge->SetRelativeLocation(FVector(-32.5, 0, 42));
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Finish(
+    static ConstructorHelpers::FObjectFinder<UMaterialInstance> Finish(
         TEXT("/Game/Art/Materials/Expeditions/Loot/MI_AbyssChest.MI_AbyssChest"));
     ChestMaterial = Finish.Object;
 
@@ -112,14 +112,18 @@ bool AGirlSaviorLootCache::TryInstallChestVisual(FGuid RunId, EGirlSaviorChestSt
 
 bool AGirlSaviorLootCache::TryInstallChestGeometry(uint32 Seed, EGirlSaviorChestStyle Style)
 {
-    if (!IsValid(ChestMaterial))
+    if (!IsValid(ChestMaterial) || !ChestMaterial->IsA<UMaterialInstance>())
     {
         RestoreBoxVisuals();
         return false;
     }
     if (IsValid(ChestBody) && IsValid(ChestLid) && ChestBody->IsRegistered() && ChestLid->IsRegistered()
-        && InstalledSeed == Seed && InstalledStyle == Style && ChestBody->GetMaterial(0) == ChestMaterial)
+        && InstalledSeed == Seed && InstalledStyle == Style)
     {
+        for (auto* Part : {ChestBody.Get(), ChestLid.Get()})
+        {
+            if (Part->GetMaterial(0) != ChestMaterial) { Part->SetMaterial(0, ChestMaterial); }
+        }
         return true;
     }
 

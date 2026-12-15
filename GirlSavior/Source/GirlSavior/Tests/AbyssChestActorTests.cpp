@@ -6,7 +6,8 @@
 #include "Engine/World.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
-#include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ProceduralMeshComponent.h"
@@ -67,16 +68,23 @@ bool FGirlSaviorChestActorTest::RunTest(const FString& Parameters)
             && Lid->GetRelativeTransform().Equals(FTransform::Identity));
         TestTrue(TEXT("Original reach"), Cache->InteractionVolume->GetRelativeLocation().Equals(FVector(45,0,60))
             && Cache->InteractionVolume->GetUnscaledBoxExtent().Equals(FVector(31,43,60)));
+        auto* Instance = Cast<UMaterialInstanceConstant>(Cache->ChestMaterial);
+        if (!TestNotNull(TEXT("Saved chest material instance"), Instance)) { return false; }
         for (auto* Part : {Body, Lid})
         {
             TestTrue(TEXT("Visual only"), Part->GetNumSections() == 1 && !Part->IsQueryCollisionEnabled()
-                && !Part->CanEverAffectNavigation() && Part->GetMaterial(0)->GetName() == TEXT("MI_AbyssChest"));
+                && !Part->CanEverAffectNavigation() && Part->GetMaterial(0) == Instance
+                && Instance->GetName() == TEXT("MI_AbyssChest"));
             const auto& Data = Part->GetCustomPrimitiveData().Data;
             if (!TestTrue(TEXT("Seed and family"), Data.Num() >= 2 && Data[1] == Index)) { return false; }
             if (FirstOffset < 0) { FirstOffset = Data[0]; }
             TestEqual(TEXT("Same run and ID regardless of orientation"), Data[0], FirstOffset);
         }
         TestTrue(TEXT("Idempotent"), Cache->TryInstallChestVisual(Run, Style) && FindPart(TEXT("AbyssChestLid")) == Lid);
+        Lid->SetMaterial(0, Instance->GetMaterial());
+        TestTrue(TEXT("Restoring a lid override keeps both meshes"), Cache->TryInstallChestVisual(Run, Style)
+            && FindPart(TEXT("AbyssChestLid")) == Lid && FindPart(TEXT("AbyssChestBody")) == Body
+            && Lid->GetMaterial(0) == Instance && Body->GetMaterial(0) == Instance);
         auto* Floor = FindObjectFast<UStaticMeshComponent>(Cache, TEXT("ChestFloor"));
         if (!TestNotNull(TEXT("Original floor"), Floor)) { return false; }
         TestFalse(TEXT("No duplicate case"), Floor->IsVisible());
@@ -107,6 +115,8 @@ bool FGirlSaviorChestActorTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("New run finish"), FindPart(TEXT("AbyssChestBody"))->GetCustomPrimitiveData().Data[0] != FirstOffset);
         TestEqual(TEXT("Two parts"), TInlineComponentArray<UProceduralMeshComponent*>(Cache).Num(), 2);
         auto* Finish = Cache->ChestMaterial.Get();
+        Cache->ChestMaterial = Instance->GetMaterial();
+        TestFalse(TEXT("Reject a directly assigned base material"), Cache->TryInstallChestVisual(Run, Style));
         Cache->ChestMaterial = nullptr;
         TestFalse(TEXT("Unavailable finish"), Cache->TryInstallChestVisual(Run, Style));
         TestTrue(TEXT("Box recovery"), Floor->IsVisible() && !Cache->FindComponentByClass<UProceduralMeshComponent>());
