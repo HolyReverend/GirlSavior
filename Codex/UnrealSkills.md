@@ -83,6 +83,8 @@ Use native Unreal audio. For a warning cue, check that the sound is audible in c
 
 Use the [visual effect design route](GameDesignSkills.md#visual-effect-design) when deciding the shape, timing or meaning of a cue.
 
+For a procedural object's finish, animated parts or local effects, start with the [procedural object workflow](../AGENTS.md#procedural-objects-in-unreal) even when the mesh stays unchanged. Add the relevant engine skills below.
+
 | Task | Skill |
 | --- | --- |
 | Author a reactive material graph for dissolve, emissive pulses, scrolling UVs, or vertex displacement | `ue-material-graph-effects` |
@@ -148,8 +150,8 @@ Use [girlsavior-visual-review](../.agents/skills/girlsavior-visual-review/SKILL.
 | Configure collision, traces, sweeps, overlaps, or Chaos rigid bodies | `ue-physics-collision` |
 | Stream maps, level instances, or World Partition Data Layers | `ue-world-level-streaming` |
 | Author or load GirlSavior expedition room modules and bind their gameplay | `girlsavior-expedition-world-assembly` |
-| Create or change a procedural object's shape, moving parts or parameterized construction in Unreal | [girlsavior-procedural-objects](../.agents/skills/girlsavior-procedural-objects/SKILL.md) and [agent assignment](../AGENTS.md#visual-production-in-blender-and-unreal). Add `ue-procedural-generation` for engine details. |
-| Scatter existing objects with PCG or seeded placement | `ue-procedural-generation`. For mixed tasks, assign only the object generator to the procedural object agent. |
+| Plan, create, review or refine a procedural object, its materials, motion or feedback | [girlsavior-procedural-objects](../.agents/skills/girlsavior-procedural-objects/SKILL.md) and [project routing](../AGENTS.md#procedural-objects-in-unreal). Add `ue-procedural-generation` for engine APIs. |
+| Scatter existing objects with PCG or seeded placement | `ue-procedural-generation`. For room joins and route restoration see [expedition room assembly](#expedition-room-assembly). |
 | Implement AI controllers, Behavior Trees, perception, NavMesh, EQS, or Smart Objects | `ue-ai-navigation` |
 | Implement StateTree tasks, conditions, transitions, or events | `ue-state-trees` |
 | Build Mass Entity processors, queries, fragments, or crowd spawning | `ue-mass-entity` |

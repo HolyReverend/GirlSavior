@@ -85,6 +85,8 @@ Use `rng-vfx` to design the silhouette, value, timing, motion and payoff of an i
 
 ## From design to Unreal
 
+For a procedural prop or interactive assembly, carry the concept views, intended player read and confirmed gameplay events into the [procedural object workflow](../AGENTS.md#procedural-objects-in-unreal). Keep concept-only review on the [visual review route](#concept-art-and-visual-review).
+
 When an Unreal task changes the player-facing outcome, use the matching design skill to establish that outcome, the events and cues that express it, and what to observe in play. For example, choose the impact and warning priorities with combat feel before selecting Niagara, audio or camera techniques. If the mechanic already specifies the requested behavior, use it as the design handoff and open the relevant implementation skill. [Unreal skill routing](UnrealSkills.md) · [Technical implementation rules](../Docs/Technical/ImplementationRules.md)
 
 ## Skill sources

@@ -1,15 +1,26 @@
 ---
 name: girlsavior-procedural-objects
-description: Create or refine procedural GirlSavior props and interactive puzzle assemblies in Unreal Engine from concepts or parameters. Use for generated geometry, seeded wear and ornament, material instances, motion and action feedback on objects such as a сундук, дверь or колонна. Exclude placement alone, route generation, finished mesh imports and concept art alone.
+description: Plan, create, review or polish procedural GirlSavior props, architecture and interactive assemblies in Unreal Engine. Use for generated geometry, materials and instances, seeded variation, moving parts, local effects and action feedback, including finish-only changes to a сундук, дверь or колонна. Exclude placement alone, route generation, finished mesh imports, concept art alone and gameplay rules alone.
 ---
 
 # Procedural objects in GirlSavior
 
-Start with [project routing](../../../AGENTS.md), [implementation rules](../../../Docs/Technical/ImplementationRules.md) and [Unreal skills](../../../Codex/UnrealSkills.md). The primary assigns implementation to unreal-procedural-objects. When working as that agent, execute the assignment yourself. For a design discussion or a request without delegation, apply this guide directly.
+Follow [project routing](../../../AGENTS.md#procedural-objects-in-unreal). For Unreal work use the [implementation rules](../../../Docs/Technical/ImplementationRules.md) and [Unreal skills](../../../Codex/UnrealSkills.md). For advice or a read-only review, use the relevant criteria and identify missing evidence. Keep implementation and testing within the requested scope.
+
+## Choose the relevant reference
+
+| Question | Open |
+| --- | --- |
+| How should vertices, winding, normals, UVs and sections be submitted? | [Mesh buffers and Unreal API](references/mesh-buffers.md) |
+| How can a contour, moving highlight, wear pattern or engraving improve at play distance? | [Surface detail and second pass](references/surface-detail.md) |
+| How do materials, effects and reactions follow gameplay state? | [Abyss bindings and feedback](references/abyss-objects.md) |
+| How should a family of hinged objects share a recipe and keep its identity on reuse? | [Production reward chests](references/expedition-chest.md) |
+| What proves the result, and how should versions be compared? | [Validation and measurements](references/validation.md) |
 
 ## Establish the contract
 
 - Identify the owning mechanic, relevant open items, concept, target camera, dimensions in cm, local axes, pivot, readable states, and approved output paths. Inspect the existing actor, Blueprint overrides, saved instances, collision, interaction anchor, navigation and save logic. Distinguish visual evidence from approved gameplay rules.
+- For a shared generator, list the affected variants and consumers before editing. Separate invariant cues from cosmetic freedom. Agree on each part's parent, coordinate space, UV and mask meanings, material parameters and the gameplay events that change its pose. Trace each channel from writer to shader input.
 - Check the [presentation lessons](../../../Docs/Technical/Lessons/PresentationAndSelection.md#procedural-stone-bevels), [asset budget](../../../Docs/GameDesign/ArtAndPerformance/AssetBudget.md) and existing recipes for the same object family. For interactive props follow the [object pipeline](../../../Docs/Pipelines/InteractiveObjects.md). Reuse proven parts and shaders while checking each new binding against the rules below.
 - Decide whether the user wants a disposable trial, an editor generator producing reusable assets, or a runtime object. Keep experiments opt-in and reversible. Isolate captures and saves, preserve existing maps and state, and document any necessary shared build edits. Never make normal launch depend on temporary files.
 
@@ -28,7 +39,7 @@ Use [art direction](../girlsavior-art-direction-and-readability/SKILL.md) to ide
 | Direct triangle control or a quick parameter study | UProceduralMeshComponent, grouped sections per material | Check plugin and module availability for the target. Measure generation, section count and collision cost. |
 | Boolean cuts, deformation or topology editing | UDynamicMesh and UDynamicMeshComponent with Geometry Script where supported | Check each operation against installed headers and runtime availability. Avoid editor-only rebuild events in packaged logic. |
 
-Use ue-procedural-generation for engine details and PCG placement. Apply the relevant mesh, material, collision, C++ and testing routes from the project guide. See the [hinged chest and buffer checks](references/expedition-chest.md) for mesh generation or a Three.js comparison.
+Use `ue-procedural-generation` for engine details. Verify version-sensitive APIs in the installed engine. Apply the relevant mesh, material, collision, C++ and testing routes from the project guide.
 
 ## Construct and integrate
 
@@ -44,7 +55,7 @@ Use ue-procedural-generation for engine details and PCG placement. Apply the rel
 - Vary **both relief and surface pattern** within the concept's motif family. Introduce controlled asymmetry in decorative parts. Protect signs, intentional cracks, clue counts, contact edges, pivots and clearance from the randomizer.
 - Use [surface masks](references/surface-detail.md#wear-and-contact) to carry the generator's knowledge of exposed edges, recesses and fixed contacts into wear, subtle contact darkening and roughness. Keep real chips where they break the outline. For shallow relief or crisp symbols, evaluate [procedural bump mapping and signed distance fields](references/surface-detail.md#relief-and-symbols) under a moving Torch. Choose only techniques that improve the intended view.
 - **Bind a Material Instance to every mesh slot and procedural section, including overlays and effects. Never bind a base Material directly.** Reuse or create an editable `MI_*` asset (Material Instance Constant) under the intended `M_*` parent, even for inherited defaults. Preserve artist overrides on regeneration. Share the instance for fixed finishes. For changing parameters create a Dynamic Material Instance (MID) from that asset once per independently animated group, retain it on the owning component and reuse it.
-- Check the actual slot after binding, rebuild and reload. Verify the instance class, expected asset or MID parent chain and parameter response. A matching appearance or a non-null material interface can hide a direct parent assignment. Reject missing, default or direct base bindings before publishing. See [instance and shader checks](references/abyss-objects.md#material-bindings).
+- Check each part's actual slots after binding, reuse, rebuild and reload. A valid body can hide a stale lid override. Verify the expected instance or MID parent chain and parameter response. Reject missing, default or direct base bindings before publishing. See [instance and shader checks](references/abyss-objects.md#material-bindings).
 
 ## Show what each action did
 
@@ -52,13 +63,10 @@ For interactive objects, map each action to the confirmed outcome, first visible
 
 Respond immediately on the object. Use a readable pose, direction or fill with a soft rise, clear peak and eased settle. Keep Abyss effects local, with restrained light and a contrasting edge. Avoid neon saturation, abrupt flashes and broad bloom. Reinforce with a short sound at the physical event where appropriate. Preserve meaning without hue, sound or decorative motion.
 
-Drive cues from gameplay time and actual progress. Keep independent actions interruptible without restarting unrelated reactions. Respect the mechanic's input and retry windows. Move the prompt and interaction point with the visible object. Restore the stable pose silently, without replaying one-shots. Stop updates at rest and retire transient effects on reset, replacement or teardown.
+Drive cues from gameplay time and actual progress. Keep independent actions interruptible without restarting unrelated reactions. Respect the mechanic's input and retry windows. Follow the gameplay interaction target. A sliding reward carries its prompt and reach with it when the mechanic allows a claim in motion. A chest lid opens while the interaction anchor stays on the case. Restore the stable pose silently, without replaying one-shots. Stop updates at rest and retire transient effects on reset, replacement or teardown.
 
 ## Prove the result
 
-- Build the intended target. Compare repeated generation with the same seed, changed seed, transformed parents and repeated activation. Check bounds, face orientation, seams, missing materials, orphan components and collision. Record generation time, triangles, sections, components and frame cost at representative counts when assessing production use.
-- Compare two or more cosmetic seeds with gameplay fixed. Verify visible differences in wear and motifs and unchanged clues and interaction. For [detail comparisons](references/surface-detail.md#decide-what-to-keep) lock the seed and change one technique at a time. Check the densest variant and overlapping effects against the applicable budget. [Practical checks](references/abyss-objects.md#cost-and-camera)
-- Wait for shader readiness in the capture tool. Frame the full motion at fixed exposure. Compare before, peak and settled views in play under the base Torch, including backlight, close glare, hero overlap and HUD. Use [visual review](../girlsavior-visual-review/SKILL.md) to compare against the concept and repeat the same shot after corrections. Keep studio and gameplay conclusions separate.
-- After the first gameplay review, take a [second look at small details](references/surface-detail.md#second-pass-under-the-torch) on rounded hardware, reflective trim and worn surfaces. Inspect a close view under two Torch positions even when the silhouette passed. Check the contour, travelling highlight and pattern separately, then return to the isometric view in motion. If the user marked a defect, repeat that exact view and check similar parts for the same cause.
-- Exercise the real gameplay entry point, blocked and available states, action, repeat action and restoration where applicable. Existing tests run without the generator establish only baseline behavior. For integrated changes follow the project's QA handoff and packaged checks. Editor-only experiments cannot establish packaged support.
-- Return changed paths, activation and removal steps, recipe parameters, captures, measurements, test scope and remaining gaps. Flag missing evidence explicitly. The primary owns integration, acceptance and work reports.
+1. Establish the baseline before revision. Apply the [validation checks](references/validation.md) to the affected parts, variants and states. Compare at least two cosmetic seeds for variation. Keep the same seed for before and after.
+2. Inspect real Unreal frames against the concept with [visual review](../girlsavior-visual-review/SKILL.md). Start at play distance, then perform the [detail pass](references/surface-detail.md#second-pass-under-the-torch) under two light positions. Return to the normal camera in motion. In the Abyss use the base Torch. If the user marked a defect, repeat that view and check similar parts.
+3. Correct visible defects, repeat affected tests and inspect fresh matching frames. Record what changed, what remains visible and which checks lack evidence. Keep studio, gameplay and packaged conclusions separate. For cost claims use [matched measurements](references/validation.md#compare-cost).

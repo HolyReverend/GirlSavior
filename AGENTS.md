@@ -21,6 +21,7 @@ At the end of every task, create the required [work reports](Codex/WorkReports.m
 | Design or review mechanics, progression, combat, game feel, levels, puzzles, concept art, UI, UX, HUD, accessibility, sound or visual cues | [Game design skill routing](Codex/GameDesignSkills.md) |
 | Create, rig, animate, validate, or export GirlSavior 3D assets in Blender | [Blender skill routing](Codex/BlenderSkills.md) · [Blender pipeline](Codex/Blender.md) |
 | Inspect, change, build, test, or run the Unreal project | [Technical implementation rules](Docs/Technical/ImplementationRules.md) · [Unreal skill routing](Codex/UnrealSkills.md) |
+| Plan, create, review or polish a procedural object in Unreal | [Procedural object workflow](#procedural-objects-in-unreal) |
 | Locate game design or technical documentation when the target is unknown | [Project documentation index](Docs/README.md) |
 | Create or update the development roadmap or an implementation plan | [Technical planning guide](Codex/TechnicalPlanning.md) |
 | Write or update documentation or Codex instructions | [Documentation rules](Codex/Documentation.md) |
@@ -34,11 +35,23 @@ Delegate to [`narrative-writter`](.codex/agents/narrative-writter.toml) when Gir
 
 ## Visual production in Blender and Unreal
 
-- Delegate creation or revision of a procedurally generated object's geometry in Unreal to [`unreal-procedural-objects`](.codex/agents/unreal-procedural-objects.toml) (GPT-6.3 Astra, medium). Use [girlsavior-procedural-objects](.agents/skills/girlsavior-procedural-objects/SKILL.md) for editor and runtime generators, including experiments. Supply the concept, gameplay contract, parameters, permitted outputs, editor ownership and acceptance checks. For placement alone, route assembly, imports or concept art, follow the corresponding existing route. If delegation is disabled by the user or the profile is unavailable, apply the skill in the primary and disclose any availability limitation.
+- For generated objects follow [Procedural objects in Unreal](#procedural-objects-in-unreal).
 - Delegate to [`blender-artist`](.codex/agents/blender-artist.toml) when an assigned GirlSavior asset needs direct Blender work, such as modeling, retopology, UVs, texturing, rigging, animation, or Blender-side export. Supply the reference, target scene, allowed outputs, and asset acceptance checks.
 - Delegate to [`unreal-ui-ux`](.codex/agents/unreal-ui-ux.toml) when the task implements or refines a player-facing interface directly in Unreal, including menus, HUD, widget layouts, visual states, focus, navigation, or accessibility. Supply the approved player flow, affected screens, and the input and viewport cases to check.
 
 Use the named Astra profiles for these GirlSavior assignments. Give one agent ownership of each assigned live editor session and verify its results before integrating them.
+
+### Procedural objects in Unreal
+
+Use [girlsavior-procedural-objects](.agents/skills/girlsavior-procedural-objects/SKILL.md) as the shared production standard for generated props, architectural parts and interactive assemblies, including editor tools, runtime generators and experiments.
+
+- **Planning, consultation or read-only review.** Apply the skill directly. A request to review and fix includes implementation.
+- **Creation or visual revision.** Delegate the object's visual production to [`unreal-procedural-objects`](.codex/agents/unreal-procedural-objects.toml) (GPT-6.3 Astra, medium). This includes geometry, materials and instances, variation, moving parts, object-local effects and action feedback. A change to the finish or motion alone qualifies. If the user disables delegation or the profile is unavailable, the primary applies the same standard and discloses any availability limitation.
+- **Adjacent work.** Use the existing routes for placement, route assembly, imports, concept art, general engine work and gameplay rules alone. In mixed tasks split at the object boundary. For example, the specialist builds a chest and shows its confirmed opening. The primary integrates its placement, eligibility, rewards and persistence.
+
+The primary supplies the references, gameplay events, constraints, budget, permitted files and assets, test cases and owners of the editor, builds and captures. Keep one writer per file. Agree on mesh channels, material inputs and the state interface before splitting implementation. The specialist remains responsible for visual consistency across the assigned parts.
+
+The specialist inspects actual Unreal captures against the concept and performs the detail pass. If another owner captures the views, return them to the specialist for inspection, corrections and a matched recheck. Keep visual verification open when evidence is missing. The primary coordinates builds and comparative measurements, arranges independent review and [gameplay QA](#unreal-gameplay-verification) as applicable, verifies the evidence, integrates the result and owns reports. Record reusable production lessons in the relevant skill reference and link to project evidence. Leave player acceptance to the user.
 
 ## Unreal gameplay verification
 
