@@ -1,0 +1,29 @@
+# Procedural objects in the Abyss
+
+Use the examples for the problem at hand. The owning mechanic sets timing, signal meaning and eligibility. Earlier presentations can name a master shader when describing its inputs. Always apply the instance rule below to the new mesh.
+
+## Material bindings
+
+The base material and its instance can look identical when all defaults are inherited. A screenshot cannot prove that artists can edit this object's finish independently. Follow the [floor variant workflow](../../../../Docs/Technical/AbyssFloor/Stone.md#making-variants) and its [saved and spawned checks](../../../../Docs/Technical/AbyssFloor/Execution.md#player-acceptance-and-variants).
+
+1. Trace the effective slot through the generated mesh, component override, Blueprint defaults, placed overrides and runtime setup. Reuse a suitable editable `MI_*` or create one in the assigned content area. Keep it referenced for cook. Rebuilding the parent must preserve existing instance overrides. Never replace an unrelated custom instance silently.
+2. Share a fixed instance across matching surfaces. Use per-primitive data for independent static seeds when the shader supports it. For a changing signal, create an owned MID from the intended `MI_*` at setup. Separate independently pulsing marks. Update only their parameters. Avoid allocating an instance per chip or per frame.
+3. Check every expected slot with `GetMaterial(SlotIndex)` on the actual component. For fixed slots compare to the intended saved instance. For dynamic slots check the MID and its parent. In a test, change one mark and verify its neighbour stays unchanged. Check saved defaults after a fresh load, then spawned overrides after rebind and Continue. Include a direct base assignment as a failing case. In a cooked run check for missing references, usage warnings and fallback shaders. Report the checked slot count, instance paths and any mismatches by component and slot.
+4. Confirm the graph reads the local UVs, vertex channels and seed as authored. In the [rounded key](../../../../Docs/Technical/RunawayKey/Presentation.md), alpha selects a finish. Interpolating it between brass and inlay crossed the glass range. Blend tint separately, keep a discrete selector constant across a face and split vertices at a class boundary. Check the moving highlight under the Torch.
+
+## Action feedback
+
+| Player question | Example to adapt | Check |
+| --- | --- | --- |
+| What moved and can I catch it? | [Runaway Key](../../../../Docs/Technical/RunawayKey/Presentation.md) leans into acceleration, alternates boots by distance, limps as speed drops and folds into a resting pose. The hollow bow stays legible against stone. | Preserve stride into landing. Check the silhouette, hint and interaction point mid-turn, at interruption and at rest. |
+| Did that step count? | [Capricious Door](../../../../Docs/Technical/CapriciousDoor/Presentation.md) fills a correct print. A mistake pulses across the ring with a stronger cross at the failed step. The prints fade out and return when ready. Success travels from the real starting print in walking order and settles into a shared glow. | Use the same contact bounds and game clock for input and display. Keep the cross visible outside the hero's feet. Test both directions, pause, interruption and retry. A success flourish leaves the opened gate usable. |
+| What did I choose and where is the reward? | [Three Chests](../../../../Docs/Technical/ThreeChests/Presentation.md) repeats the tablet seal on the lock. The mimic peeks on approach, rises on paws when chosen and settles. A different chest flips a boot. A pulse connects the correct seal to the emerging reward. | Try two fast choices, retreat and re-entry. Give each reaction its own progress. Check a hidden reward from inside its reach, then claim during travel. The prompt follows visibility and position. Clear the guide on claim and check one credit after reload. |
+
+Use one characteristic gesture to give the object personality. Attach accents to contact, lift or landing. Capture any needed direction or start index before the confirmed transition clears it. Keep cosmetic reactions out of saved progress. Restore the pose and availability specified by the mechanic.
+
+## Cost and camera
+
+- For curved shapes, compare a moving highlight across both tube seams. In the key, extra profile rings help the shaft and cuffs, while a sharp tooth edge and clear aperture carry identity. For variation compare a repeated seed with another seed at the same pose. Check relief in silhouette and fine wear in the lit surface separately.
+- Batch fixed detail by material instance and moving parent. If over budget, reduce segments on broad flat rings before trimming a face, curl or clue, as in the [bust revision](../../../../Docs/Technical/CapriciousDoor/Execution.md#integration-and-first-checks). Count the complete assembly including ornament. State separately what the shared gate, reward and VFX cost.
+- For soft glows start with a small unshadowed surface and an eased scalar on the existing MID. Limit transparent overlap, active lights and update duration. Check idle, peak overlap and repeated setup and teardown. Construction time alone cannot establish GPU cost. Compare frame cost at the same camera and object count before claiming a performance gain.
+- Inspect the approach, interaction and destination from allowed entrances. Check that the mark survives underfoot, the face reads from the shadow side and a nearby Torch preserves highlight detail. Fix spacing, value separation or a local edge first. If needed, test a short-range shadowless fill against the same view. Preserve room darkness and threat cues. Record untested angles and remaining glare, as in the [chest playtest](../../../../Docs/OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md).

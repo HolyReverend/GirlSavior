@@ -18,12 +18,12 @@ The first studio capture clipped the open lid and underexposed the wood. Frame t
 
 For a planar quad with four new vertices, let i be the previous vertex count. Append triangles (i,i+1,i+2) and (i,i+2,i+3), reversing each if the visible side is wrong. Match normals to the intended exterior. Duplicate vertices across hard edges and UV seams. Test finite values, index range, triangle count divisible by three, nonzero area, and either zero or one entry per vertex for each optional attribute. Generate tangents consistent with UVs for normal mapping.
 
-Example C++ submission for an FColor buffer in a module with ProceduralMeshComponent available:
+Example C++ submission for an FColor buffer in a module with ProceduralMeshComponent available. Pass a validated `UMaterialInstance* SurfaceInstance` from the [instance binding workflow](abyss-objects.md#material-bindings). Check the assigned slot before showing the replacement.
 
 ~~~cpp
 Mesh.CreateMeshSection(SectionIndex, PositionsCm, TriangleIndices, Normals,
     UV0, VertexColors, Tangents, false);
-Mesh.SetMaterial(SectionIndex, SurfaceMaterial);
+Mesh.SetMaterial(SectionIndex, SurfaceInstance);
 ~~~
 
 Here Mesh is a UProceduralMeshComponent reference. The last argument skips triangle collision. Set the component collision and navigation policies separately. Use UpdateMeshSection for compatible unchanged topology. Recreate sections for changed indices. Check linear versus sRGB conversion before using vertex colors as masks.
