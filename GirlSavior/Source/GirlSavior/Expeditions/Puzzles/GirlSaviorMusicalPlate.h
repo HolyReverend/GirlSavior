@@ -7,6 +7,7 @@
 class AGirlSaviorCharacter;
 class AGirlSaviorMusicalPlatesDisplay;
 class UInstancedStaticMeshComponent;
+class UPointLightComponent;
 class UProceduralMeshComponent;
 class UStaticMeshComponent;
 
@@ -25,7 +26,8 @@ enum class EGirlSaviorMusicalPlateVisual : uint8
     Idle,
     Showing,
     Correct,
-    Wrong
+    Wrong,
+    Solved
 };
 
 UCLASS(Blueprintable)
@@ -43,7 +45,12 @@ public:
     bool HasOverlappingFootprint(const AGirlSaviorMusicalPlate& Other) const;
     static bool DoFootprintsOverlap(const FVector& FirstCenter, const FVector& SecondCenter);
     void ConfigurePlateArt(int32 Tier, FGuid RunId);
-    void SetPlateVisual(EGirlSaviorMusicalPlateVisual Visual);
+    void SetPlateVisual(EGirlSaviorMusicalPlateVisual Visual, bool bInstant = false);
+    virtual void Tick(float DeltaSeconds) override;
+    double GetPlateLiftCm() const;
+    float GetGoldStrength() const { return FMath::Max(0.f, LiftAlpha - SolvedStrength); }
+    float GetSolvedStrength() const { return SolvedStrength; }
+    float GetErrorStrength() const { return ErrorStrength; }
 
 protected:
     virtual void OnConstruction(const FTransform& Transform) override;
@@ -54,10 +61,24 @@ private:
 
     static void AddSymbol(UInstancedStaticMeshComponent& Strokes, EGirlSaviorMusicalPlateSymbol Glyph,
         const FVector& CenterCm, double RadiusCm, double StrokeWidthCm);
-    static void AddCross(UInstancedStaticMeshComponent& Strokes, const FVector& CenterCm,
-        double HalfSpanCm, double StrokeWidthCm);
-
+    void BuildPlateInlays();
     void RefreshPlateVisual();
+
+    UPROPERTY()
+    TObjectPtr<UInstancedStaticMeshComponent> SignalTrim;
+
+    UPROPERTY()
+    TObjectPtr<UPointLightComponent> SignalLight;
+
+    float TransitionElapsedSeconds = 0.f;
+    float InitialLiftAlpha = 0.f;
+    float InitialSolvedStrength = 0.f;
+    float SolvedStrength = 0.f;
+    float InitialErrorStrength = 0.f;
+    float InitialDimming = 0.f;
+    float Dimming = 0.f;
+    float LiftAlpha = 0.f;
+    float ErrorStrength = 0.f;
 
     UPROPERTY()
     TObjectPtr<UProceduralMeshComponent> PlateBed;
@@ -80,6 +101,9 @@ private:
 
     UPROPERTY()
     TObjectPtr<UInstancedStaticMeshComponent> GlyphStrokes;
+
+    UPROPERTY()
+    TObjectPtr<UInstancedStaticMeshComponent> GlyphInlay;
 
     EGirlSaviorMusicalPlateVisual PlateVisual = EGirlSaviorMusicalPlateVisual::Idle;
 };

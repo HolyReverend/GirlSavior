@@ -24,6 +24,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Prototype|Camera")
 	void RequestFollowSnap();
 
+	void BeginPuzzleDemonstration(AActor& PuzzleOwner, APawn& Viewer, const FVector& FloorCentre);
+	void EndPuzzleDemonstration(const AActor& PuzzleOwner);
+
 protected:
 	virtual void UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime) override;
 	virtual void ApplyCameraModifiers(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
@@ -51,6 +54,14 @@ private:
 		FTransform Transform;
 		FVector Extent;
 	};
+
+	TWeakObjectPtr<AActor> DemonstrationOwner;
+	TWeakObjectPtr<APawn> DemonstrationViewer;
+	FVector DemonstrationCentre = FVector::ZeroVector;
+	FVector ReturnStartAnchor = FVector::ZeroVector;
+	static constexpr double ReturnDurationSeconds = 1.0;
+	double ReturnElapsedSeconds = ReturnDurationSeconds;
+	FVector AdvanceDemonstrationReturn(const FVector& Preferred, float DeltaTime);
 
 	TWeakObjectPtr<UWorld> ObservedWorld;
 	FDelegateHandle ActorSpawnedHandle;

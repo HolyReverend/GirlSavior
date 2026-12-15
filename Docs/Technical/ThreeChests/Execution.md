@@ -6,7 +6,7 @@ Started on main at 87e8fae. Existing untracked Archive/AgentInstructions, Blende
 
 ## Player acceptance and cleanup
 
-On 14 December 2026 the player accepted [step 51](../Roadmap/PlayableBaseline.md#step-51) and specifically liked the mimic. [Musical Plates](../Roadmap/FurtherMechanics.md#step-52) is next. Remaining playtest coverage stays in [GS-037](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md).
+On 14 December 2026 the player accepted [step 51](../Roadmap/PlayableBaseline.md#step-51) and specifically liked the mimic. [Musical Plates](../Roadmap/PlayableBaseline.md#step-52) followed. Remaining playtest coverage stays in [GS-037](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md).
 
 Removed the Package1 build, cook and staging payloads, temporary launcher, build caches and isolated Intermediate directories. Verified no executable, packaged container or Intermediate folder remained. All 35 [retained game saves](../../../GirlSavior/Saved/ThreeChests51/RetainedSaveHashes.csv) matched their pre-cleanup hashes. Logs, captures, test scripts and verdicts remain. Rebuild before another packaged run.
 

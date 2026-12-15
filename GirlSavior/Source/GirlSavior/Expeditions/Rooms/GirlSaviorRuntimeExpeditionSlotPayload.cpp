@@ -237,8 +237,14 @@ bool FitsMediumPuzzleRoom(const FGirlSaviorExpeditionAssemblyVariant& Variant, c
     constexpr double WalkGapCm = 2.0 * HeroRadiusCm;
     // These are clearance envelopes for the generated graybox props, including both puzzle states.
     const FBox2D ActionBounds(FVector2D(-65.0), FVector2D(65.0));
-    const FBox2D CacheBounds(FVector2D(-64.0, -50.0), FVector2D(76.0, 50.0));
-    const FBox2D DisplayBounds(FVector2D(-194.0, -41.0), FVector2D(194.0, 97.0));
+    const auto& Anchors = Variant.PuzzleAnchors;
+    const bool bChoir = Anchors.bKeepWorldOrientation;
+    const FBox2D CacheBounds = bChoir ? FBox2D(FVector2D(-90.), FVector2D(183.))
+        : FBox2D(FVector2D(-64.0, -50.0), FVector2D(76.0, 50.0));
+    // World-space projections include the rear pipes and the right-hand hint pedestal.
+    const FBox2D DisplayBounds = !bChoir ? FBox2D(FVector2D(-194., -41.), FVector2D(194., 97.))
+        : Variant.Tier == 3 ? FBox2D(FVector2D(-183., -168.), FVector2D(216.))
+        : FBox2D(FVector2D(-146.), FVector2D(146.));
     const FBox2D PlateBounds(FVector2D(-82.0), FVector2D(82.0));
     const double ClearHalfWidthCm = Standard.ClearWidthCm * 0.5;
     const bool bBlocking = !GateConnectionId.IsNone();
@@ -274,10 +280,11 @@ bool FitsMediumPuzzleRoom(const FGirlSaviorExpeditionAssemblyVariant& Variant, c
             ClearHalfWidthCm + Standard.InsertJambReserveCm);
     }
 
-    const FQuat RoomYaw(FVector::UpVector, FMath::DegreesToRadians(90.0 * Candidate.Room.YawQuarterTurns));
+    const FQuat AnchorRotation = Anchors.ResolveAnchorRotation(
+        FQuat(FVector::UpVector, FMath::DegreesToRadians(90.0 * Candidate.Room.YawQuarterTurns)));
     TArray<FBox2D, TInlineAllocator<8>> Props;
-    const auto AddEnvelope = [&Props, &Reserved, &RoomYaw]
-        (const FTransform& Anchor, const FBox2D& PropLocalBounds, double FloorRelativeHeightCm, bool bRound = false)
+    const auto AddEnvelope = [&Props, &Reserved, &AnchorRotation]
+        (const FTransform& Anchor, const FBox2D& PropLocalBounds, double FloorRelativeHeightCm, bool bAxisAligned = false)
     {
         if (Anchor.ContainsNaN() || !Anchor.GetRotation().IsNormalized()
             || !Anchor.GetScale3D().Equals(FVector::OneVector)
@@ -292,8 +299,8 @@ bool FitsMediumPuzzleRoom(const FGirlSaviorExpeditionAssemblyVariant& Variant, c
             for (const double Y : {PropLocalBounds.Min.Y, PropLocalBounds.Max.Y})
             {
                 const FVector LocalOffset(X, Y, 0.0);
-                const FVector Corner = bRound ? RoomYaw.RotateVector(Anchor.GetLocation()) + LocalOffset
-                    : RoomYaw.RotateVector(Anchor.TransformPosition(LocalOffset));
+                const FVector Corner = bAxisAligned ? AnchorRotation.RotateVector(Anchor.GetLocation()) + LocalOffset
+                    : AnchorRotation.RotateVector(Anchor.TransformPosition(LocalOffset));
                 Bounds += FVector2D(Corner.X, Corner.Y);
             }
         }
@@ -308,11 +315,10 @@ bool FitsMediumPuzzleRoom(const FGirlSaviorExpeditionAssemblyVariant& Variant, c
         Props.Add(Bounds);
         return true;
     };
-    const auto& Anchors = Variant.PuzzleAnchors;
     return AddEnvelope(Anchors.PrimaryAction, ActionBounds, 90.0)
         && AddEnvelope(Anchors.SecondaryAction, ActionBounds, 90.0)
-        && AddEnvelope(Anchors.Cache, CacheBounds, 0.0)
-        && (bBlocking || (AddEnvelope(Anchors.Display, DisplayBounds, 0.0)
+        && AddEnvelope(Anchors.Cache, CacheBounds, 0.0, bChoir)
+        && (bBlocking || (AddEnvelope(Anchors.Display, DisplayBounds, 0.0, bChoir)
             && Algo::AllOf(Anchors.Plates, [&](const FTransform& Plate) { return AddEnvelope(Plate, PlateBounds, 0.0, true); })));
 }
 

@@ -1,6 +1,6 @@
 # Step 51 verification
 
-[Plan](ImplementationPlan.md) · [Cross-step requirements](../Roadmap/FurtherMechanics.md#integration-and-acceptance-across-steps-5259) · [Prior comparison](../PuzzleVisuals/Execution.md)
+[Plan](ImplementationPlan.md) · [Cross-step requirements](../Roadmap/FurtherMechanics.md#integration-and-acceptance-across-steps-5359) · [Prior comparison](../PuzzleVisuals/Execution.md)
 
 1. Build GirlSaviorEditor Win64 Development. Run focused geometry, actor and state tests and expedition regressions. Check six seats permutations, equal and changed cosmetic seeds, outward normals, triangle counts, bounds, mount failure, repeat initialization and removal. Compare each role against the tablet. Verify reachable, distinct prompts, untouched main path and other puzzle families.
 2. Start from Camp's Expedition Table in rendered PIE and cooked Win64 Development. Repeat step 47 ResourceGathering.Weapon seed 1 length level 10, or record replacement seed and reason. Record hero level, actual variant, tier, entry and action order. Distinguish probe positioning from walking. Check generated admission, fallback, quotas and saved route. No fixed Three Chests room exists.

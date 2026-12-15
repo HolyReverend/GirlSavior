@@ -22,7 +22,8 @@ bool FPuzzleVisualRecipeTest::RunTest(const FString& Parameters)
     TestNotEqual(TEXT("Cosmetic part discriminator"), Seed, CosmeticSeed(TEXT("Test.Action1"), {210,175,0}, 4));
     TestNotEqual(TEXT("Fresh departures vary a fixed prop at the same anchor"),
         CosmeticSeed(TEXT("Vase"), {}, 0, FGuid(47,1,1,1)), CosmeticSeed(TEXT("Vase"), {}, 0, FGuid(47,1,1,2)));
-    const auto Check = [&](const TCHAR* Name, const auto& Build, bool bSmooth = false)
+    enum class EShading { Flat, Urn, Organ, PlateBed, Studs };
+    const auto Check = [&](const TCHAR* Name, const auto& Build, EShading Shading = EShading::Flat)
     {
         FMesh First, Again, Other;
         Build(First, Seed);
@@ -33,18 +34,50 @@ bool FPuzzleVisualRecipeTest::RunTest(const FString& Parameters)
         TestTrue(FString::Printf(TEXT("%s restored identical"), Name),
             First.Positions == Again.Positions && First.Indices == Again.Indices && First.Colors == Again.Colors
             && First.UVs == Again.UVs && First.Normals == Again.Normals);
+        const bool bSmooth = Shading == EShading::Urn;
         bool bOutward = true;
+        int32 WallTriangles[4] = {};
         int32 SmoothedCorners = 0;
         for (int32 I = 0; I < First.Indices.Num(); I += 3)
         {
             const int32 A = First.Indices[I], B = First.Indices[I+1], C = First.Indices[I+2];
             const FVector Normal = FVector::CrossProduct(First.Positions[C]-First.Positions[A],
                 First.Positions[B]-First.Positions[A]).GetSafeNormal();
+            const bool bBedWall = Shading == EShading::PlateBed && FMath::IsNearlyZero(Normal.Z)
+                && (First.Colors[A] == DarkStone || First.Colors[A] == Iron);
+            const bool bStudWall = Shading == EShading::Studs && FMath::IsNearlyZero(Normal.Z)
+                && First.Colors[A] == Brass;
+            if (bBedWall || bStudWall)
+            {
+                const FVector P = First.Positions[A];
+                const FVector Axis = bBedWall ? FVector::ZeroVector : FVector(P.X < 0 ? -52 : 52, P.Y < 0 ? -33 : 33, 0);
+                const int32 Wall = bBedWall ? int32(First.Colors[A] == Iron) : int32(P.X > 0)*2 + int32(P.Y > 0);
+                ++WallTriangles[Wall];
+                for (int32 V : {A,B,C})
+                {
+                    const FVector Radial = (First.Positions[V]-Axis).GetSafeNormal2D();
+                    bOutward &= First.Normals[V].Equals(Radial,.0001) && (Radial | Normal) > (bBedWall ? .995 : .98);
+                }
+                continue;
+            }
             for (int32 Corner : {A, B, C})
             {
                 const double Alignment = First.Normals[Corner] | Normal;
-                bOutward &= Alignment > (bSmooth ? .90 : .999);
+                const bool bTurned = Shading == EShading::Organ && (!First.Normals[A].Equals(First.Normals[B],.001)
+                    || !First.Normals[A].Equals(First.Normals[C],.001));
+                bOutward &= Alignment > (bSmooth ? .90 : bTurned ? .98 : .999);
                 SmoothedCorners += int32(Alignment < .999);
+            }
+        }
+        if (Shading == EShading::PlateBed)
+        {
+            TestTrue(TEXT("Both 32-sided plate bed walls are smooth"), WallTriangles[0] == 64 && WallTriangles[1] == 64 && bOutward);
+        }
+        if (Shading == EShading::Studs)
+        {
+            for (int32 Count : WallTriangles)
+            {
+                TestTrue(TEXT("Each brass stud has a smooth wall and a flat cap"), Count == 32 && bOutward);
             }
         }
         if (bSmooth)
@@ -88,15 +121,115 @@ bool FPuzzleVisualRecipeTest::RunTest(const FString& Parameters)
         Check(bAlternate ? TEXT("RightFace") : TEXT("LeftFace"),
             [&](FMesh& Mesh,uint32 S){ BuildDoorFace(Mesh,bAlternate,S); });
         Check(bAlternate ? TEXT("Shards") : TEXT("Urn"),
-            [&](FMesh& Mesh,uint32 S){ BuildVase(Mesh,bAlternate,S); }, !bAlternate);
+            [&](FMesh& Mesh,uint32 S){ BuildVase(Mesh,bAlternate,S); }, bAlternate ? EShading::Flat : EShading::Urn);
         Check(bAlternate ? TEXT("FilledReceiver") : TEXT("EmptyReceiver"),
             [&](FMesh& Mesh,uint32 S){ BuildReceiver(Mesh,bAlternate,S); });
-        Check(bAlternate ? TEXT("PhraseIII") : TEXT("PhraseI"),
-            [&](FMesh& Mesh,uint32 S){ Mesh = BuildMusicalResonator(S,bAlternate ? 6 : 2,bAlternate ? 3 : 2); });
         Check(bAlternate ? TEXT("StuddedSlab") : TEXT("PlainSlab"),
-            [&](FMesh& Mesh,uint32 S){ Mesh = BuildMusicalPlateFace(S,bAlternate); });
+            [&](FMesh& Mesh,uint32 S){ Mesh = BuildMusicalPlateFace(S,bAlternate); }, bAlternate ? EShading::Studs : EShading::Flat);
     }
-    Check(TEXT("PlateBed"), [](FMesh& Mesh,uint32 S){ Mesh = BuildMusicalPlateBase(S); });
+    for (const int32 Count : {2,3,6})
+    {
+        const int32 PhraseLength = FMath::Min(3,Count);
+        const int32 BankCount = Count == 6 ? 2 : 1;
+        for (int32 Bank = 0; Bank < BankCount; ++Bank)
+        {
+            const FString Name = FString::Printf(TEXT("Organ%dBank%d"),Count,Bank);
+            const auto BuildBank = [=](FMesh& Mesh,uint32 S){ Mesh = BuildMusicalOrganBank(S,Count,PhraseLength,Bank); };
+            Check(*Name,BuildBank,EShading::Organ);
+            constexpr int32 Samples = 24;
+            const double Started = FPlatformTime::Seconds();
+            int32 TotalVertices = 0;
+            for (int32 Sample = 0; Sample < Samples; ++Sample)
+            {
+                const FMesh SampleMesh = BuildMusicalOrganBank(Seed + Sample, Count, PhraseLength, Bank);
+                if (!SampleMesh.IsValid()) { AddError(TEXT("Invalid bank in seed sweep")); return false; }
+                TotalVertices += SampleMesh.Positions.Num();
+            }
+            AddInfo(FString::Printf(TEXT("%s build+validate samples=%d meanMs=%.4f vertices=%d sections=1"),
+                *Name, Samples, (FPlatformTime::Seconds() - Started) * 1000. / Samples, TotalVertices / Samples));
+            const FMesh Choir = BuildMusicalOrganBank(Seed,Count,PhraseLength,Bank);
+            if (!Choir.IsValid()) { return false; }
+            const FBox Bounds(Choir.Positions);
+            TestTrue(TEXT("Carved singers and pipes stand on the floor within the layout budget"),
+                Bounds.IsValid && FMath::IsNearlyZero(Bounds.Min.Z) && Bounds.Max.Z <= 176.01
+                && !Choir.Positions.ContainsByPredicate([Count](const FVector& Point)
+                {
+                    return Count == 6 ? (Point.X < -194.01 || Point.X > 242.01) : Point.SizeSquared2D() > 146.*146.;
+                }));
+            const FVector Pedestal = MusicalHintAnchorCm(Count);
+            TestTrue(TEXT("Only the last bank has the hint cap on the action anchor"),
+                Pedestal.Equals(FVector(Count == 2 ? 86 : Count == 3 ? 116 : 217,5,0))
+                && Choir.Positions.Contains(Pedestal+FVector(0,0,35)) == (Bank == BankCount-1));
+            const FMesh Other = BuildMusicalOrganBank(Seed+101u,Count,PhraseLength,Bank);
+            TestTrue(TEXT("Seed changes carved relief and palette"), Choir.Positions != Other.Positions && Choir.Colors != Other.Colors);
+            for (int32 Slot = 0; Slot < Count; ++Slot)
+            {
+                const FTransform Pose = ChoirMaskTransform(Slot,Count);
+                const FVector Brow = Pose.TransformPosition(FVector(-17,15,15));
+                const bool bPresent = Choir.Positions.ContainsByPredicate(
+                    [&Brow](const FVector& Point){ return Point.Equals(Brow, .001); });
+                TestTrue(TEXT("Each singer belongs to exactly one bank behind its slot"), bPresent == (Slot/3 == Bank) && Brow.Y < -35.);
+            }
+
+            // Probe every shaft, the return wall inside each pipe and both hard edges of its horizontal lip.
+            const int32 PipeCount = Count == 2 ? 7 : Count == 3 ? 11 : 9;
+            const double Pitch = (Count == 2 ? 114. : 174.) / PipeCount;
+            const double Radius = Pitch*.38;
+            const double BankX = Count == 6 ? (Bank == 0 ? -101. : 101.) : 0.;
+            for (int32 Pipe = 0; Pipe < PipeCount; ++Pipe)
+            {
+                const int32 Offset = Pipe - PipeCount/2;
+                const FVector Axis(BankX+Offset*Pitch,-96.,0.);
+                const double Top = 106. + (PipeCount/2-FMath::Abs(Offset))*14.;
+                int32 Outer = 0, Inner = 0, Lip = 0;
+                TMap<int32,int32> WallCornerUses;
+                bool bContinuous = true;
+                for (int32 I = 0; I < Choir.Indices.Num(); I += 3)
+                {
+                    const int32 A = Choir.Indices[I], B = Choir.Indices[I+1], C = Choir.Indices[I+2];
+                    const auto OnCircle = [&](int32 V, double R)
+                    {
+                        return FMath::IsNearlyEqual(FVector::Dist2D(Choir.Positions[V],Axis),R,.001);
+                    };
+                    const bool bOuter = OnCircle(A,Radius) && OnCircle(B,Radius) && OnCircle(C,Radius);
+                    const bool bInner = OnCircle(A,Radius*.76) && OnCircle(B,Radius*.76) && OnCircle(C,Radius*.76);
+                    const bool bLip = FMath::IsNearlyEqual(Choir.Positions[A].Z,Top,.001)
+                        && FMath::IsNearlyEqual(Choir.Positions[B].Z,Top,.001)
+                        && FMath::IsNearlyEqual(Choir.Positions[C].Z,Top,.001)
+                        && FVector::Dist2D(Choir.Positions[A],Axis) < Radius+1.;
+                    if (!bOuter && !bInner && !bLip) { continue; }
+                    Outer += int32(bOuter);
+                    Inner += int32(bInner);
+                    Lip += int32(bLip);
+                    for (int32 V : {A,B,C})
+                    {
+                        const FVector Radial = (Choir.Positions[V]-Axis).GetSafeNormal2D();
+                        const FVector Expected = bLip ? FVector::UpVector : bOuter ? Radial : -Radial;
+                        bContinuous &= Choir.Normals[V].Equals(Expected,.0001);
+                        if (!bLip)
+                        {
+                            ++WallCornerUses.FindOrAdd(V);
+                            bContinuous &= Choir.UVs[V].Equals(FVector2D(Choir.Positions[V].X,Choir.Positions[V].Z),.001)
+                                && Choir.Colors[V] == (bOuter ? Brass : Iron);
+                        }
+                    }
+                }
+                // Each end of a shared vertical edge occurs in three triangles, including the wrap at 2 pi.
+                for (const auto& Entry : WallCornerUses) { bContinuous &= Entry.Value == 3; }
+                bContinuous &= WallCornerUses.Num() == Outer + Inner;
+                TestTrue(FString::Printf(TEXT("%s pipe %d closed seams, radial highlights and crisp mouth"),*Name,Pipe),
+                    bContinuous && Outer >= 32 && Inner == Outer && Lip == Outer);
+            }
+        }
+        TestFalse(TEXT("Reject a bank beyond the authored phrase count"),
+            BuildMusicalOrganBank(Seed,Count,PhraseLength,BankCount).IsValid());
+    }
+    for (const FIntPoint Shape : {FIntPoint(1,1), FIntPoint(3,2), FIntPoint(4,4), FIntPoint(6,6), FIntPoint(7,3)})
+    {
+        TestFalse(TEXT("Reject unsupported banks and phrase splits"),
+            BuildMusicalOrganBank(Seed,Shape.X,Shape.Y,0).IsValid());
+    }
+    Check(TEXT("PlateBed"), [](FMesh& Mesh,uint32 S){ Mesh = BuildMusicalPlateBase(S); }, EShading::PlateBed);
     FMesh Clues[3];
     for (int32 I = 0; I < 3; ++I)
     {

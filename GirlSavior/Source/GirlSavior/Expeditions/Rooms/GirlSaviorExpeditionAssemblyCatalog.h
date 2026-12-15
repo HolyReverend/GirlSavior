@@ -43,6 +43,16 @@ struct FGirlSaviorExpeditionPuzzleAnchors
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Puzzle")
     TArray<FTransform> Plates;
 
+    // Для боковой загадки отсчитывать смещения от центра комнаты по осям мира.
+    // При повороте входа табло остаётся с той же стороны экрана.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Puzzle")
+    bool bKeepWorldOrientation = false;
+
+    FQuat ResolveAnchorRotation(const FQuat& RoomRotation) const
+    {
+        return bKeepWorldOrientation ? FQuat::Identity : RoomRotation;
+    }
+
     bool IsValidFor(EGirlSaviorExpeditionPuzzleRole Role) const;
 };
 

@@ -1,0 +1,11 @@
+// Compensate for foreshortening around the tube. The cross-section expands on a miss.
+float3 view = normalize(Eye);
+float axial = dot(view, normalize(Axis));
+float facing = saturate(dot(normalize(Face),view) * rsqrt(max(.015,1.-axial*axial)));
+float r2 = saturate(1.-facing*facing);
+float core = exp2(-lerp(32.,12.,Focus)*r2);
+float haze = pow(facing,2.4);
+float t = saturate(BeamUV.x);
+float aperture = 1. + .45*exp2(-18.*t);
+float width = lerp(1.-.53*t,1.,Focus);
+return Tint * aperture * width * (haze*lerp(.22,.38,Focus) + core*lerp(.43,1.55,Focus));

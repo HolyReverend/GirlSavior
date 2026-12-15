@@ -1118,6 +1118,10 @@ bool TryCaptureGeneratedCheckpointLayout(const FGirlSaviorExpeditionLaunch& Laun
         OutReason = MoveTemp(Diagnostics.Reason);
         return false;
     }
+    if (Launch.ResumeCheckpoint)
+    {
+        GirlSavior::Puzzles::PreserveLegacyMirrorAward(Launch.ResumeCheckpoint->Route, Checkpoint.Route);
+    }
     return true;
 }
 
@@ -1390,7 +1394,11 @@ bool TryCaptureGeneratedLayoutSources(const AGirlSaviorExpeditionRoute& Route, c
         {
             const auto* Room = Action.IsValid() ? FindRoom(*Action.Get()) : nullptr;
             if (!Room || Room->RoomId != Challenge.RoomId) { return false; }
-            Sources.Add({Challenge.RoomId, TEXT("PuzzleAction"), Action->SourceId});
+            const FGirlSaviorExpeditionLayoutSource Source{Challenge.RoomId, TEXT("PuzzleAction"), Action->SourceId};
+            // Old tier I routes signed only the two pivots. Reset is derived and owns no saved progress.
+            const bool bLegacyReset = Challenge.MirrorTier == 1 && Challenge.Actions.Num() == 3
+                && Action == Challenge.Actions.Last() && !Record.Sources.IsEmpty() && !Record.Sources.Contains(Source);
+            if (!bLegacyReset) { Sources.Add(Source); }
         }
     }
     for (const auto& Module : Manifest.Rooms)

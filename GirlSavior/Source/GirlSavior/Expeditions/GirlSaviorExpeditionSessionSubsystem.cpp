@@ -723,7 +723,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
         }
         if (FixedPuzzleSwitchCount > 0)
         {
-            const int32 SideTier = FixedPuzzleOption == TEXT("SideI") ? 1 : FixedPuzzleOption == TEXT("SideIII") ? 3 : 0;
+            const TMap<FString, int32> SideTiers = {
+                {TEXT("SideI"), 1}, {TEXT("SideII"), 2}, {TEXT("SideIII"), 3}};
+            const int32 SideTier = SideTiers.FindRef(FixedPuzzleOption);
             const bool bGateFixture = FixedPuzzleOption == TEXT("GateI");
             const auto* Fixture = FixedPuzzleSwitchCount == 1
                 && (bGateFixture || SideTier > 0) && Campaign->UsesIsolatedCampaignStorage()
@@ -746,9 +748,9 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
                 OutError = LOCTEXT("InvalidFixedPuzzleFixture", "Для тестовой загадки выберите её карту и отдельное сохранение.");
                 return false;
             }
-            if (SideTier == 3)
+            if (SideTier >= 2)
             {
-                // This fixture exercises tier III from a fresh isolated campaign without granting progress.
+                // This launch-only budget lets a fresh isolated campaign exercise the higher tiers.
                 Progress.HeroLevel = FMath::Max(Progress.HeroLevel, 7);
             }
             const auto Budget = Launch.TypeSnapshot.IsSet()
@@ -756,9 +758,11 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const U
                 : GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(EGirlSaviorExpeditionSelectionProfile::Rescue, Progress);
             if (SideTier > 0)
             {
-                const auto* Plates = LoadObject<UGirlSaviorMusicalPlatesDefinition>(nullptr, SideTier == 1
-                    ? TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_MusicalPlates_I.DA_Puzzle_MusicalPlates_I")
-                    : TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_MusicalPlates_III.DA_Puzzle_MusicalPlates_III"));
+                const TCHAR* DefinitionPaths[] = {
+                    TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_MusicalPlates_I.DA_Puzzle_MusicalPlates_I"),
+                    TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_MusicalPlates_II.DA_Puzzle_MusicalPlates_II"),
+                    TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_MusicalPlates_III.DA_Puzzle_MusicalPlates_III")};
+                const auto* Plates = LoadObject<UGirlSaviorMusicalPlatesDefinition>(nullptr, DefinitionPaths[SideTier - 1]);
                 if (!Plates || Plates->Tier != SideTier || !Plates->IsValidDefinition(OutError)
                     || GirlSavior::ExpeditionSelection::ResolveExpeditionContentTier(Budget, false) < SideTier)
                 {

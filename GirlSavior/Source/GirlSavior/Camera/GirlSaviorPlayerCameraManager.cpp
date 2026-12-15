@@ -55,6 +55,28 @@ FVector AGirlSaviorPlayerCameraManager::ToWorldMoveIntent(const FVector2D& Scree
 	return Basis.GetUnitAxis(EAxis::Y) * ScreenIntent.X + Basis.GetUnitAxis(EAxis::X) * ScreenIntent.Y;
 }
 
+void AGirlSaviorPlayerCameraManager::BeginPuzzleDemonstration(AActor& PuzzleOwner, APawn& Viewer, const FVector& FloorCentre)
+{
+	ReturnElapsedSeconds = ReturnDurationSeconds;
+	DemonstrationOwner = &PuzzleOwner;
+	DemonstrationViewer = &Viewer;
+	DemonstrationCentre = FloorCentre;
+}
+
+void AGirlSaviorPlayerCameraManager::EndPuzzleDemonstration(const AActor& PuzzleOwner)
+{
+	if (DemonstrationOwner.Get() == &PuzzleOwner)
+	{
+		if (DemonstrationViewer.IsValid() && FollowTarget.Get() == DemonstrationViewer.Get())
+		{
+			ReturnStartAnchor = FollowAnchor;
+			ReturnElapsedSeconds = 0.;
+		}
+		DemonstrationOwner.Reset();
+		DemonstrationViewer.Reset();
+	}
+}
+
 void AGirlSaviorPlayerCameraManager::RequestFollowSnap()
 {
 	bSnapRequested = true;
@@ -274,6 +296,13 @@ FVector AGirlSaviorPlayerCameraManager::ConstrainAnchor(const FVector& Anchor, c
 	return FMath::Lerp(Anchor, BodyCenter, Pass);
 }
 
+FVector AGirlSaviorPlayerCameraManager::AdvanceDemonstrationReturn(const FVector& Preferred, float DeltaTime)
+{
+	ReturnElapsedSeconds = FMath::Min(ReturnDurationSeconds, ReturnElapsedSeconds + FMath::Max(0.f, DeltaTime));
+	const double Alpha = FMath::SmoothStep(0., ReturnDurationSeconds, ReturnElapsedSeconds);
+	return FMath::Lerp(ReturnStartAnchor, Preferred, Alpha);
+}
+
 void AGirlSaviorPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutVT, float DeltaTime)
 {
 	const AGirlSaviorCharacter* Character = Cast<AGirlSaviorCharacter>(OutVT.Target);
@@ -286,10 +315,24 @@ void AGirlSaviorPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutV
 		return;
 	}
 	const FVector BodyCenter = Character->GetCapsuleComponent()->GetComponentLocation();
-	const FVector Preferred = ResolvePreferredPivot(BodyCenter);
+	FVector Preferred = ResolvePreferredPivot(BodyCenter);
+	if (DemonstrationOwner.IsValid() && DemonstrationViewer.Get() == Character)
+	{
+		// Keep every floor cue visible from the keys. The normal follow easing and hero margins still apply.
+		Preferred = FMath::Lerp(DemonstrationCentre, Preferred, .15);
+		Preferred.Z = BodyCenter.Z;
+	}
 	const bool bSnap = bSnapRequested || FollowTarget.Get() != Character;
 	FVector Anchor = Preferred;
-	if (!bSnap)
+	if (bSnap)
+	{
+		ReturnElapsedSeconds = ReturnDurationSeconds;
+	}
+	else if (ReturnElapsedSeconds < ReturnDurationSeconds)
+	{
+		Anchor = AdvanceDemonstrationReturn(Preferred, DeltaTime);
+	}
+	else
 	{
 		const float Settle = FMath::IsFinite(GetCameraSettings().FollowSettleSeconds) && GetCameraSettings().FollowSettleSeconds > 0.f ? GetCameraSettings().FollowSettleSeconds : .2f;
 		const double Alpha = 1. - FMath::Exp(-FMath::Loge(20.) * FMath::Max(0.f, DeltaTime) / Settle);

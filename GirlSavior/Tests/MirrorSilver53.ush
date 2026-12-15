@@ -1,0 +1,16 @@
+// A soft arcade reflected across the silver. Angular parallax is local to each polished oval.
+float3 V = normalize(Eye);
+float3 R = reflect(-V, normalize(Face));
+float2 uv = (Pane - .5) * float2(1.0,1.15);
+float2 wall = uv + .32 * float2(R.x - R.y, R.z);
+float2 bay = float2(frac(wall.x*1.72+.5)-.5, (wall.y+.15)*1.3);
+float arch = length(float2(bay.x, max(0., -bay.y)));
+float light = smoothstep(.26,.32,arch);
+float trim = 1.-smoothstep(.012,.065,abs(arch-.35));
+float3 silver = lerp(float3(.085,.074,.105),float3(.24,.22,.25),light);
+silver += float3(.14,.11,.08)*trim;
+silver += float3(.18,.115,.049)*exp2(-14*dot(wall,wall));
+float x = uv.x + uv.y*.72 + (R.x+R.y)*.17;
+float sweep = .33*exp2(-100*x*x)+.13*exp2(-450*(x-.15)*(x-.15));
+float edge = pow(1.-saturate(abs(dot(V,Face))),3.);
+return (silver + float3(.86,.91,1.)*(sweep + edge*.25)) * Polish;

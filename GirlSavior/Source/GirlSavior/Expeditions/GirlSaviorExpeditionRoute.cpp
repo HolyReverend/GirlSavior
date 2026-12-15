@@ -1,6 +1,7 @@
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
 #include "Expeditions/Puzzles/GirlSaviorThreeChestsPresentation.h"
+#include "Expeditions/Puzzles/GirlSaviorMirrorBoard.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
@@ -1031,6 +1032,10 @@ void AGirlSaviorExpeditionRoute::RefreshSidePuzzlePreview()
 {
     for (const auto& Challenge : SideChallenges)
     {
+        if (Challenge.MirrorTier && Challenge.Reward.IsValid())
+        {
+            Challenge.UpdateMirrorReward(Loot.IsValid() && Loot->IsCacheOpened(Challenge.Reward->CacheId));
+        }
         if (Challenge.EntranceSign.IsValid() && Challenge.Reward.IsValid())
         {
             const bool bClaimed = Loot.IsValid() && Loot->IsCacheOpened(Challenge.Reward->CacheId);
@@ -1245,6 +1250,10 @@ void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Ini
                     Awards.Add({bSupport ? FName(TEXT("EchoThread")) : FName(TEXT("TwilightAlloyShard")), 4});
                     Awards.Sort([](const auto& A, const auto& B) { return A.MaterialId.LexicalLess(B.MaterialId); });
                 }
+            }
+            else if (Challenge->MirrorTier)
+            {
+                Awards = GirlSavior::Puzzles::MirrorAwards(FixedPuzzleAwards, IsValid(FixedPuzzle), Challenge->MirrorTier);
             }
             else { Awards = GirlSavior::Puzzles::GetTableSideAwards(FixedPuzzleAwards, IsValid(FixedPuzzle)); }
         }
@@ -1497,7 +1506,9 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
         const auto* Challenge = SideChallenges.FindByPredicate([Cache](const auto& Entry) { return Entry.Reward.Get() == Cache; });
         return BoundLoot && BoundLoot->HasActiveRun() && !BoundLoot->IsCacheOpened(Cache->CacheId)
             && (Cache != ResourceGatheringSharedCache.Get() || GetResourceGatheringTargetCount() == 1)
+            && (!Challenge || !Challenge->MirrorTier || (Challenge->IsRewardReady() && !Cache->IsHidden()))
             && (!Challenge || Challenge->Role != TEXT("ThreeChests") || !Cache->IsHidden())
+            && (!FixedSidePuzzle || Cache != FixedSidePuzzle->RewardCache || (FixedSidePuzzle->IsRewardReady() && !Cache->IsHidden()))
             && ((Cache != GetFixedPuzzleRewardCache() && !Challenge) || BoundLoot->IsPuzzleCacheUnlocked(Cache->CacheId))
             && (!Cache->bRequiresObjective || IsObjectiveComplete());
     }
@@ -1554,6 +1565,12 @@ AGirlSaviorExpeditionInteractionPoint* AGirlSaviorExpeditionRoute::FindNearestAv
     for (AGirlSaviorExpeditionInteractionPoint* Point : GetFixedPuzzleActionPoints())
     {
         Consider(Point);
+    }
+    // The authored side room has overlapping Show and Hint approaches at the organ.
+    if (IsValid(FixedSidePuzzle) && Nearest == FixedSidePuzzle->ShowPoint && IsValid(FixedSidePuzzle->HintPoint)
+        && IsPointAvailable(*FixedSidePuzzle->HintPoint) && FixedSidePuzzle->HintPoint->IsPawnInReach(Hero))
+    {
+        return FixedSidePuzzle->HintPoint;
     }
     for (AGirlSaviorLootCache* Cache : LootCaches)
     {
@@ -1698,7 +1715,7 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         else if (const auto* Row = SideChallenges.FindByPredicate([Point](const auto& Entry)
             { return Entry.ActionIndex(Point) != INDEX_NONE; }))
         {
-            if (Row->Role == TEXT("ThreeChests") && Row->IsThreatPreviewActive(*BoundEncounter,Hero))
+            if (!Row->IsBattle() && Row->IsThreatPreviewActive(*BoundEncounter,Hero))
             {
                 View.Status = LOCTEXT("ChestThreat", "× Сначала разберитесь с врагами");
             }
@@ -1724,9 +1741,12 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
                 ? LOCTEXT("OpenGatheringTarget", "Открыть отмеченный сундук")
                 : Cache == ResourceGatheringFinalCache.Get() ? LOCTEXT("OpenGatheringFinal", "Открыть финальный сундук")
                 : LOCTEXT("OpenCache", "Открыть сундук");
-            View.Status = SideChallenges.ContainsByPredicate([Cache](const auto& Row)
-                { return Row.Reward.Get() == Cache && Row.Role == TEXT("ThreeChests"); })
-                ? LOCTEXT("NicheSupplies", "Припасы из тайника") : Cache->CacheDefinition->DisplayName;
+            const auto* Challenge = SideChallenges.FindByPredicate([Cache](const auto& Row) { return Row.Reward.Get() == Cache; });
+            if (!Challenge || !Challenge->MirrorTier)
+            {
+                View.Status = Challenge && Challenge->Role == TEXT("ThreeChests")
+                    ? LOCTEXT("NicheSupplies", "Припасы из тайника") : Cache->CacheDefinition->DisplayName;
+            }
         }
         else
         {
@@ -1916,15 +1936,15 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     }
     else if (auto* Row = SideChallenges.FindByPredicate([Point](const auto& Entry) { return Entry.ActionIndex(Point) != INDEX_NONE; }))
     {
-        if (Row->Role == TEXT("ThreeChests") && AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(*Encounter.Get(),Hero))
+        if (!Row->IsBattle() && AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(*Encounter.Get(),Hero))
         {
+            if (auto* Board = Row->MirrorBoard.Get()) { Board->ShowBlockedAction(Row->ActionIndex(Point)); }
             OutError = LOCTEXT("ChestThreat", "× Сначала разберитесь с врагами");
             return false;
         }
         if (!Loot.IsValid() || !Row->TryUse(Row->ActionIndex(Point), *Loot.Get())) { return false; }
         PendingSideCheckpointRoom = Row->RoomId;
-        InteractionStatus = Row->Role == TEXT("ThreeChests") ? FText::GetEmpty()
-            : Row->bSolved ? LOCTEXT("SideSolved", "Награда открыта.") : Row->Status();
+        InteractionStatus = FText::GetEmpty();
     }
     else if (IsValid(FixedPuzzle) && FixedPuzzle->OwnsPoint(*Point))
     {
@@ -1976,6 +1996,7 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
             PendingSideCheckpointRoom = Cache->RequiredRoomId;
         }
         if (FixedPuzzle && Cache == FixedPuzzle->RewardCache) { FixedPuzzle->SetRewardClaimed(true); }
+        if (FixedSidePuzzle && Cache == FixedSidePuzzle->RewardCache) { FixedSidePuzzle->SetRewardClaimed(true); }
         Cache->ApplyOpenedVisual(true, true);
         RefreshSidePuzzlePreview();
         RefreshNavigationCues();

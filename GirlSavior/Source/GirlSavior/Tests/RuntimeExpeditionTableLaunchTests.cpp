@@ -16,6 +16,10 @@
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionCardSettings.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Save/GirlSaviorCampaignSaveCodec.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Weapons/GirlSaviorWeaponLoadout.h"
 
@@ -194,6 +198,104 @@ bool FGirlSaviorTableLoadTest::RunTest(const FString&)
     TestEqual(TEXT("Shared rooms counted once"), Load.WholeMap, 31);
     Settings.ElitePoints = 7;
     TestEqual(TEXT("Card price override"), MeasureTableRouteLoad(Plan, *Catalog, Settings).WholeMap, 33);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorTableMusicalPlatesTest,
+    "GirlSavior.ExpeditionRuntimeGeneration.MusicalPlates", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
+{
+    // Generate an isolated unrescued Camp for rendered verification without modifying any player slot.
+    if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExportChoirIII")))
+    {
+        using namespace GirlSavior::CampaignStorage;
+        FTableLaunchFixture Fresh;
+        if (!Fresh.Load(TEXT("Rescue.Liora"), *this)) { return false; }
+        FBank Bank;
+        Bank.CampaignId = FGuid::NewGuid();
+        Bank.Generation = 1;
+        const auto& Rules = Fresh.Launch.PermanentBuild.ExperienceRules;
+        Bank.State.Progression.BankedExperience = int64(Rules.MaximumLevel - 1) * Rules.ExperiencePerLevel;
+        FText Error;
+        if (!TestTrue(TEXT("Unrescued Liora reaches III through the Table"),
+            TryPrepareRuntimeTableDeparture(Fresh.Table, Bank.State, 1, Fresh.Launch, Error)
+            && Fresh.Launch.AssemblyRecord.IsValid() && Fresh.Launch.AssemblyRecord->Layout.Puzzle.IsSet()
+            && Fresh.Launch.AssemblyRecord->Layout.Puzzle->VariantId == TEXT("Runtime.Compact.ChoirIII"))
+            || !TestTrue(TEXT("Camp round trip"), EncodeCampaignBank(Bank)
+                && DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Bank.Bytes}).Status == EBankStatus::Valid))
+        {
+            AddError(Error.ToString());
+            return false;
+        }
+        const FString Id = Bank.CampaignId.ToString(EGuidFormats::Digits).ToLower();
+        const FString Directory = FPaths::ProjectSavedDir() / TEXT("MusicalPlates52/TierIII") / Id;
+        if (!TestTrue(TEXT("Create an isolated sample directory"), IFileManager::Get().MakeDirectory(*Directory, true))) { return false; }
+        for (const TCHAR* Suffix : {TEXT("_A.sav"), TEXT("_B.sav")})
+        {
+            const FString Path = Directory / (TEXT("CampaignTest_") + Id + Suffix);
+            TestTrue(TEXT("Write a fresh sample only"), FFileHelper::SaveArrayToFile(Bank.Bytes, *Path,
+                &IFileManager::Get(), FILEWRITE_NoReplaceExisting));
+        }
+        AddInfo(FString::Printf(TEXT("ChoirIII fixture=%s xp=%lld"), *Directory, Bank.State.Progression.BankedExperience));
+    }
+    for (const int32 Tier : {1, 2, 3})
+    {
+        FTableLaunchFixture Fixture;
+        if (!Fixture.Load(Tier == 1 ? TEXT("ResourceGathering.Weapon") : TEXT("Rescue.Liora"), *this)) { return false; }
+        if (Tier == 3) { Fixture.SetHighProgression(); }
+        TSet<int32> Turns;
+        for (int32 Seed = 1; Seed <= 24 && Turns.Num() < 4; ++Seed)
+        {
+            auto Launch = Fixture.Launch;
+            FText Error;
+            if (!TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
+                || !Launch.AssemblyRecord.IsValid() || !Launch.AssemblyRecord->Layout.Puzzle.IsSet())
+            {
+                AddError(FString::Printf(TEXT("Tier %d seed %d: %s"), Tier, Seed, *Error.ToString()));
+                return false;
+            }
+            const auto& Layout = Launch.AssemblyRecord->Layout;
+            const auto& Puzzle = Layout.Puzzle.GetValue();
+            const auto* Room = Layout.Rooms.FindByPredicate([&Puzzle](const auto& Entry) { return Entry.SlotId == Puzzle.RoomId; });
+            if (!TestTrue(TEXT("Highest legal musical tier at the ungated spur"), Room && Puzzle.Tier == Tier
+                && Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Side && Puzzle.GateConnectionId.IsNone()
+                && Puzzle.Tier == ResolveExpeditionContentTier(Layout.Request.Budget, false)
+                && Puzzle.InputOrder.Num() == (Tier == 3 ? 6 : Tier + 1)
+                && Puzzle.Awards.Num() == (Tier == 1 ? 1 : 2))) { return false; }
+            if (!Turns.Contains(Room->YawQuarterTurns))
+            {
+                AddInfo(FString::Printf(TEXT("Plates %s tier=%d seed=%d yaw=%d heroLevel=%d variant=%s"),
+                    *Launch.MissionId.ToString(), Tier, Seed, Room->YawQuarterTurns * 90,
+                    Layout.Request.Budget.Progress.HeroLevel, *Puzzle.VariantId.ToString()));
+                Turns.Add(Room->YawQuarterTurns);
+            }
+            if (Seed == 1)
+            {
+                if (Tier == 2)
+                {
+                    auto* Partial = DuplicateObject(Fixture.Card->LaunchPolicy.AssemblyCatalog.Get(), GetTransientPackage());
+                    Partial->Variants.RemoveAll([](const auto& Row) { return Row.VariantId == TEXT("Runtime.Compact.MusicalPlatesII"); });
+                    const auto Lower = BuildMusicalPocketForTest(*Partial, Layout.Request);
+                    TestTrue(TEXT("Missing II leaves only I in both the module and the payload pool"),
+                        Lower.Modules.Num() == 1 && Lower.Modules[0].Payload.VariantId == TEXT("Runtime.Compact.ChoirI")
+                        && Lower.CompatiblePayloads.Num() == 1 && Lower.CompatiblePayloads[0].VariantId == Lower.Modules[0].Payload.VariantId);
+                    Partial->Variants.RemoveAll([](const auto& Row) { return Row.VariantId == TEXT("Runtime.Compact.ChoirI"); });
+                    const auto Empty = BuildMusicalPocketForTest(*Partial, Layout.Request);
+                    TestTrue(TEXT("III alone cannot fill a tier II slot"), Empty.Modules.IsEmpty() && Empty.CompatiblePayloads.IsEmpty());
+                }
+                auto Repeat = Fixture.Launch;
+                TestTrue(TEXT("Same seed keeps tier, orientation and awards"),
+                    TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Repeat, Error)
+                    && Repeat.AssemblyRecord.IsValid() && Repeat.AssemblyRecord->Layout.Puzzle.IsSet()
+                    && Repeat.AssemblyRecord->Layout.Puzzle->VariantId == Puzzle.VariantId
+                    && Repeat.AssemblyRecord->Layout.Puzzle->Awards == Puzzle.Awards
+                    && Repeat.AssemblyRecord->Layout.Rooms.ContainsByPredicate([Room](const auto& Actual)
+                        { return Actual.SlotId == Room->SlotId && Actual.YawQuarterTurns == Room->YawQuarterTurns; }));
+            }
+        }
+        TestEqual(FString::Printf(TEXT("Tier %d covers all allowed quarter turns"), Tier), Turns.Num(), 4);
+    }
     return true;
 }
 

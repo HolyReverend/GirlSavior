@@ -7,9 +7,10 @@
 bool UGirlSaviorMusicalPlatesDefinition::IsValidDefinition(FText& OutError) const
 {
     if (!((Tier == 1 && Sequence.Num() == 2 && FirstPhraseLength == 2)
+        || (Tier == 2 && Sequence.Num() == 3 && FirstPhraseLength == 3)
         || (Tier == 3 && Sequence.Num() == 6 && FirstPhraseLength == 3)))
     {
-        OutError = LOCTEXT("BadPhraseLengths", "У музыкальных плит должна быть одна фраза из двух знаков или две фразы по три знака.");
+        OutError = LOCTEXT("BadPhraseLengths", "Проверьте длину мелодии и деление на фразы для выбранной ступени музыкальных плит.");
         return false;
     }
 

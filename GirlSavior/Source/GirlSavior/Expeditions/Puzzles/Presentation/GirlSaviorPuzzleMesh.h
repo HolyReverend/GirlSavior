@@ -40,5 +40,8 @@ namespace GirlSavior::PuzzleArt
     void Configure(UProceduralMeshComponent& Target);
     bool InstallSection(UProceduralMeshComponent& Target, const FMesh& Mesh, UMaterialInterface* Material, float PrimitiveData);
     bool Install(UProceduralMeshComponent& Target, const FMesh& Mesh, uint32 Seed);
+    UMaterialInterface* MusicalCueMaterial();
+    UMaterialInterface* MusicalSurfaceMaterial();
+    bool InstallMusicalSurface(UProceduralMeshComponent& Target, const FMesh& Mesh, uint32 Seed);
     bool InstallMirrorShaft(UProceduralMeshComponent& Target, const FMesh& Mesh, bool bAlongY);
 }

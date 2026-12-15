@@ -94,7 +94,8 @@ enum class EPuzzleGateProbeLeg : uint8
 
 enum class EMusicalPlatesProbeLeg : uint8
 {
-    Approach, Show, WaitForShow, EnterPlate, InterruptRetreat, InterruptReturn, Hint, Leave, Revisit, Claim, RepeatClaim
+    Approach, Show, WaitForShow, EnterPlate, PartialPressurePlate, PartialPressureShow,
+    InterruptRetreat, InterruptReturn, Recover, HintApproach, Hint, HintReturn, Leave, Revisit, Claim, RepeatClaim
 };
 
 struct FMusicalPlatesProbeStep
@@ -200,10 +201,11 @@ private:
         if (IsLivePuzzleRun())
         {
             UE_LOG(LogRescueProbe, Display,
-                TEXT("15E LIVE PUZZLE RESULT %s role=%s run=%s pressure=%d controlled=%d denied=%d interrupted=%d warnings=%d attacks=%d shots=%d pistol_kills=%d hits=%d health_lost=%.2f"),
+                TEXT("15E LIVE PUZZLE RESULT %s role=%s run=%s pressure=%d controlled=%d denied=%d interrupted=%d warnings=%d attacks=%d shots=%d pistol_kills=%d hits=%d health_lost=%.2f partial_pressure=%d"),
                 bPassed ? TEXT("PASS") : TEXT("FAIL"), Mode == ERescueProbeMode::PuzzleGate ? TEXT("Gate") : TEXT("Plates"),
                 *LivePuzzleRunId.ToString(), bLivePuzzlePressure, LivePuzzleControlledEntries, bLivePuzzleGateDenied, bLivePuzzleShowInterrupted,
-                LivePuzzleWarnings.Num(), LivePuzzleAttacks.Num(), LiveShots, LivePuzzlePistolKills, LivePuzzleHits, LivePuzzleHealthLost);
+                LivePuzzleWarnings.Num(), LivePuzzleAttacks.Num(), LiveShots, LivePuzzlePistolKills, LivePuzzleHits, LivePuzzleHealthLost,
+                bLiveMusicalPartialPressureVerified);
         }
         if (MeasuresLivePacing())
         {
@@ -2124,7 +2126,7 @@ private:
             return;
         }
         const bool bPressureAttack = LivePuzzlePressureStart >= 0.0 && Cue.PhaseStart >= LivePuzzlePressureStart
-            && (LivePuzzleControlledEntries == 0 || &Enemy == LivePuzzlePressureEnemy.Get());
+            && (!LivePressureDamageHandle.IsValid() || &Enemy == LivePuzzlePressureEnemy.Get());
         if (Cue.Phase == EGirlSaviorEnemyAttackPhase::Preparation)
         {
             LivePuzzleWarnings.Add(Cue.AttackId);
@@ -2150,6 +2152,15 @@ private:
 
     bool BeginLivePuzzlePressure(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorCharacter& Hero, bool bAllowNaturalThreat)
     {
+        if (auto* Receiver = LivePressureReceiver.Get())
+        {
+            Receiver->OnDamagePresentation.Remove(LivePressureDamageHandle);
+        }
+        LivePressureReceiver.Reset();
+        LivePressureDamageHandle.Reset();
+        LivePuzzlePressureEnemy.Reset();
+        bControlledPressureEnemyKilledByPistol = false;
+        bLivePuzzlePressureAttackObserved = false;
         LivePuzzlePressureStart = Hero.GetWorld()->GetTimeSeconds();
         LivePuzzleKillsBeforePressure = LivePuzzlePistolKills;
         if (!(bAllowNaturalThreat && AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero)))
@@ -2202,7 +2213,7 @@ private:
             Finish(false, TEXT("live pressure did not produce an attack and clear through mapped pistol combat within the sample window"));
             return false;
         }
-        const bool bPistolClearedPressure = LivePuzzleControlledEntries > 0
+        const bool bPistolClearedPressure = LivePressureDamageHandle.IsValid()
             ? bControlledPressureEnemyKilledByPistol : LivePuzzlePistolKills > LivePuzzleKillsBeforePressure;
         if (!bLivePuzzlePressureAttackObserved || !bPistolClearedPressure
             || AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero))
@@ -2310,7 +2321,8 @@ private:
         const auto* Rescue = Route.GetRescueRoom();
         if (!Current || !Rescue || LiveShots == 0 || LivePuzzleWarnings.IsEmpty() || LivePuzzleAttacks.IsEmpty()
             || (bLivePuzzlePressure && ((Mode == ERescueProbeMode::PuzzleGate && !bLivePuzzleGateDenied)
-                || (Mode == ERescueProbeMode::MusicalPlates && !bLivePuzzleShowInterrupted))))
+                || (Mode == ERescueProbeMode::MusicalPlates && (!bLivePuzzleShowInterrupted
+                    || (MusicalPlatesTier == 2 && !bLiveMusicalPartialPressureVerified))))))
         {
             Finish(false, TEXT("the puzzle sample did not prove actual combat pressure and its expected state transition"));
             return;
@@ -2629,6 +2641,13 @@ private:
         {
             MusicalPlatesSteps = {{Symbol::Circle}, {Symbol::Triangle, true}, {Symbol::Circle}, {Symbol::Star}};
         }
+        else if (MusicalPlatesTier == 2)
+        {
+            MusicalPlatesSteps = {
+                {Symbol::Triangle}, {Symbol::Star, true},
+                {Symbol::Triangle}, {Symbol::Star, true},
+                {Symbol::Triangle}, {Symbol::Square}, {Symbol::Circle}};
+        }
         else
         {
             MusicalPlatesSteps = {{Symbol::Circle, true}};
@@ -2689,7 +2708,8 @@ private:
         if (!(*Target)->ContainsHeroAtFloor(Hero) || !Hero.GetCharacterMovement()->IsMovingOnGround()
             || Puzzle.GetErrorCount() != ExpectedErrors
             || (bLastStep ? !Puzzle.IsSolved()
-                : Puzzle.GetPhase() != Phase::AcceptingInput || Puzzle.GetEnteredCount() != ExpectedEnteredCount))
+                : Puzzle.GetPhase() != (Step.bWrong ? Phase::Recovering : Phase::AcceptingInput)
+                    || Puzzle.GetEnteredCount() != ExpectedEnteredCount))
         {
             Finish(false, TEXT("a grounded plate step did not produce the expected progress, immediate reset, or solve"));
             return;
@@ -2706,15 +2726,11 @@ private:
             SetFixedWalkPath({FixedQuietRoom});
             MusicalPlatesLeg = EMusicalPlatesProbeLeg::InterruptRetreat;
         }
-        else if (Step.bWrong && MusicalPlatesErrors == 2)
+        else if (Step.bWrong)
         {
-            if (!Puzzle.IsHintAvailable() || Puzzle.IsHintRevealed())
-            {
-                Finish(false, TEXT("the second error must make an explicit hint available"));
-                return;
-            }
-            SetFixedWalkPath({Pocket.RoomId});
-            MusicalPlatesLeg = EMusicalPlatesProbeLeg::Hint;
+            Hero.GetCharacterMovement()->StopMovementImmediately();
+            MusicalPlatesRecoveryDeadline = Hero.GetWorld()->GetTimeSeconds() + 3.0;
+            MusicalPlatesLeg = EMusicalPlatesProbeLeg::Recover;
         }
     }
 
@@ -2815,12 +2831,17 @@ private:
                         return;
                     }
                     MarkLivePuzzlePhase(Hero, TEXT("show"));
-                    Capture(TEXT("15C-MusicalPlatesShow.png"));
+                    MusicalCaptureAt = Hero.GetWorld()->GetTimeSeconds() + .32;
                     MusicalPlatesLeg = Leg::WaitForShow;
                 }
             }
             break;
         case Leg::WaitForShow:
+            if (MusicalCaptureAt > 0. && Hero.GetWorld()->GetTimeSeconds() >= MusicalCaptureAt && Puzzle->GetPhase() == Phase::Showing)
+            {
+                Capture(TEXT("15C-MusicalPlatesShow.png"));
+                MusicalCaptureAt = 0.;
+            }
             if (bLivePuzzlePressure && !bLivePuzzleShowInterrupted && LivePuzzlePressureStart < 0.0 && Puzzle->GetPhase() == Phase::Showing)
             {
                 BeginLivePuzzlePressure(Encounter, Hero, false);
@@ -2879,7 +2900,91 @@ private:
                 break;
             }
             WalkMusicalPlateStep(Hero, *Puzzle, *Pocket);
+            if (MusicalPlatesTier == 2 && bLivePuzzlePressure && !bLiveMusicalPartialPressureVerified
+                && MusicalPlatesStepIndex == 1 && MusicalPlatesEnteredCount == 1 && Puzzle->GetEnteredCount() == 1
+                && BeginLivePuzzlePressure(Encounter, Hero, false))
+            {
+                MarkLivePuzzlePhase(Hero, TEXT("partial_input_pressure"));
+                SetFixedWalkPath({PocketRoomId});
+                MusicalPlatesLeg = Leg::PartialPressurePlate;
+            }
             break;
+        case Leg::PartialPressurePlate:
+        case Leg::PartialPressureShow:
+        {
+            const bool bThreatAtPuzzle = AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(Encounter, Hero);
+            if (Hero.GetWorld()->GetTimeSeconds() - LivePuzzlePressureStart > 30.0
+                || Encounter.GetPhysicalHeroRoom() != Pocket || Puzzle->GetErrorCount() != MusicalPlatesErrors)
+            {
+                Finish(false, TEXT("partial-input pressure could not be verified in the pocket without recording an error"));
+                return;
+            }
+            if (MusicalPlatesLeg == Leg::PartialPressurePlate && !bLiveMusicalPartialResetObserved)
+            {
+                if (bThreatAtPuzzle && Puzzle->GetPhase() == Phase::AwaitShow && Puzzle->GetEnteredCount() == 0)
+                {
+                    bLiveMusicalPartialResetObserved = true;
+                    MarkLivePuzzlePhase(Hero, TEXT("partial_input_interrupted"));
+                }
+                return;
+            }
+            if (Puzzle->GetPhase() != Phase::AwaitShow || Puzzle->GetEnteredCount() != 0
+                || (!bLiveMusicalRestartDenied && !bThreatAtPuzzle))
+            {
+                Finish(false, TEXT("input or playback resumed before the live threat cleared"));
+                return;
+            }
+            if (MusicalPlatesLeg == Leg::PartialPressurePlate)
+            {
+                if (!bMusicalPlatesAtBypass)
+                {
+                    bMusicalPlatesAtBypass = WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical pressure bypass"), false);
+                    return;
+                }
+                const auto* Star = Puzzle->Plates.FindByPredicate([](const auto& Plate)
+                    { return Plate->Symbol == EGirlSaviorMusicalPlateSymbol::Star; });
+                if (!Star)
+                {
+                    Finish(false, TEXT("the pressure probe could not find the star plate"));
+                    return;
+                }
+                if (!(*Star)->ContainsHeroAtFloor(Hero) || !Hero.GetCharacterMovement()->IsMovingOnGround())
+                {
+                    WalkToward(Hero, (*Star)->GetActorLocation(), (*Star)->GetFName());
+                    return;
+                }
+                SetFixedWalkPath({PocketRoomId});
+                bMusicalPlatesAtBypass = false;
+                MusicalPlatesLeg = Leg::PartialPressureShow;
+                MarkLivePuzzlePhase(Hero, TEXT("grounded_entry_blocked"));
+                return;
+            }
+            if (!bLiveMusicalRestartDenied)
+            {
+                if (!bMusicalPlatesAtBypass)
+                {
+                    bMusicalPlatesAtBypass = WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical pressure show bypass"), false);
+                    return;
+                }
+                if ((PuzzleInteractionPressFrame.IsSet() || WalkToFixedPoint(Hero, *Puzzle->ShowPoint))
+                    && TapPuzzleInteraction(*Controller))
+                {
+                    bLiveMusicalRestartDenied = true;
+                    MarkLivePuzzlePhase(Hero, TEXT("restart_denied"));
+                }
+                return;
+            }
+            if (WaitForLivePuzzleThreatToClear(Encounter, Hero))
+            {
+                bLiveMusicalPartialPressureVerified = true;
+                bMusicalPlatesAtBypass = false;
+                MusicalPlatesEnteredCount = 0;
+                MusicalPlatesStepIndex = 0;
+                MusicalPlatesLeg = Leg::Show;
+                MarkLivePuzzlePhase(Hero, TEXT("partial_input_replay_ready"));
+            }
+            break;
+        }
         case Leg::InterruptRetreat:
             if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical interrupted retreat"), false))
             {
@@ -2900,14 +3005,56 @@ private:
                 MusicalPlatesLeg = Leg::Show;
             }
             break;
-        case Leg::Hint:
-        {
-            // Return to the neutral aisle before approaching the Hint point from the wrong plate.
+        case Leg::Recover:
+            InjectRescueWalkInput(Hero, FVector::ZeroVector);
+            if (Hero.GetWorld()->GetTimeSeconds() >= MusicalPlatesRecoveryDeadline)
+            {
+                Finish(false, TEXT("musical recovery timed out before resuming the same attempt"));
+                return;
+            }
+            if (Puzzle->GetEnteredCount() != 0 || Puzzle->GetErrorCount() != MusicalPlatesErrors)
+            {
+                Finish(false, TEXT("musical recovery changed input progress or the mistake count"));
+                return;
+            }
+            if (Puzzle->GetPhase() == Phase::Recovering)
+            {
+                if (!Puzzle->GetActionPrompt(*Puzzle->ShowPoint).IsEmpty()
+                    || !Puzzle->GetActionPrompt(*Puzzle->HintPoint).IsEmpty())
+                {
+                    Finish(false, TEXT("musical recovery exposed a Show or Hint prompt"));
+                }
+                return;
+            }
+            if (Puzzle->GetPhase() != Phase::AcceptingInput
+                || Puzzle->IsHintAvailable() != (MusicalPlatesErrors == 2) || Puzzle->IsHintRevealed())
+            {
+                Finish(false, TEXT("musical recovery must resume input and unlock Hint on the second mistake"));
+                return;
+            }
+            SetFixedWalkPath({PocketRoomId});
+            MusicalPlatesLeg = MusicalPlatesErrors == 2 ? Leg::HintApproach : Leg::EnterPlate;
+            break;
+        case Leg::HintApproach:
+            // Use the listening aisle between the plate field and the instrument.
+            if (Puzzle->GetPhase() != Phase::AcceptingInput || Puzzle->GetEnteredCount() != 0
+                || Puzzle->GetErrorCount() != MusicalPlatesErrors)
+            {
+                Finish(false, TEXT("musical input changed while approaching Hint through the bypass"));
+                return;
+            }
             if (!bMusicalPlatesAtBypass)
             {
                 bMusicalPlatesAtBypass = WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical hint bypass"), false);
                 break;
             }
+            if (WalkToFixedPoint(Hero, *Puzzle->ShowPoint))
+            {
+                MusicalPlatesLeg = Leg::Hint;
+            }
+            break;
+        case Leg::Hint:
+        {
             const bool bAtHint = PuzzleInteractionPressFrame.IsSet() || WalkToFixedPoint(Hero, *Puzzle->HintPoint);
             if (bAtHint && TapPuzzleInteraction(*Controller))
             {
@@ -2917,12 +3064,31 @@ private:
                     return;
                 }
                 UE_LOG(LogRescueProbe, Display, TEXT("15C MUSICAL PLATES hint_mapped_e=1 errors=2"));
-                Capture(TEXT("15C-MusicalPlatesHint.png"));
+                MusicalCaptureAt = Hero.GetWorld()->GetTimeSeconds() + .35;
                 bMusicalPlatesAtBypass = false;
-                MusicalPlatesLeg = Leg::EnterPlate;
+                MusicalPlatesLeg = Leg::HintReturn;
             }
             break;
         }
+        case Leg::HintReturn:
+            if (MusicalCaptureAt > 0.)
+            {
+                InjectRescueWalkInput(Hero, FVector::ZeroVector);
+                if (Hero.GetWorld()->GetTimeSeconds() < MusicalCaptureAt) { return; }
+                Capture(TEXT("15C-MusicalPlatesHint.png"));
+                MusicalCaptureAt = 0.;
+            }
+            if (Puzzle->GetPhase() != Phase::AcceptingInput || Puzzle->GetEnteredCount() != 0
+                || Puzzle->GetErrorCount() != MusicalPlatesErrors)
+            {
+                Finish(false, TEXT("musical input changed while returning from Hint to the bypass"));
+                return;
+            }
+            if (WalkToFixedPoint(Hero, *Puzzle->ShowPoint))
+            {
+                MusicalPlatesLeg = Leg::EnterPlate;
+            }
+            break;
         case Leg::Leave:
             if (WalkFixedWaypoints(Encounter, Route, Hero, TEXT("musical solved pocket exit"), false))
             {
@@ -2941,6 +3107,13 @@ private:
                     Finish(false, TEXT("revisiting the solved pocket changed its unopened chest or launch-resolved award"));
                     return;
                 }
+                if (Puzzle->Plates.Num() != 4 || Puzzle->Plates.ContainsByPredicate([](const auto& Plate)
+                    { return !IsValid(Plate) || Plate->GetSolvedStrength() < .999f || Plate->IsActorTickEnabled(); }))
+                {
+                    Finish(false, TEXT("solved plates did not stay green across a room revisit"));
+                    return;
+                }
+                UE_LOG(LogRescueProbe, Display, TEXT("15C MUSICAL PLATES revisit_green=4 idle_ticks=0"));
                 MusicalPlatesExpectedClaimCounts = MusicalPlatesPreClaimCounts;
                 for (const auto& Award : MusicalPlatesAwards)
                 {
@@ -2983,7 +3156,7 @@ private:
                 }
                 else
                 {
-                    Finish(true, TEXT("mapped Show, grounded melody with immediate retry, pocket revisit and one-time cache award"));
+                    Finish(true, TEXT("mapped Show, grounded melody after recovery, pocket revisit and one-time cache award"));
                 }
             }
             break;
@@ -4014,7 +4187,10 @@ private:
                 EKeys::LeftMouseButton, Event, FPlatformTime::Cycles64()));
         };
         const double Now = Hero.GetWorld()->GetTimeSeconds();
-        const bool bAllowFire = !bLivePuzzlePressure || LivePuzzlePressureStart < 0.0 || bLivePuzzlePressureAttackObserved;
+        const bool bCheckingMusicalPressureInputs = MusicalPlatesLeg == EMusicalPlatesProbeLeg::PartialPressurePlate
+            || (MusicalPlatesLeg == EMusicalPlatesProbeLeg::PartialPressureShow && !bLiveMusicalRestartDenied);
+        const bool bAllowFire = !bCheckingMusicalPressureInputs
+            && (!bLivePuzzlePressure || LivePuzzlePressureStart < 0.0 || bLivePuzzlePressureAttackObserved);
         const bool bCanFight = Encounter.GetRunState() == EGirlSaviorRunState::Active && Hero.GetDamageReceiver()->IsAlive() && bAllowFire;
         if (bLiveFireHeld && (!bCanFight || Now >= LiveFireReleaseAt))
         {
@@ -4113,6 +4289,8 @@ private:
     TArray<FMusicalPlatesProbeStep> MusicalPlatesSteps;
     int32 MusicalPlatesStepIndex = 0;
     int32 MusicalPlatesEnteredCount = 0;
+    double MusicalPlatesRecoveryDeadline = 0.0;
+    double MusicalCaptureAt = 0.0;
     int32 MusicalPlatesErrors = 0;
     bool bMusicalPlatesAtBypass = false;
     bool bVerifiedMusicalPlatesSkip = false;
@@ -4170,6 +4348,9 @@ private:
     bool bLivePuzzlePressureCleared = false;
     bool bLivePuzzleGateDenied = false;
     bool bLivePuzzleShowInterrupted = false;
+    bool bLiveMusicalPartialResetObserved = false;
+    bool bLiveMusicalRestartDenied = false;
+    bool bLiveMusicalPartialPressureVerified = false;
     bool bClearingMusicalApproachThreat = false;
     bool bLivePuzzleCacheClaimInFlight = false;
     bool bLivePuzzleValidationComplete = false;
@@ -4310,7 +4491,9 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
         }
         FString PuzzleFixture;
         FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorFixedRescuePuzzle="), PuzzleFixture);
-        const int32 MusicalPlatesTier = PuzzleFixture == TEXT("SideI") ? 1 : PuzzleFixture == TEXT("SideIII") ? 3 : 0;
+        const TMap<FString, int32> SideTiers = {
+            {TEXT("SideI"), 1}, {TEXT("SideII"), 2}, {TEXT("SideIII"), 3}};
+        const int32 MusicalPlatesTier = SideTiers.FindRef(PuzzleFixture);
         if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorFixedTestExpeditionProbe"))
             && (Branch == EFixedRescueBranch::None || !PuzzleFixture.IsEmpty()
                 || (*RunMode != ERescueProbeMode::Success && *RunMode != ERescueProbeMode::EarlyExit
@@ -4332,7 +4515,7 @@ const FDelegateHandle RescueProbeStart = FCoreDelegates::OnFEngineLoopInitComple
         if (*RunMode == ERescueProbeMode::MusicalPlates
             && (Branch != EFixedRescueBranch::Quiet || MusicalPlatesTier == 0))
         {
-            UE_LOG(LogRescueProbe, Error, TEXT("15C MUSICAL PLATES RESULT FAIL requires SideI or SideIII and an explicit fixed Quiet branch"));
+            UE_LOG(LogRescueProbe, Error, TEXT("15C MUSICAL PLATES RESULT FAIL requires SideI, SideII or SideIII and an explicit fixed Quiet branch"));
             FPlatformMisc::RequestExitWithStatus(false, 1);
             return;
         }

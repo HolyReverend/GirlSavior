@@ -36,8 +36,8 @@
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDisplay.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
-#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzleMesh.h"
-#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzlePropRecipes.h"
+#include "Expeditions/Puzzles/GirlSaviorMirrorBoard.h"
+#include "Expeditions/Puzzles/MagicMirrors.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
@@ -280,39 +280,6 @@ AStaticMeshActor* SpawnBox(UWorld& World, ULevel& Level, TArray<TWeakObjectPtr<A
     return Box;
 }
 
-bool InstallMirrorBeam(AStaticMeshActor& Beam, const FVector& SpanCm, bool bMiss)
-{
-    using namespace GirlSavior::PuzzleArt;
-    FMesh Shaft;
-    BuildLightBeam(Shaft, SpanCm.Size(), bMiss);
-    Beam.SetActorRotation(SpanCm.Rotation());
-    auto* Surface = NewObject<UProceduralMeshComponent>(&Beam, NAME_None, RF_Transient);
-    Surface->SetupAttachment(Beam.GetRootComponent());
-    Configure(*Surface);
-    Surface->ComponentTags.Add(TEXT("PuzzleLightBeam"));
-    if (!InstallMirrorShaft(*Surface, Shaft, SpanCm.Y != 0.)) { return false; }
-    Surface->RegisterComponent();
-    if (!Surface->IsRegistered()) { return false; }
-
-    // Keep the spill inside the active path. A miss fades before the far wall.
-    auto* Spill = NewObject<UPointLightComponent>(&Beam, NAME_None, RF_Transient);
-    Spill->SetupAttachment(Beam.GetRootComponent());
-    Spill->SetMobility(EComponentMobility::Movable);
-    Spill->SetRelativeLocation(FVector(bMiss ? -.19 * SpanCm.Size() : 0., 0, 0));
-    Spill->SetIntensityUnits(ELightUnits::Lumens);
-    Spill->SetIntensity(bMiss ? 55.f : 105.f);
-    Spill->SetLightColor(FLinearColor(1.f, .66f, .32f));
-    Spill->SetAttenuationRadius(bMiss ? 230.f : 335.f);
-    Spill->SetSourceRadius(24.f);
-    Spill->SetSpecularScale(0.f);
-    Spill->SetIndirectLightingIntensity(0.f);
-    Spill->SetVolumetricScatteringIntensity(0.f);
-    Spill->SetCastShadows(false);
-    Spill->SetVisibility(false);
-    Spill->RegisterComponent();
-    return Spill->IsRegistered();
-}
-
 bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEncounter& Encounter,
     const FGirlSaviorResolvedExpeditionLayout& Layout, TArray<TWeakObjectPtr<AActor>>& Owned, const auto& Seams)
 {
@@ -362,10 +329,42 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
             Encounter.PlacedEnemies.Add(Guardian);
             Challenge.Guardian = Guardian;
         }
+        else if (Row.RoleId == TEXT("MagicMirrors"))
+        {
+            using namespace GirlSavior::Mirrors;
+            const int32 Tier = TierForVariant(Row.VariantId);
+            if (!Tier) { return false; }
+            Challenge.MirrorTier = Tier;
+            const FTransform BoardTransform(BoardRotation, Center);
+            auto* Board = SpawnOwned<AGirlSaviorMirrorBoard>(World, Level, Owned, BoardTransform);
+            if (!Board || !Board->Install(Tier, Layout.Request.Seed, Row.SlotId, *Reward)) { return false; }
+            Challenge.MirrorBoard = Board;
+            for (int32 Index = 0; Index <= FrameCount(Tier); ++Index)
+            {
+                const FVector Pivot = Anchor(Tier, ActionNode(Tier, Index));
+                const FTransform Action(BoardRotation, BoardTransform.TransformPosition(Pivot + FVector(0,0,85)));
+                auto* Point = SpawnOwned<AGirlSaviorExpeditionInteractionPoint>(World, Level, Owned, Action);
+                if (!Point) { return false; }
+                Point->InteractionKind = EGirlSaviorExpeditionInteractionKind::PuzzleAction;
+                Point->SourceId = FName(*FString::Printf(TEXT("%s.Action%d"), *Row.SlotId.ToString(), Index));
+                Point->InteractionVolume->SetBoxExtent(FVector(118, 118, 100));
+                Challenge.Actions.Add(Point);
+            }
+            for (const auto& Edge : Layout.Connections)
+            {
+                if (Edge.First.RoomInstanceId != Row.SlotId && Edge.Second.RoomInstanceId != Row.SlotId) { continue; }
+                const auto* Seam = Seams.FindByPredicate([&Edge](const auto& Candidate) { return Candidate.Id == Edge.ConnectionId; });
+                if (!Seam) { return false; }
+                const FVector Outward = (Seam->Threshold - Center).GetSafeNormal2D();
+                auto* Sign = SpawnOwned<AGirlSaviorMusicalPlatesDisplay>(World, Level, Owned,
+                    FTransform(FRotator(0, 135, 0), Seam->Threshold + Outward * 265.));
+                if (!Sign) { return false; }
+                Sign->ShowEntrancePreview(Tier, false);
+                Challenge.MirrorSigns.Add(Sign);
+            }
+        }
         else
         {
-            using namespace GirlSavior::PuzzleArt;
-            const bool bMirrors = Row.RoleId == TEXT("MagicMirrors");
             auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
             if (!Cube) { return false; }
             const auto Display = [&](FVector Offset, FVector Size, UMaterialInterface* Material)
@@ -392,20 +391,6 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
                 }
                 return Actor;
             };
-            const auto MountProp = [](AStaticMeshActor& Actor, const FMesh& Mesh, uint32 Seed, FName Tag)
-            {
-                auto* Art = NewObject<UProceduralMeshComponent>(&Actor, NAME_None, RF_Transient | RF_DuplicateTransient);
-                Art->SetupAttachment(Actor.GetRootComponent());
-                Configure(*Art);
-                Art->ComponentTags.Add(Tag);
-                if (Install(*Art, Mesh, Seed))
-                {
-                    Art->RegisterComponent();
-                    if (Art->IsRegistered()) { return Art; }
-                }
-                Art->DestroyComponent();
-                return static_cast<UProceduralMeshComponent*>(nullptr);
-            };
             const auto DropProp = [&](AStaticMeshActor* Actor)
             {
                 if (Actor)
@@ -417,32 +402,15 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
             auto* Bronze = LoadObject<UMaterialInterface>(nullptr,
                 TEXT("/Game/Art/Materials/Expeditions/Loot/M_LootCache_Bronze.M_LootCache_Bronze"));
             const GirlSavior::ThreeChests::FLayout Chests(Center, Layout.Request.Seed);
-            for (int32 Index = 0; Index < (bMirrors ? 2 : 3); ++Index)
+            for (int32 Index = 0; Index < 3; ++Index)
             {
-                const FVector Offset = bMirrors ? FVector(Index ? 260 : -260, 0, 0)
-                    : Chests.Choice(Index).GetLocation() - Center;
-                auto* Point = SpawnOwned<AGirlSaviorExpeditionInteractionPoint>(World, Level, Owned,
-                    bMirrors ? FTransform(Center + Offset + FVector(0, 0, 90)) : Chests.Actions[Index]);
+                const FVector Offset = Chests.Choice(Index).GetLocation() - Center;
+                auto* Point = SpawnOwned<AGirlSaviorExpeditionInteractionPoint>(World, Level, Owned, Chests.Actions[Index]);
                 if (!Point) { return false; }
                 Point->InteractionKind = EGirlSaviorExpeditionInteractionKind::PuzzleAction;
                 Point->SourceId = FName(*FString::Printf(TEXT("%s.Action%d"), *Row.SlotId.ToString(), Index));
-                Point->InteractionVolume->SetBoxExtent(bMirrors ? FVector(145,145,100) : GirlSavior::ThreeChests::ActionExtentCm);
+                Point->InteractionVolume->SetBoxExtent(GirlSavior::ThreeChests::ActionExtentCm);
                 Challenge.Actions.Add(Point);
-                if (bMirrors)
-                {
-                    auto* Mirror = PropAnchor(Offset);
-                    const uint32 Seed = CosmeticSeed(Point->SourceId, Center + Offset, 0, Encounter.GetCampRunId());
-                    FMesh Mesh;
-                    BuildMirror(Mesh, Seed);
-                    if (!Mirror || !MountProp(*Mirror, Mesh, Seed, TEXT("PuzzleMirror")))
-                    {
-                        DropProp(Mirror);
-                        Mirror = Display(Offset + FVector(0, 0, 88), FVector(18, 176, 176), nullptr);
-                        if (!Mirror || !Display(Offset + FVector(0, 0, 14), FVector(142, 142, 28), Bronze)) { return false; }
-                    }
-                    Challenge.Indicators.Add(Mirror);
-                }
-                else
                 {
                     auto* Chest = SpawnOwned<AGirlSaviorLootCache>(World, Level, Owned, Chests.Choice(Index), CacheClass);
                     if (!Chest) { return false; }
@@ -463,57 +431,6 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
                     }
                 }
             }
-            if (bMirrors)
-            {
-                const FVector SourceOffset(-260, -560, 0);
-                auto* Source = PropAnchor(SourceOffset);
-                const uint32 SourceSeed = CosmeticSeed(Row.SlotId, Center + SourceOffset, 1, Encounter.GetCampRunId());
-                FMesh SourceMesh;
-                BuildLightSource(SourceMesh, SourceSeed);
-                if (!Source || !MountProp(*Source, SourceMesh, SourceSeed, TEXT("PuzzleMirrorSource")))
-                {
-                    DropProp(Source);
-                    if (!Display(SourceOffset + FVector(0, 0, 60), FVector(95, 95, 120), Bronze)) { return false; }
-                }
-
-                const FVector ReceiverOffset(260, 560, 0);
-                auto* Receiver = PropAnchor(ReceiverOffset);
-                if (Receiver)
-                {
-                    const uint32 Seed = CosmeticSeed(Row.SlotId, Center + ReceiverOffset, 2, Encounter.GetCampRunId());
-                    FMesh Idle, Lit;
-                    BuildReceiver(Idle, false, Seed);
-                    BuildReceiver(Lit, true, Seed);
-                    Challenge.IdleReceiver = MountProp(*Receiver, Idle, Seed, TEXT("PuzzleMirrorReceiverIdle"));
-                    Challenge.LitReceiver = MountProp(*Receiver, Lit, Seed, TEXT("PuzzleMirrorReceiverLit"));
-                }
-                if (!Challenge.IdleReceiver.IsValid() || !Challenge.LitReceiver.IsValid())
-                {
-                    DropProp(Receiver);
-                    if (!Display(ReceiverOffset + FVector(0, 0, 60), FVector(95, 95, 120), Bronze)) { return false; }
-                }
-                const FVector MirrorA(-260, 0, 0), MirrorB(260, 0, 0);
-                struct FOpticalPath { FVector From; FVector To; bool bMiss; };
-                // Order matches the five visibility predicates in FGirlSaviorSideChallenge::Refresh.
-                const FOpticalPath Paths[] = {
-                    {SourceOffset, MirrorA, false}, {MirrorA, MirrorB, false}, {MirrorB, ReceiverOffset, false},
-                    {MirrorA, {-780, 0, 0}, true}, {MirrorB, {260, -560, 0}, true}
-                };
-                for (const auto& Path : Paths)
-                {
-                    const FVector Span = Path.To - Path.From;
-                    const FVector Midpoint = (Path.From + Path.To) * .5 + FVector(0, 0, 100);
-                    auto* Beam = PropAnchor(Midpoint);
-                    if (!Beam || !InstallMirrorBeam(*Beam, Span, Path.bMiss))
-                    {
-                        DropProp(Beam);
-                        Beam = Display(Midpoint, Span.GetAbs().ComponentMax(FVector(10)), Bronze);
-                        if (!Beam) { return false; }
-                    }
-                    Challenge.Beams.Add(Beam);
-                }
-            }
-            else
             {
                 Reward->SetActorTransform(Chests.Reward);
                 const auto* Link = Layout.Connections.FindByPredicate([&Row](const auto& Edge)
@@ -1539,7 +1456,9 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlacePuzzle(const FGirlSaviorResol
     auto& Level = *Route.GetLevel();
     const auto& Anchors = Variant->PuzzleAnchors;
     const FTransform RoomTransform = Module.GetActorTransform();
-    const auto AtAnchor = [&RoomTransform](const FTransform& Local) { return Local * RoomTransform; };
+    FTransform AnchorFrame = RoomTransform;
+    AnchorFrame.SetRotation(Anchors.ResolveAnchorRotation(RoomTransform.GetRotation()));
+    const auto AtAnchor = [&AnchorFrame](const FTransform& Local) { return Local * AnchorFrame; };
     UClass* CacheClass = LoadClass<AGirlSaviorLootCache>(nullptr,
         TEXT("/Game/Blueprints/Expeditions/Loot/BP_ExpeditionLootCache.BP_ExpeditionLootCache_C"));
     const TCHAR* CachePath = Resolved.FamilyId == GirlSavior::RunawayKey::FamilyId
@@ -1613,7 +1532,11 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlacePuzzle(const FGirlSaviorResol
             PuzzleClass, true) : nullptr;
         auto* Show = SpawnOwned<AGirlSaviorExpeditionInteractionPoint>(World, Level, SpawnedActors, AtAnchor(Anchors.PrimaryAction));
         auto* Hint = SpawnOwned<AGirlSaviorExpeditionInteractionPoint>(World, Level, SpawnedActors, AtAnchor(Anchors.SecondaryAction));
-        auto* Display = SpawnOwned<AGirlSaviorMusicalPlatesDisplay>(World, Level, SpawnedActors, AtAnchor(Anchors.Display));
+        // The fixed isometric view reads along world yaw 135 even when the pocket turns.
+        const FQuat ReadingRotation = FRotator(0, 135, 0).Quaternion();
+        FTransform DisplayTransform = AtAnchor(Anchors.Display);
+        DisplayTransform.SetRotation(ReadingRotation);
+        auto* Display = SpawnOwned<AGirlSaviorMusicalPlatesDisplay>(World, Level, SpawnedActors, DisplayTransform);
         if (!Seam || Seam->bGated || !Puzzle || !Show || !Hint || !Display || Anchors.Plates.Num() != 4)
         {
             return Fail(OutError, TEXT("The side puzzle's opening, resonator or plates are unavailable."));
@@ -1636,7 +1559,8 @@ bool FGirlSaviorExpeditionLayoutMaterializer::PlacePuzzle(const FGirlSaviorResol
         Puzzle->RewardCache = Cache;
         for (int32 Index = 0; Index < Anchors.Plates.Num(); ++Index)
         {
-            const FTransform PlateTransform = AtAnchor(Anchors.Plates[Index]);
+            FTransform PlateTransform = AtAnchor(Anchors.Plates[Index]);
+            PlateTransform.SetRotation(ReadingRotation);
             auto* Plate = SpawnOwned<AGirlSaviorMusicalPlate>(World, Level, SpawnedActors, PlateTransform,
                 AGirlSaviorMusicalPlate::StaticClass(), true);
             if (!Plate)

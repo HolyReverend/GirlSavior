@@ -1,8 +1,11 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Components/BoxComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootTypes.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
@@ -85,6 +88,61 @@ bool FGirlSaviorMusicalPlatesTimingTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorMusicalPlatesMiddlePhraseTest,
+    "GirlSavior.Expeditions.Puzzles.Runtime.MusicalPlates.MiddlePhrase",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorMusicalPlatesMiddlePhraseTest::RunTest(const FString&)
+{
+    auto* Definition = LoadObject<UGirlSaviorMusicalPlatesDefinition>(nullptr,
+        TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_Puzzle_MusicalPlates_II.DA_Puzzle_MusicalPlates_II"));
+    FText Error;
+    const TArray<ESymbol> Expected = {ESymbol::Triangle, ESymbol::Square, ESymbol::Circle};
+    if (!TestTrue(TEXT("Saved one-bank middle phrase"), Definition && Definition->Tier == 2
+        && Definition->Sequence == Expected && Definition->FirstPhraseLength == 3 && Definition->IsValidDefinition(Error)))
+    {
+        return false;
+    }
+    auto* Invalid = DuplicateObject(Definition, GetTransientPackage());
+    Invalid->FirstPhraseLength = 2;
+    TestFalse(TEXT("II cannot split the three notes"), Invalid->IsValidDefinition(Error));
+    Invalid->FirstPhraseLength = 3;
+    Invalid->Sequence.Pop();
+    TestFalse(TEXT("II cannot omit the final note"), Invalid->IsValidDefinition(Error));
+
+    FGirlSaviorMusicalPlatesAttempt Attempt;
+    Attempt.StartShow(*Definition, 0);
+    FinishShow(Attempt, *Definition);
+    for (int32 Miss = 1; Miss <= 2; ++Miss)
+    {
+        const double Now = Miss * 10.;
+        TestTrue(TEXT("First step after playback or recovery"), Attempt.EnterPlate(*Definition, ESymbol::Triangle, Now - 1.) == EStep::Correct);
+        TestTrue(TEXT("Star misses the second slot"), Attempt.EnterPlate(*Definition, ESymbol::Star, Now) == EStep::Wrong
+            && Attempt.GetPhase() == EPhase::Recovering && Attempt.GetErrorStep() == 1 && Attempt.GetEnteredCount() == 0);
+        TestEqual(TEXT("Unlock only on second miss"), Attempt.IsHintAvailable(), Miss == 2);
+        TestFalse(TEXT("Cannot pin the answer during recovery"), Attempt.TryRevealHint());
+        Attempt.StartShow(*Definition, Now + .2);
+        TestTrue(TEXT("Cannot skip the pause with Show"), Attempt.GetPhase() == EPhase::Recovering);
+        TestFalse(TEXT("Red ends before input resumes"), Attempt.FinishRecoveryIfDue(Now + .5));
+        TestTrue(TEXT("Direct entry during wait has no effect"),
+            Attempt.EnterPlate(*Definition, ESymbol::Triangle, Now + 1.) == EStep::Ignored && Attempt.GetErrorCount() == Miss);
+        TestFalse(TEXT("Last frame of rest"), Attempt.FinishRecoveryIfDue(Now + 1.999));
+        TestTrue(TEXT("Resume after exactly two seconds"), Attempt.FinishRecoveryIfDue(Now + 2.)
+            && Attempt.GetPhase() == EPhase::AcceptingInput && Attempt.GetErrorStep() == INDEX_NONE);
+    }
+    TestTrue(TEXT("Pin"), Attempt.TryRevealHint());
+    Attempt.ResetAttempt();
+    Attempt.StartShow(*Definition, 0);
+    FinishShow(Attempt, *Definition);
+    TestTrue(TEXT("Hint survives the interruption and replay"), Attempt.IsHintRevealed() && Attempt.GetErrorCount() == 2);
+    for (int32 Index = 0; Index < Expected.Num(); ++Index)
+    {
+        TestTrue(TEXT("Only the final circle completes II"),
+            Attempt.EnterPlate(*Definition, Expected[Index], 30. + Index) == (Index == 2 ? EStep::Complete : EStep::Correct));
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorMusicalPlatesEntryTest,
     "GirlSavior.Expeditions.Puzzles.Runtime.MusicalPlates.GroundedEntryAndRetry",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -106,7 +164,7 @@ bool FGirlSaviorMusicalPlatesEntryTest::RunTest(const FString& Parameters)
     const auto WalkOnto = [&Attempt, Definition](ESymbol Symbol)
     {
         Attempt.SampleGroundedEntry({}, true);
-        return Attempt.SampleGroundedEntry(Symbol, true) ? Attempt.EnterPlate(*Definition, Symbol) : EStep::Ignored;
+        return Attempt.SampleGroundedEntry(Symbol, true) ? Attempt.EnterPlate(*Definition, Symbol, 20.) : EStep::Ignored;
     };
     for (int32 Step = 0; Step < 5; ++Step)
     {
@@ -115,13 +173,15 @@ bool FGirlSaviorMusicalPlatesEntryTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("Repeating the first phrase ending fails the last step"), WalkOnto(ESymbol::Triangle) == EStep::Wrong);
     TestEqual(TEXT("Wrong final step resets progress"), Attempt.GetEnteredCount(), 0);
-    TestEqual(TEXT("Cross targets the failed sixth slot"), Attempt.GetErrorStep(), 5);
-    TestTrue(TEXT("The wrong plate holds the cross"), Attempt.GetWrongSymbol() == ESymbol::Triangle);
+    TestEqual(TEXT("The failed sixth slot is recessed"), Attempt.GetErrorStep(), 5);
     Attempt.SampleGroundedEntry({}, true);
-    TestEqual(TEXT("Leaving the bad plate keeps the cross visible until next entry"), Attempt.GetErrorStep(), 5);
-    TestTrue(TEXT("Next grounded entry starts the new attempt immediately"), Attempt.SampleGroundedEntry(ESymbol::Square, true));
-    TestTrue(TEXT("First correct step can be entered without replay"), Attempt.EnterPlate(*Definition, ESymbol::Square) == EStep::Correct);
-    TestEqual(TEXT("Cross clears on the new attempt"), Attempt.GetErrorStep(), INDEX_NONE);
+    TestFalse(TEXT("Cannot queue a correct step in the pause"), Attempt.SampleGroundedEntry(ESymbol::Square, true));
+    TestTrue(TEXT("Recovery expires"), Attempt.FinishRecoveryIfDue(22.));
+    TestFalse(TEXT("Standing across the deadline does not count"), Attempt.SampleGroundedEntry(ESymbol::Square, true));
+    Attempt.SampleGroundedEntry({}, true);
+    TestTrue(TEXT("Next grounded entry starts a new attempt"), Attempt.SampleGroundedEntry(ESymbol::Square, true));
+    TestTrue(TEXT("First correct step can be entered without replay"), Attempt.EnterPlate(*Definition, ESymbol::Square, 23.) == EStep::Correct);
+    TestEqual(TEXT("Failed step cleared"), Attempt.GetErrorStep(), INDEX_NONE);
     return true;
 }
 
@@ -141,13 +201,18 @@ bool FGirlSaviorMusicalPlatesHintTest::RunTest(const FString& Parameters)
     Attempt.StartShow(*Definition, 0.0);
     FinishShow(Attempt, *Definition);
     TestFalse(TEXT("Hint is locked initially"), Attempt.TryRevealHint());
-    TestTrue(TEXT("First wrong step recorded"), Attempt.EnterPlate(*Definition, ESymbol::Square) == EStep::Wrong);
+    TestTrue(TEXT("First wrong step recorded"), Attempt.EnterPlate(*Definition, ESymbol::Square, 5.) == EStep::Wrong);
+    Attempt.ResetAttempt();
+    TestFalse(TEXT("Departure cancels pending recovery"), Attempt.FinishRecoveryIfDue(7.));
     TestFalse(TEXT("Hint is still locked after one mistake"), Attempt.TryRevealHint());
-    TestTrue(TEXT("Second wrong step recorded"), Attempt.EnterPlate(*Definition, ESymbol::Star) == EStep::Wrong);
+    Attempt.StartShow(*Definition, 0.);
+    FinishShow(Attempt, *Definition);
+    TestTrue(TEXT("Second wrong step recorded"), Attempt.EnterPlate(*Definition, ESymbol::Star, 10.) == EStep::Wrong);
+    Attempt.FinishRecoveryIfDue(12.);
     TestTrue(TEXT("Two errors unlock the hint"), Attempt.TryRevealHint());
     TestTrue(TEXT("The full sequence can now be pinned"), Attempt.IsHintRevealed());
 
-    TestTrue(TEXT("Input entered before interruption"), Attempt.EnterPlate(*Definition, ESymbol::Circle) == EStep::Correct);
+    TestTrue(TEXT("Input entered before interruption"), Attempt.EnterPlate(*Definition, ESymbol::Circle, 13.) == EStep::Correct);
     Attempt.ResetAttempt();
     TestTrue(TEXT("Interruption during input returns to AwaitShow"), Attempt.GetPhase() == EPhase::AwaitShow);
     TestEqual(TEXT("Interruption clears partial input"), Attempt.GetEnteredCount(), 0);
@@ -156,16 +221,16 @@ bool FGirlSaviorMusicalPlatesHintTest::RunTest(const FString& Parameters)
 
     Attempt.StartShow(*Definition, 0.0);
     FinishShow(Attempt, *Definition);
-    Attempt.EnterPlate(*Definition, ESymbol::Circle);
+    Attempt.EnterPlate(*Definition, ESymbol::Circle, 13.);
     Attempt.StartShow(*Definition, 0.0);
     TestEqual(TEXT("Manual replay resets progress"), Attempt.GetEnteredCount(), 0);
     FinishShow(Attempt, *Definition);
-    TestTrue(TEXT("The same first symbol remains valid after replay"), Attempt.EnterPlate(*Definition, ESymbol::Circle) == EStep::Correct);
-    TestTrue(TEXT("The same final symbol requests a solve"), Attempt.EnterPlate(*Definition, ESymbol::Star) == EStep::Complete);
+    TestTrue(TEXT("The same first symbol remains valid after replay"), Attempt.EnterPlate(*Definition, ESymbol::Circle, 13.) == EStep::Correct);
+    TestTrue(TEXT("The same final symbol requests a solve"), Attempt.EnterPlate(*Definition, ESymbol::Star, 14.) == EStep::Complete);
     TestTrue(TEXT("Input completion alone does not commit the solve"), Attempt.GetPhase() == EPhase::AcceptingInput);
     Attempt.ApplySolvedState(true);
     TestTrue(TEXT("After the reward owner commits, the puzzle can show its solve"), Attempt.GetPhase() == EPhase::Solved);
-    TestTrue(TEXT("Solved puzzles ignore further entries"), Attempt.EnterPlate(*Definition, ESymbol::Circle) == EStep::Ignored);
+    TestTrue(TEXT("Solved puzzles ignore further entries"), Attempt.EnterPlate(*Definition, ESymbol::Circle, 13.) == EStep::Ignored);
     return true;
 }
 
@@ -176,6 +241,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorMusicalPlatesBindingTest,
 bool FGirlSaviorMusicalPlatesBindingTest::RunTest(const FString& Parameters)
 {
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    World->InitializeActorsForPlay(FURL());
     auto* Encounter = World->SpawnActor<AGirlSaviorCombatEncounter>();
     auto* Room = World->SpawnActor<AGirlSaviorCombatRoom>();
     Room->RoomId = TEXT("Puzzle.Side");
@@ -217,7 +284,13 @@ bool FGirlSaviorMusicalPlatesBindingTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Distinct symbols still require distinct footprints"), Puzzle->BindPuzzle(*Encounter, *Room, *Definition, Error));
     Puzzle->Plates.Last()->SetActorLocation(LastPlateLocation);
     TestTrue(TEXT("Valid side puzzle binds without a door"), Puzzle->BindPuzzle(*Encounter, *Room, *Definition, Error));
+    TestTrue(TEXT("Show is at the keyboard in display space"), Puzzle->ShowPoint->GetActorLocation().Equals(
+        Puzzle->Display->GetActorTransform().TransformPosition(FVector(0,88,90))));
+    TestTrue(TEXT("Hint is physically attached to the instrument instead of the old floor point"),
+        Puzzle->HintPoint->GetActorLocation().Equals(Puzzle->Display->GetActorTransform().TransformPosition(
+            AGirlSaviorMusicalPlatesDisplay::HintOrnamentLocalCm(2) + FVector(0,0,90))));
     TestTrue(TEXT("Unsolved side puzzle hides the cache"), Puzzle->RewardCache->IsHidden());
+    TestTrue(TEXT("Single bank needs only one fill"), Puzzle->ChoirLight->IsVisible() && !Puzzle->SecondChoirLight->IsVisible());
     TestTrue(TEXT("Resonator has a prompt"), !Puzzle->GetActionPrompt(*Puzzle->ShowPoint).IsEmpty());
     TestTrue(TEXT("Hint prompt remains locked"), Puzzle->GetActionPrompt(*Puzzle->HintPoint).IsEmpty());
 
@@ -229,10 +302,12 @@ bool FGirlSaviorMusicalPlatesBindingTest::RunTest(const FString& Parameters)
     Loot.Caches.Add(CacheId).ResolvedAwards = AdmittedAwards;
     Puzzle->Attempt.StartShow(*Definition, 0.0);
     FinishShow(Puzzle->Attempt, *Definition);
-    Puzzle->Attempt.EnterPlate(*Definition, ESymbol::Square);
-    Puzzle->Attempt.EnterPlate(*Definition, ESymbol::Star);
+    Puzzle->Attempt.EnterPlate(*Definition, ESymbol::Square, 5.);
+    Puzzle->Attempt.FinishRecoveryIfDue(7.);
+    Puzzle->Attempt.EnterPlate(*Definition, ESymbol::Star, 9.);
+    Puzzle->Attempt.FinishRecoveryIfDue(11.);
     Puzzle->Attempt.TryRevealHint();
-    Puzzle->Attempt.EnterPlate(*Definition, ESymbol::Circle);
+    Puzzle->Attempt.EnterPlate(*Definition, ESymbol::Circle, 13.);
     FGirlSaviorExpeditionCheckpointPuzzle Saved;
     if (TestTrue(TEXT("Capture the exact admitted side puzzle"),
         Puzzle->TryCaptureCheckpoint(Loot, FamilyId, VariantId, AdmittedAwards, Saved)))
@@ -288,7 +363,7 @@ bool FGirlSaviorMusicalPlatesBindingTest::RunTest(const FString& Parameters)
         Puzzle->GetPhase() == EPhase::AwaitShow && !Puzzle->IsActorTickEnabled());
     Attempt.StartShow(*Definition, 0.0);
     FinishShow(Attempt, *Definition);
-    Attempt.EnterPlate(*Definition, ESymbol::Circle);
+    Attempt.EnterPlate(*Definition, ESymbol::Circle, 13.);
     Puzzle->ApplySolvedState(false);
     TestTrue(TEXT("Replacing unsolved loot clears a partial attempt"),
         Puzzle->GetPhase() == EPhase::AwaitShow && Puzzle->GetEnteredCount() == 0);
@@ -296,11 +371,112 @@ bool FGirlSaviorMusicalPlatesBindingTest::RunTest(const FString& Parameters)
     Puzzle->ApplySolvedState(true);
     TestTrue(TEXT("Solved state reveals the cache"), !Puzzle->RewardCache->IsHidden());
     TestFalse(TEXT("Solved projection does not open an unrelated gate"), Gate->IsOpen());
+    const FVector Home = Puzzle->RewardCache->GetActorLocation();
+    TestTrue(TEXT("The arch opens towards the camera even on the older +X cache anchor"),
+        Puzzle->RewardCache->GetActorForwardVector().Equals(FVector(-1., -1., 0.).GetSafeNormal()));
+    Puzzle->StartRewardSlide();
+    TestTrue(TEXT("The closed chest starts inside the niche and cannot pay during travel"),
+        !Puzzle->IsRewardReady() && FMath::IsNearlyEqual(FVector::Distance(Home, Puzzle->RewardCache->GetActorLocation()), 95.));
+    Puzzle->SetRewardSlideProgress(.5f);
+    TestTrue(TEXT("Halfway out, the chest is still unavailable"),
+        !Puzzle->IsRewardReady() && FMath::IsNearlyEqual(FVector::Distance(Home, Puzzle->RewardCache->GetActorLocation()), 47.5));
+    Puzzle->ApplySolvedState(true);
+    TestTrue(TEXT("Replacement snaps to the final anchored pose and leaves the guide"),
+        Puzzle->IsRewardReady() && Puzzle->RewardCache->GetActorLocation().Equals(Home)
+        && !Puzzle->IsActorTickEnabled() && Puzzle->RewardGuide->GetInstanceCount() > 0);
+    Puzzle->SetRewardClaimed(true);
+    TestTrue(TEXT("Claim retires the guide and the action"), !Puzzle->IsRewardReady() && Puzzle->RewardGuide->GetInstanceCount() == 0);
     TestTrue(TEXT("The solved puzzle hides show prompts"), Puzzle->GetActionPrompt(*Puzzle->ShowPoint).IsEmpty());
     Puzzle->ApplySolvedState(false);
     TestTrue(TEXT("Unsolved replacement hides the cache again"), Puzzle->RewardCache->IsHidden());
     TestFalse(TEXT("Unsolved replacement leaves gate alone"), Gate->IsOpen());
+
+    // The old fixed fixture faces away from the camera, with the star on the direct reward line.
+    Room->Volume->SetBoxExtent(FVector(1199, 1199, 320));
+    const FVector Positions[] = {{-225,-125,0}, {225,-125,0}, {-225,225,0}, {225,225,0}};
+    for (int32 Index = 0; Index < Puzzle->Plates.Num(); ++Index)
+    {
+        Puzzle->Plates[Index]->SetActorLocation(Positions[Index]);
+    }
+    Puzzle->RewardCache->SetActorLocationAndRotation(FVector(720,510,0), FRotator::ZeroRotator);
+    if (TestTrue(TEXT("Rebind to fixed III"), Puzzle->BindPuzzle(*Encounter, *Room, *MakeTierThree(), Error)))
+    {
+        Puzzle->ApplySolvedState(true);
+        TestTrue(TEXT("Both banks light the outer singers"), Puzzle->ChoirLight->IsVisible()
+            && Puzzle->SecondChoirLight->IsVisible() && FMath::IsNearlyEqual(FVector::Dist(
+                Puzzle->ChoirLight->GetComponentLocation(), Puzzle->SecondChoirLight->GetComponentLocation()), 202.));
+        TestTrue(TEXT("Fixed reward opens toward the camera"),
+            Puzzle->RewardCache->GetActorForwardVector().Equals(FVector(-1.,-1.,0.).GetSafeNormal()));
+        TestTrue(TEXT("The guide reaches past the intervening star"), Puzzle->RewardGuide->GetInstanceCount() >= 20);
+        for (int32 Index = 0; Index < Puzzle->RewardGuide->GetInstanceCount(); ++Index)
+        {
+            FTransform Dash;
+            TestTrue(TEXT("Readable floor dash"), Puzzle->RewardGuide->GetInstanceTransform(Index, Dash, true));
+            for (const FVector& Center : Positions)
+            {
+                TestTrue(TEXT("Dash leaves the entire sign clear"), FVector::Dist2D(Center, Dash.GetLocation()) > 96.);
+            }
+        }
+    }
+    Puzzle->DispatchBeginPlay();
+    TestTrue(TEXT("The test actor can receive EndPlay"), Puzzle->IsActorInitialized() && Puzzle->HasActorBegunPlay());
+    Puzzle->ApplySolvedState(false);
+    auto* Square = Puzzle->Plates[int32(ESymbol::Square)].Get();
+    const auto* Third = Puzzle->BoundDefinition.Get();
+    Attempt.StartShow(*Third, 0.);
+    Puzzle->RefreshPresentation();
+    Square->Tick(.25f);
+    TestEqual(TEXT("Controller lifts the first demonstrated plate"), Square->GetPlateLiftCm(), 6.);
+    FinishShow(Attempt, *Third);
+    Puzzle->RefreshPresentation(true);
+    Puzzle->ProcessPlateEntry(*Square, Encounter->GetExpeditionLoot());
+    Square->Tick(.25f);
+    TestEqual(TEXT("Correct input lifts the same slab"), Square->GetPlateLiftCm(), 6.);
+    Puzzle->UpdateAcceptedNote(World->GetTimeSeconds() + Third->SignalSeconds);
+    Square->Tick(.25f);
+    TestTrue(TEXT("A completed note keeps its slab raised and gold after the singer falls silent"),
+        Square->GetPlateLiftCm() == 6. && Square->GetGoldStrength() == 1.f && Attempt.GetEnteredCount() == 1);
+    auto* Star = Puzzle->Plates[int32(ESymbol::Star)].Get();
+    Puzzle->ProcessPlateEntry(*Star, Encounter->GetExpeditionLoot());
+    Star->Tick(.25f);
+    TestTrue(TEXT("Both accepted signs remain lit without an idle tick"),
+        Star->GetGoldStrength() == 1.f && Square->GetGoldStrength() == 1.f
+        && !Square->IsActorTickEnabled() && !Star->IsActorTickEnabled());
+    auto* Triangle = Puzzle->Plates[int32(ESymbol::Triangle)].Get();
+    Puzzle->ProcessPlateEntry(*Triangle, Encounter->GetExpeditionLoot());
+    Triangle->Tick(.25f);
+    Puzzle->ProcessPlateEntry(*Square, Encounter->GetExpeditionLoot());
+    TestTrue(TEXT("A repeated square at step four leaves the first three physical signs gold"),
+        Attempt.GetEnteredCount() == 4 && Star->GetGoldStrength() == 1.f && Square->GetGoldStrength() == 1.f
+        && Triangle->GetGoldStrength() == 1.f && Puzzle->Plates[0]->GetGoldStrength() == 0.f);
+    Puzzle->ProcessPlateEntry(*Square, Encounter->GetExpeditionLoot());
+    for (auto& Plate : Puzzle->Plates)
+    {
+        Plate->Tick(.25f);
+        TestTrue(TEXT("All four slabs settle and glow red"), Plate->GetErrorStrength() == 1.f && Plate->GetPlateLiftCm() == 0.);
+    }
+    Puzzle->ApplySolvedState(false);
+    for (auto& Plate : Puzzle->Plates)
+    {
+        TestTrue(TEXT("Reprojection stops the error on every plate"), Plate->GetErrorStrength() == 0.f && !Plate->IsActorTickEnabled());
+    }
+    Puzzle->ApplySolvedState(true);
+    Puzzle->SetRewardClaimed(true);
+    for (auto& Plate : Puzzle->Plates)
+    {
+        TestTrue(TEXT("Restoring a solved puzzle keeps all four lit after claim"),
+            Plate->GetSolvedStrength() == 1.f && Plate->GetPlateLiftCm() == 6. && !Plate->IsActorTickEnabled());
+    }
+    Puzzle->ApplySolvedState(false);
+    Attempt.StartShow(*Third, 0.);
+    Puzzle->RefreshPresentation();
+    Square->Tick(.125f);
+    TestEqual(TEXT("Mid-note teardown starts with visible motion"), Square->GetPlateLiftCm(), 3.);
+    TestTrue(TEXT("The controller is destroyed"), Puzzle->Destroy());
+    TestTrue(TEXT("An independently owned plate is at rest after teardown"),
+        IsValid(Square) && Square->GetPlateLiftCm() == 0. && !Square->IsActorTickEnabled());
     World->DestroyWorld(false);
+    GEngine->DestroyWorldContext(World);
     return true;
 }
 

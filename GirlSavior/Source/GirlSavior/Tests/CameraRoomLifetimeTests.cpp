@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 
@@ -75,6 +76,23 @@ bool FGirlSaviorCameraRoomLifetimeTest::RunTest(const FString& Parameters)
 	World->AddLevel(StreamedLevel);
 	StreamedRoom->Destroy();
 	World->RemoveLevel(StreamedLevel);
+	auto* Viewer = World->SpawnActor<APawn>();
+	auto* Other = World->SpawnActor<AActor>();
+	Camera->BeginPuzzleDemonstration(*Initial, *Viewer, FVector(55, 85, 0));
+	Camera->EndPuzzleDemonstration(*Other);
+	TestTrue(TEXT("An unrelated room cannot end the current show"),
+		Camera->DemonstrationOwner.Get() == Initial && Camera->DemonstrationViewer.Get() == Viewer);
+	Camera->FollowTarget = Viewer;
+	Camera->FollowAnchor = FVector::ZeroVector;
+	Camera->EndPuzzleDemonstration(*Initial);
+	const FVector ReturnPivot(100., 0., 0.);
+	TestTrue(TEXT("Return eases out of playback"), FMath::IsNearlyEqual(Camera->AdvanceDemonstrationReturn(ReturnPivot, .25f).X, 15.625));
+	TestTrue(TEXT("Halfway after half a second"), FMath::IsNearlyEqual(Camera->AdvanceDemonstrationReturn(ReturnPivot, .25f).X, 50.));
+	TestTrue(TEXT("Return reaches the live pivot after one second"), Camera->AdvanceDemonstrationReturn(Body, .5f).Equals(Body));
+	TestFalse(TEXT("The instrument releases the focus at the end of playback"), Camera->DemonstrationOwner.IsValid());
+	Camera->BeginPuzzleDemonstration(*Other, *Viewer, Body);
+	Other->Destroy();
+	TestFalse(TEXT("Destroyed instrument cannot retain the camera"), Camera->DemonstrationOwner.IsValid());
 	Camera->EndPlay(EEndPlayReason::RemovedFromWorld);
 	TestTrue(TEXT("EndPlay releases both world subscriptions and cached framing"),
 		!Camera->ActorSpawnedHandle.IsValid() && !Camera->ActorRemovedHandle.IsValid()

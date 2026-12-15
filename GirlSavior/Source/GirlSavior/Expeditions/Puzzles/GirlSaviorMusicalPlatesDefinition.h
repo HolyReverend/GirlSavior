@@ -13,7 +13,7 @@ class GIRLSAVIOR_API UGirlSaviorMusicalPlatesDefinition : public UDataAsset
     GENERATED_BODY()
 
 public:
-    // Ступень загадки. I задаёт два шага, III задаёт две фразы по три шага.
+    // Ступень загадки. I задаёт два шага, II — три, III — две фразы по три шага.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Musical Plates", meta = (ClampMin = "1", ClampMax = "3"))
     int32 Tier = 1;
 
@@ -25,7 +25,7 @@ public:
         EGirlSaviorMusicalPlateSymbol::Star
     };
 
-    // Число шагов в первой фразе. Для I вся мелодия состоит из одной фразы.
+    // Число шагов в первой фразе. Для I и II вся мелодия состоит из одной фразы.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Musical Plates", meta = (ClampMin = "2", ClampMax = "3"))
     int32 FirstPhraseLength = 2;
 

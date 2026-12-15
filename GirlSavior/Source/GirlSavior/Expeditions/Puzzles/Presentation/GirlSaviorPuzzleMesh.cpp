@@ -2,6 +2,7 @@
 
 #include "Engine/CollisionProfile.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/Crc.h"
 #include "ProceduralMeshComponent.h"
 
@@ -160,6 +161,35 @@ bool Install(UProceduralMeshComponent& Target, const FMesh& Mesh, uint32 Seed)
     auto* Material = LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Art/Materials/Expeditions/Puzzles/M_AbyssPuzzleSurface.M_AbyssPuzzleSurface"));
     return InstallSection(Target, Mesh, Material, static_cast<float>(Seed % 65521u));
+}
+
+UMaterialInterface* MusicalCueMaterial()
+{
+    static TWeakObjectPtr<UMaterialInstanceConstant> Cue;
+    if (!Cue.IsValid())
+    {
+        Cue = LoadObject<UMaterialInstanceConstant>(nullptr,
+            TEXT("/Game/Art/Materials/Expeditions/Puzzles/MI_MusicalPlatesCue.MI_MusicalPlatesCue"));
+    }
+    return Cue.Get();
+}
+
+UMaterialInterface* MusicalSurfaceMaterial()
+{
+    static TWeakObjectPtr<UMaterialInstanceConstant> Surface;
+    if (!Surface.IsValid())
+    {
+        Surface = LoadObject<UMaterialInstanceConstant>(nullptr,
+            TEXT("/Game/Art/Materials/Expeditions/Puzzles/MI_MusicalPlatesSurface.MI_MusicalPlatesSurface"));
+    }
+    return Surface.Get();
+}
+
+bool InstallMusicalSurface(UProceduralMeshComponent& Target, const FMesh& Mesh, uint32 Seed)
+{
+    UMaterialInterface* Finish = MusicalSurfaceMaterial();
+    return IsValid(Finish) && InstallSection(Target, Mesh, Finish, static_cast<float>(Seed % 65521u))
+        && Target.GetMaterial(0) == Finish;
 }
 
 bool InstallMirrorShaft(UProceduralMeshComponent& Target, const FMesh& Mesh, bool bAlongY)

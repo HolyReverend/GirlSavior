@@ -4,6 +4,8 @@
 
 ## Procedural stone bevels
 
+A generic triangle winding test cannot detect unwanted flat shading. On the [musical pipes](../MusicalPlates/ProceduralAudit.md#construction-and-surface-checks) the eight-sided walls passed because their corner normals exactly matched their own facets. For a turned part, test the expected radial or profile normal on both walls of every diameter, count shared seam vertices and check the lip separately. Inspect two close Torch angles and the same part in the room. Include sibling cylinders such as footings, push buttons and studs when auditing the recipe.
+
 For turned pottery or swept handles, use the profile derivative and shared ring normals on curved surfaces. The original flat triangle normals made a round vase look angular under a moving Torch. Keep a normal split at deliberate hard lips and chips. Verify that every interpolated corner normal points outward, include a check for actual variation from flat face normals, and compare the silhouette and moving highlight in play. [Vase recipe](../../../GirlSavior/Source/GirlSavior/Expeditions/Puzzles/Presentation/GirlSaviorPuzzlePropRecipes.cpp)
 
 For a material that slides geometry into a fixed pocket and clamps vertices at its back, keep each moving triangle narrower along the travel axis than the pocket. Otherwise one vertex stops while the rest of the face is still visible, stretching its pattern relative to adjacent hardware. Check every moving triangle against the pocket width, then compare the moving and fixed details halfway through travel. [Gate motion](../AbyssDoors/Execution.md#assembly-and-verification)
@@ -12,9 +14,17 @@ When a hard-edged quad joins a sloping frieze or arch wedge to its inset face, k
 
 ## Hinged props
 
+For a rotating optical prop, derive the pose from the same world or local-space legs used for the beam. A hand-written angle table can give the correct puzzle answer while the polished face reflects toward the opposite endpoint. Check the reflected incident vector against the outgoing direction for every detent and both illuminated faces, then check the silhouette and a dark preset under the Torch. [Mirror circuit test](../../../GirlSavior/Source/GirlSavior/Tests/MirrorRulesTests.cpp)
+
+When adding a solid recess to a previously freestanding reward, recheck every older anchor from the camera. A legal interaction volume can be hidden behind the new back wall. Verify the opening direction and wall clearance, then inspect the closed and spent chest from the last action and approach positions. [Musical Plates](../MusicalPlates/Execution.md#walking-interruptions-and-the-older-room)
+
 A lid can clear the case throughout its sweep while appearing detached when open. The first chest barrels sat below the rotation axis. Center the knuckles on the actual pivot and check that both moving leaves reach their barrel volumes. Compare both endpoints from the same angle after the material is ready. A fixed delay on a cold editor cache let the first studio frame show the default grid. Wait for shader completion in the capture tool only. [Chest comparison](../AbyssChests/Execution.md#first-implementation)
 
 ## Instanced visuals and state replacement
+
+When changing an interactive prop's parent material, test the loaded map before BeginPlay as well as a spawned runtime actor. A serialized MID can still have the former base as its parent. Reconcile only the generator-owned slots during construction and rebind. Compare the parent chain and parameter response on the actual component. The [musical display readback](../MusicalPlates/Execution.md#keyboard-interaction-and-held-colours) caught 16 stale assignments after the live view had already passed.
+
+When several floor props share a visible answer row, test the actual show point, hint point and final contact in the smallest viewport for every allowed room turn. Compare the nearest sign under the Torch and the farthest in shadow after the camera settles. For a hint button on the prop, capture the activation position with the hero in place. The front-centre button on [Musical Plates](../MusicalPlates/Execution.md#player-revision--shared-choir-and-plate-response) left a key behind the hero. Moving both the visible ornament and its action to the end of the row cleared the answer. In [Musical Plates II](../MusicalPlates/Execution.md#camera-and-room-rotation), valid floor clearance and a centred start still let a turn carry the pinned answer outside the frame. If the set needs a fixed screen direction, apply the same placement frame to both clearance checks and spawning. Keep door landings in the actual room frame.
 
 When an unlocked reward travels into view, synchronize the prompt and interaction with the first visible frame. Hiding an actor leaves its interaction volume active. Test from inside the volume during the hidden delay, then claim during travel and check the final pose and a single credit on Continue. [Three Chests](../ThreeChests/Execution.md#integration)
 

@@ -57,7 +57,7 @@ bool FGirlSaviorExpeditionPuzzleAnchors::IsValidFor(EGirlSaviorExpeditionPuzzleR
     }
     if (Role == EGirlSaviorExpeditionPuzzleRole::Blocking)
     {
-        return Plates.IsEmpty();
+        return !bKeepWorldOrientation && Plates.IsEmpty();
     }
     return Role == EGirlSaviorExpeditionPuzzleRole::Side && IsValidAnchor(Display)
         && Plates.Num() == UGirlSaviorMusicalPlatesDefinition::SymbolCount

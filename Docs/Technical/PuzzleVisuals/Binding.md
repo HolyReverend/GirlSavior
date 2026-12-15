@@ -20,6 +20,9 @@ During assembly the camera writes the coverage of the original door surface. Hid
 
 ## Mirror light
 
+The parameters below describe the step 47 baseline. [Step 53](../MagicMirrors/Presentation.md) supersedes the five-path layout and its actor lights for generated mirrors. The [current board](../../../GirlSavior/Source/GirlSavior/Expeditions/Puzzles/GirlSaviorMirrorBoard.cpp) owns the signed paths, their materials and the receiver projection.
+
+
 The five paths use explicit source and destination positions. Local +X always points away from the emitter, including the two reverse directions. A single open 16-sided frustum supplies normalized distance in UV0.X, the miss flag in vertex alpha and a radial normal. The material uses primitive slot 0 to select the world axis. [AuthorMirrorShaft.py](../../../GirlSavior/Tests/AuthorMirrorShaft.py) uses the same write and verify modes as the solid finish. [AbyssMirrorShaft.ush](../../../GirlSavior/Tests/AbyssMirrorShaft.ush) projects the view across the axis for a warm core and soft edge. A hit expands from 5 to 22 cm radius and keeps its output to the endpoint. A miss reaches 38 cm and fades smoothly over 8–98% of the recorded distance.
 
 Each beam actor owns a transient shadowless point light. The linked path uses 105 lm at the midpoint and a 335 cm radius. A miss places 55 lm at 31% of the path with a 230 cm radius. Both disable specular, indirect and volumetric contributions. Side-challenge refresh applies the same visibility predicate to the segment and its light on input and restore. The room has two or three active lights. The character Torch and puzzle state own their original gameplay rules.

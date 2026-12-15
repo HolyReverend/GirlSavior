@@ -1,11 +1,19 @@
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 
 #include "Characters/GirlSaviorCharacter.h"
+#include "Camera/GirlSaviorPlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Expeditions/Puzzles/Presentation/GirlSaviorPuzzleMesh.h"
+#include "Expeditions/Puzzles/Presentation/MusicalPuzzleArt.h"
+#include "Expeditions/Puzzles/Presentation/ThreeChestsArt.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Engine/StaticMesh.h"
@@ -16,6 +24,7 @@
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDisplay.h"
+#include "Expeditions/Puzzles/MusicalPlateTiming.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleCheckpoint.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -29,10 +38,13 @@ namespace
 const FName ShowSourceId(TEXT("MusicalPlates.Show"));
 const FName HintSourceId(TEXT("MusicalPlates.Hint"));
 constexpr double ThreatCheckIntervalSeconds = 0.25;
+constexpr float RewardSlideDurationSeconds = 0.85f;
+constexpr double RewardSlideDistanceCm = 95.;
 }
 
 void FGirlSaviorMusicalPlatesAttempt::StartShow(const UGirlSaviorMusicalPlatesDefinition& Definition, double GameSeconds)
 {
+    if (Phase == EGirlSaviorMusicalPlatesPhase::Recovering || Phase == EGirlSaviorMusicalPlatesPhase::Solved) { return; }
     ResetAttempt();
     Phase = EGirlSaviorMusicalPlatesPhase::Showing;
     ShowIndex = 0;
@@ -80,7 +92,7 @@ bool FGirlSaviorMusicalPlatesAttempt::SampleGroundedEntry(TOptional<EGirlSaviorM
 }
 
 EGirlSaviorMusicalPlatesStep FGirlSaviorMusicalPlatesAttempt::EnterPlate(
-    const UGirlSaviorMusicalPlatesDefinition& Definition, EGirlSaviorMusicalPlateSymbol Symbol)
+    const UGirlSaviorMusicalPlatesDefinition& Definition, EGirlSaviorMusicalPlateSymbol Symbol, double GameSeconds)
 {
     if (Phase != EGirlSaviorMusicalPlatesPhase::AcceptingInput || !Definition.Sequence.IsValidIndex(EnteredCount))
     {
@@ -89,7 +101,8 @@ EGirlSaviorMusicalPlatesStep FGirlSaviorMusicalPlatesAttempt::EnterPlate(
     if (Definition.Sequence[EnteredCount] != Symbol)
     {
         ErrorStep = EnteredCount;
-        WrongSymbol = Symbol;
+        Phase = EGirlSaviorMusicalPlatesPhase::Recovering;
+        RecoveryEndSeconds = GameSeconds + GirlSavior::MusicalPlates::RecoverySeconds;
         EnteredCount = 0;
         if (ErrorCount < MAX_int32)
         {
@@ -98,15 +111,27 @@ EGirlSaviorMusicalPlatesStep FGirlSaviorMusicalPlatesAttempt::EnterPlate(
         return EGirlSaviorMusicalPlatesStep::Wrong;
     }
 
-    WrongSymbol.Reset();
-    ErrorStep = INDEX_NONE;
     ++EnteredCount;
     return EnteredCount == Definition.Sequence.Num() ? EGirlSaviorMusicalPlatesStep::Complete : EGirlSaviorMusicalPlatesStep::Correct;
 }
 
+bool FGirlSaviorMusicalPlatesAttempt::FinishRecoveryIfDue(double GameSeconds)
+{
+    if (Phase != EGirlSaviorMusicalPlatesPhase::Recovering || GameSeconds < RecoveryEndSeconds)
+    {
+        return false;
+    }
+    // Preserve the last feet sample. Standing across the deadline is never another step.
+    Phase = EGirlSaviorMusicalPlatesPhase::AcceptingInput;
+    RecoveryEndSeconds = 0.;
+    ErrorStep = INDEX_NONE;
+    return true;
+}
+
 bool FGirlSaviorMusicalPlatesAttempt::TryRevealHint()
 {
-    if (Phase == EGirlSaviorMusicalPlatesPhase::Solved || !IsHintAvailable())
+    if (Phase == EGirlSaviorMusicalPlatesPhase::Solved || Phase == EGirlSaviorMusicalPlatesPhase::Recovering
+        || bHintRevealed || !IsHintAvailable())
     {
         return false;
     }
@@ -117,7 +142,7 @@ bool FGirlSaviorMusicalPlatesAttempt::TryRevealHint()
 void FGirlSaviorMusicalPlatesAttempt::ResetAttempt()
 {
     Phase = EGirlSaviorMusicalPlatesPhase::AwaitShow;
-    WrongSymbol.Reset();
+    RecoveryEndSeconds = 0.;
     ShowSegmentEndSeconds = 0.0;
     ShowIndex = INDEX_NONE;
     EnteredCount = 0;
@@ -156,6 +181,36 @@ AGirlSaviorMusicalPlates::AGirlSaviorMusicalPlates()
     RewardGuide->SetCastShadow(false);
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
     RewardGuide->SetStaticMesh(Cube.Object);
+    RewardGuide->SetMaterial(0, GirlSavior::PuzzleArt::MusicalCueMaterial());
+
+    RewardNiche = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("RewardNiche"));
+    RewardNiche->SetupAttachment(GetRootComponent());
+    GirlSavior::PuzzleArt::Configure(*RewardNiche);
+    RewardLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("RewardLight"));
+    RewardLight->SetupAttachment(RewardNiche);
+    RewardLight->SetRelativeLocation(FVector(40, 0, 130));
+    ChoirLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ChoirLight"));
+    ChoirLight->SetupAttachment(GetRootComponent());
+    SecondChoirLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("SecondChoirLight"));
+    SecondChoirLight->SetupAttachment(GetRootComponent());
+    for (UPointLightComponent* Light : {RewardLight.Get(), ChoirLight.Get(), SecondChoirLight.Get()})
+    {
+        Light->SetIntensityUnits(ELightUnits::Lumens);
+        Light->SetLightColor(FLinearColor(1.f, .68f, .35f));
+        Light->SetSourceRadius(32.f);
+        Light->SetCastShadows(false);
+        Light->SetSpecularScale(0.f);
+        Light->SetIndirectLightingIntensity(0.f);
+        Light->SetVolumetricScatteringIntensity(0.f);
+        Light->SetVisibility(false);
+    }
+    RewardLight->SetAttenuationRadius(255.f);
+    RewardLight->SetIntensity(125.f);
+    for (UPointLightComponent* Light : {ChoirLight.Get(), SecondChoirLight.Get()})
+    {
+        Light->SetAttenuationRadius(198.f);
+        Light->SetIntensity(49.f);
+    }
 }
 
 bool AGirlSaviorMusicalPlates::BindPuzzle(AGirlSaviorCombatEncounter& Encounter, AGirlSaviorCombatRoom& Room,
@@ -217,7 +272,32 @@ bool AGirlSaviorMusicalPlates::BindPuzzle(AGirlSaviorCombatEncounter& Encounter,
         Symbols.Add(Plate->Symbol);
     }
 
+    const FTransform& Organ = Display->GetActorTransform();
+    const FVector ShowLocation = Organ.TransformPosition(FVector(0, 88, 90));
+    const FVector HintLocation = Organ.TransformPosition(
+        AGirlSaviorMusicalPlatesDisplay::HintOrnamentLocalCm(Definition.Sequence.Num()) + FVector(0, 0, 90));
+    if (!Room.ContainsPoint(ShowLocation) || !Room.ContainsPoint(HintLocation)
+        || !IsValid(ShowPoint->InteractionVolume) || !IsValid(HintPoint->InteractionVolume)
+        || !IsValid(GirlSavior::PuzzleArt::MusicalCueMaterial()) || !IsValid(GirlSavior::PuzzleArt::MusicalSurfaceMaterial()))
+    {
+        OutError = LOCTEXT("BadOrganBinding", "Не удалось подготовить клавиатуру музыкальных плит.");
+        return false;
+    }
+    const FTransform OldShowTransform = ShowPoint->GetActorTransform();
+    if (!ShowPoint->SetActorLocationAndRotation(ShowLocation, Organ.GetRotation())
+        || !HintPoint->SetActorLocationAndRotation(HintLocation, Organ.GetRotation()))
+    {
+        ShowPoint->SetActorTransform(OldShowTransform);
+        OutError = LOCTEXT("BadHintAnchor", "Не удалось привязать действия к резонатору.");
+        return false;
+    }
+    const double HalfKeyboardWidth = Definition.Sequence.Num() * GirlSavior::PuzzleArt::MusicalSlotPitchCm * .5;
+    ShowPoint->InteractionVolume->SetBoxExtent(FVector(HalfKeyboardWidth, 85., 100.));
+    HintPoint->InteractionVolume->SetBoxExtent(FVector(38., 42., 100.));
+
+    ReleaseDemonstrationCamera();
     StopShowSound();
+    AcceptedNoteEndSeconds = 0.;
     AttemptHero.Reset();
     SetActorTickEnabled(false);
     BoundEncounter = &Encounter;
@@ -227,14 +307,29 @@ bool AGirlSaviorMusicalPlates::BindPuzzle(AGirlSaviorCombatEncounter& Encounter,
     NextThreatCheckSeconds = 0.0;
     bThreatAtPuzzle = false;
     bCacheUnavailable = false;
+    if (bSlidingReward) { SetRewardSlideProgress(1.f); }
+    RewardHome = RewardCache->GetActorLocation();
+    bRewardClaimed = false;
+    InstallRewardNiche();
     RewardCache->SetActorHiddenInGame(true);
+    RewardLight->SetVisibility(false);
+    // Centre a short-range fill on each bank. One light between two banks misses the outer singers.
+    const bool bSplit = Definition.FirstPhraseLength < Definition.Sequence.Num();
+    const double BankOffset = bSplit ? .5 * (Definition.FirstPhraseLength * GirlSavior::PuzzleArt::MusicalSlotPitchCm
+        + GirlSavior::PuzzleArt::MusicalPhraseGapCm) : 0.;
+    ChoirLight->SetWorldLocation(Organ.TransformPosition(FVector(-BankOffset, 40, 133)));
+    ChoirLight->SetVisibility(true);
+    SecondChoirLight->SetWorldLocation(Organ.TransformPosition(FVector(BankOffset, 40, 133)));
+    SecondChoirLight->SetVisibility(bSplit);
+    ShowPoint->SetPickupCollected(true);
+    HintPoint->SetPickupCollected(true);
     Display->SetCosmeticRunId(Encounter.GetCampRunId());
     Display->ResetErrorReaction();
     for (AGirlSaviorMusicalPlate* Plate : Plates)
     {
         Plate->ConfigurePlateArt(Definition.Tier, Encounter.GetCampRunId());
     }
-    RefreshPresentation();
+    RefreshPresentation(true);
     RefreshRewardGuide();
     OutError = FText::GetEmpty();
     return true;
@@ -247,7 +342,7 @@ bool AGirlSaviorMusicalPlates::OwnsPoint(const AGirlSaviorExpeditionInteractionP
 
 FText AGirlSaviorMusicalPlates::GetActionPrompt(const AGirlSaviorExpeditionInteractionPoint& Point) const
 {
-    if (!BoundEncounter.IsValid() || IsSolved())
+    if (!BoundEncounter.IsValid() || IsSolved() || Attempt.GetPhase() == EGirlSaviorMusicalPlatesPhase::Recovering)
     {
         return FText::GetEmpty();
     }
@@ -294,19 +389,19 @@ FText AGirlSaviorMusicalPlates::GetRoomStatus(const AGirlSaviorCharacter& Hero) 
     {
     case EGirlSaviorMusicalPlatesPhase::Showing:
         return LOCTEXT("Showing", "Запомните порядок плит.");
+    case EGirlSaviorMusicalPlatesPhase::Recovering:
+        return LOCTEXT("Recovering", "Промах. Дождитесь, пока плиты затихнут.");
     case EGirlSaviorMusicalPlatesPhase::AcceptingInput:
-    {
-        if (Attempt.IsHintAvailable() && !Attempt.IsHintRevealed() && Attempt.GetErrorStep() != INDEX_NONE)
+        if (Attempt.IsHintAvailable() && !Attempt.IsHintRevealed() && Attempt.GetEnteredCount() == 0)
         {
-            return LOCTEXT("RetryWithHintAvailable", "Промах. Подсказка у резонатора.");
+            return LOCTEXT("HintAtOrgan", "Повторите порядок. Подсказка у инструмента.");
         }
-        return FText::Format(Attempt.GetErrorStep() == INDEX_NONE
-            ? LOCTEXT("InputProgress", "Повторите порядок. {0} из {1}")
-            : LOCTEXT("InputMistake", "Промах. Сойдите с плиты и начните сначала. {0} из {1}"),
+        return FText::Format(LOCTEXT("InputProgress", "Повторите порядок. {0} из {1}"),
             FText::AsNumber(Attempt.GetEnteredCount()), TotalSteps);
-    }
     default:
-        return LOCTEXT("AwaitShow", "Запомните знаки и пройдите по плитам в том же порядке.");
+        return ShowPoint->IsPawnInReach(Hero)
+            ? LOCTEXT("ReadyAtOrgan", "Запомните порядок плит.")
+            : LOCTEXT("AwaitShow", "Подойдите к инструменту и запомните порядок плит.");
     }
 }
 
@@ -338,6 +433,11 @@ bool AGirlSaviorMusicalPlates::TryUsePuzzleAction(FName SourceId, AGirlSaviorCha
         OutStatus = LOCTEXT("Threat", "Сначала разберитесь с врагами");
         return false;
     }
+    if (Attempt.GetPhase() == EGirlSaviorMusicalPlatesPhase::Recovering)
+    {
+        OutStatus = GetRoomStatus(Hero);
+        return false;
+    }
     if (Point == HintPoint.Get())
     {
         if (!Attempt.TryRevealHint())
@@ -359,8 +459,20 @@ bool AGirlSaviorMusicalPlates::TryUsePuzzleAction(FName SourceId, AGirlSaviorCha
     }
 
     bCacheUnavailable = false;
+    AcceptedNoteEndSeconds = 0.;
     AttemptHero = &Hero;
+    Display->ResetErrorReaction();
     Attempt.StartShow(*BoundDefinition, GetWorld()->GetTimeSeconds());
+    if (const auto* Controller = Cast<APlayerController>(Hero.GetController()))
+    {
+        if (auto* Camera = Cast<AGirlSaviorPlayerCameraManager>(Controller->PlayerCameraManager))
+        {
+            FVector Centre = FVector::ZeroVector;
+            for (const auto& Plate : Plates) { Centre += Plate->GetActorLocation(); }
+            Camera->BeginPuzzleDemonstration(*this, Hero, Centre / Plates.Num());
+            DemonstrationCamera = Camera;
+        }
+    }
     SetActorTickEnabled(true);
     RefreshPresentation();
     UpdateShowSound();
@@ -371,6 +483,19 @@ bool AGirlSaviorMusicalPlates::TryUsePuzzleAction(FName SourceId, AGirlSaviorCha
 void AGirlSaviorMusicalPlates::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    const double Now = GetWorld()->GetTimeSeconds();
+    UpdateAcceptedNote(Now);
+    if (bSlidingReward)
+    {
+        RewardSlideSeconds += DeltaSeconds;
+        SetRewardSlideProgress(FMath::Min(1.f, RewardSlideSeconds / RewardSlideDurationSeconds));
+        return;
+    }
+    if (IsSolved())
+    {
+        SetActorTickEnabled(AcceptedNoteEndSeconds > 0.);
+        return;
+    }
     AGirlSaviorCharacter* Hero = AttemptHero.Get();
     if (!Hero || !IsActiveHeroInRoom(*Hero) || !HasBoundPresentation() || CheckThreat(*Hero, false))
     {
@@ -378,6 +503,10 @@ void AGirlSaviorMusicalPlates::Tick(float DeltaSeconds)
         return;
     }
 
+    if (Attempt.FinishRecoveryIfDue(Now))
+    {
+        RefreshPresentation();
+    }
     AGirlSaviorMusicalPlate* Plate = FindOccupiedPlate(*Hero);
     TOptional<EGirlSaviorMusicalPlateSymbol> OccupiedSymbol;
     if (Plate)
@@ -394,8 +523,9 @@ void AGirlSaviorMusicalPlates::Tick(float DeltaSeconds)
         }
         ProcessPlateEntry(*Plate, BoundEncounter->GetExpeditionLoot());
     }
-    else if (Attempt.AdvanceShow(*BoundDefinition, GetWorld()->GetTimeSeconds()))
+    else if (Attempt.AdvanceShow(*BoundDefinition, Now))
     {
+        if (Attempt.GetPhase() != EGirlSaviorMusicalPlatesPhase::Showing) { ReleaseDemonstrationCamera(); }
         RefreshPresentation();
         UpdateShowSound();
     }
@@ -403,7 +533,17 @@ void AGirlSaviorMusicalPlates::Tick(float DeltaSeconds)
 
 void AGirlSaviorMusicalPlates::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    ReleaseDemonstrationCamera();
     StopShowSound();
+    if (bSlidingReward) { SetRewardSlideProgress(1.f); }
+    if (IsValid(Display)) { Display->ResetErrorReaction(); }
+    if (EndPlayReason == EEndPlayReason::Destroyed && IsValid(BoundDefinition))
+    {
+        // A placed fixture may keep its separately owned plates when only the controller is removed.
+        Attempt = {};
+        AcceptedNoteEndSeconds = 0.;
+        RefreshPresentation(true);
+    }
     Super::EndPlay(EndPlayReason);
 }
 
@@ -460,7 +600,8 @@ AGirlSaviorMusicalPlate* AGirlSaviorMusicalPlates::FindPlate(EGirlSaviorMusicalP
 
 void AGirlSaviorMusicalPlates::ProcessPlateEntry(AGirlSaviorMusicalPlate& Plate, UGirlSaviorExpeditionLootComponent& Loot)
 {
-    const EGirlSaviorMusicalPlatesStep Step = Attempt.EnterPlate(*BoundDefinition, Plate.Symbol);
+    const double Now = GetWorld()->GetTimeSeconds();
+    const EGirlSaviorMusicalPlatesStep Step = Attempt.EnterPlate(*BoundDefinition, Plate.Symbol, Now);
     switch (Step)
     {
     case EGirlSaviorMusicalPlatesStep::Complete:
@@ -470,20 +611,24 @@ void AGirlSaviorMusicalPlates::ProcessPlateEntry(AGirlSaviorMusicalPlate& Plate,
             CancelAttempt();
             return;
         }
-        ApplySolvedState(true);
+        Attempt.ApplySolvedState(true);
+        ProjectSolvedPresentation(true);
+        StartRewardSlide();
         UGameplayStatics::PlaySoundAtLocation(this, BoundDefinition->GetNoteSound(Plate.Symbol), Plate.GetActorLocation());
         UGameplayStatics::PlaySoundAtLocation(this, BoundDefinition->SolveSound, RewardCache->GetActorLocation());
         OnPuzzleSolved();
         break;
     case EGirlSaviorMusicalPlatesStep::Correct:
+        AcceptedNoteEndSeconds = Now + BoundDefinition->SignalSeconds;
         RefreshPresentation();
         UGameplayStatics::PlaySoundAtLocation(this, BoundDefinition->GetNoteSound(Plate.Symbol), Plate.GetActorLocation());
         break;
     case EGirlSaviorMusicalPlatesStep::Wrong:
+        AcceptedNoteEndSeconds = 0.;
         RefreshPresentation();
         if (Attempt.GetErrorCount() == 1)
         {
-            UGameplayStatics::PlaySoundAtLocation(this, BoundDefinition->FirstErrorSound, ShowPoint->GetActorLocation());
+            UGameplayStatics::PlaySoundAtLocation(this, BoundDefinition->FirstErrorSound, Display->GetActorLocation());
             Display->PlayFirstErrorReaction();
             OnFirstWrongPlate();
         }
@@ -499,7 +644,7 @@ void AGirlSaviorMusicalPlates::ProcessPlateEntry(AGirlSaviorMusicalPlate& Plate,
 
 void AGirlSaviorMusicalPlates::ApplySolvedState(bool bSolved)
 {
-    if ((bSolved && IsSolved()) || !BoundEncounter.IsValid() || !HasBoundPresentation())
+    if (!BoundEncounter.IsValid() || !HasBoundPresentation())
     {
         return;
     }
@@ -567,32 +712,45 @@ bool AGirlSaviorMusicalPlates::CanRestoreCheckpoint(const FGirlSaviorExpeditionC
 
 void AGirlSaviorMusicalPlates::ApplyCheckpoint(const FGirlSaviorExpeditionCheckpointPuzzle& SavedPuzzle)
 {
-    if (IsValid(Display))
-    {
-        Display->ResetErrorReaction();
-    }
+    if (!BoundEncounter.IsValid() || !HasBoundPresentation()) { return; }
     Attempt.RestoreCheckpointProgress(SavedPuzzle.ErrorCount, SavedPuzzle.bHintRevealed, SavedPuzzle.bSolved);
     NextThreatCheckSeconds = 0.0;
     bThreatAtPuzzle = false;
     ProjectSolvedPresentation();
 }
 
-void AGirlSaviorMusicalPlates::ProjectSolvedPresentation()
+void AGirlSaviorMusicalPlates::ProjectSolvedPresentation(bool bLiveSolve)
 {
+    ReleaseDemonstrationCamera();
     StopShowSound();
     AttemptHero.Reset();
     SetActorTickEnabled(false);
     bCacheUnavailable = false;
+    Display->ResetErrorReaction();
+    AcceptedNoteEndSeconds = 0.;
+    SetRewardSlideProgress(1.f);
     RewardCache->SetActorHiddenInGame(!IsSolved());
-    RefreshPresentation();
-    RefreshRewardGuide();
+    bRewardClaimed = IsSolved() && BoundEncounter.IsValid()
+        && BoundEncounter->GetExpeditionLoot().IsCacheOpened(RewardCache->CacheId);
+    AcceptedNoteEndSeconds = bLiveSolve ? GetWorld()->GetTimeSeconds() + BoundDefinition->SignalSeconds : 0.;
+    RefreshPresentation(!bLiveSolve);
+    SetRewardClaimed(bRewardClaimed);
+}
+
+void AGirlSaviorMusicalPlates::ReleaseDemonstrationCamera()
+{
+    if (auto* Camera = DemonstrationCamera.Get()) { Camera->EndPuzzleDemonstration(*this); }
+    DemonstrationCamera.Reset();
 }
 
 void AGirlSaviorMusicalPlates::CancelAttempt()
 {
+    ReleaseDemonstrationCamera();
+    AcceptedNoteEndSeconds = 0.;
     StopShowSound();
     AttemptHero.Reset();
     SetActorTickEnabled(false);
+    if (IsValid(Display)) { Display->ResetErrorReaction(); }
     Attempt.ResetAttempt();
     RefreshPresentation();
 }
@@ -621,7 +779,16 @@ void AGirlSaviorMusicalPlates::StopShowSound()
     ActiveShowSound.Reset();
 }
 
-void AGirlSaviorMusicalPlates::RefreshPresentation()
+void AGirlSaviorMusicalPlates::UpdateAcceptedNote(double GameSeconds)
+{
+    if (AcceptedNoteEndSeconds > 0. && GameSeconds >= AcceptedNoteEndSeconds)
+    {
+        AcceptedNoteEndSeconds = 0.;
+        RefreshPresentation();
+    }
+}
+
+void AGirlSaviorMusicalPlates::RefreshPresentation(bool bInstant)
 {
     if (!IsValid(BoundDefinition))
     {
@@ -630,7 +797,8 @@ void AGirlSaviorMusicalPlates::RefreshPresentation()
     const auto& Sequence = BoundDefinition->Sequence;
     const int32 ActiveIndex = Attempt.GetActiveShowIndex();
     const int32 EnteredCount = IsSolved() ? Sequence.Num() : Attempt.GetEnteredCount();
-    const auto WrongSymbol = Attempt.GetWrongSymbol();
+    const bool bRecovering = Attempt.GetPhase() == EGirlSaviorMusicalPlatesPhase::Recovering;
+    const int32 AcceptedIndex = AcceptedNoteEndSeconds > 0. ? EnteredCount - 1 : INDEX_NONE;
     for (AGirlSaviorMusicalPlate* Plate : Plates)
     {
         if (!IsValid(Plate))
@@ -638,7 +806,11 @@ void AGirlSaviorMusicalPlates::RefreshPresentation()
             continue;
         }
         auto Visual = EGirlSaviorMusicalPlateVisual::Idle;
-        if (WrongSymbol.IsSet() && WrongSymbol.GetValue() == Plate->Symbol)
+        if (IsSolved())
+        {
+            Visual = EGirlSaviorMusicalPlateVisual::Solved;
+        }
+        else if (bRecovering)
         {
             Visual = EGirlSaviorMusicalPlateVisual::Wrong;
         }
@@ -646,30 +818,80 @@ void AGirlSaviorMusicalPlates::RefreshPresentation()
         {
             Visual = EGirlSaviorMusicalPlateVisual::Showing;
         }
-        else if (Sequence.IsValidIndex(EnteredCount - 1) && Sequence[EnteredCount - 1] == Plate->Symbol)
+        else if (MakeArrayView(Sequence).Left(EnteredCount).Contains(Plate->Symbol))
         {
             Visual = EGirlSaviorMusicalPlateVisual::Correct;
         }
-        Plate->SetPlateVisual(Visual);
+        Plate->SetPlateVisual(Visual, bInstant);
     }
     if (IsValid(Display))
     {
-        if (IsValid(HintPoint))
-        {
-            HintPoint->SetPickupCollected(true);
-            Display->SetHintPlaque(HintPoint->GetActorLocation() - FVector(0, 0, 90),
-                !IsSolved() && Attempt.IsHintAvailable() && !Attempt.IsHintRevealed());
-        }
-        const bool bPinnedHint = Attempt.GetPhase() == EGirlSaviorMusicalPlatesPhase::AcceptingInput && Attempt.IsHintRevealed();
-        Display->ShowSequence(Sequence, ActiveIndex, EnteredCount, Attempt.GetErrorStep(), bPinnedHint || IsSolved(),
-            IsSolved(), BoundDefinition->FirstPhraseLength);
+
+        const bool bPinnedHint = (Attempt.GetPhase() == EGirlSaviorMusicalPlatesPhase::AcceptingInput || bRecovering)
+            && Attempt.IsHintRevealed();
+        Display->ShowSequence(Sequence, AcceptedIndex != INDEX_NONE ? AcceptedIndex : ActiveIndex,
+            EnteredCount, Attempt.GetErrorStep(), bPinnedHint || IsSolved(), IsSolved(),
+            BoundDefinition->FirstPhraseLength, bInstant, bRecovering);
+        Display->SetHintOrnamentVisible(!IsSolved() && !bRecovering && Attempt.IsHintAvailable() && !Attempt.IsHintRevealed(),
+            bInstant);
     }
+}
+
+void AGirlSaviorMusicalPlates::InstallRewardNiche()
+{
+    using namespace GirlSavior::PuzzleArt;
+    // Older anchors predate the solid arch back. Open toward the fixed camera,
+    // or along the nearest wall if a diagonal arch would extend through it.
+    const FVector Clearance = BoundRoom->Volume->Bounds.GetBox().Max - RewardHome;
+    constexpr double DiagonalArchAndWallCm = 225.;
+    const double OpeningYaw = Clearance.X < DiagonalArchAndWallCm ? -90.
+        : Clearance.Y < DiagonalArchAndWallCm ? 180. : -135.;
+    RewardCache->SetActorRotation(FRotator(0, OpeningYaw, 0));
+    RewardNiche->SetWorldTransform(RewardCache->GetActorTransform());
+    const uint32 Seed = CosmeticSeed(TEXT("MusicalNiche"), RewardHome, 0, BoundEncounter->GetCampRunId());
+    FMesh Arch;
+    BuildRewardNiche(Arch, Seed);
+    RewardNiche->SetVisibility(InstallMusicalSurface(*RewardNiche, Arch, Seed));
+    UMaterialInterface* Cue = MusicalCueMaterial();
+    auto* Material = Cast<UMaterialInstanceDynamic>(RewardGuide->GetMaterial(0));
+    if (!Material || Material->Parent != Cue)
+    {
+        Material = RewardGuide->CreateDynamicMaterialInstance(0, Cue);
+    }
+    if (Material)
+    {
+        Material->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, .77f, .34f));
+    }
+}
+
+void AGirlSaviorMusicalPlates::StartRewardSlide()
+{
+    RewardSlideSeconds = 0.f;
+    SetRewardSlideProgress(0.f);
+}
+
+void AGirlSaviorMusicalPlates::SetRewardSlideProgress(float Progress)
+{
+    bSlidingReward = Progress < 1.f && IsValid(RewardCache);
+    SetActorTickEnabled(bSlidingReward || AcceptedNoteEndSeconds > 0.);
+    if (IsValid(RewardCache))
+    {
+        const double Remaining = 1. - FMath::SmoothStep(0.f, 1.f, Progress);
+        RewardCache->SetActorLocation(RewardHome - RewardCache->GetActorForwardVector() * RewardSlideDistanceCm * Remaining);
+    }
+}
+
+void AGirlSaviorMusicalPlates::SetRewardClaimed(bool bClaimed)
+{
+    bRewardClaimed = bClaimed;
+    RewardLight->SetVisibility(IsSolved() && !bClaimed);
+    RefreshRewardGuide();
 }
 
 void AGirlSaviorMusicalPlates::RefreshRewardGuide()
 {
     RewardGuide->ClearInstances();
-    if (!IsSolved() || !IsValid(RewardCache) || BoundDefinition->Sequence.IsEmpty())
+    if (!IsSolved() || bRewardClaimed || !IsValid(RewardCache) || !IsValid(BoundDefinition) || BoundDefinition->Sequence.IsEmpty())
     {
         return;
     }
@@ -680,15 +902,46 @@ void AGirlSaviorMusicalPlates::RefreshRewardGuide()
     }
 
     const FVector Start = FinalPlate->GetActorLocation();
-    const FVector End = RewardCache->GetActorLocation();
-    const FRotator Rotation = (End - Start).GetSafeNormal2D().Rotation();
-    constexpr double GuideSpacingCm = 45.0;
-    const int32 Divisions = FMath::Clamp(FMath::FloorToInt(FVector::Dist2D(Start, End) / GuideSpacingCm), 1, 12);
-    for (int32 Step = 1; Step < Divisions; ++Step)
+    const FVector End(RewardHome.X, RewardHome.Y, Start.Z);
+    const auto FindObstruction = [&](const FVector& From, const FVector& To)
     {
-        const FVector Center = FMath::Lerp(Start, End, double(Step) / Divisions) + FVector(0, 0, 1.5);
-        RewardGuide->AddInstance(FTransform(Rotation, Center, FVector(0.24, 0.09, 0.025)), true);
+        for (const auto& Plate : Plates)
+        {
+            if (IsValid(Plate) && Plate != FinalPlate
+                && FMath::PointDistToSegment(Plate->GetActorLocation(), From, To) < 105.)
+            {
+                return Plate.Get();
+            }
+        }
+        return static_cast<AGirlSaviorMusicalPlate*>(nullptr);
+    };
+    const auto DrawDashes = [&](const FVector& From, const FVector& To, double StartInset, double EndInset)
+    {
+        const FVector Direction = (To - From).GetSafeNormal2D();
+        const double Distance = FVector::Dist2D(From, To);
+        for (double Along = StartInset; Along < Distance - EndInset; Along += 44.)
+        {
+            const FVector Center = From + Direction * Along + FVector(0, 0, 3.);
+            RewardGuide->AddInstance(FTransform(Direction.Rotation(), Center, FVector(.27, .085, .035)), true);
+        }
+    };
+    // A straight line on the original six-note layout can point right at the star.
+    if (const auto* Obstruction = FindObstruction(Start, End))
+    {
+        const FVector Perpendicular = FVector::CrossProduct((End - Start).GetSafeNormal2D(), FVector::UpVector);
+        for (const double Offset : {160., -160.})
+        {
+            const FVector Bend = Obstruction->GetActorLocation() + Perpendicular * Offset;
+            if (!FindObstruction(Start, Bend) && !FindObstruction(Bend, End))
+            {
+                DrawDashes(Start, Bend, 108., 22.);
+                DrawDashes(Bend, End, 22., 80.);
+                return;
+            }
+        }
+        return;
     }
+    DrawDashes(Start, End, 108., 80.);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -3,6 +3,7 @@
 #include "Encounters/GirlSaviorWaveSettings.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
+#include "Expeditions/Puzzles/MagicMirrors.h"
 #include "Misc/PackageName.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionCardSettings.h"
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
@@ -119,9 +120,22 @@ struct FTableRecipe
     TMap<FName, TMap<FName, FIntPoint>> ReserveDirections;
 };
 
+void ConfigureMusicalPocket(FSlotRecipe& Row)
+{
+    Row.VariantIds = {TEXT("Runtime.Compact.ChoirI"), TEXT("Runtime.Compact.MusicalPlatesII"),
+        TEXT("Runtime.Compact.ChoirIII")};
+    Row.Slot.bAllowsSidePuzzle = true;
+}
+
 FName AppendName(const TCHAR* Prefix, const TCHAR* Suffix)
 {
     return FName(*(FString(Prefix) + Suffix));
+}
+
+TArray<FName> GetMirrorVariantIds(FName BaseVariantId)
+{
+    const FString Base = BaseVariantId.ToString();
+    return {BaseVariantId, AppendName(*Base, TEXT("II")), AppendName(*Base, TEXT("III"))};
 }
 
 FGirlSaviorRuntimeExpeditionMilestones GetLioraMilestones()
@@ -432,7 +446,11 @@ FFreeRoomPool ResolveFreeRoomPool(const UGirlSaviorExpeditionAssemblyCatalog& Ca
         for (const auto& Variant : Catalog.Variants)
         {
             if ((!VariantId.IsNone() && Variant.VariantId != VariantId) || !Variant.AllowedSlotRoles.Contains(Role)
-                || Variant.bMissionTarget || Variant.bBoss) { continue; }
+                || Variant.bMissionTarget || Variant.bBoss
+                || (Role == TEXT("MagicMirrors") && Mirrors::TierForVariant(Variant.VariantId) != Variant.Tier))
+            {
+                continue;
+            }
             for (const auto& Module : Catalog.Templates)
             {
                 if (Module.RegionId != Catalog.RegionId || Module.ModuleClass.IsNull()
@@ -454,7 +472,13 @@ FFreeRoomPool ResolveFreeRoomPool(const UGirlSaviorExpeditionAssemblyCatalog& Ca
     Pool.bFloor = Supports(TEXT("BetrayingFloor"), TEXT("Runtime.BetrayingFloor"));
     for (const TCHAR* Family : {TEXT("MagicMirrors"), TEXT("ThreeChests")})
     {
-        if (Supports(Family, AppendName(TEXT("Runtime.Transit."), Family))) { Pool.TransitPuzzles.Add(Family); }
+        const FName TransitVariant = AppendName(TEXT("Runtime.Transit."), Family);
+        const TArray<FName> VariantIds = FName(Family) == TEXT("MagicMirrors")
+            ? GetMirrorVariantIds(TransitVariant) : TArray<FName>{TransitVariant};
+        if (VariantIds.ContainsByPredicate([&](FName VariantId) { return Supports(Family, VariantId); }))
+        {
+            Pool.TransitPuzzles.Add(Family);
+        }
     }
     return Pool;
 }
@@ -663,7 +687,9 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
                 const int32 Pick = Random.RandHelper(TransitPuzzles.Num());
                 const FName Role = TransitPuzzles[Pick];
                 TransitPuzzles.RemoveAt(Pick);
-                AddSlot(Recipe, Main, Id, Role, AppendName(TEXT("Runtime.Transit."), *Role.ToString()));
+                const FName VariantId = AppendName(TEXT("Runtime.Transit."), *Role.ToString());
+                auto& Row = AddSlot(Recipe, Main, Id, Role, VariantId);
+                if (Role == TEXT("MagicMirrors")) { Row.VariantIds = GetMirrorVariantIds(VariantId); }
             }
             else if (Choice == ERoomType::ResourceEvent)
             {
@@ -709,15 +735,15 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
         using ERuntimeSideRole = EGirlSaviorRuntimeExpeditionSideRole;
         if (Choice.PuzzleFamilyId == TEXT("MusicalPlates"))
         {
-            auto& Puzzle = AddSlot(Recipe, Spur.Rooms, Choice.RoomId, TEXT("SpurPuzzle"), TEXT("Runtime.Compact.MusicalPlatesI"));
-            Puzzle.VariantIds.Add(TEXT("Runtime.Compact.MusicalPlatesIII"));
-            Puzzle.Slot.bAllowsSidePuzzle = true;
+            ConfigureMusicalPocket(AddSlot(Recipe, Spur.Rooms, Choice.RoomId, TEXT("SpurPuzzle"), NAME_None));
         }
         else
         {
             const FName Role = Choice.Role == ERuntimeSideRole::Puzzle ? Choice.PuzzleFamilyId
                 : Choice.Role == ERuntimeSideRole::Elite ? FName(TEXT("SpurElite")) : FName(TEXT("SpurMiniBoss"));
-            AddSlot(Recipe, Spur.Rooms, Choice.RoomId, Role, AppendName(TEXT("Runtime."), *Role.ToString()));
+            const FName VariantId = AppendName(TEXT("Runtime."), *Role.ToString());
+            auto& Row = AddSlot(Recipe, Spur.Rooms, Choice.RoomId, Role, VariantId);
+            if (Role == TEXT("MagicMirrors")) { Row.VariantIds = GetMirrorVariantIds(VariantId); }
         }
     }
     if (bSplit)
@@ -826,9 +852,17 @@ void BuildContentModules(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
     auto SlotRequest = Request;
     for (const auto& Row : Recipe.Slots)
     {
+        // The slot has already drawn one family. Keep only its highest admitted tier
+        // before the spatial planner shuffles the matching modules.
+        const int32 FirstModule = Content.Modules.Num();
+        const int32 FirstPayload = Content.CompatiblePayloads.Num();
+        const bool bMirrors = Row.Slot.RoleId == TEXT("MagicMirrors");
+        const bool bSelectHighestTier = Row.Slot.bAllowsSidePuzzle || bMirrors;
+        int32 BestSideTier = 0;
         for (const auto& Variant : Catalog.Variants)
         {
-            if (!IsRecipeVariant(Row, Variant))
+            if (!IsRecipeVariant(Row, Variant) || (bSelectHighestTier && Variant.Tier < BestSideTier)
+                || (bMirrors && Mirrors::TierForVariant(Variant.VariantId) != Variant.Tier))
             {
                 continue;
             }
@@ -847,6 +881,12 @@ void BuildContentModules(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
                 if (!Defaults)
                 {
                     continue;
+                }
+                if (bSelectHighestTier && Variant.Tier > BestSideTier)
+                {
+                    BestSideTier = Variant.Tier;
+                    Content.Modules.SetNum(FirstModule, EAllowShrinking::No);
+                    Content.CompatiblePayloads.SetNum(FirstPayload, EAllowShrinking::No);
                 }
                 Content.Modules.Add(MakeModuleSnapshot(Module, *Defaults, Variant, Row.SourceId, MoveTemp(Payload)));
                 if (FGirlSaviorSideChallenge::IsChallenge(Slot.RoleId) || Slot.RoleId == TEXT("BetrayingFloor"))
@@ -972,6 +1012,31 @@ bool IsCompatibleSavedWave(const FSoftObjectPath& Path)
 }
 
 }
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+FGirlSaviorRuntimeExpeditionContent BuildMusicalPocketForTest(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    const FGirlSaviorExpeditionAssemblyRequest& Request)
+{
+    FTableRecipe Recipe;
+    TArray<FGirlSaviorRuntimeExpeditionSlotRule> Rooms;
+    ConfigureMusicalPocket(AddSlot(Recipe, Rooms, TEXT("Pocket"), TEXT("SpurPuzzle"), NAME_None));
+    FContent Content;
+    BuildContentModules(Catalog, Request, Recipe, Content);
+    return Content;
+}
+
+FGirlSaviorRuntimeExpeditionContent BuildMirrorSlotForTest(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    const FGirlSaviorExpeditionAssemblyRequest& Request, bool bTransit)
+{
+    FTableRecipe Recipe;
+    TArray<FGirlSaviorRuntimeExpeditionSlotRule> Rooms;
+    auto& Row = AddSlot(Recipe, Rooms, TEXT("Mirrors"), TEXT("MagicMirrors"), NAME_None);
+    Row.VariantIds = GetMirrorVariantIds(bTransit ? TEXT("Runtime.Transit.MagicMirrors") : TEXT("Runtime.MagicMirrors"));
+    FContent Content;
+    BuildContentModules(Catalog, Request, Recipe, Content);
+    return Content;
+}
+#endif
 
 FTableCombatDensity MeasureTableCombatDensity(const FGirlSaviorRuntimeExpeditionPlan& Plan,
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, TConstArrayView<FName> Path)
@@ -1386,8 +1451,17 @@ bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog&
             const bool bBattle = FGirlSaviorSideChallenge::IsBattle(Saved.RoleId);
             const auto* Side = Runtime.SideContent.FindByPredicate([&Saved](const auto& Entry) { return Entry.RoomId == Saved.RoomId; });
             const FName RewardId = FGirlSaviorSideChallenge::Cache(Saved.RoomId);
+            const bool bMirrors = Saved.RoleId == TEXT("MagicMirrors");
+            const int32 PuzzleTier = bMirrors ? Mirrors::TierForVariant(Saved.VariantId) : 1;
             if ((bBattle ? (!Side || SavedPuzzle || Side->RewardCacheId != RewardId)
-                : (!SavedPuzzle || Side || SavedPuzzle->CacheId != RewardId || SavedPuzzle->Tier != 1))
+                : (!SavedPuzzle || Side || SavedPuzzle->CacheId != RewardId || SavedPuzzle->Tier != PuzzleTier))
+                || (bMirrors && (PuzzleTier < 1 || PuzzleTier != Variant->Tier
+                    || SavedPuzzle->FamilyId != Saved.RoleId || SavedPuzzle->VariantId != Saved.VariantId
+                    || SavedPuzzle->PuzzleId != FGirlSaviorSideChallenge::Source(Saved.RoomId)
+                    || SavedPuzzle->Definition != FGirlSaviorSideChallenge::Definition(Saved.RoleId)
+                    || SavedPuzzle->Role != EPuzzle::Side
+                    || !Mirrors::IsValidPose(PuzzleTier, SavedPuzzle->SwitchMask)
+                    || Mirrors::Trace(PuzzleTier, SavedPuzzle->SwitchMask).IsSolved(PuzzleTier) != SavedPuzzle->bSolved))
                 || (bBattle && !Runtime.Spurs.ContainsByPredicate([&Saved](const auto& Spur)
                     { return !Spur.RoomIds.IsEmpty() && Spur.RoomIds.Last() == Saved.RoomId; })))
             {

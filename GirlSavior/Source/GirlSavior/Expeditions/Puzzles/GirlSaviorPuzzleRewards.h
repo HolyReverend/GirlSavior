@@ -3,10 +3,15 @@
 #include "Progression/GirlSaviorProgressionItems.h"
 
 class UGirlSaviorCombatLootProfile;
+struct FGirlSaviorExpeditionCheckpointRoute;
 
 namespace GirlSavior::Puzzles
 {
-// A revision 4 blocker freezes the ordinary gate award. Its separate side rooms are tier I.
+void PreserveLegacyMirrorAward(const FGirlSaviorExpeditionCheckpointRoute& Saved, FGirlSaviorExpeditionCheckpointRoute& Binding);
+
+// The primary award freezes the difficulty bracket and material family for the run.
+TArray<FGirlSaviorMaterialAward> MirrorAwards(const TArray<FGirlSaviorMaterialAward>& Primary, bool bBlocking, int32 Tier);
+
 inline TArray<FGirlSaviorMaterialAward> GetTableSideAwards(const TArray<FGirlSaviorMaterialAward>& PrimaryAwards, bool bBlocking)
 {
     auto Awards = PrimaryAwards;

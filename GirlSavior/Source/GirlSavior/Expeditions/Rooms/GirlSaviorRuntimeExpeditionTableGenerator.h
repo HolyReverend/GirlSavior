@@ -33,6 +33,11 @@ struct FTableCombatDensity
     bool HasMajority() const { return 2 * CombatRooms > LargeRooms; }
 };
 
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+FGirlSaviorRuntimeExpeditionContent BuildMusicalPocketForTest(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    const FGirlSaviorExpeditionAssemblyRequest& Request);
+#endif
+
 FTableCombatDensity MeasureTableCombatDensity(const FGirlSaviorRuntimeExpeditionPlan& Plan,
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, TConstArrayView<FName> Path = {});
 
