@@ -11,6 +11,7 @@ class AGirlSaviorMusicalPlatesDisplay;
 class UGirlSaviorExpeditionLootComponent;
 class UGirlSaviorThreeChestsPresentation;
 class AGirlSaviorMirrorBoard;
+class AGirlSaviorShootingGallery;
 struct FGirlSaviorExpeditionCheckpointRoute;
 struct FGirlSaviorRunLootInit;
 struct FGirlSaviorRunLootSnapshot;
@@ -25,10 +26,13 @@ struct FGirlSaviorSideChallenge
     TArray<TWeakObjectPtr<AGirlSaviorExpeditionInteractionPoint>> Actions;
     TArray<TWeakObjectPtr<AActor>> Indicators;
     TWeakObjectPtr<AGirlSaviorMirrorBoard> MirrorBoard;
-    TArray<TWeakObjectPtr<AGirlSaviorMusicalPlatesDisplay>> MirrorSigns;
+    TArray<TWeakObjectPtr<AGirlSaviorMusicalPlatesDisplay>> TierSigns;
     int32 MirrorTier = 0;
+    TWeakObjectPtr<AGirlSaviorShootingGallery> GalleryBoard;
+    int32 GalleryTier = 0;
+    int32 TieredRewardLevel() const { return GalleryTier ? GalleryTier : MirrorTier; }
     bool IsRewardReady() const;
-    void UpdateMirrorReward(bool bClaimed) const;
+    void UpdateTieredReward(bool bClaimed) const;
     TWeakObjectPtr<UGirlSaviorThreeChestsPresentation> ChestPresentation;
     TWeakObjectPtr<AGirlSaviorMusicalPlatesDisplay> EntranceSign;
     int32 Errors = 0;

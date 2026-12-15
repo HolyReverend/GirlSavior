@@ -57,7 +57,7 @@ bool GirlSavior::Puzzles::TryResolveSidePuzzleReward(double DifficultyBudget, in
     return true;
 }
 
-TArray<FGirlSaviorMaterialAward> GirlSavior::Puzzles::MirrorAwards(
+TArray<FGirlSaviorMaterialAward> GirlSavior::Puzzles::TieredSideAwards(
     const TArray<FGirlSaviorMaterialAward>& Primary, bool bBlocking, int32 Tier)
 {
     if (Tier < 1 || Tier > 3) { return {}; }

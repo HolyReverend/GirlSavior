@@ -3,6 +3,7 @@
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionAdmission.h"
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
 #include "Expeditions/Puzzles/MagicMirrors.h"
+#include "Expeditions/Puzzles/MagicShootingGallery.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Misc/PackageName.h"
@@ -383,6 +384,11 @@ bool HasValidRuntimeContentState(const FGirlSaviorExpeditionCheckpoint& Checkpoi
         {
             return false;
         }
+        if (Puzzle.FamilyId == TEXT("MagicShootingGallery") && (bBlocking || Puzzle.ErrorCount || Puzzle.SwitchMask
+            || !Puzzle.InputOrder.IsEmpty() || Puzzle.Tier != GirlSavior::Gallery::TierForVariant(Puzzle.VariantId)))
+        {
+            return false;
+        }
         if (Puzzle.FamilyId == TEXT("MagicMirrors") && (bBlocking || Puzzle.ErrorCount != 0
             || Puzzle.Tier != GirlSavior::Mirrors::TierForVariant(Puzzle.VariantId)
             || !GirlSavior::Mirrors::IsValidPose(Puzzle.Tier, Puzzle.SwitchMask)
@@ -669,8 +675,10 @@ bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionP
                 Puzzle.CacheId = FGirlSaviorSideChallenge::Cache(Room.SlotId);
                 Puzzle.Role = EGirlSaviorExpeditionPuzzleRole::Side;
                 const bool bMirrors = Room.RoleId == TEXT("MagicMirrors");
-                Puzzle.Tier = bMirrors ? GirlSavior::Mirrors::TierForVariant(Room.VariantId) : 1;
-                Puzzle.Awards = bMirrors ? GirlSavior::Puzzles::MirrorAwards(Runtime.Puzzles[0].Awards,
+                const bool bGallery = Room.RoleId == TEXT("MagicShootingGallery");
+                Puzzle.Tier = bMirrors ? GirlSavior::Mirrors::TierForVariant(Room.VariantId)
+                    : bGallery ? GirlSavior::Gallery::TierForVariant(Room.VariantId) : 1;
+                Puzzle.Awards = (bMirrors || bGallery) ? GirlSavior::Puzzles::TieredSideAwards(Runtime.Puzzles[0].Awards,
                     Runtime.Puzzles[0].Role == EGirlSaviorExpeditionPuzzleRole::Blocking, Puzzle.Tier) : Awards;
             }
         }

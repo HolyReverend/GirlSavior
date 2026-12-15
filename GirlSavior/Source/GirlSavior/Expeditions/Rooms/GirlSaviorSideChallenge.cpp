@@ -1,5 +1,6 @@
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
 
+#include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
 #include "Expeditions/Puzzles/MagicMirrors.h"
 #include "Expeditions/Puzzles/GirlSaviorMirrorBoard.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDisplay.h"
@@ -24,7 +25,8 @@ bool FGirlSaviorSideChallenge::IsBattle(FName RoleId)
 
 bool FGirlSaviorSideChallenge::IsChallenge(FName RoleId)
 {
-    return IsBattle(RoleId) || RoleId == TEXT("ThreeChests") || RoleId == TEXT("MagicMirrors");
+    return IsBattle(RoleId) || RoleId == TEXT("ThreeChests") || RoleId == TEXT("MagicMirrors")
+        || RoleId == TEXT("MagicShootingGallery");
 }
 
 FName FGirlSaviorSideChallenge::Source(FName Room)
@@ -47,7 +49,7 @@ FSoftObjectPath FGirlSaviorSideChallenge::Definition(FName RoleId)
 
 int32 FGirlSaviorSideChallenge::ActionIndex(const AGirlSaviorExpeditionInteractionPoint* Point) const
 {
-    if (!Point || bSolved) { return INDEX_NONE; }
+    if (!Point || bSolved || (GalleryTier && (!GalleryBoard.IsValid() || !GalleryBoard->CanStart()))) { return INDEX_NONE; }
     const int32 Index = Actions.IndexOfByPredicate([Point](const auto& Entry) { return Entry.Get() == Point; });
     return Index != INDEX_NONE && Role == TEXT("ThreeChests") && (SwitchMask & (1 << Index)) ? INDEX_NONE : Index;
 }
@@ -66,6 +68,14 @@ bool FGirlSaviorSideChallenge::IsThreatPreviewActive(const AGirlSaviorCombatEnco
 
 FText FGirlSaviorSideChallenge::Prompt(int32 Index) const
 {
+    if (const auto* Board = GalleryBoard.Get())
+    {
+        if (Board->GetView().Phase == GirlSavior::Gallery::EPhase::Timeout)
+        {
+            return GalleryTier == 3 ? LOCTEXT("RetryPair", "Повторить пару") : LOCTEXT("RetryGallery", "Повторить");
+        }
+        return LOCTEXT("StartGallery", "Начать");
+    }
     if (Role == TEXT("MagicMirrors"))
     {
         return Index == GirlSavior::Mirrors::FrameCount(MirrorTier)
@@ -76,7 +86,7 @@ FText FGirlSaviorSideChallenge::Prompt(int32 Index) const
 
 FText FGirlSaviorSideChallenge::Status() const
 {
-    if (Role == TEXT("MagicMirrors"))
+    if (TieredRewardLevel())
     {
         return FText::GetEmpty();
     }
@@ -95,6 +105,11 @@ void FGirlSaviorSideChallenge::Refresh(bool bAnimate)
         const bool bAutoAward = Role == TEXT("SpurElite");
         Reward->SetActorHiddenInGame(bAutoAward || !bSolved);
         if (bAutoAward && bSolved) { Reward->SetActorEnableCollision(false); }
+    }
+    if (auto* Gallery = GalleryBoard.Get())
+    {
+        Gallery->Project(bSolved, bAnimate);
+        return;
     }
     if (auto* Board = MirrorBoard.Get())
     {
@@ -120,15 +135,17 @@ void FGirlSaviorSideChallenge::Refresh(bool bAnimate)
 
 bool FGirlSaviorSideChallenge::IsRewardReady() const
 {
+    if (GalleryTier) { return bSolved && GalleryBoard.IsValid() && GalleryBoard->IsRewardReady(); }
     return bSolved && (MirrorTier == 0 || (MirrorBoard.IsValid() && MirrorBoard->IsRewardReady()));
 }
 
-void FGirlSaviorSideChallenge::UpdateMirrorReward(bool bClaimed) const
+void FGirlSaviorSideChallenge::UpdateTieredReward(bool bClaimed) const
 {
     if (auto* Board = MirrorBoard.Get()) { Board->SetClaimed(bClaimed); }
-    for (const auto& Sign : MirrorSigns)
+    if (auto* Gallery = GalleryBoard.Get()) { Gallery->SetClaimed(bClaimed); }
+    for (const auto& Sign : TierSigns)
     {
-        if (Sign.IsValid()) { Sign->ShowEntrancePreview(MirrorTier, bClaimed); }
+        if (Sign.IsValid()) { Sign->ShowEntrancePreview(TieredRewardLevel(), bClaimed); }
     }
 }
 
@@ -148,6 +165,7 @@ bool FGirlSaviorSideChallenge::TryResolve(UGirlSaviorExpeditionLootComponent& Lo
 bool FGirlSaviorSideChallenge::TryUse(int32 Index, UGirlSaviorExpeditionLootComponent& Loot)
 {
     if (bSolved || !Actions.IsValidIndex(Index) || !Actions[Index].IsValid()) { return false; }
+    if (GalleryTier) { return GalleryBoard.IsValid() && GalleryBoard->TryStart(); }
     const uint8 Bit = 1 << Index;
     if (Role == TEXT("ThreeChests"))
     {
@@ -215,7 +233,13 @@ bool FGirlSaviorSideChallenge::Read(const FGirlSaviorExpeditionCheckpointRoute& 
         bSolved = Puzzle->bSolved;
         Errors = Puzzle->ErrorCount;
         SwitchMask = Puzzle->SwitchMask;
-        if (Role == TEXT("MagicMirrors") ? Puzzle->FamilyId != Role || Puzzle->VariantId != VariantId
+        if (GalleryTier)
+        {
+            if (Puzzle->FamilyId != Role || Puzzle->VariantId != VariantId || Puzzle->Tier != GalleryTier
+                || Errors != 0 || SwitchMask || Puzzle->bHintUnlocked || Puzzle->bHintRevealed
+                || !Puzzle->InputOrder.IsEmpty()) { return false; }
+        }
+        else if (Role == TEXT("MagicMirrors") ? Puzzle->FamilyId != Role || Puzzle->VariantId != VariantId
             || Puzzle->Tier != MirrorTier || !GirlSavior::Mirrors::IsValidPose(MirrorTier, SwitchMask)
             || GirlSavior::Mirrors::Trace(MirrorTier, SwitchMask).IsSolved(MirrorTier) != bSolved || Errors != 0
             : (SwitchMask & ~5) != 0 || Errors != int32(SwitchMask & 1) + int32((SwitchMask >> 2) & 1)) { return false; }

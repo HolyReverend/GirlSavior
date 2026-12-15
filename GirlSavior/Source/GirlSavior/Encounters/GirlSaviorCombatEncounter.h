@@ -264,6 +264,7 @@ private:
     friend class FGirlSaviorFiniteWaveCheckpointTest;
     friend class FGirlSaviorExpeditionTypeWaveTest;
     friend class FGirlSaviorExpeditionLootKillCreditTest;
+    friend class FGalleryInterruptionTest;
     friend class FGirlSaviorExpeditionCampfireLifecycleTest;
     friend class FGirlSaviorExpeditionCampfireProtectionTest;
     friend class FGirlSaviorExpeditionCampfireWavesTest;

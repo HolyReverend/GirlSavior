@@ -174,6 +174,8 @@ private:
 	TWeakObjectPtr<AGirlSaviorCombatEncounter> CombatEncounter;
 	FVector TravelDirection = FVector::ZeroVector;
 	double DistanceTraveled = 0.0;
+	// Held checkpoint projectiles never belong to a newly started local challenge.
+	double LaunchGameSeconds = -1.;
 	double CheckpointRemainingLifetimeSeconds = 0.0;
 	bool bCombatShot = false;
 	bool bCompleted = false;

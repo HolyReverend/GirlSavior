@@ -1,0 +1,52 @@
+// Coordinates grow outwards from each shoulder. Alpha identifies the smaller, drooping puff.
+struct FSoot
+{
+    float Hash(float2 p)
+    {
+        float3 v = frac(p.xyx * float3(.1031,.11369,.13787));
+        v += dot(v,v.yzx + 19.19);
+        return frac((v.x+v.y)*v.z);
+    }
+    float Noise(float2 p)
+    {
+        float2 i = floor(p);
+        float2 f = frac(p);
+        f = f*f*(3-2*f);
+        return lerp(lerp(Hash(i),Hash(i+float2(1,0)),f.x),
+                    lerp(Hash(i+float2(0,1)),Hash(i+1),f.x),f.y)-.5;
+    }
+};
+FSoot soot;
+float t = max(0,Age-.16*Alpha);
+float rise = 1-pow(1-saturate(t/.76),3);
+float sink = Alpha * smoothstep(.29,1.16,t);
+float2 p = UV - float2(.14,.21);
+p.y += sink * (.34*p.x+.045);
+p.y -= .09 * smoothstep(.74,1.85,t);
+p /= .22+.78*rise;
+float2 flow = p*8 + float2(Tint.r*24-t*.48,-t*1.14);
+float n = soot.Noise(flow) + .48*soot.Noise(flow*2.19+t*.44) + .22*soot.Noise(flow*4.51);
+p += float2(n,soot.Noise(flow.yx+19))*.072;
+// A narrow mouth blends into a rolling, tapered spiral.
+float2 stem = float2(.24,.34);
+float along = saturate(dot(p,stem)/dot(stem,stem));
+float dist = length(p-stem*along) - (.035+.079*along);
+float swirl = .0;
+[unroll] for (int i=0; i<=15; ++i)
+{
+    float u = i/15.;
+    float angle = 2.85 - u*(4.1+2.55*rise+.34*t);
+    float2 c = float2(.46,.31) + float2(cos(angle),sin(angle))*(.245-.204*u);
+    float radius = (.135-.098*u*u) * (1-.32*sink);
+    float d = length(p-c)-radius;
+    float h = saturate(.5+.5*(dist-d)/.064);
+    dist = lerp(dist,d,h)-.064*h*(1-h);
+    swirl = max(swirl,exp2(-1550*d*d)*(.12+.26*u));
+}
+dist += .028*n;
+float rim = exp2(-600*(dist+.009)*(dist+.009));
+float edge = 1-smoothstep(-.033,.069,dist);
+float density = smoothstep(.0,.11,t)*(1-smoothstep(.77,1.82-.21*Alpha,t));
+float3 sootColor = float3(.003,.0025,.007) + float3(.14,.115,.177) *
+    (.64*rim + .48*swirl + .09*saturate(n+.38)) * (.84+.42*n);
+return float4(sootColor,edge*density);

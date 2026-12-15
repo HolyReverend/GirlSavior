@@ -410,7 +410,7 @@ bool FGirlSaviorHuntBlockingPuzzleGenerationTest::RunTest(const FString&)
         TestTrue(TEXT("A separate puzzle remains at a detour end"), Plan.Spurs.ContainsByPredicate([&Plan](const auto& Spur)
         {
             const auto* Terminal = Plan.Layout.Rooms.FindByPredicate([&Spur](const auto& Row) { return Row.SlotId == Spur.RoomIds.Last(); });
-            return Terminal && (Terminal->RoleId == TEXT("ThreeChests") || Terminal->RoleId == TEXT("MagicMirrors"));
+            return Terminal && (Terminal->RoleId == TEXT("ThreeChests") || Terminal->RoleId == TEXT("MagicMirrors") || Terminal->RoleId == TEXT("MagicShootingGallery"));
         }));
         auto Invalid = Plan;
         const auto EarlyIndex = Invalid.PrimaryPath.IndexOfByKey(Plan.Milestones.EarlyExitSourceId);
@@ -636,7 +636,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
                     return End == Record.Layout.Puzzle->RoomId;
                 }
                 return Record.Layout.Rooms.ContainsByPredicate([End](const auto& Room)
-                    { return Room.SlotId == End && (Room.RoleId == TEXT("MagicMirrors") || Room.RoleId == TEXT("ThreeChests")); });
+                    { return Room.SlotId == End && (Room.RoleId == TEXT("MagicMirrors") || Room.RoleId == TEXT("ThreeChests") || Room.RoleId == TEXT("MagicShootingGallery")); });
             }));
     }
 

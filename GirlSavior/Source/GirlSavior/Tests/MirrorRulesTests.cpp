@@ -101,10 +101,10 @@ bool FMirrorCircuitTest::RunTest(const FString&)
         TestTrue(TEXT("Completed circuit restored"), Challenge.Read(Route, Init));
         Row.Tier = Tier + 1;
         TestFalse(TEXT("Mismatched tier rejected"), Challenge.Read(Route, Init));
-        const auto Awards = GirlSavior::Puzzles::MirrorAwards({{TEXT("TwilightAlloyShard"), 2}}, true, Tier);
+        const auto Awards = GirlSavior::Puzzles::TieredSideAwards({{TEXT("TwilightAlloyShard"), 2}}, true, Tier);
         TestTrue(TEXT("Side uses its own tier and the exact middle bracket"), Awards.Num() == (Tier == 1 ? 1 : 2)
             && Awards.Last().Count == Tier + 2 && (Tier == 1 || (Awards[0].Count == Tier - 1 && Awards[0].MaterialId == TEXT("HardenedCore"))));
-        TestTrue(TEXT("Independent of primary puzzle tier"), Awards == GirlSavior::Puzzles::MirrorAwards(
+        TestTrue(TEXT("Independent of primary puzzle tier"), Awards == GirlSavior::Puzzles::TieredSideAwards(
             {{TEXT("HardenedCore"), 2}, {TEXT("TwilightAlloyShard"), 5}}, false, Tier));
     }
     FGirlSaviorExpeditionCheckpointRoute Legacy;

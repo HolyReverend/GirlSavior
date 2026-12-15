@@ -1,6 +1,6 @@
 # Головоломки Бездны
 
-По три эскиза на каждый вид из [каталога головоломок](../../../../Docs/GameDesign/Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md). Нажмите на кадр, чтобы открыть оригинал. В первых трёх сериях меняются ситуации и облик реквизита. В остальных каждая иллюстрация показывает одну ступень сложности.
+В [каталоге головоломок](../../../../Docs/GameDesign/Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) у каждого вида есть три основных эскиза. В первых трёх сериях меняются ситуации и облик реквизита, в остальных показаны ступени сложности. Для тира отдельно собраны четыре состояния сцены. Нажмите на кадр, чтобы открыть оригинал.
 
 Основа серии — [глубокая кладка](../Walls/01-DeepMasonry-v1.png) и [свет Факела](../FirstEncounter/AbyssHallFirstEncounter-Chibi-TorchOnly-v1.png). Для обзора механизмов окружение местами высветлено. Радиус Факела по этим кадрам определять нельзя. Дополнительные ориентиры — [сундук припасов](../Props/SupplyCache-Prop-v1.png) и [зал зеркал](../Gameplay/MagicMirrors-v1.png).
 
@@ -35,6 +35,16 @@
 | [![I · Луч попал в чучело](MagicMirrors-01-v1.png)](MagicMirrors-01-v1.png) | [![II · Два отражения до вазы](MagicMirrors-02-v1.png)](MagicMirrors-02-v1.png) | [![III · Круг и треугольник](MagicMirrors-03-v1.png)](MagicMirrors-03-v1.png) |
 
 ## [Магический тир](../../../../Docs/GameDesign/Mechanics/Expeditions/Puzzles/MagicShootingGallery.md)
+
+**Занавес и финалы** · [Описание в ГД](../../../../Docs/GameDesign/Mechanics/Expeditions/Puzzles/MagicShootingGallery.md#занавес-и-сигнал-старта) · [Промпты и исходные изображения](MagicShootingGallery-Prompts.md)
+
+| Занавес закрыт | Занавес открыт |
+| --- | --- |
+| [![До запуска · занавес закрыт](MagicShootingGallery-Closed-v1.png)](MagicShootingGallery-Closed-v1.png) | [![Старт · занавес открыт](MagicShootingGallery-Open-v1.png)](MagicShootingGallery-Open-v1.png) |
+| **Победа · фейерверки** | **Время вышло · чёрная дымка** |
+| [![Победа · фейерверки](MagicShootingGallery-Fireworks-v1.png)](MagicShootingGallery-Fireworks-v1.png) | [![Время вышло · чёрная дымка](MagicShootingGallery-Smoke-v1.png)](MagicShootingGallery-Smoke-v1.png) |
+
+**Раскладки и реквизит**
 
 | I · Три неподвижные мишени | II · Две мишени на рельсах и две на тумбах | III · Маска за закрытой створкой |
 | --- | --- | --- |

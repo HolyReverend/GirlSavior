@@ -1,11 +1,11 @@
 # Technical development roadmap
 
-Updated 2026-12-15. The player accepted steps 1–53, most recently [Magic Mirrors](Roadmap/PlayableBaseline.md#step-53). [Step 54, Magic Shooting Gallery](Roadmap/FurtherMechanics.md#step-54) is next. [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-15. The player accepted steps 1–54, most recently [Magic Shooting Gallery](Roadmap/PlayableBaseline.md#step-54). [Step 55, Betraying Floor](Roadmap/FurtherMechanics.md#step-55) is next. [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–53, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Encounter rebalance](Roadmap/PlayableBaseline.md#step-37) · [Runtime rollout](Roadmap/PlayableBaseline.md#step-42) · [Abyss floors, walls and doors](Roadmap/PlayableBaseline.md#step-43) |
-| Steps 54–59, one puzzle and five traps | [Further mechanics](Roadmap/FurtherMechanics.md) |
+| Steps 1–54, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Encounter rebalance](Roadmap/PlayableBaseline.md#step-37) · [Runtime rollout](Roadmap/PlayableBaseline.md#step-42) · [Abyss floors, walls and doors](Roadmap/PlayableBaseline.md#step-43) |
+| Steps 55–59, five traps | [Further mechanics](Roadmap/FurtherMechanics.md) |
 | Steps 60–64, procedural Camp objects and their integration | [Camp objects in Unreal Engine](Roadmap/CampObjects.md) |
 | Steps 65–68, Shieldbearer, Summoner, Burrower and Rift Weaver | [Enemy mechanics](Roadmap/EnemyMechanics.md) |
 | Steps 69–72, three heroine rescues and two new Expedition Table cards | [Heroine rescue mechanics](Roadmap/HeroineRescue.md) |

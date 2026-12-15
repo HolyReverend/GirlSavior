@@ -24,7 +24,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Prototype|Camera")
 	void RequestFollowSnap();
 
-	void BeginPuzzleDemonstration(AActor& PuzzleOwner, APawn& Viewer, const FVector& FloorCentre);
+	void BeginPuzzleDemonstration(AActor& PuzzleOwner, APawn& Viewer, const FVector& FloorCentre, double DistanceScale = 1.);
 	void EndPuzzleDemonstration(const AActor& PuzzleOwner);
 
 protected:
@@ -57,6 +57,8 @@ private:
 
 	TWeakObjectPtr<AActor> DemonstrationOwner;
 	TWeakObjectPtr<APawn> DemonstrationViewer;
+	double DemonstrationDistanceScale = 1.;
+	double CurrentDistanceScale = 1.;
 	FVector DemonstrationCentre = FVector::ZeroVector;
 	FVector ReturnStartAnchor = FVector::ZeroVector;
 	static constexpr double ReturnDurationSeconds = 1.0;

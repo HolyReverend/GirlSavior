@@ -1,5 +1,6 @@
 #include "Combat/GirlSaviorTestProjectile.h"
 
+#include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorCombatChannels.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
@@ -131,6 +132,7 @@ AGirlSaviorTestProjectile* AGirlSaviorTestProjectile::SpawnCombatProjectile(UWor
 		return nullptr;
 	}
 	Projectile->LaunchSnapshot = Launch;
+	Projectile->LaunchGameSeconds = World.GetTimeSeconds();
 	Projectile->TravelDirection = UnitDirection;
 	Projectile->bCombatShot = true;
 	Projectile->CombatEncounter = &Encounter;
@@ -606,6 +608,14 @@ void AGirlSaviorTestProjectile::ResolveContact(const FHitResult& Hit)
 			0.0, double(LaunchSnapshot.MaxDistance));
 	}
 	AActor* HitActor = Hit.GetActor();
+	if (bCombatShot && !Hit.bStartPenetrating && GetSourceFaction() == EGirlSaviorFaction::Hero
+		&& !GetWeaponId().IsNone() && LaunchSnapshot.Damage.Delivery == EGirlSaviorDamageDelivery::DirectProjectile)
+	{
+		if (auto* Gallery = Cast<AGirlSaviorShootingGallery>(HitActor))
+		{
+			Gallery->OnHeroImpact(Hit.GetComponent(), GetOwner(), LaunchGameSeconds);
+		}
+	}
 	auto* Receiver = HitActor && !(bCombatShot && Hit.bStartPenetrating)
 		? HitActor->FindComponentByClass<UGirlSaviorDamageReceiverComponent>() : nullptr;
 	FGirlSaviorProjectileImpact Impact;

@@ -10,6 +10,9 @@
 #include "Characters/GirlSaviorCharacter.h"
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
 #include "Combat/GirlSaviorSafeArea.h"
+#include "Combat/GirlSaviorFireComponent.h"
+#include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
+#include "Weapons/GirlSaviorWeaponLoadout.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -193,7 +196,7 @@ bool CheckLiveSmallReturnRooms(const FGirlSaviorExpeditionLayoutRecord& Record, 
         {
             if (!Challenge.Reward.IsValid() || Challenge.Reward->RequiredRoomId != Challenge.RoomId
                 || !Challenge.Reward->IsHidden() || (Challenge.IsBattle() != Challenge.Guardian.IsValid())
-                || Challenge.Actions.Num() != (Challenge.IsBattle() ? 0 : Challenge.Role == TEXT("MagicMirrors") && Challenge.MirrorTier == 3 ? 4 : 3))
+                || Challenge.Actions.Num() != (Challenge.IsBattle() ? 0 : Challenge.GalleryTier > 0 ? 1 : Challenge.Role == TEXT("MagicMirrors") && Challenge.MirrorTier == 3 ? 4 : 3))
             {
                 return false;
             }
@@ -1016,11 +1019,13 @@ struct FThreeChests51Witness
 
 #include "MusicalPlates52Witness.inl"
 #include "MagicMirrors53Witness.inl"
+#include "Gallery54Witness.inl"
 
 struct FTableLaunchProbe
 {
     TUniquePtr<FMusicalPlates52Witness> MusicalPlates52;
     TUniquePtr<FMagicMirrors53Witness> MagicMirrors53;
+    TUniquePtr<FGallery54Witness> Gallery54;
     TUniquePtr<FSmallCampfireWitness> SmallCampfire;
     TUniquePtr<FThreeChests51Witness> ThreeChests51;
     FName ManualPuzzle;
@@ -1072,7 +1077,8 @@ struct FTableLaunchProbe
                     return IsValid(Entry.Get()) && Entry->RoomId == ManualPuzzleRoom;
                 });
                 if (!Room) { return Finish(false, TEXT("Missing manual puzzle room")); }
-                Destination = (*Room)->GetActorLocation() + (ManualPuzzle == TEXT("MagicMirrors")
+                Destination = Challenge->GalleryTier ? Challenge->Actions[0]->GetActorLocation()
+                    : (*Room)->GetActorLocation() + (ManualPuzzle == TEXT("MagicMirrors")
                     ? FRotator(0,45,0).RotateVector(Challenge->MirrorTier == 3 ? FVector(-120,65,0) : FVector(-222,-58,0))
                     : FVector(-270, -270, 0));
             }
@@ -1629,6 +1635,12 @@ struct FTableLaunchProbe
                 *Checkpoint.RunId.ToString(EGuidFormats::Digits), Checkpoint.Route.Rooms.Num(), SideIndex, Campaign.GetGeneration(), *Checkpoint.Marker.MarkerId.ToString()));
         }
         const auto& Row = Route.SideChallenges[SideIndex];
+        if (Row.GalleryTier > 0)
+        {
+            UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("Side checkpoint gallery uses dedicated Gallery54 witness"));
+            ++SideIndex;
+            return true;
+        }
         if (SideGeneration >= 0)
         {
             if (Campaign.GetGeneration() == SideGeneration) { return true; }
@@ -1702,6 +1714,7 @@ struct FTableLaunchProbe
         if (!Instance.IsValid() || FPlatformTime::Seconds() >= DeadlineSeconds)
         {
             if (MagicMirrors53) { return MagicMirrors53->Verdict(false, TEXT("timed out")); }
+            if (Gallery54) { return Gallery54->Verdict(false, TEXT("timed out")); }
             if (MusicalPlates52) { return MusicalPlates52->Verdict(false, TEXT("timed out")); }
             return ThreeChests51 ? ThreeChests51->FinishWitness(false, TEXT("timed out"))
                 : Finish(false, FString::Printf(TEXT("scenario=%s timed out"), *Expected));
@@ -1870,6 +1883,12 @@ struct FTableLaunchProbe
                 ? MagicMirrors53->Tick(*Encounter, *Route, *Checkpoint, Campaign->GetGeneration())
                 : MagicMirrors53->Verdict(false, TEXT("lost admitted route or checkpoint"));
         }
+        if (Gallery54 && Gallery54->Step != FGallery54Witness::EStep::LeaveShelter)
+        {
+            return Route && Checkpoint && Session->GetVerifiedCheckpoint(*World) == Checkpoint
+                ? Gallery54->Tick(*Encounter, *Route, *Checkpoint, Campaign->GetGeneration())
+                : Gallery54->Verdict(false, TEXT("lost admitted route or checkpoint"));
+        }
         if (MusicalPlates52 && MusicalPlates52->Step != FMusicalPlates52Witness::EStep::LeaveShelter)
         {
             return Route && Checkpoint && Session->GetVerifiedCheckpoint(*World) == Checkpoint
@@ -1934,6 +1953,12 @@ struct FTableLaunchProbe
             return bRecordMatches && bRuntimeRoute && Checkpoint && Session->GetVerifiedCheckpoint(*World) == Checkpoint
                 ? MagicMirrors53->Tick(*Encounter, *Route, *Checkpoint, Campaign->GetGeneration())
                 : MagicMirrors53->Verdict(false, TEXT("requires an admitted generated route"));
+        }
+        if (Gallery54)
+        {
+            return bRecordMatches && bRuntimeRoute && Checkpoint && Session->GetVerifiedCheckpoint(*World) == Checkpoint
+                ? Gallery54->Tick(*Encounter, *Route, *Checkpoint, Campaign->GetGeneration())
+                : Gallery54->Verdict(false, TEXT("requires an admitted generated route"));
         }
         if (MusicalPlates52)
         {
@@ -2115,6 +2140,40 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
             return;
         }
     }
+    FString GalleryMode;
+    if (FParse::Value(FCommandLine::Get(), GalleryWitnessFlag, GalleryMode))
+    {
+        Probe->Gallery54 = MakeUnique<FGallery54Witness>();
+        auto& Witness = *Probe->Gallery54;
+        Witness.Mode = GalleryMode;
+        if (Probe->Expected != TEXT("Generated") || Probe->ThreeChests51 || Probe->MusicalPlates52
+            || Probe->MagicMirrors53 || Probe->SmallCampfire || !Probe->ManualPuzzle.IsNone()
+            || !FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGallery54Tier="), Witness.Tier)
+            || Witness.Tier < 1 || Witness.Tier > 3
+            || (GalleryMode != TEXT("Full") && GalleryMode != TEXT("SavePartial")
+                && GalleryMode != TEXT("SaveClosed") && GalleryMode != TEXT("SaveClaimed")))
+        {
+            Witness.Verdict(false, TEXT("requires Generated, tier 1-3 and Full, SavePartial, SaveClosed or SaveClaimed"));
+            return;
+        }
+        FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGallery54WeaponSlot="), Witness.WeaponSlot);
+        if (Witness.WeaponSlot < 1 || Witness.WeaponSlot > FGirlSaviorWeaponLoadout::SlotCount)
+        {
+            Witness.Verdict(false, TEXT("weapon slot must be 1 through 3"));
+            return;
+        }
+        auto& Writer = Witness.CaptureWriter;
+        Writer.Mode = GalleryMode;
+        Writer.CaptureDirectory = FPaths::ProjectSavedDir() / TEXT("Gallery54")
+            / FString::Printf(TEXT("Tier%d"), Witness.Tier) / GalleryMode;
+        FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGallery54CaptureDir="), Writer.CaptureDirectory);
+        Writer.CaptureDirectory = FPaths::ConvertRelativePathToFull(Writer.CaptureDirectory);
+        if (!IFileManager::Get().MakeDirectory(*Writer.CaptureDirectory, true))
+        {
+            Witness.Verdict(false, TEXT("cannot create capture directory"));
+            return;
+        }
+    }
     Probe->bCheckpointRoundTrip = FParse::Param(FCommandLine::Get(), CheckpointRoundTripFlag)
         || Args.Contains(TEXT("CheckpointRoundTrip"));
     if (Probe->bCheckpointRoundTrip && Probe->Expected != TEXT("Generated"))
@@ -2126,7 +2185,7 @@ void StartTableProbe(const TArray<FString>& Args, UWorld* World)
     FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbeMap="), Probe->ExpectedDestination);
     Probe->bCheckSmallReturns = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorProbeSmallReturns"));
     const bool bCombatWitness = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWitnessCombat"));
-    Probe->DeadlineSeconds = FPlatformTime::Seconds() + (Probe->SmallCampfire || Probe->ThreeChests51 || Probe->MusicalPlates52 || Probe->MagicMirrors53 ? 180.0
+    Probe->DeadlineSeconds = FPlatformTime::Seconds() + (Probe->SmallCampfire || Probe->ThreeChests51 || Probe->MusicalPlates52 || Probe->MagicMirrors53 || Probe->Gallery54 ? 180.0
         : Probe->bCheckpointRoundTrip || bCombatWitness ? 70.0 : 35.0);
     Probe->RejectCheckSeconds = FPlatformTime::Seconds() + 0.25;
     if (Probe->Expected == TEXT("InitialWrite"))
@@ -2153,6 +2212,47 @@ FAutoConsoleCommandWithWorldAndArgs TestGeneratedExpedition(
 
 struct FRuntimeContinueProbe
 {
+    bool CheckGalleryRestore(const AGirlSaviorExpeditionRoute& Route, const UGirlSaviorExpeditionLootComponent& Loot) const
+    {
+        FString Mode;
+        if (!FParse::Value(FCommandLine::Get(), GalleryWitnessFlag, Mode)) { return true; }
+        int32 Tier = 0;
+        if (!FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGallery54Tier="), Tier) || Tier < 1 || Tier > 3
+            || (Mode != TEXT("SavePartial") && Mode != TEXT("SaveClosed") && Mode != TEXT("SaveClaimed") && Mode != TEXT("Full")))
+        {
+            return false;
+        }
+        const auto* Row = Route.SideChallenges.FindByPredicate([this](const auto& Entry)
+            { return Entry.RoomId == Saved.Marker.RoomId && Entry.Role == TEXT("MagicShootingGallery"); });
+        if (!Row || Row->GalleryTier != Tier || !Row->GalleryBoard.IsValid() || !Row->Reward.IsValid()
+            || Row->Actions.Num() != 1 || !Row->Actions[0].IsValid())
+        {
+            return false;
+        }
+        const auto* Puzzle = Saved.Route.Runtime.Puzzles.FindByPredicate([Row](const auto& Entry) { return Entry.RoomId == Row->RoomId; });
+        const auto* Cache = Saved.Loot.Caches.Find(Row->Reward->CacheId);
+        const bool bSolved = Mode != TEXT("SavePartial");
+        const bool bClaimed = Mode == TEXT("SaveClaimed") || Mode == TEXT("Full");
+        const auto View = Row->GalleryBoard->GetView();
+        const auto SavedBag = Saved.MakeLiveLootSnapshot().Bag;
+        const auto& LiveBag = Loot.GetBagState();
+        if (!Puzzle || !Cache || Puzzle->Tier != Tier || Puzzle->SwitchMask != 0 || Puzzle->bSolved != bSolved
+            || Puzzle->Awards.IsEmpty() || Puzzle->Awards != Cache->ResolvedAwards
+            || Row->bSolved != bSolved || Row->Reward->IsHidden() == bSolved
+            || View.Phase != (bSolved ? GirlSavior::Gallery::EPhase::Solved : GirlSavior::Gallery::EPhase::Ready)
+            || View.CurtainOpen != 0. || (View.FinaleAge >= 0. && View.FinaleAge < GirlSavior::Gallery::FinaleSeconds)
+            || View.Score != (bSolved ? GirlSavior::Gallery::Total(Tier) : 0) || View.bClaimed != bClaimed
+            || (!bClaimed && Row->IsRewardReady() != bSolved) || Loot.IsPuzzleCacheUnlocked(Row->Reward->CacheId) != bSolved
+            || Loot.IsCacheOpened(Row->Reward->CacheId) != bClaimed || Cache->bOpened != bClaimed
+            || !LiveBag.MaterialCounts.OrderIndependentCompareEqual(SavedBag.MaterialCounts)
+            || LiveBag.IndividualFinds != SavedBag.IndividualFinds)
+        {
+            return false;
+        }
+        UE_LOG(LogGeneratedExpeditionProbe, Display, TEXT("Gallery54 restored tier=%d mask=0 solved=%d claimed=%d"), Tier, bSolved, bClaimed);
+        return true;
+    }
+
     bool CheckMirrorsRestore(const AGirlSaviorExpeditionRoute& Route, const UGirlSaviorExpeditionLootComponent& Loot) const
     {
         FString Mode;
@@ -2407,6 +2507,10 @@ struct FRuntimeContinueProbe
             if (!CheckChestRestore(*Route,Encounter->GetExpeditionLoot(),(*MarkerRoom)->GetActorLocation()))
             {
                 return Finish(false, TEXT("Cold Continue changed a chest pose, action, mask or award."));
+            }
+            if (!CheckGalleryRestore(*Route, Encounter->GetExpeditionLoot()))
+            {
+                return Finish(false, TEXT("Cold Continue changed Gallery54 round, reward or loot"));
             }
             if (!CheckMirrorsRestore(*Route, Encounter->GetExpeditionLoot()))
             {

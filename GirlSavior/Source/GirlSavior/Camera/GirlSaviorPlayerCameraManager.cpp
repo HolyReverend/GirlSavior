@@ -55,8 +55,9 @@ FVector AGirlSaviorPlayerCameraManager::ToWorldMoveIntent(const FVector2D& Scree
 	return Basis.GetUnitAxis(EAxis::Y) * ScreenIntent.X + Basis.GetUnitAxis(EAxis::X) * ScreenIntent.Y;
 }
 
-void AGirlSaviorPlayerCameraManager::BeginPuzzleDemonstration(AActor& PuzzleOwner, APawn& Viewer, const FVector& FloorCentre)
+void AGirlSaviorPlayerCameraManager::BeginPuzzleDemonstration(AActor& PuzzleOwner, APawn& Viewer, const FVector& FloorCentre, double DistanceScale)
 {
+	DemonstrationDistanceScale = FMath::Clamp(DistanceScale, 1., 1.5);
 	ReturnElapsedSeconds = ReturnDurationSeconds;
 	DemonstrationOwner = &PuzzleOwner;
 	DemonstrationViewer = &Viewer;
@@ -278,7 +279,7 @@ FVector AGirlSaviorPlayerCameraManager::ConstrainAnchor(const FVector& Anchor, c
 	if (!BuildCandidateProjection(POV, Data)) return BodyCenter;
 	const FVector2D Margin(FMath::Clamp(GetCameraSettings().HeroScreenMargin.X, 0., .49), FMath::Clamp(GetCameraSettings().HeroScreenMargin.Y, 0., .49));
 	if (ProjectInside(BodyCenter, Data, Margin)) return Anchor;
-	const FVector Offset = POV.Rotation.Vector() * GetCameraSettings().FollowDistance;
+	const FVector Offset = Anchor - POV.Location;
 	Data.ViewOrigin = BodyCenter - Offset;
 	if (!ProjectInside(BodyCenter, Data, Margin))
 	{
@@ -316,7 +317,8 @@ void AGirlSaviorPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutV
 	}
 	const FVector BodyCenter = Character->GetCapsuleComponent()->GetComponentLocation();
 	FVector Preferred = ResolvePreferredPivot(BodyCenter);
-	if (DemonstrationOwner.IsValid() && DemonstrationViewer.Get() == Character)
+	const bool bShowingPuzzle = DemonstrationOwner.IsValid() && DemonstrationViewer.Get() == Character;
+	if (bShowingPuzzle)
 	{
 		// Keep every floor cue visible from the keys. The normal follow easing and hero margins still apply.
 		Preferred = FMath::Lerp(DemonstrationCentre, Preferred, .15);
@@ -345,9 +347,12 @@ void AGirlSaviorPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutV
 	OutVT.POV.ProjectionMode = ECameraProjectionMode::Perspective;
 	OutVT.POV.AspectRatioAxisConstraint = AspectRatio_MaintainXFOV;
 	OutVT.POV.bConstrainAspectRatio = false;
-	OutVT.POV.Location = Anchor - GetCameraSettings().ViewRotation.Vector() * GetCameraSettings().FollowDistance;
+	const double TargetScale = bShowingPuzzle ? DemonstrationDistanceScale : 1.;
+	CurrentDistanceScale = bSnap ? TargetScale : FMath::FInterpTo(CurrentDistanceScale, TargetScale, DeltaTime, 6.);
+	const FVector ViewOffset = GetCameraSettings().ViewRotation.Vector() * (GetCameraSettings().FollowDistance * CurrentDistanceScale);
+	OutVT.POV.Location = Anchor - ViewOffset;
 	FollowAnchor = ConstrainAnchor(Anchor, BodyCenter, OutVT.POV);
-	OutVT.POV.Location = FollowAnchor - GetCameraSettings().ViewRotation.Vector() * GetCameraSettings().FollowDistance;
+	OutVT.POV.Location = FollowAnchor - ViewOffset;
 	FollowTarget = OutVT.Target;
 	bSnapRequested = false;
 	if (bSnap)

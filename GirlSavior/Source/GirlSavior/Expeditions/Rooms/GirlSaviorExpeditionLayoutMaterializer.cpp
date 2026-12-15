@@ -36,6 +36,7 @@
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDisplay.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
+#include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
 #include "Expeditions/Puzzles/GirlSaviorMirrorBoard.h"
 #include "Expeditions/Puzzles/MagicMirrors.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
@@ -329,6 +330,24 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
             Encounter.PlacedEnemies.Add(Guardian);
             Challenge.Guardian = Guardian;
         }
+        else if (Row.RoleId == TEXT("MagicShootingGallery"))
+        {
+            using namespace GirlSavior::Gallery;
+            const int32 Tier = TierForVariant(Row.VariantId);
+            const FTransform Stage(BoardRotation, Center);
+            auto* Board = SpawnOwned<AGirlSaviorShootingGallery>(World, Level, Owned, Stage);
+            const uint32 Seed = HashCombineFast(uint32(Layout.Request.Seed), FCrc::StrCrc32(*Row.SlotId.ToString()));
+            if (!Board || !Board->Install(Tier, Seed, Route, Encounter, *Reward)) { return false; }
+            Challenge.GalleryTier = Tier;
+            Challenge.GalleryBoard = Board;
+            const FTransform Action(BoardRotation, Stage.TransformPosition(Mark + FVector(0,0,85)));
+            auto* Point = SpawnOwned<AGirlSaviorExpeditionInteractionPoint>(World, Level, Owned, Action);
+            if (!Point) { return false; }
+            Point->InteractionKind = EGirlSaviorExpeditionInteractionKind::PuzzleAction;
+            Point->SourceId = FName(*(Row.SlotId.ToString() + TEXT(".Start")));
+            Point->InteractionVolume->SetBoxExtent(FVector(72, 72, 100));
+            Challenge.Actions.Add(Point);
+        }
         else if (Row.RoleId == TEXT("MagicMirrors"))
         {
             using namespace GirlSavior::Mirrors;
@@ -350,6 +369,9 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
                 Point->InteractionVolume->SetBoxExtent(FVector(118, 118, 100));
                 Challenge.Actions.Add(Point);
             }
+        }
+        if (const int32 Tier = Challenge.TieredRewardLevel())
+        {
             for (const auto& Edge : Layout.Connections)
             {
                 if (Edge.First.RoomInstanceId != Row.SlotId && Edge.Second.RoomInstanceId != Row.SlotId) { continue; }
@@ -360,10 +382,10 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
                     FTransform(FRotator(0, 135, 0), Seam->Threshold + Outward * 265.));
                 if (!Sign) { return false; }
                 Sign->ShowEntrancePreview(Tier, false);
-                Challenge.MirrorSigns.Add(Sign);
+                Challenge.TierSigns.Add(Sign);
             }
         }
-        else
+        else if (!Challenge.IsBattle())
         {
             auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
             if (!Cube) { return false; }

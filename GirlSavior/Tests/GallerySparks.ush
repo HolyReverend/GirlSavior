@@ -1,0 +1,34 @@
+// U selects launch ribbon (0), burst ribbon (3) or four-point star (6).
+// Vertex alpha stores the onset in seconds. Age comes from the gallery clock.
+float t = Age - Alpha;
+float intensity;
+float hot;
+if (UV.x > 4.5)
+{
+    float2 p = abs(float2(UV.x - 6, UV.y));
+    float d = dot(p,p);
+    float rays = 1 - smoothstep(.72, 1.05, sqrt(p.x) + sqrt(p.y));
+    float pulse = smoothstep(0,.12,t) * (1-smoothstep(.18,.79,t));
+    intensity = pulse * (1.45*rays + .56*exp2(-13*d) + .09*exp2(-4*d));
+    hot = exp2(-48*d);
+}
+else
+{
+    bool burst = UV.x > 1.5;
+    float x = UV.x - (burst ? 3 : 0);
+    float v = saturate(UV.y);
+    float flight = burst ? .51 : .67;
+    float lag = t - flight * v;
+    float head = exp2(-1100*lag*lag);
+    float tail = smoothstep(-.032,0,lag) * (1-smoothstep(.01,.49,lag));
+    float grain = sin(113*v + Alpha*171);
+    float specks = smoothstep(.45,1,grain) * smoothstep(.08,.26,lag);
+    float core = exp2(-21*x*x);
+    float aura = exp2(-4*x*x);
+    intensity = (core*.56 + aura*.105)*tail*(1-.64*v+specks)
+              + (core*.87+aura*.25)*head;
+    intensity *= smoothstep(0,.07,v) * (1-smoothstep(.90,1,v));
+    hot = head*core;
+}
+float3 lightColor = lerp(Tint, float3(1,.79,.38),hot*.85);
+return float4(lightColor * 2.4 * intensity, smoothstep(0,.06,t)*(1-smoothstep(1.54,1.98,Age)));

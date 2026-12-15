@@ -1,0 +1,9 @@
+// The nap catches a broad grazing highlight. Keep the weft below pixel frequency in play.
+float2 p = UV * float2(72., 49.);
+float frequency = max(length(ddx(p)), length(ddy(p)));
+float thread = sin(6.283185 * (p.x + .12*sin(p.y))) * cos(6.283185*p.y);
+float nap = .96 + .04 * thread * (1.-smoothstep(.15,.55,frequency));
+float mottling = sin(p.x*.68 + p.y*.53) * cos(p.y*.93 - p.x*.31);
+float rim = pow(1.-saturate(abs(dot(normalize(Face),normalize(Eye)))), 2.4);
+float3 warp = float3(.156,.0025,.008) * nap * (1.+.055*mottling);
+return Tint * Tint * (warp + float3(.16,.015,.022)*rim) * Richness;

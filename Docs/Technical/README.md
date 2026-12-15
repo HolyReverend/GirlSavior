@@ -29,6 +29,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Finite encounter groups and comparable route workload | [Step 37 implementation plan](ExpeditionEncounterRebalance/ImplementationPlan.md) |
 | Abyss doors and gates | [Step 45 plan](AbyssDoors/ImplementationPlan.md) · [Verification record](AbyssDoors/Execution.md) |
 | Procedural Abyss chests | [Step 46 plan](AbyssChests/ImplementationPlan.md) · [Verification record](AbyssChests/Execution.md) |
+| Magic Shooting Gallery, tiers I–III | [Step 54 plan](MagicShootingGallery/ImplementationPlan.md) · [Execution](MagicShootingGallery/Execution.md) |
 | Magic Mirrors, tiers I–III | [Step 53 plan](MagicMirrors/ImplementationPlan.md) · [Execution](MagicMirrors/Execution.md) |
 | Musical Plates, tiers I–III | [Step 52 plan](MusicalPlates/ImplementationPlan.md) · [Execution](MusicalPlates/Execution.md) |
 | Three Chests, tier I | [Step 51 plan](ThreeChests/ImplementationPlan.md) · [Execution](ThreeChests/Execution.md) |

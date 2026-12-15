@@ -14,6 +14,8 @@ When a hard-edged quad joins a sloping frieze or arch wedge to its inset face, k
 
 ## Hinged props
 
+For a timed prop, check the topmost digit and the lowest instruction from the actual interaction point. At each motion limit project the nearest moving part against the lettering, then capture the first changed frame and the settled message. The [gallery](../MagicShootingGallery/Execution.md#rendered-iteration) clipped the timer, a rail crossed the notice, and two labels briefly occupied the same pixels. Local puzzle focus, clearance for the full travel and a separate [opaque contact label](../MagicShootingGallery/Presentation.md#mounting-details) fixed the three causes. Repeat at the smallest supported view and in the cooked game.
+
 For a rotating optical prop, derive the pose from the same world or local-space legs used for the beam. A hand-written angle table can give the correct puzzle answer while the polished face reflects toward the opposite endpoint. Check the reflected incident vector against the outgoing direction for every detent and both illuminated faces, then check the silhouette and a dark preset under the Torch. [Mirror circuit test](../../../GirlSavior/Source/GirlSavior/Tests/MirrorRulesTests.cpp)
 
 When adding a solid recess to a previously freestanding reward, recheck every older anchor from the camera. A legal interaction volume can be hidden behind the new back wall. Verify the opening direction and wall clearance, then inspect the closed and spent chest from the last action and approach positions. [Musical Plates](../MusicalPlates/Execution.md#walking-interruptions-and-the-older-room)

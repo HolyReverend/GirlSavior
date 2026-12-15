@@ -10,7 +10,7 @@ namespace GirlSavior::Puzzles
 void PreserveLegacyMirrorAward(const FGirlSaviorExpeditionCheckpointRoute& Saved, FGirlSaviorExpeditionCheckpointRoute& Binding);
 
 // The primary award freezes the difficulty bracket and material family for the run.
-TArray<FGirlSaviorMaterialAward> MirrorAwards(const TArray<FGirlSaviorMaterialAward>& Primary, bool bBlocking, int32 Tier);
+TArray<FGirlSaviorMaterialAward> TieredSideAwards(const TArray<FGirlSaviorMaterialAward>& Primary, bool bBlocking, int32 Tier);
 
 inline TArray<FGirlSaviorMaterialAward> GetTableSideAwards(const TArray<FGirlSaviorMaterialAward>& PrimaryAwards, bool bBlocking)
 {

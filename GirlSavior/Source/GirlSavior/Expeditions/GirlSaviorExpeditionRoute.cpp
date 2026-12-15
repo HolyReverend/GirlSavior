@@ -1,6 +1,7 @@
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
 #include "Expeditions/Puzzles/GirlSaviorThreeChestsPresentation.h"
+#include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
 #include "Expeditions/Puzzles/GirlSaviorMirrorBoard.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
@@ -1032,9 +1033,9 @@ void AGirlSaviorExpeditionRoute::RefreshSidePuzzlePreview()
 {
     for (const auto& Challenge : SideChallenges)
     {
-        if (Challenge.MirrorTier && Challenge.Reward.IsValid())
+        if (Challenge.TieredRewardLevel() && Challenge.Reward.IsValid())
         {
-            Challenge.UpdateMirrorReward(Loot.IsValid() && Loot->IsCacheOpened(Challenge.Reward->CacheId));
+            Challenge.UpdateTieredReward(Loot.IsValid() && Loot->IsCacheOpened(Challenge.Reward->CacheId));
         }
         if (Challenge.EntranceSign.IsValid() && Challenge.Reward.IsValid())
         {
@@ -1251,9 +1252,9 @@ void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Ini
                     Awards.Sort([](const auto& A, const auto& B) { return A.MaterialId.LexicalLess(B.MaterialId); });
                 }
             }
-            else if (Challenge->MirrorTier)
+            else if (Challenge->TieredRewardLevel())
             {
-                Awards = GirlSavior::Puzzles::MirrorAwards(FixedPuzzleAwards, IsValid(FixedPuzzle), Challenge->MirrorTier);
+                Awards = GirlSavior::Puzzles::TieredSideAwards(FixedPuzzleAwards, IsValid(FixedPuzzle), Challenge->TieredRewardLevel());
             }
             else { Awards = GirlSavior::Puzzles::GetTableSideAwards(FixedPuzzleAwards, IsValid(FixedPuzzle)); }
         }
@@ -1506,7 +1507,7 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
         const auto* Challenge = SideChallenges.FindByPredicate([Cache](const auto& Entry) { return Entry.Reward.Get() == Cache; });
         return BoundLoot && BoundLoot->HasActiveRun() && !BoundLoot->IsCacheOpened(Cache->CacheId)
             && (Cache != ResourceGatheringSharedCache.Get() || GetResourceGatheringTargetCount() == 1)
-            && (!Challenge || !Challenge->MirrorTier || (Challenge->IsRewardReady() && !Cache->IsHidden()))
+            && (!Challenge || !Challenge->TieredRewardLevel() || (Challenge->IsRewardReady() && !Cache->IsHidden()))
             && (!Challenge || Challenge->Role != TEXT("ThreeChests") || !Cache->IsHidden())
             && (!FixedSidePuzzle || Cache != FixedSidePuzzle->RewardCache || (FixedSidePuzzle->IsRewardReady() && !Cache->IsHidden()))
             && ((Cache != GetFixedPuzzleRewardCache() && !Challenge) || BoundLoot->IsPuzzleCacheUnlocked(Cache->CacheId))
@@ -1742,7 +1743,7 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
                 : Cache == ResourceGatheringFinalCache.Get() ? LOCTEXT("OpenGatheringFinal", "Открыть финальный сундук")
                 : LOCTEXT("OpenCache", "Открыть сундук");
             const auto* Challenge = SideChallenges.FindByPredicate([Cache](const auto& Row) { return Row.Reward.Get() == Cache; });
-            if (!Challenge || !Challenge->MirrorTier)
+            if (!Challenge || !Challenge->TieredRewardLevel())
             {
                 View.Status = Challenge && Challenge->Role == TEXT("ThreeChests")
                     ? LOCTEXT("NicheSupplies", "Припасы из тайника") : Cache->CacheDefinition->DisplayName;
@@ -1938,6 +1939,7 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     {
         if (!Row->IsBattle() && AGirlSaviorExpeditionPuzzle::HasThreatAtPuzzle(*Encounter.Get(),Hero))
         {
+            if (auto* Gallery = Row->GalleryBoard.Get()) { Gallery->BlockForThreat(); }
             if (auto* Board = Row->MirrorBoard.Get()) { Board->ShowBlockedAction(Row->ActionIndex(Point)); }
             OutError = LOCTEXT("ChestThreat", "× Сначала разберитесь с врагами");
             return false;

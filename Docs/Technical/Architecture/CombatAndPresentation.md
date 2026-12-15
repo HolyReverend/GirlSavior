@@ -14,6 +14,8 @@ Use [weapon data and combat](../Weapons/WeaponDataAndCombat.md) for per-weapon i
 
 ## Camera and occlusion
 
+- The [gallery](../MagicShootingGallery/Runtime.md#curtain-timeline) borrows the puzzle focus with a local 1.30 distance multiplier to clear the two effects over the crest. The camera eases back to its normal distance on release. Hero margin correction uses the actual view offset. Other demonstrations use the default scale of one.
+
 - Camera tuning belongs in `DA_CameraManager`. After same-pawn teleports, call `RequestFollowSnap()`.
 - Room framing uses visible room footprints and `WallInset`. Side gaps within the inset can join across overlapping sides. The camera tracks room spawn and removal in its world, and checks loaded level visibility. It reuses framing until the eligible rooms, their geometry or the inset change. Room authoring supports yaw rotation and positive scale with world-up orientation.
 - `CameraOcclusion` is `ECC_GameTraceChannel1`, default Ignore, configured in `Config/DefaultEngine.ini`. Fadeable components carry `CameraFade` and use custom primitive data slot 0. They overlap the channel directly or through `CameraFadeParent` boxes on [generated walls](EntryPoints.md#generated-stone-walls). The boxes and generated `CameraFadePanel` visuals respond to additional head and floor samples spanning the passage width. A hit on either can trigger a fade only when the camera and hero are on opposite sides of its [hit plane](../AbyssWalls/Assembly.md). Their shaders keep a solid base and shadow during fade. Gameplay blocking remains on separate geometry.
