@@ -1,5 +1,7 @@
 # Checkpoint and Continue
 
+This contract covers the current route checkpoint and Continue. The [seamless transition plan](../SeamlessExpeditions/ImplementationPlan.md) owns the planned per-door suspension and Continue routing.
+
 **Current Table policy, 13 December 2026.** [Revision 4 and its evidence](Execution.md#table-generation-revision) supersede the compact rollout and fixture-only size restrictions in this stage plan. All generated cards use level-scaled maps and one to four detours that the player may skip on fresh departure. Procedural checkpoints keep their original profile. [Active catalog ownership](../Architecture/EntryPoints.md#table-catalogs) supersedes references to prebuilt catalogs and comparison tests in the original stage plan.
 
 [Step 39](ImplementationPlan.md#step-39) owns the saved route contract and capacity checks for generation at departure. Step 40 connects this contract to the first live departure and both Continue entry points. Step 41 exercises long missions with real content. Step 42 verifies packaged compatibility and rollout. [Current save architecture](../SaveSystem/Architecture.md#campaign-schema) · [Player checks for saved progress](../../OpenItems/GS-022-SaveProgressPlaytest.md)

@@ -23,3 +23,5 @@ Choose the subject needed for the current art or documentation task. Current ref
 | [Interface/Expedition/](Interface/Expedition/) | Combat HUD, static bag mockup, upgrade choice, active upgrades, and success and death results. |
 | [Interface/Menus/](Interface/Menus/) | Main menu, pause menu, and settings. |
 | [VisualNovel/](VisualNovel/) | Camp background and group-dialogue compositions. |
+
+[Camp and Abyss passage concepts](Abyss/Passages/README.md)

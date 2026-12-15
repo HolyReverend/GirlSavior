@@ -1,5 +1,7 @@
 # Step 10 · Upgrade state and reward lifecycle
 
+This page describes current run-local upgrade handling. The [seamless transition plan](../SeamlessExpeditions/ImplementationPlan.md) owns the planned freeze and restore boundary for temporary effects when a player returns before completing an objective.
+
 ## Required skills
 
 Use `ue-cpp-foundations` for transient UObject ownership, `ue-actor-component-architecture` for encounter and pawn lifecycle, `ue-gameplay-framework` for pause and recovery, `ue-data-assets-tables` for the validated catalog, and `ue-testing-debugging` for selection and lifecycle fixtures.

@@ -50,6 +50,7 @@
 - [Постройки лагеря](Mechanics/Camp/ShelterDevelopment.md) — уровни зданий, условия, цены и источники ресурсов.
 - [Прогулка и взаимодействие](Mechanics/Camp/CampInteraction.md) — 3D-площадка, подсказки и панели объектов.
 - [Интерфейс отношений](Mechanics/Camp/RelationshipInterface.md) — поиск сцен и отслеживание историй.
+- [Бесшовный переход](Mechanics/Expeditions/SeamlessTravel.md) · [Отложенные экспедиции](Mechanics/Expeditions/SuspendedExpeditions.md) · [Концепты галерей](../../Arts/Visions/Abyss/Passages/README.md)
 - [Стол экспедиций и подготовка](Mechanics/Camp/ExpeditionBoard.md) — выбор миссии, оружие, карточки героинь и отклик интерфейса.
 
 ## Визуальная новелла

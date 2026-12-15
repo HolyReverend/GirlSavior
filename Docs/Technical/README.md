@@ -1,8 +1,12 @@
 # Technical documentation
 
+For the planned same-world Camp and expedition flow, start with [Seamless expedition transitions](SeamlessExpeditions/ImplementationPlan.md). The feature records below also document the current and earlier Table-based flow. [Archived design](../../Archive/OldDocs/Expeditions/TableDeparture/README.md)
+
 Start with [current architecture](Architecture.md) for shared contracts, [implementation rules](ImplementationRules.md) for Unreal work, and [implementation lessons](ImplementationLessons.md) for known pitfalls. The [roadmap](DevelopmentRoadmap.md) owns delivery scope and order. The [game design index](../GameDesign/GameDesign.md) leads to player-facing rules.
 
 ## Feature plans and evidence
+
+[Steps 54–63](Roadmap/SeamlessExpeditions.md) · [Save reset and test inventory](SeamlessExpeditions/ResetAndTests.md) · [World transitions](SeamlessExpeditions/World.md)
 
 Each plan links to its implementation details and checks. Use dated execution records for prior results and the [open-item index](../OpenItems/Index.md) for pending verification.
 
@@ -29,7 +33,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Finite encounter groups and comparable route workload | [Step 37 implementation plan](ExpeditionEncounterRebalance/ImplementationPlan.md) |
 | Abyss doors and gates | [Step 45 plan](AbyssDoors/ImplementationPlan.md) · [Verification record](AbyssDoors/Execution.md) |
 | Procedural Abyss chests | [Step 46 plan](AbyssChests/ImplementationPlan.md) · [Verification record](AbyssChests/Execution.md) |
-| Magic Shooting Gallery, tiers I–III | [Step 54 plan](MagicShootingGallery/ImplementationPlan.md) · [Execution](MagicShootingGallery/Execution.md) |
+| Magic Shooting Gallery, tiers I–III | [Step 64 plan](MagicShootingGallery/ImplementationPlan.md) · [Execution](MagicShootingGallery/Execution.md) |
 | Magic Mirrors, tiers I–III | [Step 53 plan](MagicMirrors/ImplementationPlan.md) · [Execution](MagicMirrors/Execution.md) |
 | Musical Plates, tiers I–III | [Step 52 plan](MusicalPlates/ImplementationPlan.md) · [Execution](MusicalPlates/Execution.md) |
 | Three Chests, tier I | [Step 51 plan](ThreeChests/ImplementationPlan.md) · [Execution](ThreeChests/Execution.md) |

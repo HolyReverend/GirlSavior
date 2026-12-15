@@ -1,5 +1,7 @@
 # Step 28 · Standard expedition launch and teaching routes
 
+This plan records the Step 28 Table rollout. For the later procedural baseline, see [current catalogs](../Architecture/EntryPoints.md#table-catalogs). For the replacement player flow, see [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md).
+
 Implement the normal Expedition Table rollout for Liora in UE 5.9.0. The Camp data selects a route for each new departure. The first teaching run uses the accepted authored route. A later departure can use the existing puzzle-capable generator once the campaign has a verified lesson checkpoint and Liora still needs rescuing. The Camp Table and Main Menu Continue reconstruct the active run from its checkpoint.
 
 [Roadmap](../Roadmap/PlayableBaseline.md#step-28) · [Design](../../GameDesign/Mechanics/Expeditions/ExpeditionDifficulty.md#первая-встреча-с-врагом) · [Existing admission and recovery](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/LaunchAndReplay.md) · [Execution record](Execution.md)

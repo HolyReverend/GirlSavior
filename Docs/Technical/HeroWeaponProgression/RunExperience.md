@@ -1,5 +1,7 @@
 # Run experience and its presentation
 
+This page describes XP in the current run lifecycle. For the planned preservation of run XP across a suspended expedition and terminal handling, see [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md).
+
 Native paths are relative to `GirlSavior/Source/GirlSavior/`. Types and interfaces described as proposed are Stage 16 additions.
 
 ## 16A · Experience rules and runtime

@@ -1,6 +1,8 @@
 # Mission launch policy and saved content
 
-## Current card policies
+These bindings document the Step 28 rollout and retain the Liora policy reference. Live procedural cards are indexed with the [current catalogs](../Architecture/EntryPoints.md#table-catalogs). The planned replacement uses [physical entrances](../SeamlessExpeditions/ImplementationPlan.md).
+
+## Step 28 card policies
 
 | Mission | Route policy | Authored destination |
 | --- | --- | --- |

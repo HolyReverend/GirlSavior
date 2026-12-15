@@ -1,5 +1,7 @@
 # Current project architecture
 
+This architecture describes the current implementation. The planned replacement for Table departure and map travel is tracked in [Seamless expedition transitions](SeamlessExpeditions/ImplementationPlan.md).
+
 GirlSavior targets Unreal Engine 5.9 Release (Epic Games Launcher, build 5.9.0 CL 61469031). The single Runtime module is `GirlSavior`. `Config/DefaultEngine.ini` opens `/Game/Maps/MainMenu` for play and `/Game/Maps/Demo` for editor startup. [Release verification](Unreal59ReleaseVerification.md)
 
 | Need | Read |

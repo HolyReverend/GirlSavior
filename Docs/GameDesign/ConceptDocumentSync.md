@@ -27,6 +27,10 @@ Google Docs знакомит команду и внешнего читателя
 
 Титул и разделы 03–09 используют по порядку [первый зал](../../Arts/Visions/Abyss/FirstEncounter/AbyssHallFirstEncounter-Chibi-TorchOnly-v1.png), [Грозовой причал](../../Arts/Visions/Abyss/Rooms/AbyssRoom-Liora-StormMooring-v2.png), [базовые противники](../../Arts/SourceSheets/Enemies/AbyssEnemies-Basic-Painted-v1.png), [обжитой Лагерь](../../Arts/Visions/Camp/AbyssCamp-Chibi-v1.png), [групповой диалог](../../Arts/Archive/Visions/VisualNovel/CampVisualNovel-GroupDialogue-v4.png), [выбор усиления](../../Arts/Archive/Visions/Interface/Expedition/ExpeditionUpgradeChoice-Interface-v1-Unslop.png), [HUD смешанного боя](../../Arts/Archive/Visions/Interface/Expedition/AbyssExpeditionMixedCombat-Interface-v1.png), [первый розжиг](../../Arts/Visions/Camp/AbyssCamp-Starting-Chibi-v1.png). Следить за актуальными версиями через [указатель артов](../../Arts/README.md) и ссылки в конкретных правилах.
 
+## Переход на бесшовность от 15 декабря 2026 года
+
+Для следующих редакций использовать [вход через дверь](Mechanics/Expeditions/SeamlessTravel.md) и [отложенные вылазки](Mechanics/Expeditions/SuspendedExpeditions.md). Ранние срезы ниже фиксируют состояние соответствующих сборок.
+
 ## Как синхронизировать
 
 1. Сравнить предыдущий базовый коммит с текущим `HEAD` по карте источников. Проверить правки и новые файлы рабочего дерева отдельно. Если рабочее дерево уже входило в предыдущий срез, отличить дальнейшие правки по датированным записям и содержанию текущего Google Docs.

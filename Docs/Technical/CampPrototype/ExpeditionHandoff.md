@@ -1,5 +1,7 @@
 # Camp to expedition handoff
 
+This page records the existing Table handoff. The [seamless transition plan](../SeamlessExpeditions/ImplementationPlan.md) owns the planned preparation-only Table and door-based departure.
+
 The original Camp fixture launched `/Game/Maps/TestMaps/CombatPrototypeRoute` with its `BP_CombatGameMode`, `BP_CombatCharacter`, `DA_CombatPistol`, safe pocket, waves, Torch and exit. It remains a legacy regression path. For current Table launches and sparse support slots, start with [Camp and expedition contracts](../Architecture/CampaignAndExpeditions.md). [Plan](ImplementationPlan.md) · [Support skills](SupportSkills.md) · [Current combat wiring](../Architecture.md)
 
 ```mermaid

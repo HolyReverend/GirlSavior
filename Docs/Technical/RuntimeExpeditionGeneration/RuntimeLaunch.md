@@ -1,5 +1,7 @@
 # Launch, world assembly and readiness
 
+This contract covers the current Table launch and map handoff. [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md) owns the planned admission and materialization path through physical Camp entrances.
+
 **Current Table policy, 13 December 2026.** [Revision 4 and its evidence](Execution.md#table-generation-revision) supersede the compact rollout and fixture-only size restrictions in this stage plan. All generated cards use level-scaled maps and one to four detours that the player may skip on fresh departure. Procedural checkpoints keep their original profile. [Active catalog ownership](../Architecture/EntryPoints.md#table-catalogs) supersedes references to prebuilt catalogs and comparison tests in the original stage plan.
 
 [Step 40](ImplementationPlan.md#step-40) · [Step 41](ImplementationPlan.md#step-41) · [Checkpoint contract](CheckpointAndContinue.md)

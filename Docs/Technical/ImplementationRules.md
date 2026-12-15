@@ -1,5 +1,7 @@
 # Technical implementation rules
 
+When changing expedition admission, checkpoint ownership, settlement or Continue for the planned same-world flow, follow [Seamless expedition transitions](SeamlessExpeditions/ImplementationPlan.md). Use the current architecture and dated feature records to verify the existing code and fixtures.
+
 Use these rules when planning or carrying out work on Unreal code, assets, configuration, builds, tests, or the editor.
 
 Open the [technical planning guide](../../Codex/TechnicalPlanning.md) only when the task includes writing or revising a technical plan. When implementing an existing plan, start with its `ImplementationPlan.md` and follow the links for the assigned work.

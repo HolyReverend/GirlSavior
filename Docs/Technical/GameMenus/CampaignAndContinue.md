@@ -1,5 +1,7 @@
 # Campaign and Continue
 
+This page describes the current destination checks. The [seamless transition plan](../SeamlessExpeditions/ImplementationPlan.md) owns the planned Continue routing to the last confirmed Camp context or active checkpoint.
+
 ## Campaign storage
 
 Modify `Save/GirlSaviorCampaignSaveSubsystem.{h,cpp}`, `Save/GirlSaviorCampaignSaveCodec.{h,cpp}` and `Save/GirlSaviorCampaignSaveGame.h` under `GirlSavior/Source/GirlSavior/`. Extend `Tests/CampaignSaveTests.cpp` using its isolated bank fixture. Follow the [reset storage contract](../SaveSystem/Storage.md#starting-a-new-campaign).

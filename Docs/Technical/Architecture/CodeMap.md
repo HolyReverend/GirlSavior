@@ -1,5 +1,7 @@
 # Native code map
 
+The code map describes the current implementation, including Table departure and map travel. The target entry points and lifecycle are in [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md).
+
 [Current project architecture](../Architecture.md)
 
 Entries ending in `.*` cover the matching header and implementation in `GirlSavior/Source/GirlSavior/`.

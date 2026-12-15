@@ -1,5 +1,7 @@
 # Expedition settlement and results implementation plan
 
+This plan records the current terminal settlement and Camp return. For the planned distinction between early suspension with a one-time material deposit and terminal settlement, see [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md).
+
 This is the implementation handoff for [roadmap step 4](../Roadmap/PlayableBaseline.md#a-expedition-rewards-and-the-first-rescue). Read it with [Return flow](ReturnFlow.md), [Campaign settlement](CampaignSettlement.md) and [Results UI](ResultsUI.md). The three documents own gameplay, persistence and presentation respectively.
 
 ## Deliverable

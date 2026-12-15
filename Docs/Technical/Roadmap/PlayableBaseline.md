@@ -1,6 +1,6 @@
 # Playable baseline
 
-Steps 1–54 establish the current playable baseline. For technical details, use the system owner and its dated acceptance record. [Roadmap](../DevelopmentRoadmap.md) · [Next step, Betraying Floor](FurtherMechanics.md#step-55)
+Steps 1–53 and [Magic Shooting Gallery, now 64](#step-64) were accepted before the seamless transition. Historical Table launch, save compatibility and travel checks describe that baseline only. [Next work, steps 54–63](SeamlessExpeditions.md) · [Roadmap](../DevelopmentRoadmap.md)
 
 ## Starting point
 
@@ -102,13 +102,13 @@ Use the [Step 15 plan](../ExpeditionPuzzles/ImplementationPlan.md) for guidance,
 | <a id="step-51"></a>51 | **Three Chests I accepted on 2026-12-14.** Preserve all six orders, matching seal and plaque, independent boot and mimic reactions, immediate retries and the separate sliding reward. Restore checked choices and credit the reward once. | [Plan](../ThreeChests/ImplementationPlan.md) · [Player acceptance](../ThreeChests/Execution.md#player-acceptance-and-cleanup) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) |
 | <a id="step-52"></a>52 | **Musical Plates I–III accepted on 2026-12-15.** Start and replay at the keyboard. Hold correct plates gold, allow a two-second recovery after a miss and preserve all four green plates after solving, including on return and Continue. The camera returns over one second. | [Plan](../MusicalPlates/ImplementationPlan.md) · [Player acceptance](../MusicalPlates/Execution.md#player-acceptance-and-cleanup) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) |
 | <a id="step-53"></a>53 | **Magic Mirrors I–III accepted on 2026-12-15.** Keep the stepped turns, reset, signed beams and matching sockets. Reject swapped signs on III. Preserve poses and the single chest reward across Continue, including legacy tier I routes. | [Plan](../MagicMirrors/ImplementationPlan.md) · [Player acceptance](../MagicMirrors/Execution.md#player-acceptance-and-cleanup) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) |
-| <a id="step-54"></a>54 | **Magic Shooting Gallery I–III accepted on 2026-12-15.** Preserve the velvet curtain, full live windows after the signal, concealed pair changes, retry during haze, victory fireworks and single chest reward across Continue. | [Plan](../MagicShootingGallery/ImplementationPlan.md) · [Player acceptance](../MagicShootingGallery/Execution.md#player-acceptance-and-cleanup) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) |
+| <a id="step-64"></a>64 | **Magic Shooting Gallery I–III accepted on 2026-12-15 under the original number 54.** Preserve the velvet curtain, full live windows after the signal, concealed pair changes, retry during haze, victory fireworks and single chest reward across Continue. | [Plan](../MagicShootingGallery/ImplementationPlan.md) · [Player acceptance](../MagicShootingGallery/Execution.md#player-acceptance-and-cleanup) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) |
 
 **Remaining pacing check.** On one new profile, follow Liora's rescue, repeatable Resource Gathering, the first purchase and Reconnaissance after Table II. Observe the first attempt without coaching and compare a familiar repeat. Record time, decisions, warehouse income, the next affordable purchase and recovery after an early return or defeat. Use step 18 as the reward and replay reference. [First playable loop](../../GameDesign/FirstSession.md) · [Loot comparisons](../../GameDesign/Mechanics/Progression/UpgradeLootBalance.md#как-сравнить-темп-и-доступные-покупки) · [Expedition pacing](../../OpenItems/GS-006-ExpeditionPacing.md) · [Camp economy](../../OpenItems/GS-007-ShelterEconomy.md)
 
 Keep XP earned during an active run through resume without crediting it twice. The six scripted outings that funded both first ranks supply a pacing reference. [Clean campaign evidence](../HeroWeaponProgression/Acceptance.md#earning-both-purchases-from-a-clean-campaign) · [Checkpoint acceptance](../ExpeditionCheckpoints/Acceptance.md)
 
-The checkpoint scope for traps and heroine liberation follows step 41 and [steps 69–72](HeroineRescue.md). The [interior pilot](../ExpeditionInteriors/RuntimeIntegration.md) covers the restoration of selected decor. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md)
+The checkpoint scope for traps and heroine liberation follows step 41 and [steps 79–82](HeroineRescue.md). The [interior pilot](../ExpeditionInteriors/RuntimeIntegration.md) covers the restoration of selected decor. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md)
 
 <a id="step-33-original-scope"></a>
 

@@ -1,5 +1,7 @@
 # Save system implementation plan
 
+This plan records the existing storage and recovery design. The [seamless transition plan](../SeamlessExpeditions/ImplementationPlan.md) owns the planned campaign save reset and the new active, suspended and Continue state.
+
 This plan owns [roadmap step 2](../Roadmap/PlayableBaseline.md#campaign-save-design-and-rollout) in GirlSavior's UE 5.9 Runtime module. It implements the shared campaign foundation with the current weapons and an isolated settlement test. Later steps connect additional gameplay to the same storage and commit contract.
 
 | Implementer question | Specification |

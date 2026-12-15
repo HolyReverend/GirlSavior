@@ -19,7 +19,7 @@
 - Янтарная заливка выделяет главное действие на панели. Второстепенные действия получают спокойную подложку или тонкую рамку. Стрелка у слота обозначает, что нажатие открывает список выбора.
 - Контур показывает фокус клавиатуры, галочка или боковая метка — сделанный выбор. При наведении меняется локальная подложка. Замок сопровождает ближайшее условие открытия. Пустое состояние говорит, что здесь появится или что можно сделать. Для редкости работают одновременно форма, цвет и подпись.
 - У ресурса одна и та же пиктограмма в счётчике, сумке, покупке и итогах. При создании комплекта берём названия и изображения из [каталога материалов](../Progression/UpgradeMaterialCatalog.md). Пиктограммы в эскизах показывают размер и место в строке.
-- На Столе одновременно видны пять типов вылазок, условия выбранной миссии и подготовка. Список слева. Справа условия и награды над тремя кнопками оружия и двумя слотами поддержки. Оружие выбирается нажатием на его слот. В поддержке имена расположены одно под другим между портретами. Номера связывают имена со слотами и портретами. Запуск происходит по «Отправиться». [Целевая компоновка Стола](../Camp/ExpeditionBoard.md)
+- На Столе одновременно видны пять типов вылазок, условия выбранной миссии и подготовка. Список слева. Справа условия и награды над тремя кнопками оружия и двумя слотами поддержки. Оружие выбирается нажатием на его слот. В поддержке имена расположены одно под другим между портретами. Номера связывают имена со слотами и портретами. В карточке видны зал и дверь выбранного маршрута. Начало и продолжение похода происходят при проходе через эту дверь. [Целевая компоновка Стола](../Camp/ExpeditionBoard.md)
 
 ## Отклик
 
@@ -32,7 +32,7 @@
 | Экран | Макет |
 | --- | --- |
 | Меню | [Главное меню](../../../../Arts/Visions/Interface/Menus/MainMenu-Interface-v2.png) · [Пауза](../../../../Arts/Visions/Interface/Menus/Pause-Interface-v1.png) · [Настройки](../../../../Arts/Visions/Interface/Menus/Settings-Interface-v1.png) |
-| Стол и мастерская | [Стол экспедиций](../../../../Arts/Visions/Interface/Camp/ExpeditionBoard-Interface-v1.png) · [Постройки](../../../../Arts/Visions/Interface/Camp/CampConstruction-Interface-v1.png) · [Улучшение оружия](../../../../Arts/Visions/Interface/Camp/CampWorkshop-Interface-v1.png) |
+| Стол и мастерская | [Композиция подготовки](../Camp/ExpeditionBoard.md#выбор-вылазки) · [Постройки](../../../../Arts/Visions/Interface/Camp/CampConstruction-Interface-v1.png) · [Улучшение оружия](../../../../Arts/Visions/Interface/Camp/CampWorkshop-Interface-v1.png) |
 | Костёр и прогулка | [Пассивки героя](../../../../Arts/Visions/Interface/Camp/CampHeroUpgrade-Interface-v2.png) · [Умения героинь](../../../../Arts/Visions/Interface/Camp/CampSupportUpgrade-Interface-v2.png) · [Истории](../../../../Arts/Visions/Interface/Camp/CampStories-Interface-v2.png) · [HUD Лагеря](../../../../Arts/Visions/Interface/Camp/CampHUD-Interface-v2.png) |
 | Визуальная новелла | [Групповой разговор у Костра](../../../../Arts/Visions/VisualNovel/CampVisualNovel-GroupDialogue-v5.png) |
 | Вылазка | [Смешанный бой](../../../../Arts/Visions/Interface/Expedition/AbyssExpeditionMixedCombat-Interface-v2.png) · [Открытая сумка](../../../../Arts/Visions/Interface/Expedition/ExpeditionBag-Interface-v2.png) · [Выбор усиления](../../../../Arts/Visions/Interface/Expedition/ExpeditionUpgradeChoice-Interface-v2.png) · [Действующие усиления](../../../../Arts/Visions/Interface/Expedition/ExpeditionActiveUpgrades-Interface-v1.png) |

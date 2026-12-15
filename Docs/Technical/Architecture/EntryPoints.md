@@ -1,5 +1,7 @@
 # Entry points and assets
 
+The maps and Table bindings below describe the current implementation. For the planned physical Camp entrances and same-world transition, see [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md).
+
 Saved maps, base classes and shared asset bindings. [Current project architecture](../Architecture.md)
 
 ## Demo and shared Blueprints

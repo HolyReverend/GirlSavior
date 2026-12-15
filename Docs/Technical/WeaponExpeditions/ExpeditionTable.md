@@ -1,5 +1,7 @@
 # Expedition Table cards
 
+This page records the original weapon-search card flow. The [seamless transition plan](../SeamlessExpeditions/ImplementationPlan.md) owns the planned preparation and information view at the Table and admission through expedition doors.
+
 The card catalog first shipped with the two weapon searches. The [Camp launch contract](../Architecture/CampaignAndExpeditions.md#camp-launch-and-travel-recovery) applies to all currently supported mission modes.
 
 ## Screen flow

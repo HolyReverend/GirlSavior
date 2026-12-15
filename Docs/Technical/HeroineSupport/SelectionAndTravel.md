@@ -1,5 +1,7 @@
 # Heroine selection and expedition travel
 
+This page describes current selection and travel. For the planned handoff from Camp preparation into a door-bound run and preservation of its frozen support on resume, see [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md).
+
 The player can launch with either slot empty. Each occupied slot selects one rescued heroine and grants both abilities. The selected slot stays in place when the other is cleared. [Expedition Board design](../../GameDesign/Mechanics/Camp/ExpeditionBoard.md#подготовка-и-карточки-поддержки) · [Support architecture](Architecture.md)
 
 New campaigns start with an empty rescued roster. A [verified evacuation](../HeroineRescue/PersistenceAndLoot.md#campaign-write-contract) adds Liora and enables her Camp actor and support card. Isolated support fixtures exercise Ida and Saira. [Rescue verification](ImplementationPlan.md#rescue-and-niagara-follow-up--2026-11-29)

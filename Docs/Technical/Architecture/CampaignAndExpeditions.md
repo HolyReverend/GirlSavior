@@ -1,5 +1,7 @@
 # Campaign and expedition contracts
 
+The contracts below describe the current Table departure, map travel and campaign behavior. [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md) owns the planned replacement, including preparation at the Table, physical door admission, suspended runs, settlement and Continue.
+
 Shared ownership at the Camp, route and save boundaries. [Current project architecture](../Architecture.md)
 
 ## Camp launch and travel recovery
