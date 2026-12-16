@@ -2,7 +2,7 @@
 
 [Design](../../GameDesign/Mechanics/Expeditions/SuspendedExpeditions.md) · [Save rules](../../GameDesign/Mechanics/Progression/SaveProgress.md) · [Plan](ImplementationPlan.md)
 
-## Step 56
+## Step 55
 
 Extend the campaign save subsystem and `GirlSaviorCampaignSaveGame` in `Source/GirlSavior/Save/`. Represent one foreground context, at most one active visit, an indexed set of suspended runs and acknowledged or pending receipts. A stable door maps mission, source region, location and mode to one eligible run. Re-evaluate the mode only on terminal close. Preserve a permitted VN resume alongside the Camp context. New Game replaces the whole campaign through the normal verified write.
 
@@ -12,14 +12,14 @@ Validate bounded counts and byte sizes before allocation. Test 32, 33, 50 and re
 
 Use the campaign writer as the single publisher. A transaction carries campaign generation, run ID, monotonic visit number, event kind and stable reward source IDs. A visit can deposit once. A source can award once across all visits. Retry an uncertain write by checking both verified banks and its receipt first. If publication fails, retain the previous coherent state. Never combine a newer warehouse with an older run. A failed read offers recovery from a complete verified generation and preserves the unavailable entry.
 
-## Step 59
+## Step 58
 
 1. Reuse the route exit and encounter settlement checks. Validate living hero, early room, mission state and threshold clearance. Resolve lethal damage first. Freeze simulation at the isolated boundary, capture every mutable run field and normalize coordinates. Preserve the previous safe state until the write succeeds.
 2. In one publication move eligible stacks to stock, clear the matching bag entries, mark consumed sources, deliver a collected personal-request item once, preserve its consumed source and freeze interrupted rescue charge, save the suspended record, switch foreground to Camp and record the transfer summary. Preserve earned XP without replaying it. Only then open the inbound corridor. On failure allow verified retry or restoration of the previous active state.
-3. Match the same door and exact saved run. Stage the early room at the corridor end using [socket alignment](World.md#step-58). Once the hero is fully inside, seal both sides, detach the temporary corridor and restore the original rear edge. Verify both directions, doors, enemies, cache and retreat. Commit a new visit, consuming the suspended index entry and writing the active gateway checkpoint together. Release the thresholds and timers. Failure leaves the previous suspended record and a safe route home.
+3. Match the same door and exact saved run. Stage the early room at the corridor end using [socket alignment](World.md#step-57). Once the hero is fully inside, seal both sides, detach the temporary corridor and restore the original rear edge. Verify both directions, doors, enemies, cache and retreat. Commit a new visit, consuming the suspended index entry and writing the active gateway checkpoint together. Release the thresholds and timers. Failure leaves the previous suspended record and a safe route home.
 4. Test Gathering 1/2, spend part of the transfer, switch slots, close the game and return. Confirm the empty cache and old rooms, same plan, current stats and frozen temporary modifiers. Repeat empty withdrawal. Confirm 2/2 on the original second source. Repeat with a claimed elite award, solved puzzle, unclaimed chest and spent hearth.
 
-## Step 60
+## Step 59
 
 | Interruption | Committed result on restart |
 | --- | --- |

@@ -1,6 +1,8 @@
 # World ownership and physical passage
 
-[Order and gates](ImplementationPlan.md) · [Passage dimensions](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) · [Art](../../../Arts/Visions/Abyss/Passages/README.md)
+[Order and gates](ImplementationPlan.md) · [Passage dimensions](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) · [Passage views](../../../Arts/Visions/Abyss/Passages/README.md)
+
+Keep both sections free of lamps, lanterns and wall sconces. Check the [midpoint](../../../Arts/Visions/Abyss/Passages/MidpointOverhead-v1.png) under the base Torch and verify that the [gate seam](../../../Arts/Visions/Abyss/Passages/SealCloseup-v1.png) stays distinct from a traversable opening. Reveal Camp light only through an open, ready connection.
 
 ## Step 54
 
@@ -8,7 +10,7 @@
 2. In an isolated test map mount a Camp slice, two 2400 × 800 cm sections, an opaque midpoint, and a 1200 × 1200 cm gateway. Maintain a permanently owned floor, collisions and door frame under the hero. Initially connect the rear threshold to the tunnel. With the pawn fully inside, seal both sides, release the tunnel and attach a previous room to that same threshold. Reverse the exchange. Exercise blocked placement and cancellation.
 3. Record continuous pawn and world identities, movement samples including dash, camera and both sides of each join. Reject a proof using pawn replacement, location correction to another room, OpenLevel, fade-to-black or input freeze to hide a stall. Check performance with ordinary camera and Torch. Require a working recovery before the reset.
 
-## Step 57
+## Step 56
 
 Use proposed persistent map `/Game/Maps/SeamlessWorld`. Keep menu startup and full process restore separate from walking between zones. Extract the existing Camp content into a streamable level with a named anchor for each mission entrance. Remove duplicate player starts, mode overrides and competing gameplay registration from streamed content. One persistent GameMode, player controller, pawn, camera and HUD host own the whole walk. Refactor Camp interactions and expedition actions into zone-specific handlers sharing the same possession. Switch input contexts, focus, cursor, prompts, HUD, damage permissions and sound mix on verified zone changes. Clear held combat inputs before Camp or dialogue.
 
@@ -18,7 +20,7 @@ Author proposed `BP_ExpeditionEntrance`, `BP_PassageCamp`, `BP_PassageAbyss` and
 
 Opening preparation saves a loadout only. Validate access again at an outward crossing, including region, Table II, introduction state, ownership and support. Begin prefetch in the approach volume. Restore or plan once at the plane. Before entry commit, walking back cancels the draft and restores Camp behind the closed midpoint if needed. No launch on loading a level, overlapping from the side, inspecting the entrance or opening the panel. Validate the first Gathering path with an unconfigured hero and a saved draft.
 
-## Step 58
+## Step 57
 
 1. Adapt `TryPrepareRuntimeTableDeparture` in [generated launch](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.cpp) into a location-independent request using the door binding. Preserve the native planner and independent validator. Compute the whole graph once. Use immutable copies for worker-side planning after auditing thread safety. Resolve UObject references, spawn, register components and publish on the game thread. Request assets asynchronously, prioritize the arrival area and spread registration across frames.
 2. Keep the entire admitted expedition resident for the first integration. Reuse `GirlSaviorExpeditionLayoutMaterializer`, route markers, room actors and dynamic navigation. A streamed Camp or authored set can use dynamic level instances. A map package per generated room is optional. Track spawned objects by run and placement. Reject global lookups that can find an old encounter, duplicate target or inactive Camp source.

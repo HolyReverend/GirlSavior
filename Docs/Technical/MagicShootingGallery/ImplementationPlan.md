@@ -1,6 +1,6 @@
-# Magic Shooting Gallery · step 64
+# Magic Shooting Gallery · step 63
 
-[Roadmap](../Roadmap/PlayableBaseline.md#step-64) · [Mechanic](../../GameDesign/Mechanics/Expeditions/Puzzles/MagicShootingGallery.md#механика) · [Side puzzle rules](../../GameDesign/Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) · [Execution](Execution.md) · [Curtain checks](Execution.md#theatre-candidate)
+[Roadmap](../Roadmap/PlayableBaseline.md#step-63) · [Mechanic](../../GameDesign/Mechanics/Expeditions/Puzzles/MagicShootingGallery.md#механика) · [Side puzzle rules](../../GameDesign/Mechanics/Expeditions/Puzzles/ExpeditionPuzzles.md) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) · [Execution](Execution.md) · [Curtain checks](Execution.md#theatre-candidate)
 
 Give the player a voluntary test of aim and timing with a readable choice between a moving disc and a closing shutter. The 15 December 2026 design governs all three layouts. At 0c41cfb there is no gallery role, target or clock. UE 5.9 already supplies swept hero projectiles, optional challenges, seeded puzzle materials, the Table, the manual chest and revision 4 checkpoints. Extend these owners. Leave hero tuning, existing puzzle rules, maps, global lighting, the camera settings and the HUD alone. Reuse local puzzle framing to keep the timer visible.
 
