@@ -91,4 +91,80 @@ bool FGirlSaviorSlimeLayoutTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorSlipperyFloorLayoutTest, "GirlSavior.Expeditions.SlipperyFloor.RouteFrame",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorSlipperyFloorLayoutTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionAssembly;
+    FGirlSaviorResolvedExpeditionLayout Layout;
+    Layout.Rooms.SetNum(3);
+    auto& Previous = Layout.Rooms[0];
+    auto& Room = Layout.Rooms[1];
+    auto& Next = Layout.Rooms[2];
+    Previous.SlotId = TEXT("Previous");
+    Room.SlotId = TEXT("Floor");
+    Room.RoleId = TEXT("SlipperyFloor");
+    Room.ActiveOpeningIds = { TEXT("B"), TEXT("C") };
+    Next.SlotId = TEXT("Next");
+
+    Layout.Connections.SetNum(2);
+    Layout.Connections[0].First = { Previous.SlotId, TEXT("A") };
+    Layout.Connections[0].Second = { Room.SlotId, TEXT("B") };
+    Layout.Connections[1].First = { Room.SlotId, TEXT("C") };
+    Layout.Connections[1].Second = { Next.SlotId, TEXT("D") };
+
+    FGirlSaviorSlimeLayout Resolved;
+    const auto TryFit = [&] { return TryResolveSlipperyFloorLayout(Layout, Room, 2400.0, Resolved); };
+    const FIntPoint GridDirections[] = { {1, 0}, {0, 1}, {-1, 0}, {0, -1} };
+    for (int32 DirectionIndex = 0; DirectionIndex < UE_ARRAY_COUNT(GridDirections); ++DirectionIndex)
+    {
+        const FIntPoint Along = GridDirections[DirectionIndex];
+        Previous.GridCenter = Room.GridCenter - Along * 12;
+        Next.GridCenter = Room.GridCenter + Along * 12;
+        Room.YawQuarterTurns = (DirectionIndex + 2) % 4;
+        Room.VariantId = TEXT("Runtime.SlipperyFloor.I.Trial");
+        TestTrue(TEXT("Tier I admits each cardinal approach"), TryFit());
+        TestEqual(TEXT("Entry threshold follows the fitted link"), Resolved.IncomingOpeningId, FName(TEXT("B")));
+        TestEqual(TEXT("Exit threshold follows the fitted link"), Resolved.OutgoingOpeningId, FName(TEXT("C")));
+        TestTrue(TEXT("Crossing follows fitted approach rather than module yaw"),
+            Resolved.SlimeToRoom.GetUnitAxis(EAxis::X).Equals(FVector(Along.X, Along.Y, 0)));
+        Room.VariantId = TEXT("Runtime.SlipperyFloor.II.Trial");
+        TestFalse(TEXT("Tier II rejects straight routes"), TryFit());
+
+        for (const int32 Turn : {1, 3})
+        {
+            const FIntPoint Onward = GridDirections[(DirectionIndex + Turn) % 4];
+            Next.GridCenter = Room.GridCenter + Onward * 12;
+            const FIntPoint Bisector = Along + Onward;
+            TestTrue(TEXT("Tier II admits a turn in either direction"), TryFit());
+            TestTrue(TEXT("Turn crosses along the bisector"),
+                Resolved.SlimeToRoom.GetUnitAxis(EAxis::X).Equals(FVector(Bisector.X, Bisector.Y, 0).GetSafeNormal()));
+        }
+    }
+
+    Previous.GridCenter = Room.GridCenter - FIntPoint(12, 0);
+    Next.GridCenter = Room.GridCenter + FIntPoint(12, 0);
+    Room.VariantId = TEXT("Runtime.SlipperyFloor.III");
+    TestFalse(TEXT("Tier III requires a qualified group"), TryFit());
+    Room.FiniteEncounterRoles.Init(EGirlSaviorEnemyRole::Pursuer, 3);
+    TestTrue(TEXT("Tier III admits qualified Pursuers"), TryFit());
+    Room.FiniteEncounterRoles[1] = EGirlSaviorEnemyRole::Shooter;
+    TestFalse(TEXT("Tier III rejects a special enemy"), TryFit());
+    Room.VariantId = TEXT("Runtime.SlipperyFloor.I");
+    TestFalse(TEXT("Tier I rejects any finite roster"), TryFit());
+    Room.FiniteEncounterRoles.Reset();
+    TestTrue(TEXT("Tier I admits quiet straight rooms"), TryFit());
+    Room.VariantId = TEXT("Runtime.StickySlime.I");
+    TestFalse(TEXT("Another family cannot supply a slippery floor variant"), TryFit());
+    Room.VariantId = TEXT("Runtime.SlipperyFloor.I");
+    TestFalse(TEXT("Reject a smaller room"), TryResolveSlipperyFloorLayout(Layout, Room, 2000.0, Resolved));
+    Room.ActiveOpeningIds.Add(TEXT("Extra"));
+    TestFalse(TEXT("Reject a third active opening"), TryFit());
+    Room.ActiveOpeningIds.Remove(TEXT("Extra"));
+    Layout.Connections.Pop();
+    TestFalse(TEXT("Reject a missing onward link"), TryFit());
+    return true;
+}
+
 #endif

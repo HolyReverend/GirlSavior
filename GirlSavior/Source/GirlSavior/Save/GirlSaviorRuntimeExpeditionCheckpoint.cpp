@@ -2,11 +2,13 @@
 
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionAdmission.h"
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
+#include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
 #include "Expeditions/Puzzles/MagicMirrors.h"
 #include "Expeditions/Puzzles/MagicShootingGallery.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
+#include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Misc/PackageName.h"
 #include "Misc/SecureHash.h"
 #include "Serialization/MemoryWriter.h"
@@ -442,6 +444,7 @@ bool HasValidRuntimeContentState(const FGirlSaviorExpeditionCheckpoint& Checkpoi
             if (ChallengeRooms.Contains(Side.RoomId) || EncounterRooms.Contains(Side.RoomId) || TrapFamilies.Contains(Side.FamilyId)
                 || (Side.FamilyId == TEXT("BetrayingFloor") && !AGirlSaviorBetrayingFloor::IsValidRecordedState(Side))
                 || (Side.FamilyId == TEXT("StickySlime") && !AGirlSaviorStickySlime::IsValidRecordedState(Side))
+                || (Side.FamilyId == TEXT("SlipperyFloor") && !AGirlSaviorSlipperyFloor::IsValidRecordedState(Side))
                 || (bHasTrapTrial && !Side.RewardCacheId.IsNone()))
             {
                 return false;
@@ -655,7 +658,7 @@ bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionP
         Runtime.SideContent.Reset();
         for (const auto& Room : Plan.Layout.Rooms)
         {
-            const bool bTrap = Room.RoleId == TEXT("BetrayingFloor") || Room.RoleId == TEXT("StickySlime");
+            const bool bTrap = IsRuntimeTrapRole(Room.RoleId);
             if (!bTrap && !FGirlSaviorSideChallenge::IsChallenge(Room.RoleId)) { continue; }
             const auto SetIdentity = [&](auto& Row)
             {

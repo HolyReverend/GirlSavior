@@ -194,18 +194,18 @@ void AGirlSaviorStickySlime::CheckTrial(const ACharacter* Hero, float DeltaSecon
     const FVector2D To(Local);
     const bool bOnPath = Move && (Move->IsMovingOnGround() || Move->IsDashing()) && FMath::Abs(Local.Z) < 12;
     const double MaxStep = FMath::Min(250., 15. + 3000. * DeltaSeconds);
-    ESlimeCrossing Event = ESlimeCrossing::None;
+    ESurfaceCrossing Event = ESurfaceCrossing::None;
     if (bTeleported || !bOnPath || (PreviousHero && FVector2D::Distance(*PreviousHero, To) > MaxStep))
     {
-        if (Trial.Stage) { Event = ESlimeCrossing::Retry; }
+        if (Trial.Stage) { Event = ESurfaceCrossing::Retry; }
         Trial.Stage = 0;
         PreviousHero.Reset();
     }
     else if (PreviousHero) { Event = Trial.Advance(Geometry, *PreviousHero, To); }
     bTeleported = false;
     if (bOnPath) { PreviousHero = To; }
-    if (Event == ESlimeCrossing::None) { return; }
-    if (Event == ESlimeCrossing::Finish)
+    if (Event == ESurfaceCrossing::None) { return; }
+    if (Event == ESurfaceCrossing::Finish)
     {
         State.Phase = GirlSavior::Slime::EPhase::Resolved;
         State.MechanismStateId = TEXT("TrialComplete");
@@ -217,7 +217,7 @@ void AGirlSaviorStickySlime::CheckTrial(const ACharacter* Hero, float DeltaSecon
     }
     Visuals->SetTrialStage(Trial.Stage, false);
     const double Now = GetWorld()->GetTimeSeconds();
-    if (Event == ESlimeCrossing::Retry || Event == ESlimeCrossing::WrongWay)
+    if (Event == ESurfaceCrossing::Retry || Event == ESurfaceCrossing::WrongWay)
     {
         if (Now >= NextCorrectionTime)
         {

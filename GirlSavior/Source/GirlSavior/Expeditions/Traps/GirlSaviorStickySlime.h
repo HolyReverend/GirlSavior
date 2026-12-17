@@ -62,7 +62,7 @@ private:
     FGirlSaviorRuntimeCheckpointSideContent State;
 
     FGirlSaviorSlimeGeometry Geometry;
-    FGirlSaviorSlimeTrial Trial;
+    FGirlSaviorSurfaceTrial Trial;
     TWeakObjectPtr<AGirlSaviorLootCache> Reward;
     TWeakObjectPtr<class AGirlSaviorExpeditionRoute> RewardRoute;
     TOptional<FVector2D> PreviousHero;

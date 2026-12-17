@@ -33,6 +33,7 @@
 #include "Expeditions/Rooms/GirlSaviorFloorLayout.h"
 #include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
+#include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Passages/GirlSaviorPassageMarker.h"
@@ -303,8 +304,10 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
         const bool bSupplies = Row.RoleId == TEXT("Supplies");
         const bool bFloorTrial = Row.RoleId == TEXT("BetrayingFloor") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
         const bool bSlimeTrial = Row.RoleId == TEXT("StickySlime") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
-        if (!bFloorTrial && !bSlimeTrial && !bSupplies && !FGirlSaviorSideChallenge::IsChallenge(Row.RoleId)) { continue; }
-        if ((bFloorTrial || bSlimeTrial) && Route.FloorTrialReward.IsValid()) { return false; }
+        const bool bSlipperyFloorTrial = Row.RoleId == TEXT("SlipperyFloor") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
+        const bool bTrapTrial = bFloorTrial || bSlimeTrial || bSlipperyFloorTrial;
+        if (!bTrapTrial && !bSupplies && !FGirlSaviorSideChallenge::IsChallenge(Row.RoleId)) { continue; }
+        if (bTrapTrial && Route.FloorTrialReward.IsValid()) { return false; }
         const FVector LocalCenter = ToWorld(Row.GridCenter, Layout.GridStepCm);
         const FVector Center = RouteToWorld.TransformPosition(LocalCenter);
         const FQuat Rotation = RouteToWorld.GetRotation();
@@ -327,7 +330,13 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
         {
             return false;
         }
-        const FTransform RewardTransform = Slime ? Slime->GetRewardChestTransform()
+        auto* SlipperyFloor = bSlipperyFloorTrial ? Route.RuntimeSlipperyFloor.Get() : nullptr;
+        if (bSlipperyFloorTrial && (!SlipperyFloor || SlipperyFloor->Capture().RewardCacheId != FGirlSaviorSideChallenge::Cache(Row.SlotId)))
+        {
+            return false;
+        }
+        const FTransform RewardTransform = SlipperyFloor ? SlipperyFloor->GetRewardChestTransform()
+            : Slime ? Slime->GetRewardChestTransform()
             : Floor ? Floor->GetRewardChestTransform() : InRoom(FVector(530, 570, 0));
         auto* Reward = CacheClass ? SpawnOwned<AGirlSaviorLootCache>(World, Level, Owned,
             RewardTransform, CacheClass) : nullptr;
@@ -338,10 +347,11 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
         Reward->CacheDefinition = Definition;
         Route.LootCaches.Add(Reward);
         if (bSupplies) { continue; }
-        if (bFloorTrial || bSlimeTrial)
+        if (bTrapTrial)
         {
             Route.FloorTrialReward = Reward;
             if (Slime) { Slime->BindReward(*Reward, Route); }
+            if (SlipperyFloor) { SlipperyFloor->BindReward(*Reward, Route); }
             continue;
         }
         auto& Challenge = Route.SideChallenges.AddDefaulted_GetRef();
@@ -1309,15 +1319,15 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
         {
             return Fail(OutError, FString::Printf(TEXT("Cannot resolve floor openings in %s."), *Placement.SlotId.ToString()));
         }
-        if (Placement.RoleId == TEXT("StickySlime"))
+        const auto InstallSurfaceTrap = [&]<typename TrapType>(TWeakObjectPtr<TrapType>& RuntimeTrap, auto ResolveLayout)
         {
             FGirlSaviorSlimeLayout Fit;
-            if (Route.RuntimeSlime.IsValid() || RoomHalfExtent.X != RoomHalfExtent.Y
-                || !GirlSavior::ExpeditionAssembly::TryResolveSlimeLayout(Layout, Placement, RoomHalfExtent.X * 2, Fit))
+            if (RuntimeTrap.IsValid() || RoomHalfExtent.X != RoomHalfExtent.Y
+                || !ResolveLayout(Layout, Placement, RoomHalfExtent.X * 2, Fit))
             {
-                return Fail(OutError, TEXT("Unqualified slime openings or roster."));
+                return Fail(OutError, TEXT("Unqualified surface trap openings or roster."));
             }
-            auto* Slime = SpawnOwned<AGirlSaviorStickySlime>(*World, *Level, SpawnedActors, Fit.SlimeToRoom * RoomTransform);
+            auto* Trap = SpawnOwned<TrapType>(*World, *Level, SpawnedActors, Fit.SlimeToRoom * RoomTransform);
             FGirlSaviorRuntimeCheckpointSideContent State;
             State.RoomId = Placement.SlotId;
             State.SourceId = FGirlSaviorSideChallenge::Source(State.RoomId);
@@ -1329,11 +1339,20 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
                 State.RewardCacheId = FGirlSaviorSideChallenge::Cache(State.RoomId);
             }
             const int32 Seed = HashCombineFast(Layout.Request.Seed, FCrc::StrCrc32(*State.RoomId.ToString()));
-            if (!Slime || !Slime->TryInitialize(State, Seed))
+            if (!Trap || !Trap->TryInitialize(State, Seed))
             {
-                return Fail(OutError, TEXT("Cannot install sticky slime."));
+                return Fail(OutError, TEXT("Cannot install surface trap."));
             }
-            Route.RuntimeSlime = Slime;
+            RuntimeTrap = Trap;
+            return true;
+        };
+        if ((Placement.RoleId == TEXT("StickySlime")
+                && !InstallSurfaceTrap(Route.RuntimeSlime, GirlSavior::ExpeditionAssembly::TryResolveSlimeLayout))
+            || (Placement.RoleId == TEXT("SlipperyFloor")
+                && !InstallSurfaceTrap(Route.RuntimeSlipperyFloor,
+                    GirlSavior::ExpeditionAssembly::TryResolveSlipperyFloorLayout)))
+        {
+            return false;
         }
         const bool bOpenPassage = PassageSocket.IsSet() && Placement.RoleId == StartRole;
         if (!Module->TryInstallStoneWalls(**Slab, Placement, Standard, Layout, bOpenPassage))
@@ -3249,6 +3268,7 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
         Route->FloorTrialReward.Reset();
         Route->RuntimeFloor.Reset();
         Route->RuntimeSlime.Reset();
+        Route->RuntimeSlipperyFloor.Reset();
         Route->SideChallenges.Reset();
         Route->ClearRuntimeCampfireBindings();
         Route->GeneratedPuzzleGate = nullptr;

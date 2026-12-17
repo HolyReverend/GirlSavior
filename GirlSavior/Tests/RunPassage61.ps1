@@ -24,6 +24,8 @@ param(
     [switch]$FromMenu,
     [switch]$Gallery,
     [switch]$Floor64,
+    [switch]$Slip66,
+    [ValidateSet('Ready','Closed','Opened','Preview','Dash','Detail','Motion')][string]$SlipState = 'Opened',
     [switch]$Slime65,
     [ValidateSet('Ready','Closed','Opened','Preview','Dash','Motion')][string]$SlimeState = 'Opened',
     [int]$FloorLevel = 0,
@@ -69,7 +71,7 @@ if (($FromMenu -or $SoakGroups -or $Gallery -or $Maximum -or $FixedStep) -and !$
 if ($FromMenu -and (!$PackagedExe -or $PIE -or $SoakGroups)) { throw 'Menu checks require a packaged player path.' }
 if ($FixedStep -and ($Measure -or $PIE)) { throw 'Fixed-step state runs cannot supply real-time measurements.' }
 if ($SoakGroups -and ($Case -ne 'VaultReplay' -or $SourceLabel -or $Fast -or $Measure -or $Capture)) { throw 'Use a fresh VaultReplay profile for the soak.' }
-$step = if ($Slime65) { '65' } elseif ($Floor64) { '64' } elseif ($Step62) { '62' } else { '61' }
+$step = if ($Slip66) { '66' } elseif ($Slime65) { '65' } elseif ($Floor64) { '64' } elseif ($Step62) { '62' } else { '61' }
 $user = "$root/Saved/Seamless$step/$Label"
 $evidence = "$root/Saved/Step${step}Evidence/$Label"
 if ((Test-Path -LiteralPath $user) -or (Test-Path -LiteralPath $evidence)) { throw 'Use a fresh label.' }
@@ -170,6 +172,11 @@ if ($Edge) { $arguments += '-Passage62Edge' }
 if ($Step62 -and $LongRescue) { $arguments += '-Passage62Long' }
 if ($FromMenu) { $arguments = @($arguments | Select-Object -Skip 1) + @('-Passage62Menu') }
 if ($Gallery) { $arguments += '-Passage62Gallery' }
+if ($Slip66) {
+    $arguments += @('-Passage66Slip', "-Slip66State=$SlipState")
+    # Prepare a level only in the isolated Development campaign.
+    if ($FloorLevel) { $arguments += @("-Passage64Level=$FloorLevel") }
+}
 if ($Slime65) {
     $arguments += @('-Passage65Slime', "-Slime65State=$SlimeState", "-Passage64Level=$FloorLevel")
 }
@@ -252,9 +259,26 @@ if ($SoakGroups -and !(Select-String -Quiet -LiteralPath $log -SimpleMatch "PASS
     throw 'Soak did not report all physical returns.'
 }
 if (!$NullRHI -and !$Measure -and !$Control -and !$Reject -and !$SoakGroups) {
-    $expectedViews = if (($Slime65 -or $Floor64) -and $SourceLabel) { 2 } elseif ($Locked -or $Spur) { 3 } elseif ($StopDefense -or $Prepare -or $Claim) { 4 } else { 6 }
+    $expectedViews = if ($Slip66) { 1 } elseif (($Slime65 -or $Floor64) -and $SourceLabel) { 2 } elseif ($Locked -or $Spur) { 3 } elseif ($StopDefense -or $Prepare -or $Claim) { 4 } else { 6 }
     if (@(Get-ChildItem -LiteralPath "$evidence/Captures" -Filter '*.png' -File).Count -lt $expectedViews) {
         throw 'Rendered proof is missing captures.'
+    }
+    if ($Slip66) {
+        $slipViews = if ($SlipState -eq 'Preview') { @('66Preview') }
+            elseif ($SlipState -eq 'Motion') { @('66Approach','Water0000','Water0224') }
+            elseif ($SlipState -eq 'Detail') { @('66DetailA','66DetailB') }
+            elseif ($SourceLabel) { @('66Restored') }
+            elseif ($SlipState -eq 'Dash') { @('66Dash41','66Denied','66Dash44','66Dash50','66Dash53') }
+            elseif ($SlipState -eq 'Ready') { @('66Entry','66Contact') }
+            else { @('66Entry','66Motion','66Exit') }
+        if (!$SourceLabel -and (Test-Path -LiteralPath "$evidence/Captures/66Stopped.png")) {
+            $slipViews += @('66Mark','66DryExit')
+        }
+        foreach ($view in $slipViews) {
+            if (!(Test-Path -LiteralPath "$evidence/Captures/$view.png" -PathType Leaf)) {
+                throw "Slippery floor proof is missing $view."
+            }
+        }
     }
 }
 

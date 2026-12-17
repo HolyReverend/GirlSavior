@@ -1,6 +1,7 @@
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
 
 #include "Characters/GirlSaviorDashSettings.h"
+#include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Components/CapsuleComponent.h"
 #include "Core/GirlSaviorPlayerController.h"
 #include "Engine/ScopedMovementUpdate.h"
@@ -79,7 +80,7 @@ bool UGirlSaviorCharacterMovementComponent::TryStartDash(const FVector& WorldDir
 
     const FVector Direction = WorldDirection.GetSafeNormal2D();
     const FVector InitialVelocity = Direction * (double(DashSettings->Distance) / DashSettings->Duration);
-    if (Direction.IsNearlyZero()
+    if (Direction.IsNearlyZero() || UGirlSaviorSlipperySurfaces::RejectDashOnWetFloor(CharacterOwner)
         || ProbeDashPath(InitialVelocity, DashSettings->Duration, DashSettings->MinimumTravel)
             + DashPositionTolerance < DashSettings->MinimumTravel)
     {

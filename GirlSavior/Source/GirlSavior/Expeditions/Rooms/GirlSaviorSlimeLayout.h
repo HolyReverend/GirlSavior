@@ -18,10 +18,14 @@ namespace GirlSavior::ExpeditionAssembly
 {
 inline bool IsRuntimeTrapRole(FName Role)
 {
-    return Role == TEXT("BetrayingFloor") || Role == TEXT("StickySlime");
+    return Role == TEXT("BetrayingFloor") || Role == TEXT("StickySlime") || Role == TEXT("SlipperyFloor");
 }
 
 bool TryResolveSlimeLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm,
+    FGirlSaviorSlimeLayout& OutLayout);
+
+bool TryResolveSlipperyFloorLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
     const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm,
     FGirlSaviorSlimeLayout& OutLayout);
 }

@@ -3,6 +3,7 @@
 #include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
+#include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Characters/GirlSaviorAimComponent.h"
 #include "UnrealClient.h"
 #include "Combat/GirlSaviorFireComponent.h"
@@ -604,7 +605,8 @@ bool AGirlSaviorPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		if (const auto* Hero = Cast<AGirlSaviorCharacter>(GetPawn()))
 		{
 			const auto* Movement = CastChecked<UGirlSaviorCharacterMovementComponent>(Hero->GetCharacterMovement());
-			bDashRequested = !Movement->IsDashing() && Movement->GetDashCooldownRemaining() <= 0.0;
+			bDashRequested = !Movement->IsDashing() && Movement->GetDashCooldownRemaining() <= 0.0
+                && !UGirlSaviorSlipperySurfaces::RejectDashOnWetFloor(Hero);
 		}
 	}
 	if (Params.Key == FireKey)

@@ -20,6 +20,7 @@
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/GameInstance.h"
+#include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
@@ -676,7 +677,8 @@ void AGirlSaviorCombatHUD::RefreshDash()
             }
             else
             {
-                State = EDashReadout::Ready;
+                State = UGirlSaviorSlipperySurfaces::IsSlidingSurface(Hero)
+                    ? EDashReadout::SlipperyFloor : EDashReadout::Ready;
             }
         }
     }
@@ -688,6 +690,9 @@ void AGirlSaviorCombatHUD::RefreshDash()
     DashCooldownTenths = RemainingTenths;
     switch (State)
     {
+    case EDashReadout::SlipperyFloor:
+        VitalsWidget->SetDash(FText::GetEmpty(), DashUnavailableColor);
+        break;
     case EDashReadout::Ready:
         VitalsWidget->SetDash(LOCTEXT("DashReady", "Рывок готов · Left Shift"), ReadyColor);
         break;

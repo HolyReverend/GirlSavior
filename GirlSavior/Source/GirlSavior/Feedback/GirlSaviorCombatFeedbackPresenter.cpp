@@ -1,6 +1,7 @@
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 
 #include "Characters/GirlSaviorAimComponent.h"
+#include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Combat/GirlSaviorCombatChannels.h"
@@ -926,6 +927,26 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateBodies(double Now, float DeltaSec
             Mesh->SetRelativeTransform(Current);
             continue;
         }
+        FVector Brace = FVector::ZeroVector;
+        const auto* Walker = Cast<ACharacter>(Entry.Key.Get());
+        if (Walker && (Pose.bHero || Pose.EnemyRole == ERole::Pursuer)
+            && UGirlSaviorSlipperySurfaces::IsSlidingSurface(Walker))
+        {
+            const FVector Travel = Walker->GetVelocity().GetSafeNormal2D();
+            const FVector Input = UGirlSaviorSlipperySurfaces::WalkingIntent(*Walker).GetSafeNormal2D();
+            const double Strength = FMath::Clamp(Walker->GetVelocity().Size2D() / 180., 0., 1.);
+            Brace = Walker->GetActorTransform().InverseTransformVectorNoScale(Travel)
+                * FMath::Clamp(1. - FVector::DotProduct(Input, Travel), 0., 1.) * Strength;
+        }
+        const bool bWasBraced = !Pose.BrakeLean.IsZero();
+        Pose.BrakeLean = FMath::VInterpConstantTo(Pose.BrakeLean, Brace, DeltaSeconds, 9.);
+        FTransform Balanced = Pose.Rest;
+        if (!Pose.BrakeLean.IsZero())
+        {
+            const FQuat Tilt = FRotator(9.*Pose.BrakeLean.X,0.,-9.*Pose.BrakeLean.Y).Quaternion();
+            Balanced.SetRotation((Tilt * Pose.Rest.GetRotation()).GetNormalized());
+            Balanced.AddToTranslation(-Pose.BrakeLean * 5.);
+        }
         if (Pose.bHero)
         {
             if (Pose.HurtTime >= 0.0)
@@ -944,10 +965,14 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateBodies(double Now, float DeltaSec
                 }
                 Mesh->SetRelativeTransform(HurtTransform);
             }
+            else if (bWasBraced || !Pose.BrakeLean.IsZero())
+            {
+                Mesh->SetRelativeTransform(Balanced);
+            }
             continue;
         }
 
-        FTransform Goal = Pose.Rest;
+        FTransform Goal = Pose.Phase == EPhase::Approach ? Balanced : Pose.Rest;
         const EPhase PosePhase = Now < Pose.SwingUntil ? EPhase::Active : Pose.Phase;
         if (Pose.EnemyRole == ERole::Stonebreaker)
         {

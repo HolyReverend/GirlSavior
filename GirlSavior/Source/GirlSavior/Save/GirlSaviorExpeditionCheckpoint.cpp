@@ -921,10 +921,11 @@ bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
                 && Checkpoint.Route.Runtime.SideContent.ContainsByPredicate([&Marker](const auto& Side)
                 {
                     return Side.RoomId == Marker.RoomId
-                        && (Side.FamilyId == TEXT("BetrayingFloor") || Side.FamilyId == TEXT("StickySlime"))
+                        && (Side.FamilyId == TEXT("BetrayingFloor") || Side.FamilyId == TEXT("StickySlime")
+                            || Side.FamilyId == TEXT("SlipperyFloor"))
                         && Side.Kind == EGirlSaviorRuntimeCheckpointSideContentKind::Trap
                         && Side.VariantId.ToString().EndsWith(TEXT(".Trial"))
-                        && (Side.bRewardClaimed || (Side.FamilyId == TEXT("StickySlime")
+                        && (Side.bRewardClaimed || ((Side.FamilyId == TEXT("StickySlime") || Side.FamilyId == TEXT("SlipperyFloor"))
                             && Side.Phase == EGirlSaviorRuntimeCheckpointSideContentPhase::Resolved));
                 }))
                 || Checkpoint.Route.Runtime.Spurs.ContainsByPredicate([&Marker](const auto& Spur)

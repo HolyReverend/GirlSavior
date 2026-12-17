@@ -241,14 +241,16 @@ bool ValidateTableRooms(const FGirlSaviorRuntimeExpeditionPlan& Plan, const TMap
             }
             Challenges.Add({Id, Room.RoleId, EGirlSaviorRuntimeExpeditionChallengeKind::Trap, false});
         }
-        if (Room.RoleId == TEXT("StickySlime"))
+        if (Room.RoleId == TEXT("StickySlime") || Room.RoleId == TEXT("SlipperyFloor"))
         {
             FGirlSaviorSlimeLayout Frame;
             const auto Size = Rooms.FindChecked(Id).WorldFootprint;
-            if (Size.X != Size.Y || !GirlSavior::ExpeditionAssembly::TryResolveSlimeLayout(
-                Plan.Layout, Room, Size.X * Plan.Layout.GridStepCm, Frame))
+            const auto ResolveLayout = Room.RoleId == TEXT("StickySlime")
+                ? GirlSavior::ExpeditionAssembly::TryResolveSlimeLayout
+                : GirlSavior::ExpeditionAssembly::TryResolveSlipperyFloorLayout;
+            if (Size.X != Size.Y || !ResolveLayout(Plan.Layout, Room, Size.X * Plan.Layout.GridStepCm, Frame))
             {
-                return Reject(Id, TEXT("Incompatible slime approach or pursuit roster"));
+                return Reject(Id, TEXT("Incompatible trap approach or pursuit roster"));
             }
             Challenges.Add({Id, Room.RoleId, EGirlSaviorRuntimeExpeditionChallengeKind::Trap, false});
         }

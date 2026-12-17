@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Expeditions/Traps/GirlSaviorSlipDimensions.h"
 #include "GirlSaviorCharacterMovementComponent.generated.h"
 
 class UGirlSaviorDashSettings;
@@ -72,6 +73,7 @@ private:
         FHitResult Contact;
     };
 
+    friend class FSlipContactTest;
     friend struct FGirlSaviorDashTestAccess;
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FGirlSaviorCampSupportMechanicsTest;
@@ -92,6 +94,8 @@ private:
     void ResolveDashContact(FDashLeg& Leg) const;
 
     FVector PreviousWalkTarget = FVector::ZeroVector;
+    GirlSavior::Slip::FDrift SlideDrift;
+    bool bWasOnSlipperyFloor = false;
     double WalkMoveRate = 0.0;
     bool bWarnedInvalidResponse = false;
     FVector DashVelocity = FVector::ZeroVector;

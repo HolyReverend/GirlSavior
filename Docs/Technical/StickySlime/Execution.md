@@ -67,7 +67,7 @@ Automatic preview checks verified dry starts with input ready on [I](../../../Gi
 
 ## Player acceptance and cleanup
 
-On 17 December 2026 the player accepted [step 65](../Roadmap/PlayableBaseline.md#step-65), including the liquid revision below. Removed and verified the absence of GirlSavior/Saved/Slime65 and GirlSavior/Saved/Seamless65, including five packages, cook and staging copies, intermediate files, launchers, 43 profiles and 101 test saves. Removed 46 temporary console outputs. Preserved [build hashes](../../../GirlSavior/Saved/Step65Evidence/Step65Builds.csv), [counts](../../../GirlSavior/Saved/Step65Evidence/Step65Cleanup.txt), logs, tests, captures and video. Player campaign storage was untouched. [Slippery Floor](../Roadmap/FurtherMechanics.md#step-66) follows.
+On 17 December 2026 the player accepted [step 65](../Roadmap/PlayableBaseline.md#step-65), including the liquid revision below. Removed and verified the absence of GirlSavior/Saved/Slime65 and GirlSavior/Saved/Seamless65, including five packages, cook and staging copies, intermediate files, launchers, 43 profiles and 101 test saves. Removed 46 temporary console outputs. Preserved [build hashes](../../../GirlSavior/Saved/Step65Evidence/Step65Builds.csv), [counts](../../../GirlSavior/Saved/Step65Evidence/Step65Cleanup.txt), logs, tests, captures and video. Player campaign storage was untouched. [Slippery Floor](../Roadmap/PlayableBaseline.md#step-66) follows.
 
 ## Liquid revision
 

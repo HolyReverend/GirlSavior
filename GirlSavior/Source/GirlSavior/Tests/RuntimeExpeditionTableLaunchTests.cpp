@@ -16,6 +16,7 @@
 #include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionCardSettings.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
+#include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -562,6 +563,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
     int32 Floors = 0;
     TSet<FName> FloorVariants;
     TSet<FName> SlimeVariants;
+    TSet<FName> SlipperyFloorVariants;
     constexpr int32 SeedsPerProgression = 64;
     const auto& Rules = Fixture.Launch.PermanentBuild.ExperienceRules;
     int32 LastSize = 0;
@@ -617,7 +619,12 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
                 AddInfo(FString::Printf(TEXT("Slime65 %s level=%d seed=%d variant=%s"), *Parameters, Level, Seed, *Room.VariantId.ToString()));
                 SlimeVariants.Add(Room.VariantId);
             }
-            if (Room.RoleId == TEXT("BetrayingFloor") || Room.RoleId == TEXT("StickySlime"))
+            if (Room.RoleId == TEXT("SlipperyFloor") && !SlipperyFloorVariants.Contains(Room.VariantId))
+            {
+                AddInfo(FString::Printf(TEXT("Slippery66 %s level=%d seed=%d variant=%s"), *Parameters, Level, Seed, *Room.VariantId.ToString()));
+                SlipperyFloorVariants.Add(Room.VariantId);
+            }
+            if (IsRuntimeTrapRole(Room.RoleId))
             {
                 TestFalse(TEXT("Unique trap family"), SelectedTraps.Contains(Room.RoleId));
                 SelectedTraps.Add(Room.RoleId);
@@ -673,6 +680,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Every card supports bends and straight detours"), BentSpurs > 0 && StraightSpurs > 0);
     TestTrue(TEXT("Current card draws supplies and floor trials"), Supplies > 0 && Floors > 0);
     TestFalse(TEXT("Every departure mode can generate slime"), SlimeVariants.IsEmpty());
+    TestFalse(TEXT("Every departure mode can generate slippery floor"), SlipperyFloorVariants.IsEmpty());
     if (Settings.RiskSpurPercent > 0)
     {
         TestTrue(TEXT("Card varies the fork and supports a risk detour"), RiskHosts > 0 && ForkLengths.Num() > 1);

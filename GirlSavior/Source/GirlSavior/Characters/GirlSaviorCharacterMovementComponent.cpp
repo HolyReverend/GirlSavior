@@ -1,7 +1,9 @@
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
+#include "Expeditions/Traps/GirlSaviorSlipDimensions.h"
 
 #include "GameFramework/Character.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
+#include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorMovement, Log, All);
 
@@ -48,6 +50,7 @@ void UGirlSaviorCharacterMovementComponent::CalcVelocity(float DeltaTime, float 
                 *GetNameSafe(CharacterOwner));
             bWarnedInvalidResponse = true;
         }
+        SlideDrift.Reset();
         PreviousWalkTarget = FVector::ZeroVector;
         WalkMoveRate = 0.0;
         Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
@@ -61,15 +64,24 @@ void UGirlSaviorCharacterMovementComponent::CalcVelocity(float DeltaTime, float 
     const FVector Current(Velocity.X, Velocity.Y, 0.0);
     const FVector Difference = Target - Current;
     const bool bHasTarget = !Target.IsNearlyZero();
-    if (bHasTarget && (!Target.Equals(PreviousWalkTarget, 0.01) || WalkMoveRate <= 0.0))
+    const auto* Surface = UGirlSaviorSlipperySurfaces::FindSurface(CharacterOwner);
+    const bool bSlippery = Surface != nullptr;
+    if (bHasTarget && (bSlippery != bWasOnSlipperyFloor || !Target.Equals(PreviousWalkTarget, 0.01) || WalkMoveRate <= 0.0))
     {
-        WalkMoveRate = FMath::Max(static_cast<double>(WalkSpeed), Difference.Size()) / MoveResponseTime;
+        WalkMoveRate = bSlippery ? GirlSavior::Slip::ResponseRate(Current, Target, WalkSpeed, MoveResponseTime)
+            : FMath::Max(static_cast<double>(WalkSpeed), Difference.Size()) / MoveResponseTime;
     }
 
-    const double Rate = bHasTarget ? WalkMoveRate : static_cast<double>(WalkSpeed) / StopResponseTime;
+    bWasOnSlipperyFloor = bSlippery;
+    const double StopSeconds = bSlippery ? GirlSavior::Slip::ResponseSeconds : StopResponseTime;
+    const double Rate = bHasTarget ? WalkMoveRate : static_cast<double>(WalkSpeed) / StopSeconds;
     const double Step = Rate * DeltaTime;
-    Velocity = Difference.SizeSquared() <= FMath::Square(Step)
-        ? Target : Current + Difference.GetClampedToMaxSize(Step);
+    if (!Surface) { SlideDrift.Reset(); }
+    const FVector SteeringTarget = Surface
+        ? SlideDrift.Steer(Target, Current, WalkSpeed, DeltaTime, Surface->GetSurfaceSeed()) : Target;
+    const FVector SteeringDelta = SteeringTarget - Current;
+    Velocity = SteeringDelta.SizeSquared() <= FMath::Square(Step)
+        ? SteeringTarget : Current + SteeringDelta.GetClampedToMaxSize(Step);
     Velocity.Z = 0.0;
     PreviousWalkTarget = Target;
 }
@@ -89,6 +101,7 @@ void UGirlSaviorCharacterMovementComponent::OnMovementModeChanged(EMovementMode 
     if (PreviousMovementMode != MovementMode
         && (PreviousMovementMode == MOVE_Walking || MovementMode == MOVE_Walking))
     {
+        SlideDrift.Reset();
         PreviousWalkTarget = FVector::ZeroVector;
         WalkMoveRate = 0.0;
     }

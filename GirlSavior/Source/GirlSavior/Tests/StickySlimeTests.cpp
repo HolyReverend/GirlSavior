@@ -39,24 +39,24 @@ bool FSlimeContactTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Wet middle"), Geometry.Contains(Geometry.Middle));
         TestFalse(TEXT("Dry starting pad"), Geometry.Contains(Geometry.Start));
         TestFalse(TEXT("Dry finish"), Geometry.Contains(Geometry.Finish));
-        FGirlSaviorSlimeTrial Trial;
+        FGirlSaviorSurfaceTrial Trial;
         const auto Cross = [&](double A, double B) { return Trial.Advance(Geometry,{A,0},{B,0}); };
         const double Start = Geometry.Start.X, Finish = Geometry.Finish.X;
-        TestTrue(TEXT("Wrong direction"), Cross(Finish+40,Finish-45) == ESlimeCrossing::WrongWay);
-        TestTrue(TEXT("Premature"), Cross(Finish-40,Finish+20) == ESlimeCrossing::WrongWay);
+        TestTrue(TEXT("Wrong direction"), Cross(Finish+40,Finish-45) == ESurfaceCrossing::WrongWay);
+        TestTrue(TEXT("Premature"), Cross(Finish-40,Finish+20) == ESurfaceCrossing::WrongWay);
         Cross(Start-35,Start+35);
-        TestTrue(TEXT("Retreat"), Cross(Start+35,Start-15) == ESlimeCrossing::Retry);
+        TestTrue(TEXT("Retreat"), Cross(Start+35,Start-15) == ESurfaceCrossing::Retry);
         Cross(Start-35,Start);
-        TestTrue(TEXT("Reverse exactly at start"), Cross(Start,Start-1) == ESlimeCrossing::Retry);
+        TestTrue(TEXT("Reverse exactly at start"), Cross(Start,Start-1) == ESurfaceCrossing::Retry);
         Cross(Start-35,Start+35);
-        TestTrue(TEXT("Bypass"), Trial.Advance(Geometry,{Start+35,0},{Start+95,-120}) == ESlimeCrossing::Retry);
+        TestTrue(TEXT("Bypass"), Trial.Advance(Geometry,{Start+35,0},{Start+95,-120}) == ESurfaceCrossing::Retry);
         Cross(Start-35,Start+35);
-        TestTrue(TEXT("Sweep across marker"), Cross(-85,90) == ESlimeCrossing::Middle);
-        TestTrue(TEXT("Back through middle"), Cross(90,-45) == ESlimeCrossing::Retry);
+        TestTrue(TEXT("Sweep across marker"), Cross(-85,90) == ESurfaceCrossing::Middle);
+        TestTrue(TEXT("Back through middle"), Cross(90,-45) == ESurfaceCrossing::Retry);
         Cross(Start-35,Start+35);
         Cross(-20,25);
-        TestTrue(TEXT("Dash past finish"), Cross(Finish-15,Finish+60) == ESlimeCrossing::Finish);
-        TestTrue(TEXT("Latch"), Cross(Finish-30,Finish+15) == ESlimeCrossing::None);
+        TestTrue(TEXT("Dash past finish"), Cross(Finish-15,Finish+60) == ESurfaceCrossing::Finish);
+        TestTrue(TEXT("Latch"), Cross(Finish-30,Finish+15) == ESurfaceCrossing::None);
     }
 
     auto* World = UWorld::CreateWorld(EWorldType::Game, false);

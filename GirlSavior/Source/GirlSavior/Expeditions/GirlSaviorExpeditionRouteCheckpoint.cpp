@@ -1,6 +1,7 @@
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
+#include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 
 #include "Algo/Accumulate.h"
 #include "Characters/GirlSaviorCharacter.h"
@@ -1141,9 +1142,13 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
         return Cache && (Cache->bOpened == State.bRewardClaimed
             || (Cache->bOpened && bStageTrapClaim && Trap->TryStageRewardClaim(*Saved)));
     };
-    if (!CaptureTrap(RuntimeFloor.Get()) || !CaptureTrap(RuntimeSlime.Get())) { return false; }
+    if (!CaptureTrap(RuntimeFloor.Get()) || !CaptureTrap(RuntimeSlime.Get()) || !CaptureTrap(RuntimeSlipperyFloor.Get()))
+    {
+        return false;
+    }
     if (Route.IsRuntimeGenerated() && (Route.Runtime.Puzzles.Num() + Route.Runtime.SideContent.Num()
         != int32(FixedPuzzle || FixedSidePuzzle) + SideChallenges.Num() + int32(RuntimeFloor.IsValid()) + int32(RuntimeSlime.IsValid())
+            + int32(RuntimeSlipperyFloor.IsValid())
         || SideChallenges.ContainsByPredicate([&](const auto& Row) { return !Row.Capture(Route, Candidate.Loot); })))
     {
         OutError = LOCTEXT("CheckpointPuzzleBindingChanged", "Сохранённая загадка не совпадает с маршрутом.");
@@ -1333,7 +1338,10 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
                 { return Row.RoomId == State.RoomId && Row.FamilyId == State.FamilyId; });
             return Saved && Trap->TryRestore(*Saved);
         };
-        if (!RestoreTrap(RuntimeFloor.Get()) || !RestoreTrap(RuntimeSlime.Get())) { return false; }
+        if (!RestoreTrap(RuntimeFloor.Get()) || !RestoreTrap(RuntimeSlime.Get()) || !RestoreTrap(RuntimeSlipperyFloor.Get()))
+        {
+            return false;
+        }
         auto RestoredInit = LootInit;
         RestoredInit.PreviouslyDepositedMaterials = Checkpoint.DepositedMaterials;
         auto RestoredChallenges = SideChallenges;

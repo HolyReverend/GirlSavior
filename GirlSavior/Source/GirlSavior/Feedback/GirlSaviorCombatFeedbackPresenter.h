@@ -208,6 +208,7 @@ private:
         TWeakObjectPtr<UMeshComponent> Mesh;
         FTransform Rest;
         FTransform FallStart;
+        FVector BrakeLean = FVector::ZeroVector;
         double DeathTime = -1.0;
         double HurtTime = -1.0;
         double SwingUntil = 0.0;

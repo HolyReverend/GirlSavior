@@ -66,7 +66,7 @@ protected:
     virtual void Tick(float DeltaSeconds) override;
 
 private:
-    enum class EDashReadout : uint8 { Unset, Unavailable, Ready, Protected, Dashing, Cooldown };
+    enum class EDashReadout : uint8 { Unset, Unavailable, SlipperyFloor, Ready, Protected, Dashing, Cooldown };
 
     void RefreshCheckpointPause();
     void HandleCheckpointPrimary();

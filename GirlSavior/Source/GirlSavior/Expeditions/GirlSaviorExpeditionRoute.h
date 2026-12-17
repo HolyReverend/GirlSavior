@@ -264,6 +264,7 @@ public:
     FName PendingSideCheckpointRoom;
     TWeakObjectPtr<class AGirlSaviorBetrayingFloor> RuntimeFloor;
     TWeakObjectPtr<class AGirlSaviorStickySlime> RuntimeSlime;
+    TWeakObjectPtr<class AGirlSaviorSlipperyFloor> RuntimeSlipperyFloor;
     TWeakObjectPtr<AGirlSaviorLootCache> FloorTrialReward;
     bool IsTrapTrialRewardAvailable() const;
     bool TryStageFloorTrialReward(const AGirlSaviorCharacter& Hero, const AGirlSaviorLootCache& Cache,

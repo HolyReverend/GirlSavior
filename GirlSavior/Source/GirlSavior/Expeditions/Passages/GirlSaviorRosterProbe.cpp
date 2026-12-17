@@ -1,6 +1,9 @@
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
 
 #include "Algo/Find.h"
+#if WITH_EDITOR
+#include "ShaderCompiler.h"
+#endif
 #include "Camp/GirlSaviorCampInteractable.h"
 #include "Components/AudioComponent.h"
 #include "Engine/LatentActionManager.h"
@@ -18,6 +21,8 @@
 #include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
+#include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
+#include "Expeditions/Traps/GirlSaviorSlipDimensions.h"
 #include "Expeditions/Traps/GirlSaviorSlimeVisuals.h"
 #include "Expeditions/Puzzles/MagicShootingGallery.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
@@ -138,9 +143,14 @@ public:
         FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Next](float) { return Next->Tick(); }));
     }
 
-    bool Observe(UWorld& World, const FString& Label)
+    bool Observe(UWorld& World, const FString& Label, bool bImmediate = false)
     {
         if (bMeasure || Soak) return true;
+        if (bImmediate)
+        {
+            LastView = Label;
+            ReadyAt = 0.;
+        }
         if (LastView != Label)
         {
             LastView = Label;
@@ -183,6 +193,12 @@ public:
             {
                 if (!bMenuStart) return Finish(false, TEXT("unexpected recovery"));
                 int32 Tier = 0;
+                if (FParse::Param(FCommandLine::Get(), TEXT("Passage66Slip"))
+                    && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))
+                    && FParse::Param(FCommandLine::Get(), TEXT("Slip66Manual")))
+                {
+                    bPreviewMenuSeen = true;
+                }
                 if (FParse::Param(FCommandLine::Get(), TEXT("Passage65Slime"))
                     && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))
                     && FParse::Param(FCommandLine::Get(), TEXT("Slime65Manual")))
@@ -489,6 +505,7 @@ private:
     }
 #include "Floor64Witness.inl"
 #include "Slime65Witness.inl"
+#include "Slip66Witness.inl"
 
     bool Advance(UWorld& World, UGirlSaviorCampaignSaveSubsystem& Save,
         UGirlSaviorExpeditionTransitionSubsystem& Transition, AGirlSaviorCampPlayerController& Controller,
@@ -519,6 +536,26 @@ private:
             return true;
         }
         const auto* Point = State->GetActiveExpeditionCheckpoint();
+        if (FParse::Param(FCommandLine::Get(), TEXT("Passage66Slip"))
+            && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source")))
+        {
+            if (!Point) return true;
+            for (TActorIterator<AGirlSaviorExpeditionRoute> It(&World); It; ++It)
+            {
+                auto* Encounter = It->GetBoundEncounter();
+                if (!It->RuntimeSlipperyFloor.IsValid() || !Encounter) continue;
+                if (World.IsPaused()) { Encounter->ContinueCheckpointPause(); return true; }
+                if (Encounter->GetRunState() == EGirlSaviorRunState::Waiting)
+                {
+                    const auto& Corridor = Transition.GetPassagePath();
+                    const FVector Position = Pawn.GetActorLocation();
+                    return MoveAlong(Controller, Position, Corridor.FloorAt(Corridor.Station(Position) + 115.));
+                }
+                if (Encounter->GetRunState() == EGirlSaviorRunState::Active)
+                    return CheckSlip(World, Controller, Pawn, **It, Point);
+            }
+            return true;
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("Passage65Slime"))
             && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source")))
         {
@@ -910,6 +947,10 @@ private:
                         Controller, RunId, Source, Offer->CardIds[0], Error))
                         return Finish(false, TEXT("could not choose the offered upgrade in the fixture"));
                     return true;
+                }
+                if (FParse::Param(FCommandLine::Get(), TEXT("Passage66Slip")))
+                {
+                    return CheckSlip(World, Controller, Pawn, **It, nullptr);
                 }
                 if (FParse::Param(FCommandLine::Get(), TEXT("Passage65Slime")))
                 {

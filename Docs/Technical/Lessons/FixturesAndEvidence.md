@@ -12,6 +12,10 @@ A staged character can fall while waiting for procedural floors. When placing a 
 
 ## Choosing fixtures and reading test results
 
+- For a small heading offset on a path-following pawn, anchor it to the navigation request. The stock velocity may already include the previous offset. Test a straight RequestDirectMove for several steering cycles, bound lateral speed separately from total speed, then reverse, release and repeat on dry ground. After movement, read the last requested velocity when acceleration is zero before displaying braking cues. [Step 66 correction](../SlipperyFloor/Execution.md#pursuer-steering-correction)
+
+- In a transient walking test, check both IsLocallyControlled and IsPlayerControlled after possession. A controller without a non-bot PlayerState can send CalcVelocity down the stock fallback. Assert the control path before comparing the dry and modified stops. For dash crossings, budget configured travel over the elapsed interval and test retreat across the whole active lane, including the strip beyond the narrower success marker. [Step 66 fixtures](../SlipperyFloor/Execution.md#integration-and-first-checks)
+
 - For a directed crossing, check the swept segment at the marker before cancelling on the far boundary. A fast step can cross both in one frame. Test a dash that ends beyond the entire sign, reversal from exactly its centre and a short teleport across the same line. Exclude discontinuities explicitly. [Slime trial](../StickySlime/Contact.md#optional-crossing)
 
 - For a persistent pawn, query passage sweeps with its collision object channel and current response container. Binding combat can change a named preset to `Custom`, which cannot be looked up as a preset during the next registration. In [Step 57](../SeamlessExpeditions/Execution57.md) only the same-process retry after an unsuccessful write exposed an apparently nonblocking final gate. Recheck a closed gate in both directions after leaving combat bindings and remounting a fresh shell.

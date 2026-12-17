@@ -1,6 +1,7 @@
 #include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 #include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
+#include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Async/Async.h"
@@ -441,6 +442,8 @@ struct FFreeRoomPool
     bool bFloorTrial = false;
     bool bSlime = false;
     bool bSlimeTrial = false;
+    bool bSlipperyFloor = false;
+    bool bSlipperyFloorTrial = false;
     bool bGallerySpur = false;
     TArray<FName> TransitPuzzles;
 };
@@ -492,6 +495,8 @@ FFreeRoomPool ResolveFreeRoomPool(const UGirlSaviorExpeditionAssemblyCatalog& Ca
     Pool.bFloorTrial = Supports(TEXT("BetrayingFloor"), TEXT("Runtime.BetrayingFloor.I.Trial"));
     Pool.bSlime = Supports(TEXT("StickySlime"), TEXT("Runtime.StickySlime.I"));
     Pool.bSlimeTrial = Supports(TEXT("StickySlime"), TEXT("Runtime.StickySlime.I.Trial"));
+    Pool.bSlipperyFloor = Supports(TEXT("SlipperyFloor"), TEXT("Runtime.SlipperyFloor.I"));
+    Pool.bSlipperyFloorTrial = Supports(TEXT("SlipperyFloor"), TEXT("Runtime.SlipperyFloor.I.Trial"));
     Pool.bGallerySpur = GetTieredSideVariantIds(TEXT("Runtime.MagicShootingGallery")).ContainsByPredicate(
         [&](FName VariantId) { return Supports(TEXT("MagicShootingGallery"), VariantId, false, 1); });
     for (const TCHAR* Family : {TEXT("MagicMirrors"), TEXT("ThreeChests"), TEXT("MagicShootingGallery")})
@@ -672,6 +677,7 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
     TArray<FName> TrapFamilies;
     if (Settings.bAllowFloor && Pool.bFloor) { TrapFamilies.Add(TEXT("BetrayingFloor")); }
     if (Settings.bAllowFloor && Pool.bSlime) { TrapFamilies.Add(TEXT("StickySlime")); }
+    if (Settings.bAllowFloor && Pool.bSlipperyFloor) { TrapFamilies.Add(TEXT("SlipperyFloor")); }
     int32 TrapCount = 0;
     bool bHasTrapTrial = false;
     for (int32 Index = 0; Index <= BranchCount; ++Index)
@@ -710,7 +716,9 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
                 const int32 Pick = TrapFamilies.Num() == 1 ? 0 : Random.RandHelper(TrapFamilies.Num());
                 const FName Role = TrapFamilies[Pick];
                 TrapFamilies.RemoveAt(Pick);
-                const bool bFamilySupportsTrial = Role == TEXT("StickySlime") ? Pool.bSlimeTrial : Pool.bFloorTrial;
+                const bool bFamilySupportsTrial = (Role == TEXT("BetrayingFloor") && Pool.bFloorTrial)
+                    || (Role == TEXT("StickySlime") && Pool.bSlimeTrial)
+                    || (Role == TEXT("SlipperyFloor") && Pool.bSlipperyFloorTrial);
                 const bool bTrial = bFamilySupportsTrial && !bHasTrapTrial && !Assignments.ContainsByPredicate([](const auto& Assignment)
                 {
                     return Assignment.Role == EGirlSaviorRuntimeExpeditionSideRole::Elite;
@@ -1393,6 +1401,7 @@ static bool AdvanceMissionPlanning(const UGirlSaviorExpeditionAssemblyCatalog& C
         Inputs.Pool = ResolveFreeRoomPool(Catalog, Request, Inputs.Requirements);
         Inputs.CombatPool = Inputs.Pool;
         Inputs.CombatPool.bSupplies = Inputs.CombatPool.bRiskSupplies = Inputs.CombatPool.bFloor = Inputs.CombatPool.bSlime = false;
+        Inputs.CombatPool.bSlipperyFloor = false;
         Inputs.CombatPool.TransitPuzzles.Reset();
         // Owned locations draw free rooms from Gathering. The checkpoint retains the weapon location's mission binding.
         FGirlSaviorExpeditionLaunchBudget ReplayBudget;
@@ -1686,7 +1695,8 @@ bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog&
                 { return Row.RoomId == Saved.RoomId && Row.Kind == EGirlSaviorRuntimeCheckpointSideContentKind::Trap
                     && Row.RewardCacheId == ExpectedCache && Row.VariantId == Saved.VariantId
                     && Row.FamilyId == Saved.RoleId
-                    && (Saved.RoleId != TEXT("StickySlime") || AGirlSaviorStickySlime::IsValidRecordedState(Row)); }))
+                    && (Saved.RoleId != TEXT("StickySlime") || AGirlSaviorStickySlime::IsValidRecordedState(Row))
+                    && (Saved.RoleId != TEXT("SlipperyFloor") || AGirlSaviorSlipperyFloor::IsValidRecordedState(Row)); }))
             {
                 return RejectRuntimeExpedition(OutDiagnostics, EFailure::Dependency, TEXT("Missing trap state"), Saved.RoomId);
             }

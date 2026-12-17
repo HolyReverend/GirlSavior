@@ -1,0 +1,11 @@
+# Walking and coordinates
+
+[Plan](ImplementationPlan.md) · [Mechanic](../../GameDesign/Mechanics/Expeditions/Traps/SlipperyFloor.md#механика)
+
+Create native AGirlSaviorSlipperyFloor in Expeditions/Traps. Its origin is the patch center on the supporting slab. Local +X follows the crossing. Multiply both half extents of the shipped patches by `sqrt(1.5)` to increase area by 50%. The baselines are (430,240), (360,320) and (430,500) cm for I–III. Share the scaled extents between surface sampling and presentation. Put the transverse braking mark 350 cm before the forward edge. With a 34 cm capsule radius, the centerline clearance is 316 cm, leaving 33.5 cm after a full-speed stop from 565 cm/s. Keep rough recovery stone beyond it. II has a blocking pillar centered at (330,510) with half width 85 and height 310. III fans into two angled dry lanes that rejoin the actual onward door.
+
+Register weak patches per world on successful initialization and remove on EndPlay. Sample the live capsule feet within 8 cm of support at each walking update. Exclude death, air, root motion, custom dash and enemies outside ordinary Pursuer approach. Keep the existing movement sweep. In GirlSaviorCharacterMovementComponent preserve acceleration from rest. Brake at the current maximum walking speed per second. A release from full speed takes up to 1 second and travels about 250 cm at 500 cm/s or 282.5 cm at 565 cm/s. A full reversal reaches the requested heading within 1 second. Keep the response consistent through substeps. While ground input is sustained, add small, smooth pseudorandom lateral drift to the movement direction. Apply the same rules to ordinary Pursuer approach and verify the drift never applies during release braking. Reset response on dry transition or mode change. In GirlSaviorEnemyMovementComponent limit the ordinary AI steering result using the same ground rule. Reject dash initiation while the grounded capsule samples the patch, before starting protection or cooldown. A dash started on dry ground continues under existing movement and collision rules. Clear dash velocity at its end and sample the current surface for the next walking update. Use the existing movement mode cleanup.
+
+## Required skills
+
+Use `ue-character-movement` for substeps and `ue-run-tests` for movement checks.

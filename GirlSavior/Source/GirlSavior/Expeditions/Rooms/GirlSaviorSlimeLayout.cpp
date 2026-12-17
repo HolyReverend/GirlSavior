@@ -39,37 +39,18 @@ FVector FacingFromGridDelta(FIntPoint Delta)
 }
 }
 
-bool TryResolveSlimeLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
-    const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm,
+static bool TryResolveDirectedFloorLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm, int32 Tier,
     FGirlSaviorSlimeLayout& OutLayout)
 {
     using namespace SlimeFit;
-    FGirlSaviorSlimeLayout Result;
-    if (Room.RoleId != TEXT("StickySlime") || Room.SlotId.IsNone())
-    {
-        return false;
-    }
-    if (!FMath::IsNearlyEqual(RoomWidthCm, 2400.0))
+    if (Tier == 0 || Room.SlotId.IsNone() || !FMath::IsNearlyEqual(RoomWidthCm, 2400.0))
     {
         return false;
     }
 
-    if (Room.VariantId == TEXT("Runtime.StickySlime.I") || Room.VariantId == TEXT("Runtime.StickySlime.I.Trial"))
-    {
-        Result.Tier = 1;
-    }
-    else if (Room.VariantId == TEXT("Runtime.StickySlime.II") || Room.VariantId == TEXT("Runtime.StickySlime.II.Trial"))
-    {
-        Result.Tier = 2;
-    }
-    else if (Room.VariantId == TEXT("Runtime.StickySlime.III"))
-    {
-        Result.Tier = 3;
-    }
-    else
-    {
-        return false;
-    }
+    FGirlSaviorSlimeLayout Result;
+    Result.Tier = Tier;
 
     const FGirlSaviorResolvedExpeditionConnection* Incoming = nullptr;
     const FGirlSaviorResolvedExpeditionConnection* Outgoing = nullptr;
@@ -135,5 +116,29 @@ bool TryResolveSlimeLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
     Result.OutgoingOpeningId = Outgoing->First.OpeningId;
     OutLayout = Result;
     return true;
+}
+
+bool TryResolveSlimeLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm,
+    FGirlSaviorSlimeLayout& OutLayout)
+{
+    if (Room.RoleId != TEXT("StickySlime")) { return false; }
+    int32 Tier = 0;
+    if (Room.VariantId == TEXT("Runtime.StickySlime.I") || Room.VariantId == TEXT("Runtime.StickySlime.I.Trial")) { Tier = 1; }
+    else if (Room.VariantId == TEXT("Runtime.StickySlime.II") || Room.VariantId == TEXT("Runtime.StickySlime.II.Trial")) { Tier = 2; }
+    else if (Room.VariantId == TEXT("Runtime.StickySlime.III")) { Tier = 3; }
+    return TryResolveDirectedFloorLayout(Layout, Room, RoomWidthCm, Tier, OutLayout);
+}
+
+bool TryResolveSlipperyFloorLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm,
+    FGirlSaviorSlimeLayout& OutLayout)
+{
+    if (Room.RoleId != TEXT("SlipperyFloor")) { return false; }
+    int32 Tier = 0;
+    if (Room.VariantId == TEXT("Runtime.SlipperyFloor.I") || Room.VariantId == TEXT("Runtime.SlipperyFloor.I.Trial")) { Tier = 1; }
+    else if (Room.VariantId == TEXT("Runtime.SlipperyFloor.II") || Room.VariantId == TEXT("Runtime.SlipperyFloor.II.Trial")) { Tier = 2; }
+    else if (Room.VariantId == TEXT("Runtime.SlipperyFloor.III")) { Tier = 3; }
+    return TryResolveDirectedFloorLayout(Layout, Room, RoomWidthCm, Tier, OutLayout);
 }
 }

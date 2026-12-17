@@ -35,6 +35,7 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Procedural Abyss chests | [Step 46 plan](AbyssChests/ImplementationPlan.md) · [Verification record](AbyssChests/Execution.md) |
 | Shared expedition puzzle placement | [Step 69 plan](ExpeditionPuzzlePlacement/ImplementationPlan.md) |
 | Betraying Floor, tiers I–III | [Step 64 plan](BetrayingFloor/ImplementationPlan.md) · [Execution](BetrayingFloor/Execution.md) |
+| Slippery Floor, tiers I–III | [Step 66 plan](SlipperyFloor/ImplementationPlan.md) · [Execution](SlipperyFloor/Execution.md) |
 | Sticky Slime, tiers I–III | [Step 65 plan](StickySlime/ImplementationPlan.md) · [Execution](StickySlime/Execution.md) |
 | Magic Shooting Gallery, tiers I–III | [Step 63 plan](MagicShootingGallery/ImplementationPlan.md) · [Execution](MagicShootingGallery/Execution.md) |
 | Procedural cloth | [Motion, shading and Win64 comparison](ClothExperiment.md) |
