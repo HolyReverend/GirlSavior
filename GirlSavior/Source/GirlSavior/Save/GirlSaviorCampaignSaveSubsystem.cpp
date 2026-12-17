@@ -1424,6 +1424,7 @@ bool UGirlSaviorCampaignSaveSubsystem::PrepareRosterFixture(const UGirlSaviorCam
     const FName StarterWeaponId = GirlSavior::Weapons::GetStarterWeaponId();
     int32 FloorLevel = 0;
     if ((FParse::Param(CommandLine, TEXT("Passage64Floor")) || FParse::Param(CommandLine, TEXT("Passage65Slime"))
+        || FParse::Param(CommandLine, TEXT("Passage67Duck"))
         || FParse::Param(CommandLine, TEXT("Passage66Slip")))
         && Camp.ProgressionRules
         && FParse::Value(CommandLine, TEXT("Passage64Level="), FloorLevel)

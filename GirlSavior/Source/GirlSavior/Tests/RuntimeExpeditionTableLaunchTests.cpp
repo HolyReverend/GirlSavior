@@ -564,6 +564,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
     TSet<FName> FloorVariants;
     TSet<FName> SlimeVariants;
     TSet<FName> SlipperyFloorVariants;
+    TSet<FName> DuckCurseVariants;
     constexpr int32 SeedsPerProgression = 64;
     const auto& Rules = Fixture.Launch.PermanentBuild.ExperienceRules;
     int32 LastSize = 0;
@@ -624,6 +625,11 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
                 AddInfo(FString::Printf(TEXT("Slippery66 %s level=%d seed=%d variant=%s"), *Parameters, Level, Seed, *Room.VariantId.ToString()));
                 SlipperyFloorVariants.Add(Room.VariantId);
             }
+            if (Room.RoleId == TEXT("DuckCurse") && !DuckCurseVariants.Contains(Room.VariantId))
+            {
+                AddInfo(FString::Printf(TEXT("Duck67 %s level=%d seed=%d variant=%s"), *Parameters, Level, Seed, *Room.VariantId.ToString()));
+                DuckCurseVariants.Add(Room.VariantId);
+            }
             if (IsRuntimeTrapRole(Room.RoleId))
             {
                 TestFalse(TEXT("Unique trap family"), SelectedTraps.Contains(Room.RoleId));
@@ -681,6 +687,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Current card draws supplies and floor trials"), Supplies > 0 && Floors > 0);
     TestFalse(TEXT("Every departure mode can generate slime"), SlimeVariants.IsEmpty());
     TestFalse(TEXT("Every departure mode can generate slippery floor"), SlipperyFloorVariants.IsEmpty());
+    TestFalse(TEXT("Every departure mode can generate Duck Curse"), DuckCurseVariants.IsEmpty());
     if (Settings.RiskSpurPercent > 0)
     {
         TestTrue(TEXT("Card varies the fork and supports a risk detour"), RiskHosts > 0 && ForkLengths.Num() > 1);

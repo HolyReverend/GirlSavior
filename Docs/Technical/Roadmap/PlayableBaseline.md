@@ -1,6 +1,6 @@
 # Playable baseline
 
-Steps 1–66 are accepted. [Next step, Duck Curse](FurtherMechanics.md#step-67) · [Roadmap](../DevelopmentRoadmap.md)
+Steps 1–67 are accepted. [Next step, Rolling Boulder](FurtherMechanics.md#step-68) · [Roadmap](../DevelopmentRoadmap.md)
 
 ## Starting point
 
@@ -127,6 +127,7 @@ Steps 54–62 were accepted on 16–17 December 2026. Preserve physical entry, s
 | <a id="step-64"></a>64 | **[Betraying Floor I–III](../../GameDesign/Mechanics/Expeditions/Traps/BetrayingFloor.md) accepted on 2026-12-17.** Preserve concealed masonry on straight, turning and mixed routes, the full opening warning, walkable ramp and one-time pit chest after impact on reward variants. | [Player acceptance and cleanup](../BetrayingFloor/Execution.md#player-acceptance-and-cleanup) · [Plan](../BetrayingFloor/ImplementationPlan.md) · [Broader playtest](../../OpenItems/GS-041-ExpeditionTrapsPlaytest.md) |
 | <a id="step-65"></a>65 | **[Sticky Slime I–III](../../GameDesign/Mechanics/Expeditions/Traps/StickySlime.md) accepted on 2026-12-17.** Preserve the doubled footprint, animated surface and bubbles, 65% walking speed for the hero and Pursuers, immediate dry recovery, two-way bypass and ordered trial with one persistent reward. | [Player acceptance and cleanup](../StickySlime/Execution.md#player-acceptance-and-cleanup) · [Plan](../StickySlime/ImplementationPlan.md) · [Broader playtest](../../OpenItems/GS-041-ExpeditionTrapsPlaytest.md) |
 | <a id="step-66"></a>66 | **[Slippery Floor I–III](../../GameDesign/Mechanics/Expeditions/Traps/SlipperyFloor.md) accepted on 2026-12-17.** Preserve the enlarged wet surface, one-second braking, lateral drift, dry bypass, contact spray and one persistent trial reward. Block dash starts on wet stone. | [Player acceptance and cleanup](../SlipperyFloor/Execution.md#player-acceptance-and-cleanup) · [Plan](../SlipperyFloor/ImplementationPlan.md) · [Broader playtest](../../OpenItems/GS-041-ExpeditionTrapsPlaytest.md) |
+| <a id="step-67"></a>67 | **[Duck Curse I](../../GameDesign/Mechanics/Expeditions/Traps/DuckCurse.md) accepted on 2026-12-17.** Preserve movement-facing form, hidden weapon, both transformation clouds, ×1.25 walking, 2.5 s firing lock, fresh press, room exit and saved remainder. | [Player acceptance and cleanup](../DuckCurse/Execution.md#player-acceptance-and-cleanup) · [Dry bypass and single trial reward](../DuckCurse/Execution.md#reproduction-and-checks) |
 
 **Remaining pacing check.** On one new profile, follow Liora's rescue, repeatable Resource Gathering, the first purchase and Reconnaissance after Table II. Observe the first attempt without coaching and compare a familiar repeat. Record time, decisions, warehouse income, the next affordable purchase and recovery after an early return or defeat. Use step 18 as the reward and replay reference. [First playable loop](../../GameDesign/FirstSession.md) · [Loot comparisons](../../GameDesign/Mechanics/Progression/UpgradeLootBalance.md#как-сравнить-темп-и-доступные-покупки) · [Expedition pacing](../../OpenItems/GS-006-ExpeditionPacing.md) · [Camp economy](../../OpenItems/GS-007-ShelterEconomy.md)
 

@@ -124,6 +124,14 @@ void UGirlSaviorFireComponent::BeginPlay()
 
 void UGirlSaviorFireComponent::SetFireButtonDown(bool bDown)
 {
+	if (bDown)
+	{
+		if (auto* Hero = Cast<AGirlSaviorCharacter>(GetOwner()); Hero && Hero->IsDuckCurseActive())
+		{
+			Hero->OnDuckFireDenied.Broadcast();
+			return;
+		}
+	}
 	if (bDown && GetWorld()) Schedule.Press(GetWorld()->GetTimeSeconds());
 	else Schedule.Release();
 }
@@ -402,7 +410,7 @@ void UGirlSaviorFireComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	auto* Encounter = CombatEncounter.Get();
 	const bool bCombatMode = bUsesExpeditionWeapons;
 	auto* Firearm = GetActiveFirearm();
-	if (!PC || !PC->CanUseGameplayInput() || !PC->IsFireAllowed() || !Aim || !Aim->IsCursorInsideGameView()
+	if (!PC || Hero->IsDuckCurseActive() || !PC->CanUseGameplayInput() || !PC->IsFireAllowed() || !Aim || !Aim->IsCursorInsideGameView()
 		|| (bCombatMode && (!Firearm || !Encounter || Encounter->GetRunState() != EGirlSaviorRunState::Active)))
 	{
 		CancelFireSeries();

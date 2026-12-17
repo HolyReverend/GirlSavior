@@ -6,6 +6,9 @@
 #endif
 #include "Camp/GirlSaviorCampInteractable.h"
 #include "Components/AudioComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
+#include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "Engine/LatentActionManager.h"
 #include "NavigationSystem.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
@@ -21,6 +24,7 @@
 #include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
+#include "Expeditions/Traps/GirlSaviorDuckCurse.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Expeditions/Traps/GirlSaviorSlipDimensions.h"
 #include "Expeditions/Traps/GirlSaviorSlimeVisuals.h"
@@ -193,6 +197,12 @@ public:
             {
                 if (!bMenuStart) return Finish(false, TEXT("unexpected recovery"));
                 int32 Tier = 0;
+                if (FParse::Param(FCommandLine::Get(), TEXT("Passage67Duck"))
+                    && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))
+                    && FParse::Param(FCommandLine::Get(), TEXT("Duck67Manual")))
+                {
+                    bPreviewMenuSeen = true;
+                }
                 if (FParse::Param(FCommandLine::Get(), TEXT("Passage66Slip"))
                     && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))
                     && FParse::Param(FCommandLine::Get(), TEXT("Slip66Manual")))
@@ -506,6 +516,7 @@ private:
 #include "Floor64Witness.inl"
 #include "Slime65Witness.inl"
 #include "Slip66Witness.inl"
+#include "Duck67Witness.inl"
 
     bool Advance(UWorld& World, UGirlSaviorCampaignSaveSubsystem& Save,
         UGirlSaviorExpeditionTransitionSubsystem& Transition, AGirlSaviorCampPlayerController& Controller,
@@ -536,6 +547,43 @@ private:
             return true;
         }
         const auto* Point = State->GetActiveExpeditionCheckpoint();
+        if (FParse::Param(FCommandLine::Get(), TEXT("Passage67Duck"))
+            && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source")))
+        {
+            if (!Point) return true;
+            for (TActorIterator<AGirlSaviorExpeditionRoute> It(&World); It; ++It)
+            {
+                auto* Encounter = It->GetBoundEncounter();
+                auto* Duck = It->RuntimeDuckCurse.Get();
+                if (!Duck || !Encounter) continue;
+                if (World.IsPaused())
+                {
+                    FString Goal;
+                    FParse::Value(FCommandLine::Get(), TEXT("DuckState="), Goal);
+                    if (Goal == TEXT("Active"))
+                    {
+                        const auto* Saved = Point->Route.Runtime.SideContent.FindByPredicate([](const auto& Row)
+                            { return Row.FamilyId == TEXT("DuckCurse"); });
+                        if (!Saved || !Pawn.IsDuckCurseActive() || Saved->PhaseRemainingSeconds <= 0
+                            || Saved->PhaseRemainingSeconds != Duck->Capture().PhaseRemainingSeconds)
+                            return Finish(false, TEXT("Active Continue lost the saved curse clock"));
+                        if (!Observe(World, TEXT("67Paused"))) return true;
+                        UE_LOG(LogPassage60, Display, TEXT("Duck67 paused remaining=%.4f"), Saved->PhaseRemainingSeconds);
+                    }
+                    Encounter->ContinueCheckpointPause();
+                    return true;
+                }
+                if (Encounter->GetRunState() == EGirlSaviorRunState::Waiting)
+                {
+                    const auto& Corridor = Transition.GetPassagePath();
+                    const FVector Position = Pawn.GetActorLocation();
+                    return MoveAlong(Controller, Position, Corridor.FloorAt(Corridor.Station(Position) + 115.));
+                }
+                if (Encounter->GetRunState() == EGirlSaviorRunState::Active)
+                    return CheckDuck(World, Controller, Pawn, **It, Point);
+            }
+            return true;
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("Passage66Slip"))
             && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source")))
         {
@@ -947,6 +995,10 @@ private:
                         Controller, RunId, Source, Offer->CardIds[0], Error))
                         return Finish(false, TEXT("could not choose the offered upgrade in the fixture"));
                     return true;
+                }
+                if (FParse::Param(FCommandLine::Get(), TEXT("Passage67Duck")))
+                {
+                    return CheckDuck(World, Controller, Pawn, **It, nullptr);
                 }
                 if (FParse::Param(FCommandLine::Get(), TEXT("Passage66Slip")))
                 {

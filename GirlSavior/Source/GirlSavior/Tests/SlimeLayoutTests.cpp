@@ -167,4 +167,54 @@ bool FGirlSaviorSlipperyFloorLayoutTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorDuckCurseLayoutTest, "GirlSavior.Expeditions.DuckCurse.RouteFrame",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorDuckCurseLayoutTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionAssembly;
+    FGirlSaviorResolvedExpeditionLayout Layout;
+    Layout.Rooms.SetNum(3);
+    auto& Previous = Layout.Rooms[0];
+    auto& Seal = Layout.Rooms[1];
+    auto& Next = Layout.Rooms[2];
+    Previous.SlotId = TEXT("Previous");
+    Seal.SlotId = TEXT("Seal");
+    Seal.RoleId = TEXT("DuckCurse");
+    Seal.VariantId = TEXT("Runtime.DuckCurse.I.Trial");
+    Seal.ActiveOpeningIds = { TEXT("B"), TEXT("C") };
+    Next.SlotId = TEXT("Next");
+
+    Layout.Connections.SetNum(2);
+    Layout.Connections[0].First = { Previous.SlotId, TEXT("A") };
+    Layout.Connections[0].Second = { Seal.SlotId, TEXT("B") };
+    Layout.Connections[1].First = { Seal.SlotId, TEXT("C") };
+    Layout.Connections[1].Second = { Next.SlotId, TEXT("D") };
+
+    FGirlSaviorSlimeLayout Fit;
+    const auto TryFit = [&] { return TryResolveDuckCurseLayout(Layout, Seal, 2400.0, Fit); };
+    for (const FIntPoint Forward : { FIntPoint(1, 0), FIntPoint(0, 1), FIntPoint(-1, 0), FIntPoint(0, -1) })
+    {
+        Seal.GridCenter = FIntPoint(12, 12);
+        Previous.GridCenter = Seal.GridCenter - Forward * 12;
+        Next.GridCenter = Seal.GridCenter + Forward * 12;
+        if (!TestTrue(TEXT("Seal fits every straight direction"), TryFit())) { return false; }
+        TestTrue(TEXT("Seal points from entry to exit"), Fit.SlimeToRoom.TransformVectorNoScale(FVector::ForwardVector)
+            .Equals(FVector(Forward.X, Forward.Y, 0.0)));
+        TestEqual(TEXT("Seal retains directed opening identity"), Fit.OutgoingOpeningId, FName(TEXT("C")));
+    }
+
+    Seal.VariantId = TEXT("Runtime.DuckCurse.I");
+    TestTrue(TEXT("Unmarked seal fits the same room"), TryFit());
+    Seal.FiniteEncounterRoles.Add(EGirlSaviorEnemyRole::Pursuer);
+    TestFalse(TEXT("Reject combat roster inside the seal room"), TryFit());
+    Seal.FiniteEncounterRoles.Reset();
+    Seal.VariantId = TEXT("Runtime.DuckCurse.II");
+    TestFalse(TEXT("Reject unauthored tier"), TryFit());
+    Seal.VariantId = TEXT("Runtime.DuckCurse.I");
+    Next.GridCenter = Seal.GridCenter + FIntPoint(12, 0);
+    TestFalse(TEXT("Reject turn"), TryFit());
+    return true;
+}
+
 #endif

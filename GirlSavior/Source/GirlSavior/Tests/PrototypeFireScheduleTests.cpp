@@ -8,6 +8,55 @@ int main()
 #else
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "Characters/GirlSaviorCharacter.h"
+#include "Characters/GirlSaviorCharacterMovementComponent.h"
+#include "Combat/GirlSaviorFireComponent.h"
+#include "Engine/World.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorDuckCurseHeroTest, "GirlSavior.Expeditions.DuckCurse.Hero",
+ EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorDuckCurseHeroTest::RunTest(const FString& Parameters)
+{
+    auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+    if (!World) { return false; }
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    auto* Hero = World->SpawnActor<AGirlSaviorCharacter>();
+    if (!TestNotNull(TEXT("Hero"), Hero)) { return false; }
+    auto* Fire = Hero->GetFireComponent();
+    auto* Movement = Hero->GetCharacterMovement();
+    Movement->SetMovementMode(MOVE_Walking);
+    const float WalkSpeed = Movement->GetMaxSpeed();
+    const double Now = World->GetTimeSeconds();
+    Fire->Schedule.Launched(Now, 4.);
+    Fire->SetFireButtonDown(true);
+
+    Hero->SetDuckCurseActive(true);
+    TestEqual(TEXT("Normal walking increases"), Movement->GetMaxSpeed(), WalkSpeed * 1.25f);
+    Movement->SetMovementMode(MOVE_Falling);
+    TestEqual(TEXT("Air control uses the base cap"), Movement->GetMaxSpeed(), Movement->MaxWalkSpeed);
+    Movement->SetMovementMode(MOVE_Walking);
+    TestEqual(TEXT("The shot interval stays in effect"), Fire->GetNextShotGameTime(), Now + .25);
+    TestFalse(TEXT("Activation cancels held fire"), Fire->Schedule.ConsumeDue(Now + .25));
+
+    int32 Denials = 0;
+    const FDelegateHandle Handle = Hero->OnDuckFireDenied.AddLambda([&Denials] { ++Denials; });
+    Fire->SetFireButtonDown(false);
+    Fire->SetFireButtonDown(true);
+    TestEqual(TEXT("Attempt broadcasts denial"), Denials, 1);
+    Hero->OnDuckFireDenied.Remove(Handle);
+
+    Hero->SetDuckCurseActive(false);
+    TestEqual(TEXT("Recovery restores normal walking"), Movement->GetMaxSpeed(), WalkSpeed);
+    TestFalse(TEXT("Denied press stays cancelled after recovery"), Fire->Schedule.ConsumeDue(Now + .25));
+    Fire->SetFireButtonDown(false);
+    Fire->SetFireButtonDown(true);
+    TestFalse(TEXT("Fresh press still respects cooldown"), Fire->Schedule.ConsumeDue(Now + .249));
+    TestTrue(TEXT("Fresh held press resumes after cooldown"), Fire->Schedule.ConsumeDue(Now + .25));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorFireScheduleTest, "GirlSavior.Combat.FireSchedule",
  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FGirlSaviorFireScheduleTest::RunTest(const FString& Parameters)

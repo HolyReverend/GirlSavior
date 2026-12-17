@@ -101,6 +101,9 @@ public:
 protected:
 	virtual void BeginPlay() override;
 private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FGirlSaviorDuckCurseHeroTest;
+#endif
 	int32 ValidateSlotsAndGetFirstEquippedWeaponIndex(TConstArrayView<FGirlSaviorResolvedWeaponSlot> Slots, FText& OutError) const;
 	TArray<TObjectPtr<UGirlSaviorFirearm>> CreateExpeditionFirearms(TConstArrayView<FGirlSaviorResolvedWeaponSlot> Slots,
 		bool bKeepEquippedInstances);

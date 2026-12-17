@@ -29,6 +29,20 @@ void AGirlSaviorCharacter::LaunchCharacter(FVector LaunchVelocity, bool bXYOverr
 	Super::LaunchCharacter(LaunchVelocity, bXYOverride, bZOverride);
 }
 
+void AGirlSaviorCharacter::SetDuckCurseActive(bool bActive)
+{
+	if (bDuckCurseActive == bActive)
+	{
+		return;
+	}
+	bDuckCurseActive = bActive;
+	if (bDuckCurseActive)
+	{
+		FireComponent->CancelFireSeries();
+	}
+	OnDuckFormChanged.Broadcast();
+}
+
 UMeshComponent* AGirlSaviorCharacter::FindBodyMesh() const
 {
 	if (GetMesh()->GetSkeletalMeshAsset())

@@ -2,6 +2,7 @@
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
+#include "Expeditions/Traps/GirlSaviorDuckCurse.h"
 
 #include "Algo/Accumulate.h"
 #include "Characters/GirlSaviorCharacter.h"
@@ -775,6 +776,10 @@ void AGirlSaviorExpeditionRoute::TrackCheckpointArrival(const FVector& Location)
     {
         if (!Room.IsValid() || !Room->ContainsPoint(Location)) { continue; }
         const FName RoomId = Room->RoomId;
+        if (RuntimeDuckCurse.IsValid() && RoomId != RuntimeDuckCurse->GetRoomId())
+        {
+            RuntimeDuckCurse->LeaveRoom();
+        }
         if (RoomId != Binding.LastRoom && Binding.CrossedOpening && Binding.CrossedOpening->RoomId == RoomId)
         {
             auto* State = Binding.Route.Rooms.FindByPredicate([RoomId](const auto& Entry) { return Entry.RoomId == RoomId; });
@@ -1142,13 +1147,13 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
         return Cache && (Cache->bOpened == State.bRewardClaimed
             || (Cache->bOpened && bStageTrapClaim && Trap->TryStageRewardClaim(*Saved)));
     };
-    if (!CaptureTrap(RuntimeFloor.Get()) || !CaptureTrap(RuntimeSlime.Get()) || !CaptureTrap(RuntimeSlipperyFloor.Get()))
+    if (!CaptureTrap(RuntimeFloor.Get()) || !CaptureTrap(RuntimeSlime.Get()) || !CaptureTrap(RuntimeSlipperyFloor.Get()) || !CaptureTrap(RuntimeDuckCurse.Get()))
     {
         return false;
     }
     if (Route.IsRuntimeGenerated() && (Route.Runtime.Puzzles.Num() + Route.Runtime.SideContent.Num()
         != int32(FixedPuzzle || FixedSidePuzzle) + SideChallenges.Num() + int32(RuntimeFloor.IsValid()) + int32(RuntimeSlime.IsValid())
-            + int32(RuntimeSlipperyFloor.IsValid())
+            + int32(RuntimeSlipperyFloor.IsValid()) + int32(RuntimeDuckCurse.IsValid())
         || SideChallenges.ContainsByPredicate([&](const auto& Row) { return !Row.Capture(Route, Candidate.Loot); })))
     {
         OutError = LOCTEXT("CheckpointPuzzleBindingChanged", "Сохранённая загадка не совпадает с маршрутом.");
@@ -1338,7 +1343,7 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
                 { return Row.RoomId == State.RoomId && Row.FamilyId == State.FamilyId; });
             return Saved && Trap->TryRestore(*Saved);
         };
-        if (!RestoreTrap(RuntimeFloor.Get()) || !RestoreTrap(RuntimeSlime.Get()) || !RestoreTrap(RuntimeSlipperyFloor.Get()))
+        if (!RestoreTrap(RuntimeFloor.Get()) || !RestoreTrap(RuntimeSlime.Get()) || !RestoreTrap(RuntimeSlipperyFloor.Get()) || !RestoreTrap(RuntimeDuckCurse.Get()))
         {
             return false;
         }

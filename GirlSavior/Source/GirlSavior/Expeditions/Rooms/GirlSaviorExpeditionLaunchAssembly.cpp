@@ -18,6 +18,7 @@
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
+#include "Expeditions/Traps/GirlSaviorDuckCurse.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
@@ -1399,6 +1400,11 @@ bool TryCaptureGeneratedLayoutSources(const AGirlSaviorExpeditionRoute& Route, c
     if (const auto* SlipperyFloor = Route.RuntimeSlipperyFloor.Get())
     {
         const auto State = SlipperyFloor->Capture();
+        Sources.Add({State.RoomId, TEXT("Trap"), State.SourceId});
+    }
+    if (const auto* DuckCurse = Route.RuntimeDuckCurse.Get())
+    {
+        const auto State = DuckCurse->Capture();
         Sources.Add({State.RoomId, TEXT("Trap"), State.SourceId});
     }
     for (const auto& Challenge : Route.SideChallenges)

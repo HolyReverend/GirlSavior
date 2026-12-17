@@ -140,4 +140,15 @@ bool TryResolveSlipperyFloorLayout(const FGirlSaviorResolvedExpeditionLayout& La
     else if (Room.VariantId == TEXT("Runtime.SlipperyFloor.III")) { Tier = 3; }
     return TryResolveDirectedFloorLayout(Layout, Room, RoomWidthCm, Tier, OutLayout);
 }
+bool TryResolveDuckCurseLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm,
+    FGirlSaviorSlimeLayout& OutLayout)
+{
+    if (Room.RoleId != TEXT("DuckCurse") || (Room.VariantId != TEXT("Runtime.DuckCurse.I")
+        && Room.VariantId != TEXT("Runtime.DuckCurse.I.Trial")))
+    {
+        return false;
+    }
+    return TryResolveDirectedFloorLayout(Layout, Room, RoomWidthCm, 1, OutLayout);
+}
 }

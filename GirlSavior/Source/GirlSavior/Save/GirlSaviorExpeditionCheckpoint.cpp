@@ -922,10 +922,10 @@ bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
                 {
                     return Side.RoomId == Marker.RoomId
                         && (Side.FamilyId == TEXT("BetrayingFloor") || Side.FamilyId == TEXT("StickySlime")
-                            || Side.FamilyId == TEXT("SlipperyFloor"))
+                            || Side.FamilyId == TEXT("SlipperyFloor") || Side.FamilyId == TEXT("DuckCurse"))
                         && Side.Kind == EGirlSaviorRuntimeCheckpointSideContentKind::Trap
                         && Side.VariantId.ToString().EndsWith(TEXT(".Trial"))
-                        && (Side.bRewardClaimed || ((Side.FamilyId == TEXT("StickySlime") || Side.FamilyId == TEXT("SlipperyFloor"))
+                        && (Side.bRewardClaimed || ((Side.FamilyId == TEXT("StickySlime") || Side.FamilyId == TEXT("SlipperyFloor") || Side.FamilyId == TEXT("DuckCurse"))
                             && Side.Phase == EGirlSaviorRuntimeCheckpointSideContentPhase::Resolved));
                 }))
                 || Checkpoint.Route.Runtime.Spurs.ContainsByPredicate([&Marker](const auto& Spur)

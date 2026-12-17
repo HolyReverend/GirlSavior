@@ -36,8 +36,14 @@ public:
 	TObjectPtr<UGirlSaviorTorchSettings> TorchSettings;
 
 	UMeshComponent* FindBodyMesh() const;
+	void SetDuckCurseActive(bool bActive);
+	bool IsDuckCurseActive() const { return bDuckCurseActive; }
+	FSimpleMulticastDelegate OnDuckFireDenied;
+	FSimpleMulticastDelegate OnDuckFormChanged;
 
 private:
+	bool bDuckCurseActive = false;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Prototype|Damage", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UGirlSaviorDamageReceiverComponent> DamageReceiver;
 

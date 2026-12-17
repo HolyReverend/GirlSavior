@@ -24,6 +24,8 @@ param(
     [switch]$FromMenu,
     [switch]$Gallery,
     [switch]$Floor64,
+    [switch]$Duck67,
+    [ValidateSet('Ready','Closed','Opened','Preview','Active','Plain','Timing')][string]$DuckState = 'Opened',
     [switch]$Slip66,
     [ValidateSet('Ready','Closed','Opened','Preview','Dash','Detail','Motion')][string]$SlipState = 'Opened',
     [switch]$Slime65,
@@ -71,7 +73,7 @@ if (($FromMenu -or $SoakGroups -or $Gallery -or $Maximum -or $FixedStep) -and !$
 if ($FromMenu -and (!$PackagedExe -or $PIE -or $SoakGroups)) { throw 'Menu checks require a packaged player path.' }
 if ($FixedStep -and ($Measure -or $PIE)) { throw 'Fixed-step state runs cannot supply real-time measurements.' }
 if ($SoakGroups -and ($Case -ne 'VaultReplay' -or $SourceLabel -or $Fast -or $Measure -or $Capture)) { throw 'Use a fresh VaultReplay profile for the soak.' }
-$step = if ($Slip66) { '66' } elseif ($Slime65) { '65' } elseif ($Floor64) { '64' } elseif ($Step62) { '62' } else { '61' }
+$step = if ($Duck67) { '67' } elseif ($Slip66) { '66' } elseif ($Slime65) { '65' } elseif ($Floor64) { '64' } elseif ($Step62) { '62' } else { '61' }
 $user = "$root/Saved/Seamless$step/$Label"
 $evidence = "$root/Saved/Step${step}Evidence/$Label"
 if ((Test-Path -LiteralPath $user) -or (Test-Path -LiteralPath $evidence)) { throw 'Use a fresh label.' }
@@ -172,6 +174,10 @@ if ($Edge) { $arguments += '-Passage62Edge' }
 if ($Step62 -and $LongRescue) { $arguments += '-Passage62Long' }
 if ($FromMenu) { $arguments = @($arguments | Select-Object -Skip 1) + @('-Passage62Menu') }
 if ($Gallery) { $arguments += '-Passage62Gallery' }
+if ($Duck67) {
+    $arguments += @('-Passage67Duck', "-DuckState=$DuckState")
+    if ($FloorLevel) { $arguments += "-Passage64Level=$FloorLevel" }
+}
 if ($Slip66) {
     $arguments += @('-Passage66Slip', "-Slip66State=$SlipState")
     # Prepare a level only in the isolated Development campaign.
@@ -259,7 +265,7 @@ if ($SoakGroups -and !(Select-String -Quiet -LiteralPath $log -SimpleMatch "PASS
     throw 'Soak did not report all physical returns.'
 }
 if (!$NullRHI -and !$Measure -and !$Control -and !$Reject -and !$SoakGroups) {
-    $expectedViews = if ($Slip66) { 1 } elseif (($Slime65 -or $Floor64) -and $SourceLabel) { 2 } elseif ($Locked -or $Spur) { 3 } elseif ($StopDefense -or $Prepare -or $Claim) { 4 } else { 6 }
+    $expectedViews = if ($Duck67 -or $Slip66) { 1 } elseif (($Slime65 -or $Floor64) -and $SourceLabel) { 2 } elseif ($Locked -or $Spur) { 3 } elseif ($StopDefense -or $Prepare -or $Claim) { 4 } else { 6 }
     if (@(Get-ChildItem -LiteralPath "$evidence/Captures" -Filter '*.png' -File).Count -lt $expectedViews) {
         throw 'Rendered proof is missing captures.'
     }
@@ -277,6 +283,24 @@ if (!$NullRHI -and !$Measure -and !$Control -and !$Reject -and !$SoakGroups) {
         foreach ($view in $slipViews) {
             if (!(Test-Path -LiteralPath "$evidence/Captures/$view.png" -PathType Leaf)) {
                 throw "Slippery floor proof is missing $view."
+            }
+        }
+    }
+    if ($Duck67) {
+        $duckViews = if ($SourceLabel -and $DuckState -eq 'Active') { @('67Paused','67Restored') }
+            elseif ($SourceLabel -and $DuckState -ne 'Preview') { @('67Restored') }
+            elseif ($DuckState -eq 'Timing') { @('67Landing','67Dash') }
+            elseif ($DuckState -eq 'Preview') { @('67Approach') }
+            elseif ($DuckState -eq 'Ready') { @('67Approach','67DryExit') }
+            elseif ($DuckState -eq 'Plain') { @('67Approach','67DryExit','67Transformed','67Blocked','67Recovery') }
+            elseif ($DuckState -in 'Closed','Active') { @('67Approach','67DryExit','67Transformed','67Blocked','67Recovery','67Closed') }
+            else { @('67Approach','67DryExit','67Transformed','67Blocked','67Recovery','67Closed','67Claim') }
+        if ($duckViews -contains '67Transformed') {
+            $duckViews += @('67DuckPoof','67DuckDrift','67HeroPoof','67HeroDrift')
+        }
+        foreach ($view in $duckViews) {
+            if (!(Test-Path -LiteralPath "$evidence/Captures/$view.png" -PathType Leaf)) {
+                throw "Duck Curse proof is missing $view."
             }
         }
     }

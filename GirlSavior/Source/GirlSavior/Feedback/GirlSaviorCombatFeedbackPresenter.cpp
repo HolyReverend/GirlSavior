@@ -154,6 +154,10 @@ void AGirlSaviorCombatFeedbackPresenter::HandleHeroChanged(AGirlSaviorCharacter*
     Weapon->RegisterComponent();
     auto* Fire = Pawn->GetFireComponent();
     HandleWeaponChanged(Fire->GetActiveWeaponSlot());
+    Pawn->OnDuckFormChanged.AddWeakLambda(this, [this]()
+    {
+        if (Hero.IsValid()) { HandleWeaponChanged(Hero->GetFireComponent()->GetActiveWeaponSlot()); }
+    });
     Fire->OnWeaponChanged.AddUObject(this, &ThisClass::HandleWeaponChanged);
     Fire->OnWeaponShot.AddUObject(this, &ThisClass::HandleShot);
     ConfigureHUD();
@@ -182,6 +186,7 @@ void AGirlSaviorCombatFeedbackPresenter::UnbindHero()
     ClearIdaSupportProps();
     if (AGirlSaviorCharacter* Pawn = Hero.Get())
     {
+        Pawn->OnDuckFormChanged.RemoveAll(this);
         Pawn->GetFireComponent()->OnWeaponChanged.RemoveAll(this);
         Pawn->GetFireComponent()->OnWeaponShot.RemoveAll(this);
         UnbindBody(*Pawn);
@@ -768,7 +773,8 @@ void AGirlSaviorCombatFeedbackPresenter::HandleWeaponChanged(int32)
     }
     const auto* Definition = Hero->GetFireComponent()->GetConfiguredWeaponDefinition();
     Weapon->SetStaticMesh(Definition ? Definition->Presentation.HeldMesh.Get() : nullptr);
-    Weapon->SetVisibility(Definition && Definition->Presentation.HeldMesh && Hero->GetDamageReceiver()->IsAlive());
+    Weapon->SetVisibility(Definition && Definition->Presentation.HeldMesh && !Hero->IsDuckCurseActive()
+        && Hero->GetDamageReceiver()->IsAlive());
     if (Definition)
     {
         Weapon->SetWorldScale3D(Definition->Presentation.HeldMeshScale);

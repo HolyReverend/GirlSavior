@@ -15,6 +15,7 @@
 #include "Engine/Level.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/Traps/GirlSaviorDuckCurse.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
@@ -384,6 +385,8 @@ bool AGirlSaviorCombatEncounter::RestoreCombatCheckpointHeld(const FGirlSaviorEx
         return false;
     }
     CurrentRoom = SpawnRoom;
+    // Continue is paused. World-space curse parts must follow the restored pawn before its first tick.
+    if (Route->RuntimeDuckCurse.IsValid()) { Route->RuntimeDuckCurse->RefreshRestoredForm(*Pawn); }
     if (IsValid(SafeArea)) { SafeArea->RegisterPawn(Pawn); }
     if (auto* Controller = Cast<AGirlSaviorPlayerController>(Pawn->GetController()); Controller && !bKeepLivePassagePawn)
     {

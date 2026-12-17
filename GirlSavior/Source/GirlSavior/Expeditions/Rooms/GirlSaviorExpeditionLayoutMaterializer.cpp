@@ -34,6 +34,7 @@
 #include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
+#include "Expeditions/Traps/GirlSaviorDuckCurse.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Passages/GirlSaviorPassageMarker.h"
@@ -305,7 +306,8 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
         const bool bFloorTrial = Row.RoleId == TEXT("BetrayingFloor") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
         const bool bSlimeTrial = Row.RoleId == TEXT("StickySlime") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
         const bool bSlipperyFloorTrial = Row.RoleId == TEXT("SlipperyFloor") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
-        const bool bTrapTrial = bFloorTrial || bSlimeTrial || bSlipperyFloorTrial;
+        const bool bDuckCurseTrial = Row.RoleId == TEXT("DuckCurse") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
+        const bool bTrapTrial = bFloorTrial || bSlimeTrial || bSlipperyFloorTrial || bDuckCurseTrial;
         if (!bTrapTrial && !bSupplies && !FGirlSaviorSideChallenge::IsChallenge(Row.RoleId)) { continue; }
         if (bTrapTrial && Route.FloorTrialReward.IsValid()) { return false; }
         const FVector LocalCenter = ToWorld(Row.GridCenter, Layout.GridStepCm);
@@ -335,7 +337,13 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
         {
             return false;
         }
-        const FTransform RewardTransform = SlipperyFloor ? SlipperyFloor->GetRewardChestTransform()
+        auto* DuckCurse = bDuckCurseTrial ? Route.RuntimeDuckCurse.Get() : nullptr;
+        if (bDuckCurseTrial && (!DuckCurse || DuckCurse->Capture().RewardCacheId != FGirlSaviorSideChallenge::Cache(Row.SlotId)))
+        {
+            return false;
+        }
+        const FTransform RewardTransform = DuckCurse ? DuckCurse->GetRewardChestTransform()
+            : SlipperyFloor ? SlipperyFloor->GetRewardChestTransform()
             : Slime ? Slime->GetRewardChestTransform()
             : Floor ? Floor->GetRewardChestTransform() : InRoom(FVector(530, 570, 0));
         auto* Reward = CacheClass ? SpawnOwned<AGirlSaviorLootCache>(World, Level, Owned,
@@ -352,6 +360,7 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
             Route.FloorTrialReward = Reward;
             if (Slime) { Slime->BindReward(*Reward, Route); }
             if (SlipperyFloor) { SlipperyFloor->BindReward(*Reward, Route); }
+            if (DuckCurse) { DuckCurse->BindReward(*Reward, Route); }
             continue;
         }
         auto& Challenge = Route.SideChallenges.AddDefaulted_GetRef();
@@ -1350,7 +1359,9 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
                 && !InstallSurfaceTrap(Route.RuntimeSlime, GirlSavior::ExpeditionAssembly::TryResolveSlimeLayout))
             || (Placement.RoleId == TEXT("SlipperyFloor")
                 && !InstallSurfaceTrap(Route.RuntimeSlipperyFloor,
-                    GirlSavior::ExpeditionAssembly::TryResolveSlipperyFloorLayout)))
+                    GirlSavior::ExpeditionAssembly::TryResolveSlipperyFloorLayout))
+            || (Placement.RoleId == TEXT("DuckCurse")
+                && !InstallSurfaceTrap(Route.RuntimeDuckCurse, GirlSavior::ExpeditionAssembly::TryResolveDuckCurseLayout)))
         {
             return false;
         }
@@ -3269,6 +3280,7 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
         Route->RuntimeFloor.Reset();
         Route->RuntimeSlime.Reset();
         Route->RuntimeSlipperyFloor.Reset();
+        Route->RuntimeDuckCurse.Reset();
         Route->SideChallenges.Reset();
         Route->ClearRuntimeCampfireBindings();
         Route->GeneratedPuzzleGate = nullptr;

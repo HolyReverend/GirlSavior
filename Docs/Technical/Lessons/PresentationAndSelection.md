@@ -2,6 +2,12 @@
 
 [Implementation lessons](../ImplementationLessons.md)
 
+## Timed signs on a moving hero
+
+A badge above the hero can sit inside the Torch falloff peak. In [Duck Curse](../DuckCurse/Execution.md) the slash, weapon and time ring all clipped to a white disk even though the same geometry read well farther away. Compare the nearest and farthest poses with the base Torch, including a denied attempt. Keep the dark backing and active arc distinct at gameplay exposure. Use a bounded material response for the sign if ordinary lighting erases that contrast.
+
+Continue can apply a room state before it moves the pawn. Refresh world-space props silently after the final pawn transform. Check the saved clock while paused and the first visible frame on resume. A correct pose a second later can hide the ordering bug.
+
 ## Occlusion during a passage
 
 Test the first **closing** frame from both directions with the pawn stopped just past a gate. The capsule can clear the collision plane while the camera ray still passes through a moving leaf. A screenshot taken when the door is fully open missed this in [Step 61](../SeamlessExpeditions/Execution61.md#visibility). Keep the seal opaque. Check the occupied side against the camera projection before starting closure, and require physical closure before opening the other side. Recheck a reversal after the old level unloads, including its floor and sound on the return.

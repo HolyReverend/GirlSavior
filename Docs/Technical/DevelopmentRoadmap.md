@@ -1,11 +1,11 @@
 # Technical development roadmap
 
-Updated 2026-12-17. Steps 1–66 are accepted. Next is [Step 67, Duck Curse](Roadmap/FurtherMechanics.md#step-67). [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-17. Steps 1–67 are accepted. Next is [Step 68, Rolling Boulder](Roadmap/FurtherMechanics.md#step-68). [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–66, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Seamless expeditions, steps 54–62](Roadmap/PlayableBaseline.md#seamless-expeditions) |
-| Steps 67–69, two traps and shared puzzle placement | [Further mechanics](Roadmap/FurtherMechanics.md) · [Shared puzzle placement](Roadmap/FurtherMechanics.md#step-69) |
+| Steps 1–67, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Seamless expeditions, steps 54–62](Roadmap/PlayableBaseline.md#seamless-expeditions) |
+| Steps 68–69, Rolling Boulder and shared puzzle placement | [Further mechanics](Roadmap/FurtherMechanics.md) · [Shared puzzle placement](Roadmap/FurtherMechanics.md#step-69) |
 | Steps 70–74, procedural Camp objects and their integration | [Camp objects in Unreal Engine](Roadmap/CampObjects.md) |
 | Steps 75–78, Shieldbearer, Summoner, Burrower and Rift Weaver | [Enemy mechanics](Roadmap/EnemyMechanics.md) |
 | Steps 79–82, three heroine rescues and two new physical rescue entrances | [Heroine rescue mechanics](Roadmap/HeroineRescue.md) |

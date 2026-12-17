@@ -9,6 +9,7 @@
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
+#include "Expeditions/Traps/GirlSaviorDuckCurse.h"
 #include "Misc/PackageName.h"
 #include "Misc/SecureHash.h"
 #include "Serialization/MemoryWriter.h"
@@ -444,6 +445,7 @@ bool HasValidRuntimeContentState(const FGirlSaviorExpeditionCheckpoint& Checkpoi
             if (ChallengeRooms.Contains(Side.RoomId) || EncounterRooms.Contains(Side.RoomId) || TrapFamilies.Contains(Side.FamilyId)
                 || (Side.FamilyId == TEXT("BetrayingFloor") && !AGirlSaviorBetrayingFloor::IsValidRecordedState(Side))
                 || (Side.FamilyId == TEXT("StickySlime") && !AGirlSaviorStickySlime::IsValidRecordedState(Side))
+                || (Side.FamilyId == TEXT("DuckCurse") && !AGirlSaviorDuckCurse::IsValidRecordedState(Side))
                 || (Side.FamilyId == TEXT("SlipperyFloor") && !AGirlSaviorSlipperyFloor::IsValidRecordedState(Side))
                 || (bHasTrapTrial && !Side.RewardCacheId.IsNone()))
             {

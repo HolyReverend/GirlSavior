@@ -1,7 +1,7 @@
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
 #include "Expeditions/Traps/GirlSaviorSlipDimensions.h"
 
-#include "GameFramework/Character.h"
+#include "Characters/GirlSaviorCharacter.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 
@@ -14,8 +14,13 @@ UGirlSaviorCharacterMovementComponent::UGirlSaviorCharacterMovementComponent()
 
 float UGirlSaviorCharacterMovementComponent::GetMaxSpeed() const
 {
-    return MovementMode == MOVE_Walking && !IsCrouching()
-        ? GetExpeditionWalkSpeed() * UGirlSaviorSlimeSurfaces::WalkingFactor(CharacterOwner) : Super::GetMaxSpeed();
+    if (MovementMode != MOVE_Walking || IsCrouching())
+    {
+        return Super::GetMaxSpeed();
+    }
+    const auto* Hero = Cast<AGirlSaviorCharacter>(CharacterOwner);
+    const float DuckWalkMultiplier = Hero && Hero->IsDuckCurseActive() ? 1.25f : 1.f;
+    return GetExpeditionWalkSpeed() * DuckWalkMultiplier * UGirlSaviorSlimeSurfaces::WalkingFactor(CharacterOwner);
 }
 
 void UGirlSaviorCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
