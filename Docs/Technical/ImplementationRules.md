@@ -1,6 +1,6 @@
 # Technical implementation rules
 
-When changing expedition admission, checkpoint ownership, settlement or Continue for the planned same-world flow, follow [Seamless expedition transitions](SeamlessExpeditions/ImplementationPlan.md). Use the current architecture and dated feature records to verify the existing code and fixtures.
+When changing expedition admission, checkpoint ownership, settlement or Continue for the live same-world flow, follow [Seamless expedition transitions](SeamlessExpeditions/ImplementationPlan.md). Use the current architecture and dated feature records to verify the existing code and fixtures.
 
 Use these rules when planning or carrying out work on Unreal code, assets, configuration, builds, tests, or the editor.
 
@@ -11,7 +11,7 @@ Open the [technical planning guide](../../Codex/TechnicalPlanning.md) only when 
 ## Project approach
 
 - Use the engine version recorded in the current architecture. The task-specific guides below define C++/Blueprint responsibilities and data authoring.
-- Before Unreal work, read the [current architecture](Architecture.md) and [Unreal skill routing](../../Codex/UnrealSkills.md) once. Use already loaded context when a skill asks for it. Open only the relevant stage sections or guides. A prerequisite link does not require reading or replaying completed stages.
+- Use the affected [architecture](Architecture.md) section and consult the [Unreal lookup](../../Codex/UnrealSkills.md) as needed. Use already loaded context when a skill asks for it. Open only the relevant stage sections or guides. A prerequisite link does not require reading or replaying completed stages.
 
 | Work | Read when needed |
 | --- | --- |
@@ -21,7 +21,7 @@ Open the [technical planning guide](../../Codex/TechnicalPlanning.md) only when 
 
 ## Architecture maintenance
 
-After each Unreal task, review [Architecture.md](Architecture.md) against the completed work. Update affected file responsibilities, relationships, assets, configuration, and integration contracts. Describe the verified current implementation and keep it concise. Edit the file when its contents need to change.
+Update [Architecture.md](Architecture.md) or its topic page when responsibilities, wiring, configuration or integration contracts change. When replacing a player entry point, check active skills and test helpers for the old route. Label historical fixtures and verify the current player path against the saved map and runtime evidence. Describe the verified current implementation and keep it concise. Edit the file when its contents need to change.
 
 ## Lessons from previous work
 
@@ -40,6 +40,20 @@ Before implementing, auditing, or refactoring, read the lessons that apply to th
 
 - Follow the [naming and self-documenting code rule](../../AGENTS.md#unambiguous-naming-and-self-documenting-code). Write C++ comments in clear, simple English and keep them consistent with the implementation.
 - For every parameter of a new Data Asset, write a Russian comment explaining what the parameter controls and how it affects behavior. Cover nested parameters as well. Put the comment on the corresponding C++ property or in the Blueprint variable description, depending on where the parameter is defined. These parameter comments use Russian even when the Data Asset class is written in C++.
+
+## Verification
+
+Preserve explicit acceptance checks and applicable [lessons](#lessons-from-previous-work). Combine affected rows. During iteration rerun changed behavior. Recheck broader coverage on a stable integrated revision or when impact is uncertain.
+
+| Risk | Evidence |
+| --- | --- |
+| Text or tooling | Check affected links, readers or executable examples, including failure cases. |
+| Local C++ or lifecycle | Build the target and use focused Automation or PIE. Exercise early exit, teardown and repeat when ownership changes. |
+| Presentation, input or saved assets | Reopen changed packages. Verify actual gameplay states through normal entry with representative inputs, rendered frames or listening checks as relevant. |
+| Shared systems, generation, saves, travel, rewards | Run full Automation at integration. Cover affected seeds, interrupted and repeated actions, isolated prior and new saves and single delivery as applicable. |
+| Cook, packaging or runtime dependencies | Test affected routes in the actual packaged build. Check pass markers and exit codes. Follow [packaged run limits](../../AGENTS.md#unreal-gameplay-verification). |
+
+Use the [test runner](../../Codex/UnrealMCP.md#automation) for closed-editor checks. Attribute evidence to its actual revision, environment and scenario. Reuse unaffected evidence only with that scope clear. Inspect new warnings and incomplete work. Human acceptance remains separate.
 
 ## Manual PIE checks
 

@@ -21,5 +21,3 @@ Record the status in the index and card together.
 ## Finishing a task
 
 Update affected cards with decisions or checks that actually occurred. Put lasting rules in the owning design or technical document. For a closed card, record its result and link to the decision or verification, then remove its row from the active index. Keep the card at its existing path for references. Use the next number based on both active and closed filenames.
-
-Use [work reports](WorkReports.md) for task history. Cards link to durable evidence or briefly record the relevant result when the detailed evidence is local.

@@ -1,6 +1,6 @@
 # Unreal Engine skill routing
 
-Open the `SKILL.md` for the closest implementation task. Add a skill when the work also matches its row.
+Open a skill when its method, API, or checks answer a question in the task. Follow any skill explicitly required by the task, tool, or project workflow.
 
 For direct Unreal work, follow the project's implementation rules and current architecture. Check the project's renderer settings, installed engine APIs, enabled plugins, and live tool schemas where relevant to the task. [Implementation rules](../Docs/Technical/ImplementationRules.md) · [Current architecture](../Docs/Technical/Architecture.md)
 
@@ -9,9 +9,7 @@ For direct Unreal work, follow the project's implementation rules and current ar
 
 ## Player-facing changes
 
-When an Unreal task needs a design decision or a review of what the player experiences, start with the owning mechanic and relevant playtest card. Use the [game design skill guide](GameDesignSkills.md) for that work, then choose the Unreal skill for implementation. For example, use [combat feel](GameDesignSkills.md#combat-design) to diagnose why a shot is hard to read in a busy fight, then use the relevant camera, VFX or audio skills to build the response. For a puzzle interaction, use the [puzzle design route](GameDesignSkills.md#expedition-puzzle-design) when deciding rules or feedback. Use the existing design handoff when the requested behavior is already specified. [Open-item index](../Docs/OpenItems/Index.md)
-
-Use [girlsavior-game-feel-and-juice](../.agents/skills/girlsavior-game-feel-and-juice/SKILL.md) to choose when and how strongly a gameplay event should respond, including pickups, puzzle interactions, and extraction. Carry the accepted event and its feedback priority into the relevant Unreal [UI](#ui-and-input), [audio](#audio-authoring), or [VFX](#visual-effects-and-materials) skill. If the task changes input, action timing, or other gameplay rules, follow the owning mechanic's design and implementation route.
+Use an existing design handoff when it specifies the outcome. For an open player-facing decision, consult the owning mechanic, its applicable playtest card, and the [design routes](GameDesignSkills.md).
 
 | Question | Design skill and Unreal check |
 | --- | --- |
@@ -23,11 +21,11 @@ Use [girlsavior-game-feel-and-juice](../.agents/skills/girlsavior-game-feel-and-
 
 ## Expedition room assembly
 
-Use [girlsavior-expedition-world-assembly](../.agents/skills/girlsavior-expedition-world-assembly/SKILL.md) to place or load modules, verify room joins and readiness, and restore saved layouts. This covers steps 12–14 for room connections and route assembly and step 17 for layout restoration. Use the [gameplay and world skills](#gameplay-and-world) for API details, PCG and navigation. For room shape, branch flow or extraction paths, open the [level design route](GameDesignSkills.md#level-design).
+For current campaign checks, use [the live entry point](../Docs/Technical/Architecture/EntryPoints.md#camp-and-expedition-table). Prepare at the Table and cross the matching physical entrance in SeamlessWorld. Use a legacy map only when testing its own regression path. [World assembly](../.agents/skills/girlsavior-expedition-world-assembly/SKILL.md) covers joins, readiness, loading, and restoration.
 
-Use the [content validation route](#content-assets) when the question is whether the saved catalog, its room or profile references, and the cooked build agree.
+Use [content validation](#content-assets) for saved bindings and cook, or [level design](GameDesignSkills.md#level-design) for route geometry and flow.
 
-Use [generated layout review](../.agents/skills/girlsavior-expedition-content-validation/references/generated-layout-review.md) when comparing generation across seeds. Retain the resolved layout and admission or fallback evidence for targeted PIE, checkpoint replay, or packaged checks.
+For a [seed comparison](../.agents/skills/girlsavior-expedition-content-validation/references/generated-layout-review.md), retain the resolved layout and admission or fallback evidence.
 
 <a id="ui-and-ux-design"></a>
 
@@ -41,15 +39,15 @@ For layout, player flows, HUD priorities and accessibility decisions, use [UI, U
 | Implement widgets, bindings, widget lifecycle, or focus in UMG, Slate, Common UI, or MVVM | `ue-ui-umg-slate` |
 | Change Enhanced Input actions, mapping contexts, triggers, or modifiers | `ue-input-system` |
 
-Use [girlsavior-visual-review](../.agents/skills/girlsavior-visual-review/SKILL.md) when designing a new or materially revised visible UMG or HUD layout, or reviewing it in Play In Editor (PIE). Define the primary action and state cues before building. In PIE, exercise the relevant flow with supported input and representative screen sizes and data.
+For a changed visible layout or interaction, verify the normal flow in PIE with representative viewport sizes, supported input, and relevant data states. Record the observed focus and state after each affected action. Use [visual review](../.agents/skills/girlsavior-visual-review/SKILL.md) when comparing appearance.
 
 For the Expedition Board, check focus, Esc, movement and draft selection in PIE. Use the [worked polish example](../.agents/skills/girlsavior-ui-polish/references/expedition-board.md) when refining its presentation. [Camp interaction playtest](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
 
-For live diagnostics, use the [rendered PIE route](UnrealMCP.md#verify-a-rendered-pie-flow). Inspect the visible tree and focus in the assigned session, then verify the state that follows the player's input.
+For live inspection, see [rendered PIE](UnrealMCP.md#verify-a-rendered-pie-flow).
 
 ## Visual novel and narrative
 
-Start with the mechanic and the relevant roadmap step. For step 21, the first playable path is Liora's Campfire introduction after rescue. Use the current project architecture to verify the installed Unreal Engine build, available APIs and enabled plugins before applying the engine skills' examples. [Visual novel mechanic](../Docs/GameDesign/Mechanics/VisualNovel/VisualNovel.md) · [Roadmap](../Docs/Technical/DevelopmentRoadmap.md) · [GS-021 playtest](../Docs/OpenItems/GS-021-VisualNovelPlaytest.md)
+[Visual novel mechanic](../Docs/GameDesign/Mechanics/VisualNovel/VisualNovel.md) · [Liora Campfire introduction and resume checks](../Docs/OpenItems/GS-021-VisualNovelPlaytest.md)
 
 | Use when the task involves | Skill |
 | --- | --- |
@@ -113,9 +111,9 @@ Use `ue-lighting-and-lumen` for project lighting. For the appearance of flames, 
 
 ## Gameplay visual review
 
-Use [girlsavior-art-direction-and-readability](../.agents/skills/girlsavior-art-direction-and-readability/SKILL.md) when deciding whether style, lighting, composition, or signal visibility needs to change. Check the relevant asset or scene at gameplay scale and route the edit through the owning [lighting](#lighting-and-shadows), [materials or VFX](#visual-effects-and-materials), [meshes](#content-assets), or [UI](#ui-and-input) skill.
+For a style or readability decision, see [art direction](GameDesignSkills.md#art-direction-and-readability). For UMG evidence, use [UI and input](#ui-and-input).
 
-Use [girlsavior-visual-review](../.agents/skills/girlsavior-visual-review/SKILL.md) when reviewing a room or encounter's first playable presentation, or when changes to lighting, environment, camera, HUD, or effects can compete with routes, targets, or threat cues. Compare the same player-facing moment in PIE from the gameplay camera. In the Abyss, use the base Torch and reproduce the relevant overlap, such as a charge warning during heroine support. Use the focused [UI](#ui-and-input), [effects](#visual-effects-and-materials), or [combat feel](GameDesignSkills.md#combat-design) route for the specific change.
+Use [visual review](../.agents/skills/girlsavior-visual-review/SKILL.md) to compare a relevant gameplay moment in PIE. In the Abyss, use the gameplay camera and base Torch. Reproduce relevant cue overlap, such as a charge warning during heroine support.
 
 ## Unreal Engine implementation
 
@@ -178,7 +176,7 @@ Follow the project layout and naming rules when placing new assets. [Project lay
 | Extend the editor with detail panels, menus, modes, or widgets | `ue-editor-tools` |
 | Reproduce an issue and narrow its cause using logs or asset state | `ue5-debug-validation` |
 | Write or debug tests, add logs or debug drawing, or investigate CPU, GPU and memory costs with runtime stats and Unreal Insights | `ue-testing-debugging` |
-| Run existing Unreal Automation tests from the command line and verify the report and log | `ue-run-tests` |
+| Run existing Unreal Automation tests from the command line and verify the report and log | [Automation runner](UnrealMCP.md#automation) · `ue-run-tests` |
 | Script a live PIE check of the game world, visible widgets, focus, input, or captures | `ue-pie-python` |
 | Audit content for large assets, redirectors, or potentially unused packages | `ue-content-audit` |
 | Check PIE performance or packaging and release readiness | `ue5-performance-packaging` |

@@ -1,6 +1,6 @@
 # Documentation rules
 
-Give each document one coherent topic. Start with the owning page or section. Use the [documentation index](../Docs/README.md) to find unfamiliar topics.
+Keep one durable result per significant outcome. Use a dated section in an existing owner when possible. Summarize small work in chat. Give each document one coherent topic. Start with the owning page or section. Use the [documentation index](../Docs/README.md) to find unfamiliar topics.
 
 When writing or revising a technical plan for a mechanic or roadmap step, use the [technical planning guide](TechnicalPlanning.md).
 
@@ -8,7 +8,7 @@ When writing or revising a technical plan for a mechanic or roadmap step, use th
 | --- | --- |
 | Game design and open-item cards | Plain Russian |
 | Technical documentation and Codex instructions | Clear English |
-| Work reports and Git messages | Follow the task-specific guide |
+| Git messages | Follow the task-specific guide |
 
 ## Ownership
 

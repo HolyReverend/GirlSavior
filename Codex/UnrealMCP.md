@@ -54,7 +54,7 @@ await call_tool("EditorToolset.LevelToolset.GetCurrentLevel")
 
 - Inspect the current actor or asset before making a change. Recheck after each dependent call. For Blueprint graph edits, read back the changed graph or its diff, compile the Blueprint, and save only the approved packages after verification.
 - Use `EditorToolset.EditorAppToolset` for `IsPIERunning`, `StartPIE`, and `StopPIE`. Check PIE state before and after the session. Keep edits to an open map outside PIE. For the game's manual controls, use the acceptance steps in the relevant stage document.
-- Use `AutomationTestToolset.AutomationTestToolset`. Call `DiscoverTests`, then `ListTests` with `nameFilter = GirlSavior.`. Pass the matching names to `RunTests` and check the pass, fail, and skip counts in the result or `GetTestResults`.
+- Use `AutomationTestToolset.AutomationTestToolset`. Call `DiscoverTests`, then `ListTests` with the affected prefix or `GirlSavior.` for the whole suite. Pass the matching names to `RunTests` and check the pass, fail, and skip counts in the result or `GetTestResults`.
 - For a project probe such as `GirlSavior.TestCamera`, start PIE if required and dispatch the documented command through `Engine.ConsoleSubsystem.RunConsoleCommand`. Read the result through `Engine.LogSubsystem.GetLogEntries` or the probe's result file. A successful console response alone does not establish a probe verdict. End the PIE session you started after the check.
 - For an existing Editor Python probe, inspect the script and follow the invocation and timing in the stage document. Verify which world it uses, what it modifies, and how it reports completion. The camera stage documents the live probe and the fixture setup that runs in a project copy. [Camera helpers](../Docs/Technical/Prototype%231/Stage02-GameplayCamera.md#manual-acceptance-route)
 
@@ -84,7 +84,24 @@ The server can answer initialization and `tools/list` while the editor is still 
 
 If the tools are missing, check the MCP startup lines in `GirlSavior/Saved/Logs/GirlSavior.log`, verify the endpoint and editor instance, and reconnect Codex. If only Python is missing, check for `PythonScriptPlugin` initialization and `PythonScriptingTools` registration in that log. After enabling a required plugin, restart the editor. After reloading a Python toolset in the running editor, use `ModelContextProtocol.RefreshTools` and refresh the Codex connection if the catalog is stale. Confirm recovery with a read-only call. [Epic's Unreal MCP guide](https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor)
 
-For an automation-only check with the editor closed, use `UnrealEditor-Cmd.exe` from UE 5.9 with the project path, `-unattended -NullRHI`, `-ExecCmds="Automation RunTests GirlSavior."`, and `-TestExit="Automation Test Queue Empty"`. Verify the completed tests and exit result in the log.
+## Automation
+
+For a live editor use the [editor route](#work-in-the-editor). For a closed editor use [RunAutomation.py](../GirlSavior/Tests/RunAutomation.py) from the repository root with Python 3.10+ and the UE 5.9 Editor installed. Choose one command.
+
+```powershell
+python -X utf8 GirlSavior/Tests/RunAutomation.py --filter GirlSavior.Expeditions.SlipperyFloor
+python -X utf8 GirlSavior/Tests/RunAutomation.py
+python -X utf8 GirlSavior/Tests/RunAutomation.py --baseline $previousIndex
+```
+
+The default builds the Editor target and runs the project suite with NullRHI. Use `--render` for tests requiring graphics, `--skip-build` only with verified current binaries. The guard stops for any open Unreal Editor. Use one prefix and a trusted passing baseline for the same selection. Each run writes a fresh directory under `GirlSavior/Saved/AutomationRuns`. Keep the summary with its raw evidence. Recheck a recorded run using `--inspect <index.json> --log <Tests.log> --exit-code <actual-code>` and the original filter. This does not launch a new test.
+
+Exit zero means the selected Automation tests passed. Inspect new warning messages, build warnings and startup diagnostics separately. Without a baseline the warning delta is unknown. A baseline comparison ignores changed random RunId values and counts repeated messages. The two historical pre-discovery `LogAutomationTest: Error: Condition failed` lines remain visible separately. Investigate changes against the [recorded example](../Docs/Technical/SlipperyFloor/Execution.md#editor-d-and-win64-development).
+
+Keep scenario-specific checks for packaged play, saves and captures. For example, [RunPassage61](../GirlSavior/Tests/RunPassage61.ps1) checks process exit, the passage marker and applicable capture or soak evidence. Automation alone cannot verify these. [Verification scope](../Docs/Technical/ImplementationRules.md#verification)
+
+Run `python -B GirlSavior/Tests/TestRunAutomation.py` after parser changes. Pair an actual report with a different run's log as a negative control. Equal names and counts can hide mixed evidence, so require a matching editor instance as well.
+
 
 For a long build, cook or editor log, the installed engine's `Extras/AgentTools/ue_log_digest.py` can group repeated messages and compare with `--baseline`. Open the original log at the reported lines. The digest can exit 1 when a successful process logged an error, so use the exported report and the process outcome for the Automation verdict.
 

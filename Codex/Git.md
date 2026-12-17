@@ -40,10 +40,8 @@ build: добавить скрипт сборки редактора
 docs: уточнить правила работы фонаря
 ```
 
+Base the message on the staged diff and relevant verification. Check the actual committed changes.
+
 ## Work reports for commits
 
-Before committing, check the three active folders in the [work report routes](WorkReports.md). Include ignored files in this targeted search. Find reports whose described changes overlap the staged diff and use the relevant details when drafting the message.
-
-After a successful commit, compare the actual committed changes against each matching report, including reports omitted from the message. If the commit and any earlier commits together cover all the changes described, record the covering hashes in the report and move it to `Reports/Commited/`, adding `_commited` before `.md`. For partial coverage, record the hash and the changes still pending, and keep the report active until those changes are committed. If coverage is uncertain, keep the report active until it can be verified from history. A failed commit leaves reports in place.
-
-After the final commit in a batch, check the active folders for any other reports covered by the batch. Use the same coverage check for each. Write the publication report directly in the archive as specified in the work report routes.
+Only while [legacy reports](WorkReports.md) remain pending, match them to committed changes. Record covering hashes and move fully covered reports to Reports/Commited/ with the _commited suffix. For partial coverage record what remains. Keep uncertain reports active. Leave reports untouched on commit failure.

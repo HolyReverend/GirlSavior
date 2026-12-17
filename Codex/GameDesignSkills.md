@@ -1,8 +1,8 @@
 # Game design skill routing
 
-Use this guide when deciding or reviewing what players do, what choices they have, and what they see, hear or feel as a result. Open the skill closest to the decision. Add a second skill when the task also needs a decision in its area.
+Choose a skill when its method or checks help answer a design question. Follow skills explicitly required by the task, tool, or project workflow.
 
-Start with the owning mechanic and any playtest card that bears on the task. Use the [documentation index](../Docs/README.md) when the mechanic is unfamiliar. Treat untested values and player reactions as hypotheses. [Open-item index](../Docs/OpenItems/Index.md)
+Consult the owning mechanic and applicable playtest card. Treat untested values and player reactions as hypotheses. [Documentation index](../Docs/README.md) · [Open items](../Docs/OpenItems/Index.md)
 
 ## Mechanics, progression and playtests
 
@@ -14,13 +14,13 @@ Use `game-designer` for a concept, mechanic, progression or economy that spans s
 | Compare expedition risk and extracted rewards, upgrade prices, build trade-offs and campaign progression | [girlsavior-progression-balance](../.agents/skills/girlsavior-progression-balance/SKILL.md) |
 | Plan or test how a first-time player discovers and applies a mechanic across Camp and expeditions | [girlsavior-onboarding](../.agents/skills/girlsavior-onboarding/SKILL.md) |
 
-Use the [Unreal player-facing route](UnrealSkills.md#player-facing-changes) for implementation and verification. [Expedition pacing](../Docs/OpenItems/GS-006-ExpeditionPacing.md) · [Progression and loot](../Docs/OpenItems/GS-016-HeroProgressionPlaytest.md) · [First Camp visit](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
+[Expedition pacing](../Docs/OpenItems/GS-006-ExpeditionPacing.md) · [Progression and loot](../Docs/OpenItems/GS-016-HeroProgressionPlaytest.md) · [First Camp visit](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
 
 ## Game feel and feedback
 
-Use [girlsavior-game-feel-and-juice](../.agents/skills/girlsavior-game-feel-and-juice/SKILL.md) when a working interaction needs clearer or more satisfying feedback, or when several systems compete for the player's attention. Use it for traversal, Camp interactions, puzzles, frequent pickups, extraction, and rare rewards. Match the response to what happened, how often it happens, and what the player needs to notice next.
+Use [girlsavior-game-feel-and-juice](../.agents/skills/girlsavior-game-feel-and-juice/SKILL.md) for shared feedback priorities across traversal, interactions, puzzles, loot, and extraction.
 
-Start with [combat feel](#combat-design) for shots, hits, and enemy warnings, and [UI polish](#ui-ux-hud-and-accessibility) for the feel of a specific UMG control or screen. Add the general skill when the same feedback rules must work across systems. [Unreal player-facing changes](UnrealSkills.md#player-facing-changes)
+For individual systems, see [combat feel](#combat-design) or [UI polish](#ui-ux-hud-and-accessibility).
 
 ## Combat design
 
@@ -29,8 +29,6 @@ Start with [combat feel](#combat-design) for shots, hits, and enemy warnings, an
 | Define how an attack, weapon, enemy, dash, support ability or build works, including counterplay and balance | [girlsavior-combat-design](../.agents/skills/girlsavior-combat-design/SKILL.md) |
 | Choose enemy combinations, approach timing, wave pressure and combat pacing around expedition objectives | [girlsavior-encounter-design](../.agents/skills/girlsavior-encounter-design/SKILL.md) |
 | Design or audit responsiveness, impact, enemy warning readability or competing combat cues | [girlsavior-combat-feel](../.agents/skills/girlsavior-combat-feel/SKILL.md) |
-
-Use combat design for changes to actual timing, movement, damage or control. Use combat feel for the signals and sensations that communicate the outcome. For example, define what a shot does to an enemy with combat design, then use combat feel to pick which recoil, sound and hit reactions communicate that result during a wave.
 
 ## Level design
 
@@ -44,7 +42,7 @@ Use [girlsavior-puzzle-design](../.agents/skills/girlsavior-puzzle-design/SKILL.
 
 ## Visual novel and heroine progression
 
-Use the [visual novel mechanic](../Docs/GameDesign/Mechanics/VisualNovel/VisualNovel.md) for what the player can read, choose and resume. Use the [UI, UX, HUD and accessibility route](#ui-ux-hud-and-accessibility) for text legibility, focus and how the player moves through choices or menus. For prerequisites and consequences across heroine scenes, requests or expeditions, use [`game-quest-narrative-architect`](../.agents/skills/game-quest-narrative-architect/SKILL.md) with the owning mechanic. For building scene playback, dialogue branches or their connection to Unreal, use the [visual novel and narrative implementation route](UnrealSkills.md#visual-novel-and-narrative).
+The [visual novel mechanic](../Docs/GameDesign/Mechanics/VisualNovel/VisualNovel.md) owns reading, choices and resume. For consequences across scenes or systems, see [quest and narrative architecture](../.agents/skills/game-quest-narrative-architect/SKILL.md). For runtime playback and branching, see [Unreal narrative](UnrealSkills.md#visual-novel-and-narrative).
 
 ## UI, UX, HUD and accessibility
 
@@ -56,7 +54,7 @@ Use the [visual novel mechanic](../Docs/GameDesign/Mechanics/VisualNovel/VisualN
 | Review subtitles, text scale, color independence, remapping, focus barriers or flashing effects | [gamedev-accessibility-specialist](../.agents/skills/gamedev-accessibility-specialist/SKILL.md) |
 | Polish a specified UMG menu, HUD or overlay for visual clarity, responsive motion, and satisfying interaction feedback | [girlsavior-ui-polish](../.agents/skills/girlsavior-ui-polish/SKILL.md) |
 
-Use the project's target displays, input devices and art direction. For the Expedition Board, cover the intended focus, movement, Esc and draft-selection behavior. Use [onboarding](../.agents/skills/girlsavior-onboarding/SKILL.md) to check whether a first-time player discovers the Board and uses what they learned in play. Use the [Unreal UI and input route](UnrealSkills.md#ui-and-input) for wiring and PIE checks. [Art direction](../Arts/README.md) · [Camp interaction playtest](../Docs/OpenItems/GS-019-CampInteractionPlaytest.md)
+For Board discovery on a first visit, see [onboarding](../.agents/skills/girlsavior-onboarding/SKILL.md). [Unreal UI verification](UnrealSkills.md#ui-and-input) owns PIE evidence for widgets and input.
 
 ## Art direction and readability
 
@@ -73,21 +71,19 @@ When replacing a concept or reference, follow the [artwork archive rules](../Art
 | UI or HUD | Check whether the player can find the main action, compare what matters, and understand the state shown. Use the relevant [UI, UX, HUD or accessibility skill](#ui-ux-hud-and-accessibility) for its design. |
 | Room, environment or gameplay view | Check whether the focal point, route, and GirlSavior-specific details read at the intended scale. Use the [visual direction](../Docs/GameDesign/VisualDirection.md) and the owning design. |
 
-When the concept is playable, check the relevant state in Play In Editor. [Unreal UI review](UnrealSkills.md#ui-and-input) · [Unreal gameplay visual review](UnrealSkills.md#gameplay-visual-review)
-
 ## Audio design
 
-Use [gamedev-audio-designer](../.agents/skills/gamedev-audio-designer/SKILL.md) to define what a sound cue, ambience, music layer or mix communicates in play. Give the cue a purpose, character, onset, priority and repetition behavior. For a combat impact or warning, use [combat feel](#combat-design) when sound must work alongside animation, VFX, camera and HUD. Check warnings with competing sounds and verify that the visual cue works with sound muted. Use the [Unreal audio route](UnrealSkills.md#audio-authoring) to build or wire the sound. [Attack readability playtest](../Docs/OpenItems/GS-028-EnemyAttackFeedbackPlaytest.md)
+Use [gamedev-audio-designer](../.agents/skills/gamedev-audio-designer/SKILL.md) for a sound cue, ambience, music layer, or mix. Use [combat feel](#combat-design) when a cue must work across animation, VFX, camera, HUD and sound. [Unreal audio authoring and checks](UnrealSkills.md#audio-authoring)
 
 ## Visual effect design
 
-Use `rng-vfx` to design the silhouette, value, timing, motion and payoff of an individual in-world cue. Use [combat feel](#combat-design) or [puzzle design](#expedition-puzzle-design) when deciding what the cue should communicate within the interaction. Check the effect in the gameplay camera with the base Torch and during overlapping cues. Use the [Unreal VFX route](UnrealSkills.md#visual-effects-and-materials) for materials, Niagara and lighting. [Visual direction](../Docs/GameDesign/VisualDirection.md) · [Attack readability playtest](../Docs/OpenItems/GS-028-EnemyAttackFeedbackPlaytest.md)
+Use `rng-vfx` when deciding the shape, value, timing, motion or payoff of a world effect. Use [combat feel](#combat-design) or [puzzle design](#expedition-puzzle-design) for the meaning of the cue. [Unreal VFX authoring and checks](UnrealSkills.md#visual-effects-and-materials)
 
 ## From design to Unreal
 
 For a procedural prop or interactive assembly, carry the concept views, intended player read and confirmed gameplay events into the [procedural object workflow](../AGENTS.md#procedural-objects-in-unreal). Keep concept-only review on the [visual review route](#concept-art-and-visual-review).
 
-When an Unreal task changes the player-facing outcome, use the matching design skill to establish that outcome, the events and cues that express it, and what to observe in play. For example, choose the impact and warning priorities with combat feel before selecting Niagara, audio or camera techniques. If the mechanic already specifies the requested behavior, use it as the design handoff and open the relevant implementation skill. [Unreal skill routing](UnrealSkills.md) · [Technical implementation rules](../Docs/Technical/ImplementationRules.md)
+Carry the confirmed outcome, event and cue into the relevant [Unreal implementation route](UnrealSkills.md).
 
 ## Skill sources
 

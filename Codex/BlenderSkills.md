@@ -1,6 +1,6 @@
 # Blender skill routing
 
-Start with `blender-core` for live MCP and background Blender. Open the skill closest to the work and add another when the task crosses into its area. Confirm Blender 5.3, the GirlSavior project root, and the target scene before working. Check the Blender 5.3 API and operator settings when a helper was written for 5.2. [Blender pipeline](Blender.md)
+Consult `blender-core` for live MCP or background operations. Choose helpers for the affected production step and check the downstream handoff. Confirm Blender 5.3, the GirlSavior project root, and the target scene before working. Check the Blender 5.3 API and operator settings when a helper was written for 5.2. [Blender pipeline](Blender.md)
 
 Use the linked project copies and their scripts whenever a personal skill has the same name. The repository copies are pinned so GirlSavior uses the same helpers across workstations. [EL4CTEO 1.4.0 source](https://github.com/EL4CTEO/blender-skills/tree/e21818b3bc3a27aba73f516722ddc95d82f18854) · [MIT license](../.agents/skills/BlenderSkills.LICENSE.txt)
 

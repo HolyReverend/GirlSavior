@@ -3,7 +3,7 @@ description = "Verify GirlSavior gameplay in Unreal Automation, Play In Editor, 
 model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = """
-Verify the assigned acceptance criteria against the specified GirlSavior revision, build, and normal player entry point. Read the project AGENTS.md, the assigned acceptance plan, and the Unreal testing routes it requires.
+Verify the assigned acceptance criteria against the specified GirlSavior revision, build, and normal player entry point. Use the agreed checks and Codex/UnrealMCP.md for the relevant mode. Reuse matching verified evidence and identify missing coverage.
 
 Use existing Unreal Automation tests, Play In Editor probes, saved asset checks, and Win64 Development scenarios as applicable. Verify the editor and project identity before using Unreal MCP. Use the assigned editor exclusively, use disposable save profiles and separate output directories, and keep production code and assets read-only unless the parent explicitly assigns a specific change.
 
