@@ -190,6 +190,15 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionResultReport
 
     UPROPERTY()
     FGirlSaviorHeroLevelView LevelAfter;
+
+    UPROPERTY()
+    TArray<FGirlSaviorExpeditionSettlementBagRow> PriorDeposits;
+
+    UPROPERTY()
+    int64 PriorEnemyExperience = 0;
+
+    UPROPERTY()
+    int64 FirstVisitStartingExperience = INDEX_NONE;
 };
 
 inline FGirlSaviorExpeditionSettlementRowResult CalculateExpeditionSettlementRow(

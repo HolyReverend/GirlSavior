@@ -77,7 +77,7 @@ bool FGirlSaviorMirrorSelectionTest::RunTest(const FString&)
         if (!Fixture.Load(Tier == 1 ? TEXT("ResourceGathering.Weapon") : TEXT("Rescue.Liora"), *this)) { return false; }
         const int32 Level = Tier == 2 ? 5 : 10;
         Fixture.Campaign.Progression.BankedExperience = int64(Level - 1) * Fixture.Launch.PermanentBuild.ExperienceRules.ExperiencePerLevel;
-        if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExportMirrors53")))
+        if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorCheckMirrors53")))
         {
             using namespace GirlSavior::CampaignStorage;
             FBank Bank;
@@ -86,16 +86,6 @@ bool FGirlSaviorMirrorSelectionTest::RunTest(const FString&)
             Bank.State.Progression.BankedExperience = Fixture.Campaign.Progression.BankedExperience;
             if (!TestTrue(TEXT("Camp round trip"), EncodeCampaignBank(Bank)
                 && DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Bank.Bytes}).Status == EBankStatus::Valid)) { return false; }
-            const FString Id = Bank.CampaignId.ToString(EGuidFormats::Digits).ToLower();
-            const FString Dir = FPaths::ProjectSavedDir() / TEXT("Mirrors53") / FString::Printf(TEXT("Tier%d"),Tier) / Id;
-            if (!IFileManager::Get().MakeDirectory(*Dir,true)) { return false; }
-            for (const TCHAR* Suffix : {TEXT("_A.sav"), TEXT("_B.sav")})
-            {
-                const FString BankPath = Dir / (TEXT("CampaignTest_") + Id + Suffix);
-                TestTrue(TEXT("Write a fresh sample only"), FFileHelper::SaveArrayToFile(Bank.Bytes, *BankPath,
-                    &IFileManager::Get(), FILEWRITE_NoReplaceExisting));
-            }
-            AddInfo(FString::Printf(TEXT("GS53_FIXTURE tier=%d dir=%s"),Tier,*Dir));
         }
 
         bool bSawSpur = false;

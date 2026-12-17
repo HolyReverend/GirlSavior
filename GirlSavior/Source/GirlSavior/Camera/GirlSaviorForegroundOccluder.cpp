@@ -18,6 +18,7 @@ AGirlSaviorForegroundOccluder::AGirlSaviorForegroundOccluder()
 
 	Boundary = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Boundary"));
 	Boundary->SetupAttachment(GameplayBlocker);
+	Boundary->ComponentTags.AddUnique(TEXT("PassageOpaque"));
 	Boundary->SetRelativeLocation(FVector(0.0, 0.0, -135.0));
 	Boundary->SetRelativeScale3D(FVector(0.9, 3.6, 0.3));
 	Boundary->SetCollisionEnabled(ECollisionEnabled::NoCollision);

@@ -93,7 +93,7 @@ bool FGirlSaviorGallerySelectionTest::RunTest(const FString&)
                 TestTrue(TEXT("Two contacts fit even immediately after a shot"), SecondArrival < 2. && Row->MaxDistance >= 800.f);
             }
         }
-        if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExportGallery54")))
+        if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorCheckGallery54")))
         {
             using namespace GirlSavior::CampaignStorage;
             for (const FName Starter : {FName(TEXT("Pistol")), FName(TEXT("Shotgun")), FName(TEXT("AssaultRifle"))})
@@ -122,16 +122,6 @@ bool FGirlSaviorGallerySelectionTest::RunTest(const FString&)
                 Bank.State.Progression.BankedExperience = Fixture.Campaign.Progression.BankedExperience;
                 if (!TestTrue(TEXT("Camp round trip"), EncodeCampaignBank(Bank)
                     && DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Bank.Bytes}).Status == EBankStatus::Valid)) { return false; }
-                const FString Id = Bank.CampaignId.ToString(EGuidFormats::Digits).ToLower();
-                const FString Dir = FPaths::ProjectSavedDir() / TEXT("Gallery54") / FString::Printf(TEXT("Tier%d"),Tier) / Starter.ToString() / Id;
-                if (!IFileManager::Get().MakeDirectory(*Dir,true)) { return false; }
-                for (const TCHAR* Suffix : {TEXT("_A.sav"), TEXT("_B.sav")})
-                {
-                    const FString BankPath = Dir / (TEXT("CampaignTest_") + Id + Suffix);
-                    TestTrue(TEXT("Write a fresh sample only"), FFileHelper::SaveArrayToFile(Bank.Bytes, *BankPath,
-                        &IFileManager::Get(), FILEWRITE_NoReplaceExisting));
-                }
-                AddInfo(FString::Printf(TEXT("GS54_FIXTURE tier=%d dir=%s"),Tier,*Dir));
             }
         }
 

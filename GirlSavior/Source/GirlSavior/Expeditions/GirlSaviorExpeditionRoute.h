@@ -100,6 +100,9 @@ struct FGirlSaviorExpeditionInteractionView
     FText Prompt;
     FText Status;
     FText NextStep;
+    TOptional<int32> EarlyDepositUnits;
+    FText PassageTransferSummary;
+    bool bTerminalPassage = false;
     FText PersonalRequestStatus;
     TOptional<FGirlSaviorRescueChargeView> RescueCharge;
     TOptional<int64> CampfireFadeSeconds;
@@ -215,6 +218,7 @@ class GIRLSAVIOR_API AGirlSaviorExpeditionRoute : public AActor
 
 public:
     AGirlSaviorExpeditionRoute();
+    FTransform PassageRoot = FTransform::Identity;
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Expedition")
     FName MissionId;
@@ -324,6 +328,9 @@ public:
     void ResetCheckpointArrival(const FVector& Location);
     bool GetPendingCheckpointEntry(FGirlSaviorExpeditionCheckpointMarker& OutMarker) const;
     void MarkRouteCheckpointCommitted(const FGirlSaviorExpeditionCheckpoint& Checkpoint);
+    bool StageEarlyGatewayMarker(FGirlSaviorExpeditionCheckpoint& Candidate, FText& Error) const;
+    FName GetGatewayRoomId(bool bFinal) const;
+    bool GetReturnGatewaySockets(bool bFinal, FTransform& Rear, TArray<FTransform>& Other) const;
     bool WasCheckpointRoomVisited(FName RoomId) const;
 
     FGirlSaviorExpeditionObjectiveSnapshot DescribeObjective() const;

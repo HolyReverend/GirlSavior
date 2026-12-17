@@ -53,6 +53,29 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
     FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
+    FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+    , TFunctionRef<void(const FGirlSaviorRuntimeExpeditionProfile&, bool, bool)> ObserveTerminalFit =
+        [](const FGirlSaviorRuntimeExpeditionProfile&, bool, bool) {}
+#endif
+);
+
+struct FAsyncTableExpedition;
+
+enum class EAsyncTableExpeditionStatus : uint8
+{
+    Pending,
+    Ready,
+    Failed
+};
+
+// Poll on the game thread with the same inputs and a job owned by this departure.
+// Reset the job to discard a canceled departure. Outputs are assigned only on completion.
+EAsyncTableExpeditionStatus PollTableExpedition(TSharedPtr<FAsyncTableExpedition>& InOutJob,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
+    const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
+    const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
+    FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
     FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics);
 
 bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,

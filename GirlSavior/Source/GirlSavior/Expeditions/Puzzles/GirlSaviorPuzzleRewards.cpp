@@ -52,6 +52,10 @@ bool GirlSavior::Puzzles::TryResolveSidePuzzleReward(double DifficultyBudget, in
             return false;
         }
         Awards.Add({Special, Tier - 1});
+        Awards.Sort([](const auto& First, const auto& Second)
+        {
+            return First.MaterialId.LexicalLess(Second.MaterialId);
+        });
     }
     OutAwards = MoveTemp(Awards);
     return true;

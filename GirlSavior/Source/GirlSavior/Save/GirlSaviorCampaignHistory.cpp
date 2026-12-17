@@ -164,6 +164,7 @@ void MountCampaignHistory(FBank& Bank, IGirlSaviorCampaignSlotStorage& Storage, 
         && !Bank.State.RescueObjectiveReceipts.ContainsByPredicate(Overlaps)
         && !Bank.State.ArchivedExpeditionIntentsV1.ContainsByPredicate(Overlaps)
         && !Bank.State.ArchivedCreditIntentsV1.ContainsByPredicate(Overlaps)
+        && !Bank.State.Visits.Suspended.ContainsByPredicate([&](const auto& Entry) { return Overlaps(Entry.Visit); })
         && (!Checkpoint || !Overlaps(*Checkpoint)))
     {
         Bank.Status = EBankStatus::Valid;

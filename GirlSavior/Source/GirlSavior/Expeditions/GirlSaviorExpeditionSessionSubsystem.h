@@ -5,8 +5,10 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "Expeditions/Passages/GirlSaviorPassageSession.h"
 #include "GirlSaviorExpeditionSessionSubsystem.generated.h"
 
+namespace GirlSavior::ExpeditionAssembly { struct FTablePlanningPoll; }
 class UGirlSaviorHeroineDefinition;
 class UGirlSaviorCampDefinition;
 class UDataTable;
@@ -17,6 +19,7 @@ enum class EGirlSaviorCampaignCommitResult : uint8;
 struct FGirlSaviorExpeditionSettlementRequest;
 struct FGirlSaviorExpeditionReceipt;
 struct FGirlSaviorRescueObjectiveReceipt;
+struct FGirlSaviorVisitLoadout;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGirlSaviorTravelRequestFailed, UWorld&, const FText&);
 
@@ -53,15 +56,30 @@ class GIRLSAVIOR_API UGirlSaviorExpeditionSessionSubsystem : public UGameInstanc
     GENERATED_BODY()
 
 public:
+    GirlSavior::Passage::FSession& PassageSession() { return Passage; }
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
 
     bool RequestLaunch(UWorld& World, const UGirlSaviorCampDefinition& Camp,
         TFunctionRef<bool(FGirlSaviorExpeditionSelection&, FText&)> ResolveSelection, FText& OutError,
         TOptional<FGuid> ExpectedCampaignId = {});
+    bool PreparePassageLaunch(UWorld& World, const UGirlSaviorCampDefinition& Camp,
+        const GirlSavior::Passage::FTicket& Ticket, FText& OutError);
+    const FGirlSaviorExpeditionLaunch* GetPassageLaunch(const UWorld& World) const;
+    void CancelPassageLaunch(UWorld& World);
+    EGirlSaviorCampaignCommitResult TryDepositPassage(UWorld& World,
+        const FGirlSaviorExpeditionCheckpoint& Checkpoint, FText& OutError);
+    void FinishDepositedPassage(UWorld& World);
+    EGirlSaviorCampaignCommitResult TryCommitPassageResume(UWorld& World, FText& OutError);
+    bool IsPassagePlanning() const { return PassagePlanning.IsValid(); }
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    bool PreparePassageColdRead(UWorld& World, const UGirlSaviorCampDefinition& Camp, FText& OutError);
+#endif
     bool RequestResume(UWorld& World, const UGirlSaviorCampDefinition& Camp, FGuid CampaignId, FGuid RunId,
         int64 Generation, FText& OutError);
     bool TrackMainMenuTravel(UWorld& Origin, FSimpleDelegate OnFailure);
+    void RecordResumeFailure(const FText& Reason) { ResumeFailure = Reason; }
+    FText TakeResumeFailure() { FText Reason = ResumeFailure; ResumeFailure = FText::GetEmpty(); return Reason; }
     EGirlSaviorExpeditionClaim ClaimLaunch(UWorld& World, const FString& Options,
         FGirlSaviorExpeditionLaunch& OutLaunch, FText& OutError);
     bool CommitLaunch(UWorld& World, FGuid RunId, FText& OutError);
@@ -84,7 +102,11 @@ public:
     EGirlSaviorCampaignCommitResult TryResolveRescueForSettlement(UWorld& World, FGuid RunId,
         FGirlSaviorRescueObjectiveReceipt& OutReceipt, FText& OutError);
     EGirlSaviorCampaignCommitResult TryCommitExpeditionResult(UWorld& World,
-        const FGirlSaviorExpeditionSettlementRequest& Request, FText& OutError);
+        const FGirlSaviorExpeditionSettlementRequest& Request, FText& OutError,
+        const FGirlSaviorVisitTerminalSnapshot* Live = nullptr);
+    void FinishTerminalPassage(UWorld& World);
+    bool IsContinuingVisit() const { return bContinuingVisit; }
+    bool ClaimContinuingVisit(UWorld& World, FText& Error);
     const FGirlSaviorExpeditionReceipt* GetVerifiedExpeditionReceipt(const UWorld& World, FGuid RunId) const;
     bool CanReturn(const UWorld& World) const;
     bool RequestReturn(UWorld& World, FText& OutError);
@@ -117,6 +139,9 @@ public:
 #endif
 
 private:
+    GirlSavior::Passage::FSession Passage;
+    TSharedPtr<GirlSavior::ExpeditionAssembly::FTablePlanningPoll> PassagePlanning;
+    int32 PassageSeed = 0;
     TWeakObjectPtr<UWorld> MenuTravelOrigin;
     FSimpleDelegate MenuTravelFailed;
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
@@ -131,6 +156,27 @@ private:
         Recovery,
         ReturnPending
     };
+
+    bool PrepareLaunchFromCamp(UWorld& World, const UGirlSaviorCampDefinition& Camp,
+        TFunctionRef<bool(FGirlSaviorExpeditionSelection&, FText&)> ResolveSelection, FText& OutError,
+        TOptional<FGuid> ExpectedCampaignId, const GirlSavior::Passage::FTicket* Ticket);
+    bool PrepareCheckpointLaunch(UWorld& World, const UGirlSaviorCampDefinition& Camp,
+        FGuid CampaignId, FGuid RunId, int64 Generation, FText& OutError, bool bPassageColdRead, const GirlSavior::Passage::FTicket* ResumeTicket = nullptr);
+    bool HasVerifiedPassageAdmission() const;
+    EGirlSaviorCampaignCommitResult TryCommitPassageCheckpoint(
+        const FGirlSaviorExpeditionCheckpoint& Checkpoint, bool bCompletesTeaching, FText& OutError);
+
+    UPROPERTY(Transient)
+    TObjectPtr<const UGirlSaviorCampDefinition> PassageCamp;
+    TOptional<GirlSavior::Passage::FTicket> PassageTicket;
+    FString PassageInitialDigest;
+    TSharedPtr<FGirlSaviorVisitLoadout> PassageResumeLoadout;
+    FGuid PassageDepositOperationId;
+    FString PassageDepositDigest;
+    bool bPassageColdWitness = false;
+    FText ResumeFailure;
+    bool bContinuingVisit = false;
+    FGuid TerminalOperation;
 
     bool OwnsWorld(const UWorld& World) const;
     bool ValidateLaunchCampaignAccess(FText& OutError, int64* OutVerifiedGeneration = nullptr) const;

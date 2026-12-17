@@ -33,6 +33,7 @@
 #include "EnhancedPlayerInput.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
@@ -44,21 +45,17 @@
 #include "InputKeyEventArgs.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
-#include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
-#include "Misc/Crc.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
-#include "Save/GirlSaviorCampaignSaveCodec.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "UnrealClient.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Camp/GirlSaviorWeaponLoadoutWidget.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "Save/GirlSaviorWeaponProfileSubsystem.h"
-#include "Save/GirlSaviorWeaponSaveGame.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
 
@@ -75,7 +72,7 @@ const FName RifleId(TEXT("AssaultRifle"));
 const FName TrainingCacheId(TEXT("SupplyVault.TrainingCache"));
 const FName PracticeStoneId(TEXT("PracticeStone"));
 
-enum class EProbeMode : uint8 { Write, Read, Edges, LegacyWrite, LegacyRead };
+enum class EProbeMode : uint8 { Write, Read, Edges };
 enum class EScenario : uint8 { Final, EarlyEmpty, DefeatWithWeapon, EarlyWithWeapon };
 enum class EStep : uint8
 {
@@ -156,7 +153,7 @@ const UGirlSaviorLootFeedWidget* FindLootFeed(const APlayerController& Player)
 class FPlaythrough
 {
 public:
-    FPlaythrough(UWorld& World, EProbeMode Mode, FGuid ProfileId, FGuid SaveRetryNamespace)
+    FPlaythrough(UWorld& World, EProbeMode Mode, FGuid SaveRetryNamespace)
         : Instance(World.GetGameInstance()), ProbeMode(Mode)
     {
         bAllowBackgroundInput = FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExpeditionTestBackgroundInput"));
@@ -184,10 +181,6 @@ public:
         if (bVerifyCaches && Mode == EProbeMode::Write)
         {
             FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorLootCaptureDir="), LootCaptureDir);
-        }
-        if ((Mode == EProbeMode::LegacyWrite || Mode == EProbeMode::LegacyRead) && !PrepareLegacyFixture(ProfileId))
-        {
-            return;
         }
 #if WITH_DEV_AUTOMATION_TESTS
         if (SaveRetryNamespace.IsValid())
@@ -261,127 +254,6 @@ public:
     }
 
 private:
-    bool PrepareLegacyFixture(const FGuid& ProfileId)
-    {
-        using namespace GirlSavior::CampaignStorage;
-        const FString Suffix = ProfileId.ToString(EGuidFormats::Digits);
-        const FString CampaignPrefix = TEXT("CampaignTest_") + Suffix;
-        LegacySlotA = TEXT("WeaponProfileTest_") + Suffix + TEXT("_A");
-        LegacySlotB = TEXT("WeaponProfileTest_") + Suffix + TEXT("_B");
-        CampaignSlotA = CampaignPrefix + TEXT("_A");
-        CampaignSlotB = CampaignPrefix + TEXT("_B");
-
-        FText Error;
-        const auto Storage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, Error);
-        if (!Storage)
-        {
-            UE_LOG(LogWeaponExpeditionPlaythrough, Error, TEXT("Legacy fixture storage: %s"), *Error.ToString());
-            return Check(false, TEXT("Open the isolated legacy fixture namespace before using the table"));
-        }
-
-        auto CampaignA = Storage->Read(CampaignSlotA);
-        const auto CampaignB = Storage->Read(CampaignSlotB);
-        if (ProbeMode == EProbeMode::LegacyWrite)
-        {
-            if (!Check(CampaignA.Status == EGirlSaviorSlotReadStatus::Missing
-                && CampaignB.Status == EGirlSaviorSlotReadStatus::Missing
-                && Storage->Read(LegacySlotA).Status == EGirlSaviorSlotReadStatus::Missing
-                && Storage->Read(LegacySlotB).Status == EGirlSaviorSlotReadStatus::Missing,
-                TEXT("Both campaign banks and both legacy banks are missing before fixture seeding")))
-            {
-                return false;
-            }
-            auto* LegacySave = NewObject<UGirlSaviorWeaponSaveGame>();
-            LegacySave->Generation = 5;
-            LegacySave->UnlockedWeaponIds = {TEXT("Pistol")};
-            LegacySave->ConfirmedLoadout.Slot1 = TEXT("Pistol");
-            if (!Check(UGameplayStatics::SaveGameToMemory(LegacySave, LegacyBytesA)
-                && UGameplayStatics::SaveDataToSlot(LegacyBytesA, LegacySlotA, 0),
-                TEXT("Write the older legacy v1 bank A with only the pistol")))
-            {
-                return false;
-            }
-
-            LegacySave->Generation = 6;
-            LegacySave->UnlockedWeaponIds = {TEXT("Pistol"), ShotgunId, RifleId};
-            LegacySave->ConfirmedLoadout.Slot1 = NAME_None;
-            LegacySave->ConfirmedLoadout.Slot2 = RifleId;
-            LegacySave->ConfirmedLoadout.Slot3 = ShotgunId;
-            if (!Check(UGameplayStatics::SaveGameToMemory(LegacySave, LegacyBytesB)
-                && UGameplayStatics::SaveDataToSlot(LegacyBytesB, LegacySlotB, 0),
-                TEXT("Write the newest legacy v1 bank B with all three weapons and an empty slot one")))
-            {
-                return false;
-            }
-        }
-        else
-        {
-            const FBank Campaign = DecodeCampaignBank(MoveTemp(CampaignA));
-            if (!Check(Campaign.Status == EBankStatus::Valid && Campaign.Generation == 1
-                && CampaignB.Status == EGirlSaviorSlotReadStatus::Missing,
-                TEXT("Restart finds only the imported generation-one campaign before opening the table")))
-            {
-                return false;
-            }
-            CampaignBytesBeforeRead = Campaign.Bytes;
-        }
-
-        FBank LegacyA = DecodeLegacyBank(Storage->Read(LegacySlotA));
-        FBank LegacyB = DecodeLegacyBank(Storage->Read(LegacySlotB));
-        if (!Check(LegacyA.Status == EBankStatus::Valid && LegacyA.Generation == 5
-            && LegacyB.Status == EBankStatus::Valid && LegacyB.Generation == 6,
-            TEXT("Both legacy v1 banks decode at their expected generations")))
-        {
-            return false;
-        }
-        if (ProbeMode == EProbeMode::LegacyWrite)
-        {
-            return Check(LegacyBytesA == LegacyA.Bytes && LegacyBytesB == LegacyB.Bytes,
-                TEXT("Both seeded legacy banks read back byte-for-byte before import"));
-        }
-        LegacyBytesA = MoveTemp(LegacyA.Bytes);
-        LegacyBytesB = MoveTemp(LegacyB.Bytes);
-        return true;
-    }
-
-    bool VerifyLegacyFixture(const UGirlSaviorCampPreparationWidget& Modal, const UGirlSaviorWeaponProfileSubsystem& Profile)
-    {
-        const auto& Owned = Profile.GetUnlockedWeaponIds();
-        const auto& Loadout = Profile.GetConfirmedLoadout();
-        const auto* Campaign = Instance->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
-        const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
-        if (!Check(Owned.Num() == 3 && Owned.Contains(TEXT("Pistol")) && Owned.Contains(RifleId) && Owned.Contains(ShotgunId)
-            && Loadout.Slot1.IsNone() && Loadout.Slot2 == RifleId && Loadout.Slot3 == ShotgunId
-            && Modal.GetConfigureButton()->GetIsEnabled() && State && State->ExpeditionReceipts.IsEmpty()
-            && Campaign->GetGeneration() == 1,
-            TEXT("Both search cards are complete and generation one has all weapons, ordered slots and no expedition receipts")))
-        {
-            return false;
-        }
-
-        TArray<uint8> ReadA;
-        TArray<uint8> ReadB;
-        if (!Check(UGameplayStatics::LoadDataFromSlot(ReadA, LegacySlotA, 0) && ReadA == LegacyBytesA
-            && UGameplayStatics::LoadDataFromSlot(ReadB, LegacySlotB, 0) && ReadB == LegacyBytesB,
-            TEXT("Both legacy banks remain byte-for-byte unchanged after opening the table")))
-        {
-            return false;
-        }
-        UE_LOG(LogWeaponExpeditionPlaythrough, Display, TEXT("E3 LEGACY CRC32 A=%08X bytes=%d B=%08X bytes=%d"),
-            FCrc::MemCrc32(ReadA.GetData(), ReadA.Num()), ReadA.Num(),
-            FCrc::MemCrc32(ReadB.GetData(), ReadB.Num()), ReadB.Num());
-
-        TArray<uint8> CampaignBytes;
-        if (!Check(UGameplayStatics::LoadDataFromSlot(CampaignBytes, CampaignSlotA, 0)
-            && !UGameplayStatics::DoesSaveGameExist(CampaignSlotB, 0),
-            TEXT("Only campaign bank A exists after opening the table")))
-        {
-            return false;
-        }
-        return ProbeMode == EProbeMode::LegacyWrite || Check(CampaignBytes == CampaignBytesBeforeRead,
-            TEXT("Opening the table after restart leaves the imported campaign bytes unchanged"));
-    }
-
     bool VerifyExtractionReceipts(int32 ExpectedCount = 2)
     {
         const auto* Campaign = Instance->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
@@ -669,14 +541,6 @@ private:
                 if (bTrial)
                 {
                     Finish(true);
-                    return;
-                }
-                if (ProbeMode == EProbeMode::LegacyWrite || ProbeMode == EProbeMode::LegacyRead)
-                {
-                    if (VerifyLegacyFixture(*Modal, Profile))
-                    {
-                        Finish(true);
-                    }
                     return;
                 }
                 const auto& OwnedWeapons = Profile.GetUnlockedWeaponIds();
@@ -2344,13 +2208,6 @@ private:
     FGuid ReplayRunId;
     TMap<FName, int32> WarehouseBeforeReplay;
     TMap<FName, int32> ReplayMaterials;
-    FString LegacySlotA;
-    FString LegacySlotB;
-    FString CampaignSlotA;
-    FString CampaignSlotB;
-    TArray<uint8> LegacyBytesA;
-    TArray<uint8> LegacyBytesB;
-    TArray<uint8> CampaignBytesBeforeRead;
 #if WITH_DEV_AUTOMATION_TESTS
     ESaveRetryStep SaveRetryStep = ESaveRetryStep::Disabled;
     FTSTicker::FDelegateHandle SaveRetryTicker;
@@ -2361,24 +2218,24 @@ private:
 TUniquePtr<FPlaythrough> ActivePlaythrough;
 FTSTicker::FDelegateHandle StartupTicker;
 
-void StartWhenCampIsLoaded(UWorld* World, EProbeMode Mode, FGuid ProfileId, FGuid SaveRetryNamespace)
+void StartWhenCampIsLoaded(UWorld* World, EProbeMode Mode, FGuid SaveRetryNamespace)
 {
     FTSTicker::RemoveTicker(StartupTicker);
     StartupTicker.Reset();
     ActivePlaythrough.Reset();
     if (World && World->IsGameWorld() && IsCampWorld(*World))
     {
-        ActivePlaythrough = MakeUnique<FPlaythrough>(*World, Mode, ProfileId, SaveRetryNamespace);
+        ActivePlaythrough = MakeUnique<FPlaythrough>(*World, Mode, SaveRetryNamespace);
         return;
     }
     const double Deadline = FPlatformTime::Seconds() + 25.0;
-    StartupTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Mode, Deadline, ProfileId, SaveRetryNamespace](float)
+    StartupTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Mode, Deadline, SaveRetryNamespace](float)
     {
         for (const auto& Context : GEngine->GetWorldContexts())
         {
             if (UWorld* Candidate = Context.World(); Candidate && Candidate->IsGameWorld() && IsCampWorld(*Candidate))
             {
-                ActivePlaythrough = MakeUnique<FPlaythrough>(*Candidate, Mode, ProfileId, SaveRetryNamespace);
+                ActivePlaythrough = MakeUnique<FPlaythrough>(*Candidate, Mode, SaveRetryNamespace);
                 return false;
             }
         }
@@ -2396,7 +2253,7 @@ void StartWhenCampIsLoaded(UWorld* World, EProbeMode Mode, FGuid ProfileId, FGui
 }
 
 FAutoConsoleCommandWithWorldAndArgs RunWeaponExpeditionPlaythrough(TEXT("GirlSavior.TestWeaponExpeditions"),
-    TEXT("Exercise weapon expeditions using an isolated profile. Modes: Write, Read, Edges, LegacyWrite, LegacyRead. "
+    TEXT("Exercise weapon expeditions using an isolated profile. Modes: Write, Read, Edges. "
         "-GirlSaviorTestGeneratedWeaponSearches checks generated searches and authored replays."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
@@ -2422,11 +2279,10 @@ FAutoConsoleCommandWithWorldAndArgs RunWeaponExpeditionPlaythrough(TEXT("GirlSav
         if (Args.Num() != 1 || (!bValidNamespace && !bIsolatedDefaultPIE)
             || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorWeaponPlaytest"))
             || FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLegacyCombatRoute"))
-            || (Args[0] != TEXT("Write") && Args[0] != TEXT("Read") && Args[0] != TEXT("Edges")
-                && Args[0] != TEXT("LegacyWrite") && Args[0] != TEXT("LegacyRead")))
+            || (Args[0] != TEXT("Write") && Args[0] != TEXT("Read") && Args[0] != TEXT("Edges")))
         {
             UE_LOG(LogWeaponExpeditionPlaythrough, Error,
-                TEXT("E3 RESULT FAIL use Write, Read, Edges, LegacyWrite or LegacyRead and an isolated profile GUID"));
+                TEXT("E3 RESULT FAIL use Write, Read or Edges and an isolated profile GUID"));
             if (!GIsEditor)
             {
                 FPlatformMisc::RequestExitWithStatus(false, 1, TEXT("WeaponExpeditionPlaythroughArguments"));
@@ -2449,15 +2305,7 @@ FAutoConsoleCommandWithWorldAndArgs RunWeaponExpeditionPlaythrough(TEXT("GirlSav
         {
             Mode = EProbeMode::Edges;
         }
-        else if (Args[0] == TEXT("LegacyWrite"))
-        {
-            Mode = EProbeMode::LegacyWrite;
-        }
-        else if (Args[0] == TEXT("LegacyRead"))
-        {
-            Mode = EProbeMode::LegacyRead;
-        }
-        StartWhenCampIsLoaded(World, Mode, ProfileId, SaveRetryNamespace);
+        StartWhenCampIsLoaded(World, Mode, SaveRetryNamespace);
     }));
 }
 

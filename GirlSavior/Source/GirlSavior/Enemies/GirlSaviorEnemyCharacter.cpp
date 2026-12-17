@@ -107,6 +107,12 @@ bool AGirlSaviorEnemyCharacter::InitializeForEncounter(AGirlSaviorCombatEncounte
     }
 
     Encounter = &InEncounter;
+    // Only the first admission needs a capture before combat starts. Restore
+    // binds the attack from its saved state and requires an unbound component.
+    if (InEncounter.NeedsInitialPassageSnapshot())
+    {
+        Attack->PrepareHeldEncounter(InEncounter, *Definition, *AttackVisual);
+    }
     GetCapsuleComponent()->SetCapsuleSize(Definition->CapsuleRadius, Definition->CapsuleHalfHeight);
     ClearSupportWalkSpeedMultiplier();
     DamageReceiver->OnDied.AddUObject(this, &AGirlSaviorEnemyCharacter::HandleDeath);

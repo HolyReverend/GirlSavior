@@ -2,6 +2,12 @@
 
 [Implementation lessons](../ImplementationLessons.md)
 
+## Occlusion during a passage
+
+Test the first **closing** frame from both directions with the pawn stopped just past a gate. The capsule can clear the collision plane while the camera ray still passes through a moving leaf. A screenshot taken when the door is fully open missed this in [Step 61](../SeamlessExpeditions/Execution61.md#visibility). Keep the seal opaque. Check the occupied side against the camera projection before starting closure, and require physical closure before opening the other side. Recheck a reversal after the old level unloads, including its floor and sound on the return.
+
+When measuring a short transition, interpolate the start plane from pawn samples. The full capsule crosses later. Measure through gameplay activation or Camp arrival even when the previous level is already unloaded. The first trace stopped at unload and omitted the second part of the trip. Keep separate clear-lane controls for each direction and each speed.
+
 ## Procedural stone bevels
 
 A generic triangle winding test cannot detect unwanted flat shading. On the [musical pipes](../MusicalPlates/ProceduralAudit.md#construction-and-surface-checks) the eight-sided walls passed because their corner normals exactly matched their own facets. For a turned part, test the expected radial or profile normal on both walls of every diameter, count shared seam vertices and check the lip separately. Inspect two close Torch angles and the same part in the room. Include sibling cylinders such as footings, push buttons and studs when auditing the recipe.

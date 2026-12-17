@@ -36,12 +36,12 @@ public:
         {
             return {EGirlSaviorSlotReadStatus::Unavailable, {}};
         }
-        return Storage->Read(SlotName);
+        return Storage->Read(TEXT("E1_") + SlotName);
     }
 
     bool Write(const FString& SlotName, const TArray<uint8>& Bytes) override
     {
-        if (Faults->bFailWrite || !Storage->Write(SlotName, Bytes))
+        if (Faults->bFailWrite || !Storage->Write(TEXT("E1_") + SlotName, Bytes))
         {
             return false;
         }
@@ -55,12 +55,12 @@ public:
 #if !UE_BUILD_SHIPPING
     bool DeleteForReset(const FString& SlotName) override
     {
-        return Storage->DeleteForReset(SlotName);
+        return SlotName.StartsWith(TEXT("WeaponProfileTest_")) || Storage->DeleteForReset(TEXT("E1_") + SlotName);
     }
 
     bool DeleteHistoryForReset(const FString& Prefix) override
     {
-        return Storage->DeleteHistoryForReset(Prefix);
+        return Storage->DeleteHistoryForReset(TEXT("E1_") + Prefix);
     }
 #endif
 
@@ -227,8 +227,8 @@ void UGirlSaviorWeaponProfileSubsystem::SetTestStorage(const FGuid& Namespace, b
     auto Faults = MakeShared<FGirlSaviorWeaponProfileTestFaults>();
     TestFaults = Faults;
     auto Storage = bInMemory ? MakeGirlSaviorMemoryCampaignSlotStorage()
-        : MakeGirlSaviorLocalCampaignSlotStorage(TEXT("CampaignTest_") + Namespace.ToString(EGuidFormats::Digits),
-            TestStorageError, TEXT("WeaponProfileTest_") + Namespace.ToString(EGuidFormats::Digits));
+        : MakeGirlSaviorLocalCampaignSlotStorage(TEXT("E1_CampaignTest_") + Namespace.ToString(EGuidFormats::Digits),
+            TestStorageError);
     if (Storage)
     {
         TestCampaign.Reset(NewObject<UGirlSaviorCampaignSaveSubsystem>(GetGameInstance()));

@@ -44,6 +44,8 @@ struct FGirlSaviorRescueObjectiveReceipt;
 struct FGirlSaviorExpeditionCheckpoint;
 struct FGirlSaviorRunLootInit;
 enum class EGirlSaviorExpeditionCheckpointTrigger : uint8;
+enum class EGirlSaviorExpeditionLayoutReadiness : uint8;
+enum class EGirlSaviorCampaignCommitResult : uint8;
 struct FGirlSaviorWaveEntrance;
 struct FGirlSaviorExpeditionUpgradeCardDefinition;
 struct FGirlSaviorUpgradeBuildSnapshot;
@@ -181,11 +183,26 @@ public:
     bool CanRetry() const;
     FGuid GetCampRunId() const { return CampRunId; }
     AGirlSaviorExpeditionRoute* GetBoundExpeditionRoute() const;
+    void ConfigureForPassage();
+    bool BeginPassageAssembly(const FGirlSaviorExpeditionLaunch& Launch, const FTransform& EntrySocket, FText& OutError);
+    EGirlSaviorExpeditionLayoutReadiness PollPassageAssembly(const AGirlSaviorCharacter& Pawn, FText& OutError);
+    FTransform GetPassageEntryTransform() const;
+    bool HasStagedPassageGeometry() const;
+    EGirlSaviorCampaignCommitResult TryActivatePassage(AGirlSaviorCharacter& Pawn, FText& OutError);
+    void CancelPassageAssembly();
+    void ReleaseRejectedPassageHero();
+    bool IsPassageEncounter() const { return bPassageEncounter; }
+    bool NeedsInitialPassageSnapshot() const
+    {
+        return bPassageEncounter && bCheckpointCombatHeld && !PendingGeneratedLaunch.ResumeCheckpoint;
+    }
+    bool IsPassageGameplayReleased() const { return bPassageEncounter && bInitialized && !bCheckpointCombatHeld; }
+
     bool StageRouteCheckpoint(EGirlSaviorExpeditionCheckpointTrigger Trigger,
         const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FGirlSaviorExpeditionCheckpoint& OutCheckpoint,
         FText& OutError, const FGirlSaviorRunLootSnapshot* StagedObjectiveLoot = nullptr) const;
     bool StageCombatCheckpoint(FGirlSaviorExpeditionCheckpoint& Checkpoint, FText& OutError);
-    bool RestoreCombatCheckpointHeld(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const FTransform& Spawn, FText& OutError);
+    bool RestoreCombatCheckpointHeld(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const FTransform& Spawn, FText& OutError, bool bKeepLivePassagePawn = false);
     bool ReleaseRestoredCombatCheckpoint(FText& OutError);
     bool RestoreCampfireProtection(AGirlSaviorSafeArea& Boundary);
     bool UsesLiveExpeditionCheckpoints() const { return bLiveCheckpoints; }
@@ -313,6 +330,7 @@ private:
     bool InitializeRun(APawn& Pawn);
     bool FinishRunInitialization(APawn& Pawn, FGirlSaviorExpeditionLaunch Launch);
     void PollGeneratedAssembly();
+    bool PrepareRun(FGirlSaviorExpeditionLaunch& Launch, FGirlSaviorRunLootInit& LootInit, FText& OutError);
     bool InitializeCombat(AGirlSaviorCharacter& Pawn, bool bHoldForCheckpoint = false);
     bool FinishCheckpointInitialization(AGirlSaviorCharacter& Pawn, const FGirlSaviorExpeditionLaunch& Launch,
         const FGirlSaviorRunLootInit& LootInit, FText& OutError);
@@ -363,6 +381,8 @@ private:
     bool ProjectIntoView(const FVector& Point, FVector2D& Pixel, bool bRequireClearRay) const;
     void OnHeroDied(const FGirlSaviorDamageResult& Result);
     bool TryResolvePendingExtraction(AGirlSaviorCharacter& Pawn);
+    void TryPublishEarlyPassageDeposit();
+    void RetireLivingPassage(bool bTerminal, bool bFinal);
     FGirlSaviorExpeditionSettlementRequest CaptureSettlement(EGirlSaviorExpeditionEnding Ending);
     bool TryFinishExpedition(EGirlSaviorExpeditionEnding Ending, FText& OutError);
     void TryAwardCompletedObjectiveExperience();
@@ -475,6 +495,7 @@ private:
     double OutcomeVisibleAt = 0.0;
     TOptional<EGirlSaviorExpeditionEnding> PendingSettlementEnding;
     TOptional<FGirlSaviorExpeditionSettlementRequest> PendingExtractionSave;
+    TSharedPtr<struct FGirlSaviorVisitTerminalSnapshot> PendingTerminalSnapshot;
     TOptional<FGirlSaviorLootCommit> DeferredRescueAward;
     FText MissionName;
     EGirlSaviorExpeditionResultRunType ResultRunType = EGirlSaviorExpeditionResultRunType::Weapon;
@@ -498,6 +519,14 @@ private:
     int32 CommittedWaveGroups = 0;
     int32 RetiredWaveMembers = 0;
     bool bCommittingFiniteWave = false;
+    TWeakObjectPtr<AGirlSaviorPlayerController> PassageHeroController;
+    bool bPassageEncounter = false;
+    bool bPassageLayoutReady = false;
+    bool bPassageBindingAttempted = false;
+    bool bPassageActivationStarted = false;
+    TSharedPtr<FGirlSaviorRunLootInit> PassageResumeLootInit;
+    bool bPassageCommitUncertain = false;
+    TSharedPtr<const FGirlSaviorExpeditionCheckpoint> PendingEarlyPassageDeposit;
     bool bCheckpointCombatHeld = false;
     bool bCheckpointCombatRestored = false;
     bool bRestoredCombatActive = false;

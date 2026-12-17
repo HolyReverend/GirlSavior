@@ -1,0 +1,172 @@
+"""Read back Step 62 campaign assets in a dedicated Unreal Python commandlet."""
+import unreal as ue
+
+MAPS = "/Game/Maps/"
+MENU = MAPS + "MainMenu"
+WORLD = MAPS + "SeamlessWorld"
+CAMP = MAPS + "SeamlessCamp"
+CATALOG = "/Game/Data/DataAssets/Expeditions/DA_ExpeditionCatalog"
+ENTRANCE = "/Game/Blueprints/Expeditions/Passages/BP_ExpeditionEntrance"
+ROSTER = (
+    ("Rescue.Liora", "HEROINE_RESCUE", "Liora"),
+    ("Hunt.Stonebreaker", "HUNT", "Hunt"),
+    ("Reconnaissance.Borderland", "RECONNAISSANCE", "Recon"),
+    ("ResourceGathering.Weapon", "RESOURCE_GATHERING", "Gathering"),
+    ("ResourceGathering.Borderland", "RESOURCE_GATHERING", "Borderland"),
+    ("WeaponSearch.Shotgun", "WEAPON", "Vault"),
+    ("WeaponSearch.AssaultRifle", "WEAPON", "Guardroom"),
+)
+
+
+def require(condition, detail):
+    if not condition:
+        raise RuntimeError(detail)
+
+
+def only(actors, predicate, description):
+    matches = [actor for actor in actors if predicate(actor)]
+    require(len(matches) == 1, f"{description}: expected one actor, found {len(matches)}")
+    return matches[0]
+
+
+def check():
+    levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
+    actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
+    assets = ue.get_editor_subsystem(ue.EditorAssetSubsystem)
+    editor = ue.get_editor_subsystem(ue.UnrealEditorSubsystem)
+    registry = ue.AssetRegistryHelpers.get_asset_registry()
+
+    def reopen(package):
+        require(levels.load_level(package), f"Could not load {package}")
+        world = editor.get_editor_world()
+        require(world.get_path_name().split(".")[0] == package, f"Unexpected loaded world for {package}")
+        saved = actors.get_all_level_actors()
+        ue.log(f"GS62 WORLD {package} actors={len(saved)}")
+        return world.get_world_settings().get_editor_property("default_game_mode"), saved
+
+    def native_parent(package, expected):
+        data = assets.find_asset_data(package)
+        parent = data.get_tag_value("NativeParentClass") or data.get_tag_value("NativeParentClassPath")
+        expected_path = "/Script/GirlSavior." + expected
+        require(parent and expected_path in str(parent), f"{package}: native parent {parent}, expected {expected_path}")
+        require(assets.load_blueprint_class(package), f"{package}: generated class failed to load")
+        ue.log(f"GS62 BLUEPRINT {package} {parent}")
+
+    catalog = ue.load_asset(CATALOG)
+    require(catalog, f"Missing {CATALOG}")
+    definitions = catalog.get_editor_property("expeditions")
+    require(all(definitions), "Null expedition definition")
+    by_mission = {str(d.get_editor_property("mission_id")): d for d in definitions}
+    require(len(definitions) == len(by_mission) == len(ROSTER), "Wrong mission count or duplicate mission ID")
+    require(set(by_mission) == {row[0] for row in ROSTER}, "Wrong mission ID roster")
+
+    blueprints = {
+        ENTRANCE: "GirlSaviorExpeditionEntrance",
+        "/Game/Blueprints/Camp/BP_CampPlayerController": "GirlSaviorCampPlayerController",
+        "/Game/Blueprints/Core/BP_PlayerController": "GirlSaviorPlayerController",
+        "/Game/Blueprints/Combat/BP_CombatCharacter": "GirlSaviorCharacter",
+        "/Game/Blueprints/Characters/BP_Character": "GirlSaviorCharacter",
+    }
+    for package, parent in blueprints.items():
+        native_parent(package, parent)
+    menu_mode, _ = reopen(MENU)
+    require(menu_mode == ue.GirlSaviorMainMenuGameMode.static_class(), "Wrong MainMenu game mode")
+
+    mode, saved = reopen(WORLD)
+    require(mode == ue.GirlSaviorSeamlessGameMode.static_class(), "Wrong SeamlessWorld game mode")
+    spawn = only(saved, lambda a: isinstance(a, ue.PlayerStart), "SeamlessWorld PlayerStart")
+    nav = only(saved, lambda a: isinstance(a, ue.NavMeshBoundsVolume), "Persistent navigation bounds")
+    recast = only(saved, lambda a: isinstance(a, ue.RecastNavMesh), "Persistent Recast")
+    require(recast.get_editor_property("runtime_generation") == ue.RuntimeGenerationType.DYNAMIC,
+            "Persistent Recast must generate dynamically")
+    nav_center, nav_extent = nav.get_actor_bounds(False)
+
+    def inside_nav(actor):
+        offset = actor.get_actor_location() - nav_center
+        return all(abs(getattr(offset, axis)) < getattr(nav_extent, axis) for axis in ("x", "y", "z"))
+
+    require(inside_nav(spawn), "Persistent PlayerStart lies outside navigation bounds")
+    ue.log(f"GS62 NAV center={nav_center} extent={nav_extent}")
+
+    mode, saved = reopen(CAMP)
+    require(mode is None, "Camp streaming level overrides game mode")
+    require(not any(isinstance(a, ue.PlayerStart) for a in saved), "Camp has a second PlayerStart")
+    table = only(saved, lambda a: a.get_actor_label() == "ExpeditionTable", "Camp expedition table")
+    table_catalog = table.get_editor_property("catalog")
+    require(table_catalog and table_catalog.get_editor_property("expedition_catalog") == catalog,
+            "Camp table is bound to the wrong catalog")
+    shelter = only(saved, lambda a: a.get_actor_label() == "LivingShelterSite", "Camp living shelter")
+    require(table.get_editor_property("living_shelter_site") == shelter, "Camp table lost its shelter binding")
+    floor = only(saved, lambda a: a.get_actor_label() == "Halls.Floor", "Camp hall floor")
+    require(isinstance(floor, ue.StaticMeshActor) and
+            str(floor.static_mesh_component.get_collision_profile_name()) == "BlockAll",
+            "Camp hall floor must block collision")
+    entrances = [a for a in saved if isinstance(a, ue.GirlSaviorExpeditionEntrance)]
+    require(len(entrances) == len(ROSTER), "Wrong number of Camp entrances")
+    for index, (mission, mode_name, shell) in enumerate(ROSTER):
+        anchor = only(entrances, lambda a: str(a.get_editor_property("door_id")) == mission, mission)
+        require(str(anchor.get_editor_property("mission_id")) == mission, f"{mission}: wrong anchor mission")
+        require(anchor.get_editor_property("mode") == getattr(ue.GirlSaviorExpeditionResultRunType, mode_name),
+                f"{mission}: wrong anchor mode")
+        require(anchor.get_actor_location() == ue.Vector(2800, 245 + (index - 3) * 1100, 0) and
+                inside_nav(anchor), f"{mission}: unexpected anchor location {anchor.get_actor_location()}")
+        ue.log(f"GS62 ANCHOR {mission} {anchor.get_actor_location()}")
+
+    roots = [MENU, WORLD, CAMP, CATALOG, *blueprints]
+    for mission, _, shell in ROSTER:
+        package = MAPS + "Passages/" + shell + "Shell"
+        roots.append(package)
+        mode, saved = reopen(package)
+        require(mode is None, f"{package}: streaming shell overrides game mode")
+        require(not any(isinstance(a, (ue.PlayerStart, ue.NavMeshBoundsVolume, ue.RecastNavMesh))
+                        for a in saved), f"{package}: shell owns spawn or navigation")
+        marker = only(saved, lambda a: isinstance(a, ue.GirlSaviorPassageMarker), f"{package} arrival")
+        for prop, suffix in (("ward", "_SafePocket"), ("nav_exclusion", "_SafeNavExclusion"),
+                             ("projectile_panel", "_SafeProjectilePanel")):
+            target = only(saved, lambda a: a.get_actor_label().endswith(suffix), f"{package} {prop}")
+            require(marker.get_editor_property(prop) == target, f"{package}: incorrect arrival {prop}")
+        require(marker.get_editor_property("ward_relative_entry").translation == ue.Vector(0, 0, -5),
+                f"{package}: wrong entry offset")
+        encounter = only(saved, lambda a: a.get_actor_label().endswith("_Encounter"), f"{package} encounter")
+        route = encounter.get_editor_property("expedition_route")
+        require(route and str(route.get_editor_property("mission_id")) == mission,
+                f"{package}: wrong encounter route")
+        ue.log(f"GS62 ROUTE {mission} source={by_mission[mission].get_path_name()} actor={route.get_path_name()}")
+
+    registry.wait_for_completion()
+    options = ue.AssetRegistryDependencyOptions(include_soft_package_references=True,
+                                                include_hard_package_references=True,
+                                                include_searchable_names=False,
+                                                include_soft_management_references=False,
+                                                include_hard_management_references=False)
+    identities = set()
+    seen = set()
+    pending = [(root, None) for root in roots]
+    while pending:
+        package, referencer = pending.pop()
+        if package in seen:
+            continue
+        seen.add(package)
+        if package.startswith("/Game/Maps/TestMaps/") and package.endswith("Generated"):
+            catalog_refs = [str(ref) for ref in registry.get_referencers(package, options) or []
+                            if str(ref).startswith("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_")]
+            require(catalog_refs, f"Unowned generated world dependency {package}")
+            for ref in catalog_refs:
+                assembly = ue.load_asset(ref)
+                saved_world = assembly.get_editor_property("destination_map")
+                require(saved_world and saved_world.get_path_name().split(".")[0] == package,
+                        f"Assembly {ref} points at a different world than {package}")
+                ue.log(f"GS62 IDENTITY {package} catalog={ref}")
+            identities.add(package)
+        require(not package.startswith(("/Game/DeveloperExpeditions/", "/Game/Archive/")),
+                f"Production dependency {package} referenced by {referencer}")
+        require(registry.get_assets_by_package_name(package, include_only_on_disk_assets=True),
+                f"Missing saved dependency {package} referenced by {referencer}")
+        pending.extend((str(dep), package) for dep in registry.get_dependencies(package, options) or []
+                       if str(dep).startswith("/Game/"))
+    require(len(identities) == 7, f"Expected seven generated world identities, found {identities}")
+    ue.log(f"GS62 SAVED WORLDS PASS project_dependencies={len(seen)}")
+
+
+if __name__ == "__main__":
+    check()

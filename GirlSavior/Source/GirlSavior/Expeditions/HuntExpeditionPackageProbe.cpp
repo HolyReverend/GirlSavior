@@ -671,7 +671,7 @@ private:
             {
                 continue;
             }
-            const FString FileName = FString::Printf(TEXT("CampaignTest_%s_%s.sav"), *Profile.ToString(EGuidFormats::Digits), Bank);
+            const FString FileName = FString::Printf(TEXT("E1_CampaignTest_%s_%s.sav"), *Profile.ToString(EGuidFormats::Digits), Bank);
             if (!FFileHelper::SaveArrayToFile(Bytes, *(Directory / FileName), &IFileManager::Get(), FILEWRITE_NoReplaceExisting))
             {
                 return false;
@@ -2345,7 +2345,7 @@ private:
 
     bool ReadBank(const TCHAR* Bank, TArray<uint8>& Bytes) const
     {
-        const FString FileName = FString::Printf(TEXT("CampaignTest_%s_%s.sav"), *Profile.ToString(EGuidFormats::Digits), Bank);
+        const FString FileName = FString::Printf(TEXT("E1_CampaignTest_%s_%s.sav"), *Profile.ToString(EGuidFormats::Digits), Bank);
         return FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectSavedDir() / TEXT("SaveGames") / FileName),
             FILEREAD_Silent);
     }

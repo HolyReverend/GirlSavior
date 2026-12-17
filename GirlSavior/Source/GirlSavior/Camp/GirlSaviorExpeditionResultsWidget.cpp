@@ -193,7 +193,8 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
         View.OutcomeTitle = LOCTEXT("FinalExit", "Успешное возвращение");
         break;
     case EGirlSaviorExpeditionEnding::EarlyExit:
-        View.OutcomeTitle = LOCTEXT("EarlyExit", "Досрочный выход");
+        View.OutcomeTitle = Request.Objective.bCompleted
+            ? LOCTEXT("FinalExit", "Успешное возвращение") : LOCTEXT("EarlyExit", "Досрочный выход");
         break;
     case EGirlSaviorExpeditionEnding::Defeated:
         View.OutcomeTitle = LOCTEXT("Defeated", "Герой погиб");
@@ -205,7 +206,7 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
         auto& Experience = View.Experience.Emplace();
         Experience.Heading = Request.Ending == EGirlSaviorExpeditionEnding::Defeated
             ? LOCTEXT("SavedExperience", "Сохранённый опыт") : LOCTEXT("RunExperience", "Опыт за вылазку");
-        Experience.Enemies = Request.Experience.EarnedExperience.EnemyExperience;
+        Experience.Enemies = Report.PriorEnemyExperience + Request.Experience.EarnedExperience.EnemyExperience;
         Experience.Objective = Request.Experience.EarnedExperience.ObjectiveExperience;
         Experience.Total = Experience.Enemies + Experience.Objective;
         const auto& Before = Report.LevelBefore;
@@ -325,6 +326,12 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
     }
 
     bool bAnyCredits = false;
+    for (const auto& Deposit : Report.PriorDeposits)
+    {
+        auto& Row = View.PriorDeposits.AddDefaulted_GetRef();
+        Row.Name = Deposit.DisplayName.IsEmpty() ? FText::FromName(Deposit.MaterialId) : Deposit.DisplayName;
+        Row.AwardedCount = Deposit.OriginalCount;
+    }
     for (int32 Index = 0; Index < Request.BagRows.Num(); ++Index)
     {
         const auto& Original = Request.BagRows[Index];
@@ -337,7 +344,7 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
                 ? Materials->FindRow<FGirlSaviorMaterialRow>(Original.MaterialId, TEXT("Expedition results"), false) : nullptr)
             {
                 Row.Icon = Material->Icon;
-                if (!Material->DisplayName.IsEmpty())
+                if (Row.Name.IsEmpty() && !Material->DisplayName.IsEmpty())
                 {
                     Row.Name = Material->DisplayName;
                 }
@@ -359,7 +366,7 @@ FGirlSaviorExpeditionResultView MakeExpeditionResultView(const FGirlSaviorExpedi
             if (Weapon)
             {
                 Row.Icon = Weapon->Icon;
-                if (!Weapon->DisplayName.IsEmpty())
+                if (Row.Name.IsEmpty() && !Weapon->DisplayName.IsEmpty())
                 {
                     Row.Name = Weapon->DisplayName;
                 }
@@ -786,6 +793,21 @@ void UGirlSaviorExpeditionResultsWidget::RenderResultView()
     {
         AddLootRow(*FindRows, Row);
     }
+    if (!View.PriorDeposits.IsEmpty())
+    {
+        auto* Heading = ResultUI::MakeText(Tree, LOCTEXT("EarlierTransfers", "Сдано ранее · Уже в Лагере"), 22, ResultUI::Amber);
+        Heading->SetAutoWrapText(true);
+        FindRows->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0.f, 14.f, 0.f, 4.f));
+        for (const auto& Row : View.PriorDeposits)
+        {
+            auto* Entry = ResultUI::MakeText(Tree, FText::Format(LOCTEXT("EarlierTransfer", "{0} × {1}"),
+                Row.Name, ResultUI::Number(Row.AwardedCount)));
+            Entry->SetAutoWrapText(true);
+            FindRows->AddChildToVerticalBox(Entry);
+        }
+    }
+    EmptyBagText->SetText(View.PriorDeposits.IsEmpty()
+        ? LOCTEXT("EmptyBag", "Сумка пуста") : LOCTEXT("NoNewLoot", "Новой добычи нет"));
     EmptyBagText->SetVisibility(View.Resources.IsEmpty() && View.Finds.IsEmpty()
         ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 
@@ -980,7 +1002,7 @@ TSharedRef<SWidget> UGirlSaviorCampPauseMenuWidget::RebuildWidget()
         MenuStatus->SetAutoWrapText(true);
         Content->AddChildToVerticalBox(MenuTitle);
         auto* StatusSize = Tree.ConstructWidget<USizeBox>();
-        StatusSize->SetMaxDesiredHeight(130.f);
+        StatusSize->SetMaxDesiredHeight(210.f);
         auto* StatusScroll = Tree.ConstructWidget<UScrollBox>();
         StatusScroll->AddChild(MenuStatus);
         StatusSize->SetContent(StatusScroll);
@@ -1096,9 +1118,13 @@ void UGirlSaviorCampPauseMenuWidget::ShowSessionActions(bool bExpedition, bool b
     }
 }
 
-void UGirlSaviorCampPauseMenuWidget::SetConfirmationLayout(bool bConfirmation)
+void UGirlSaviorCampPauseMenuWidget::SetConfirmationLayout(bool bConfirmation, bool bAllowCampExit)
 {
     ShowSessionActions(true, !bConfirmation);
+    if (QuitButton)
+    {
+        QuitButton->SetVisibility(bConfirmation || bAllowCampExit ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+    }
 }
 
 void UGirlSaviorCampPauseMenuWidget::FocusExitAction(bool bQuit, bool bCamp)

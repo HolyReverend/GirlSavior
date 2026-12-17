@@ -18,6 +18,7 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
+#include "Components/ScaleBoxSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
@@ -275,12 +276,19 @@ TSharedRef<SWidget> UGirlSaviorCampPromptWidget::RebuildWidget()
         auto* Root = WidgetTree->ConstructWidget<UCanvasPanel>();
         WidgetTree->RootWidget = Root;
         auto* Plate = Border(*WidgetTree, FMargin(16.f, 8.f), Panel);
-        PromptText = Text(*WidgetTree, CurrentPrompt, 15, Accent, true, 0.f, TEXT("CampPromptText"));
+        PromptText = Text(*WidgetTree, CurrentPrompt, 18, Accent, true, 960.f, TEXT("CampPromptText"));
+        PromptText->SetJustification(ETextJustify::Center);
+        PromptText->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
         Plate->SetContent(PromptText);
-        auto* PromptSlot = Root->AddChildToCanvas(Plate);
-        PromptSlot->SetAnchors(FAnchors(0.5f, 0.89f));
-        PromptSlot->SetAlignment(FVector2D(0.5, 0.5));
-        PromptSlot->SetAutoSize(true);
+        auto* Fit = WidgetTree->ConstructWidget<UScaleBox>();
+        Fit->SetStretch(EStretch::ScaleToFit);
+        Fit->SetStretchDirection(EStretchDirection::DownOnly);
+        auto* PlateSlot = CastChecked<UScaleBoxSlot>(Fit->AddChild(Plate));
+        PlateSlot->SetHorizontalAlignment(HAlign_Center);
+        PlateSlot->SetVerticalAlignment(VAlign_Bottom);
+        auto* PromptSlot = Root->AddChildToCanvas(Fit);
+        PromptSlot->SetAnchors(FAnchors(0.03f, 0.65f, 0.97f, 0.96f));
+        PromptSlot->SetOffsets(FMargin(0.f));
         SetVisibility(CurrentPrompt.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
     }
     return Super::RebuildWidget();
@@ -289,6 +297,7 @@ TSharedRef<SWidget> UGirlSaviorCampPromptWidget::RebuildWidget()
 // Update the prompt text and ensure it never intercepts gameplay clicks.
 void UGirlSaviorCampPromptWidget::SetPrompt(const FText& Prompt)
 {
+    if (CurrentPrompt.EqualTo(Prompt)) return;
     CurrentPrompt = Prompt;
     if (PromptText)
     {
@@ -532,6 +541,10 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     UVerticalBox* PreparationColumn = nullptr;
     PageSwitcher->AddChild(MakePage(Tree, 810.f, PreparationColumn));
     PreparationColumn->AddChildToVerticalBox(Text(Tree, LOCTEXT("PreparationTitle", "Подготовка вылазки"), 29, Ink, true));
+    FinalRewardButton = ActionButton(Tree, TEXT("CampFinalReward"), {}, false, &FinalRewardLabel);
+    FinalRewardButton->OnClicked.AddUniqueDynamic(this, &ThisClass::CycleHuntTarget);
+    FinalRewardButton->SetVisibility(ESlateVisibility::Collapsed);
+    PreparationColumn->AddChildToVerticalBox(FinalRewardButton);
     RingSearchButton = ActionButton(Tree, TEXT("CampRingSearch"), {}, false, &RingSearchLabel);
     RingSearchButton->OnClicked.AddUniqueDynamic(this, &ThisClass::ToggleRingSearch);
     PreparationColumn->AddChildToVerticalBox(RingSearchButton);
@@ -595,7 +608,11 @@ TSharedRef<SWidget> UGirlSaviorCampPreparationWidget::RebuildWidget()
     StatusBox->SetContent(SelectionStatus);
     PreparationColumn->AddChildToVerticalBox(StatusBox)->SetPadding(FMargin(0.f, 7.f, 0.f, 0.f));
     auto* PreparationBack = ActionButton(Tree, TEXT("PreparationBackButton"), LOCTEXT("BackToMissions", "К выбору вылазки"));
-    LaunchButton = ActionButton(Tree, TEXT("LaunchButton"), LOCTEXT("Launch", "Отправиться"), true);
+    const auto* Controller = GetOwningPlayer<AGirlSaviorCampPlayerController>();
+    const FText PrimaryAction = Controller && Controller->IsSeamlessWorld()
+        ? LOCTEXT("SavePreparation", "Сохранить подготовку")
+        : LOCTEXT("Launch", "Отправиться");
+    LaunchButton = ActionButton(Tree, TEXT("LaunchButton"), PrimaryAction, true);
     PreparationBack->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestBack);
     LaunchButton->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestLaunch);
     LaunchButton->SetIsEnabled(false);
@@ -685,6 +702,32 @@ void UGirlSaviorCampPreparationWidget::ShowCheckpoint(const FText& Marker, const
     if (bCanResume) ResumeButton->SetUserFocus(GetOwningPlayer());
 }
 
+void UGirlSaviorCampPreparationWidget::FocusPreparationAction()
+{
+    if (auto* Controller = GetOwningPlayer())
+    {
+        if (FinalRewardButton && FinalRewardButton->IsVisible() && FinalRewardButton->GetIsEnabled())
+            FinalRewardButton->SetUserFocus(Controller);
+        else if (PreparationWeaponsButton && PreparationWeaponsButton->GetIsEnabled())
+            PreparationWeaponsButton->SetUserFocus(Controller);
+        else
+            SetUserFocus(Controller);
+    }
+}
+
+void UGirlSaviorCampPreparationWidget::ShowFinalReward(const FText& Label, bool bCanChange)
+{
+    if (!FinalRewardButton || !FinalRewardLabel) return;
+    FinalRewardLabel->SetText(Label);
+    FinalRewardButton->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+    FinalRewardButton->SetIsEnabled(bCanChange);
+}
+
+void UGirlSaviorCampPreparationWidget::CycleHuntTarget()
+{
+    if (auto* Camp = GetOwningPlayer<AGirlSaviorCampPlayerController>()) Camp->CycleHuntTarget();
+}
+
 void UGirlSaviorCampPreparationWidget::ToggleRingSearch()
 {
     if (auto* Camp = GetOwningPlayer<AGirlSaviorCampPlayerController>()) Camp->ToggleRingSearch();
@@ -757,9 +800,14 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     RenderRescueSummary(*WidgetTree, *PreparationRescueSummary, Rescue, 810.f);
     LegacyMissionPlate->SetVisibility(!Catalog.ExpeditionCatalog && !CurrentMissionName.IsEmpty()
         ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-    const bool bMissionError = !bShowPreparation && !Status.IsEmpty();
-    MissionStatus->SetText(Status);
-    MissionStatus->SetVisibility(bMissionError ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    FText BoardStatus = Status;
+    if (BoardStatus.IsEmpty() && Controller && Controller->IsSeamlessWorld())
+    {
+        BoardStatus = LOCTEXT("PreparationHint", "Сохраните подготовку и пройдите через дверь нужной вылазки.");
+    }
+    MissionStatus->SetText(BoardStatus);
+    MissionStatus->SetVisibility(!bShowPreparation && !BoardStatus.IsEmpty()
+        ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     ConfigureButton->SetIsEnabled(bCanPrepare);
     const auto* InspectedCard = GetExpeditionCard(SelectedExpeditionMissionId);
     const bool bHidePrepare = !bCanPrepare && Catalog.ExpeditionCatalog
@@ -803,9 +851,9 @@ void UGirlSaviorCampPreparationWidget::Refresh(const UGirlSaviorCampDefinition& 
     }
     SelectionCount->SetText(FText::Format(LOCTEXT("SelectedCount", "Выбрано {0} из 2"), FText::AsNumber(
         Algo::CountIf(SelectedIds, [](FName Id) { return !Id.IsNone(); }))));
-    SelectionStatus->SetText(CurrentOffers.IsEmpty() && Status.IsEmpty()
+    SelectionStatus->SetText(CurrentOffers.IsEmpty() && BoardStatus.IsEmpty()
         ? LOCTEXT("NoRescuedSupport", "Спасите героиню, чтобы открыть поддержку. Сейчас можно отправиться без поддержки.")
-        : Status);
+        : BoardStatus);
     LaunchButton->SetIsEnabled(bValidSelection);
     OnPreparationRefreshed(bShowPreparation, bValidSelection, Status);
 }

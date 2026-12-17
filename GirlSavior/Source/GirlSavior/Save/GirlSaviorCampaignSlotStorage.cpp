@@ -1,7 +1,12 @@
 #include "Save/GirlSaviorCampaignSlotStorage.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #if PLATFORM_WINDOWS
 #include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Crc.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 #include "Windows/WindowsHWrapper.h"
@@ -182,6 +187,8 @@ FString MakeLeaseName(const FString& CanonicalStorageRoot, const FString& Campai
 	return TEXT("Global\\GirlSaviorCampaign_") + LeaseHash.ToString();
 }
 
+#include "Save/GirlSaviorCampaignEpoch.inl"
+
 class FLocalCampaignSlotStorage final : public IGirlSaviorCampaignSlotStorage
 {
 public:
@@ -191,8 +198,8 @@ public:
 		, NamespacePrefix(CampaignPrefix)
 		, SlotA(CampaignPrefix + TEXT("_A"))
 		, SlotB(CampaignPrefix + TEXT("_B"))
-#if !UE_BUILD_SHIPPING
 		, LeasedStorageRoot(MoveTemp(InCanonicalStorageRoot))
+#if !UE_BUILD_SHIPPING
 		, LegacySlotA(LegacyPrefix.IsEmpty() ? FString() : LegacyPrefix + TEXT("_A"))
 		, LegacySlotB(LegacyPrefix.IsEmpty() ? FString() : LegacyPrefix + TEXT("_B"))
 #endif
@@ -209,7 +216,9 @@ public:
 
 	FGirlSaviorSlotRead Read(const FString& SlotName) override
 	{
-		if (!IsInGameThread() || !IsCampaignSlotKey(SlotName))
+		TRACE_CPUPROFILER_EVENT_SCOPE(GS61_DiskRead);
+		if (!IsInGameThread() || !IsCampaignSlotKey(SlotName)
+            || (UsesEpoch() && (!OwnsKey(SlotName) || !IsStorageRootStillLeased())))
 		{
 			return {EGirlSaviorSlotReadStatus::Unavailable, {}};
 		}
@@ -227,11 +236,11 @@ public:
 				? FGirlSaviorSlotRead{}
 				: FGirlSaviorSlotRead{EGirlSaviorSlotReadStatus::Unavailable, {}};
 		}
-		if ((Attributes.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+		if ((Attributes.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0)
 		{
 			return {EGirlSaviorSlotReadStatus::Unavailable, {}};
 		}
-		if (Attributes.nFileSizeHigh != 0 || Attributes.nFileSizeLow > GirlSavior::CampaignStorage::MaxCampaignSlotBytes)
+		if (Attributes.nFileSizeHigh != 0 || Attributes.nFileSizeLow > DWORD(GirlSavior::CampaignStorage::MaxCampaignSlotBytes + (UsesEpoch() ? 8 : 0)))
 		{
 			// An oversized slot might belong to a newer build. Preserve it without loading the payload.
 			return {EGirlSaviorSlotReadStatus::Unavailable, {}};
@@ -246,13 +255,44 @@ public:
 		{
 			return {EGirlSaviorSlotReadStatus::Unavailable, {}};
 		}
+        if (UsesEpoch())
+        {
+            if (Bytes.Num() < 8 || FMemory::Memcmp(Bytes.GetData(), Magic(SlotName), 4) != 0)
+            {
+                return {EGirlSaviorSlotReadStatus::Present, {}};
+            }
+            if (Bytes[4] != 1 || Bytes[5] || Bytes[6] || Bytes[7])
+            {
+                return {EGirlSaviorSlotReadStatus::Unavailable, {}};
+            }
+            Bytes.RemoveAt(0, 8, EAllowShrinking::No);
+        }
 		return {EGirlSaviorSlotReadStatus::Present, MoveTemp(Bytes)};
 	}
 
 	bool Write(const FString& SlotName, const TArray<uint8>& Bytes) override
 	{
-		return IsInGameThread() && (SlotName == SlotA || SlotName == SlotB || IsHistorySlot(NamespacePrefix, SlotName))
-			&& UGameplayStatics::SaveDataToSlot(Bytes, SlotName, CampaignLocalUserIndex);
+		TRACE_CPUPROFILER_EVENT_SCOPE(GS61_DiskWrite);
+        if (!IsInGameThread() || !OwnsKey(SlotName) || !IsStorageRootStillLeased()) { return false; }
+        if (!UsesEpoch()) { return UGameplayStatics::SaveDataToSlot(Bytes, SlotName, CampaignLocalUserIndex); }
+        const FString Target = ToWindowsPath(StorageRoot / (SlotName + TEXT(".sav")));
+        const HANDLE Existing = ::CreateFileW(*Target, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
+            OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (Existing != INVALID_HANDLE_VALUE)
+        {
+            BY_HANDLE_FILE_INFORMATION Info{};
+            const bool bSafe = ::GetFileInformationByHandle(Existing, &Info) && Info.nNumberOfLinks == 1
+                && !(Info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+            CloseStorageHandle(Existing);
+            if (!bSafe) { return false; }
+        }
+        else if (!IsMissingPathError(::GetLastError())) { return false; }
+        TArray<uint8> Encoded;
+        Encoded.Reserve(Bytes.Num() + 8);
+        Encoded.Append(reinterpret_cast<const uint8*>(Magic(SlotName)), 4);
+        Encoded.Append({1, 0, 0, 0});
+        Encoded.Append(Bytes);
+        return UGameplayStatics::SaveDataToSlot(Encoded, SlotName, CampaignLocalUserIndex);
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -308,21 +348,22 @@ public:
 #endif
 
 private:
-#if !UE_BUILD_SHIPPING
+    bool UsesEpoch() const { return NamespacePrefix.StartsWith(TEXT("E1_")); }
+    bool OwnsKey(const FString& Key) const { return Key == SlotA || Key == SlotB || IsHistorySlot(NamespacePrefix, Key); }
+    const ANSICHAR* Magic(const FString& Key) const { return IsHistorySlot(NamespacePrefix, Key) ? "GHE1" : "GSE1"; }
+
 	bool IsStorageRootStillLeased() const
 	{
 		FString CurrentCanonicalRoot;
 		return TryResolveStorageRoot(StorageRoot, CurrentCanonicalRoot)
 			&& CurrentCanonicalRoot.Equals(LeasedStorageRoot, ESearchCase::IgnoreCase);
 	}
-#endif
-
 	const FString StorageRoot;
 	const FString NamespacePrefix;
 	const FString SlotA;
 	const FString SlotB;
-#if !UE_BUILD_SHIPPING
 	const FString LeasedStorageRoot;
+#if !UE_BUILD_SHIPPING
 	const FString LegacySlotA;
 	const FString LegacySlotB;
 #endif
@@ -355,6 +396,25 @@ TUniquePtr<IGirlSaviorCampaignSlotStorage> MakeGirlSaviorLocalCampaignSlotStorag
 		OutError = LOCTEXT("StorageRootUnavailable", "The save folder is unavailable. Check access to the folder and try again.");
 		return nullptr;
 	}
+
+    if (CampaignPrefix.StartsWith(TEXT("E1_"), ESearchCase::CaseSensitive))
+    {
+        if (!CampaignEpoch::OpenBarrier(StorageRoot, CanonicalStorageRoot, CampaignPrefix.Mid(3)))
+        {
+            OutError = LOCTEXT("EpochUnavailable", "Не удалось подготовить сохранения. Проверьте доступ к папке и закройте другие копии игры. Затем повторите запуск.");
+            return nullptr;
+        }
+    }
+    else
+    {
+#if WITH_DEV_AUTOMATION_TESTS
+        if (!CampaignEpoch::IsTestPrefix(CampaignPrefix))
+#endif
+        {
+        OutError = LOCTEXT("OldStoreUnavailable", "Старая версия сохранения больше не поддерживается.");
+        return nullptr;
+        }
+    }
 
 	const FString LeaseName = MakeLeaseName(CanonicalStorageRoot, CampaignPrefix);
 	const HANDLE Lease = ::CreateMutexW(nullptr, 1, *LeaseName);

@@ -2,6 +2,20 @@
 
 [Implementation lessons](../ImplementationLessons.md)
 
+## Checkpoints after a suspended visit
+
+[Step 58](../SeamlessExpeditions/Execution58.md) exposed a failure only after walking back through the original edge. The generator assigned record version 11 to a new snapshot even when the resumed visit needed version 12. The writer rejected the already deposited stacks. When layering checkpoint data, retain the highest required version and carry the visit's deposit ledger and inactive loadout across fresh captures. Verify a new first-room checkpoint after resume, then deposit an empty bag and reopen the same run again.
+
+A waiting player can spend more time in a gallery than a navigation timeout permits. Start a new readiness deadline when the rear edge actually reconnects. On failure remove the temporary rear seal before reopening the corridor. Check physical retreat after an injected failed fit or write and compare both banks with their pre-attempt hashes.
+
+## First visit in a streamed level
+
+[Step 57](../SeamlessExpeditions/Execution57.md) exposed three differences between fixture records and live publication.
+
+- For a first admission bind a guardian's attack state before capture with behavior and timers inactive. For a restored visit let the checkpoint restore perform that binding exactly once. Preparing a fresh capture on both paths caused the restore to reject every already-bound guardian. Verify a fresh admission with guardians, a cold resume before portal activation and an unchanged pair of campaign banks. [Step 59 evidence](../SeamlessExpeditions/Execution59.md#restore-variants)
+- Keep the physical door's region distinct from the kit's serialized region. The original Liora kit uses `Abyss` and the Camp uses `Abyss.Start`. Match this exception by exact mission, mode and catalog, keep history in the runtime region and verify the actual saved kit on a cold read.
+- After an interrupted first write, reconcile the candidate before accepting a new operation. Only a verified unchanged base permits discarding a failed attempt. Test walking back and retrying in the same process, then repeat with a lost acknowledgement and verify exactly one receipt.
+
 ## Moving work out of active play
 
 The first rescue save in a loaded v4 campaign decoded the companion bank again and compacted 2,334 old reports on the game thread. With identical bank bytes and the same injected byte store, the active save went from 285.07 ms to 9.61 ms. Opening the campaign in Camp still took about 333 ms.
@@ -19,6 +33,12 @@ In v5, compact retry records still accumulated inside the 16 MiB campaign bank. 
 - Record where the remaining cost lands. A one-time migration, a synchronous Camp load and an active gameplay write have different timing requirements.
 
 ## Preserving the commit boundary during failures
+
+- A writer can retain a candidate after confirming that the previous bank stayed current. When the interaction must retry that write, keep the same operation ID, original snapshot and expected generation until the receipt verifies. Recreating the ID while reusing the pending writer caused a conflict on the very next attempt. Force a refusal, clear it and compare both operation IDs, generations and warehouse deltas. [Step 59 retry](../SeamlessExpeditions/Execution59.md#restore-variants)
+
+- When a generation references external records, unchanged bank bytes alone do not prove recovery is possible. Verify the referenced base before replacing its peer and before treating a failed write as unchanged. Remove both copies after load, try re-entry, and check that neither bank changes. Restore the copies and retry the same intent. A terminal request after a partial deposit must match the remaining verified bag and XP exactly. Test an inflated terminal amount and a different operation ID during lost readback. [Step 55 transaction tests](../../../GirlSavior/Source/GirlSavior/Tests/VisitTransactionTests.cpp)
+
+- When retiring a save family, identify every old file before removal and bind retries to the observed contents. A filename can be reused and even the size and last-write time can match a replacement. Reject unrelated formats, changed identities and redirected paths. Keep the current epoch out of the removal set even if its completion record disappears. Interrupt between deletions, replace a remaining file without changing its size or timestamp, and verify that the retry preserves it and the pending marker. Test damaged newer banks in both positions before deleting the valid older copy. [Step 54B](../SeamlessExpeditions/Execution.md#54b-storage)
 
 Review caught two retry hazards. Page staging could fail before the code marked the attempt, letting an exact retry skip fresh bank checks. A newer bank could also regain valid history after recovery of the older bank, even though its own bytes stayed the same.
 
@@ -44,3 +64,9 @@ Review caught two retry hazards. Page staging could fail before the code marked 
 - When a runtime command temporarily grants equipment outside the admitted loadout, use that loadout to decide what goes into the checkpoint. A live cheat slot reached disk and the campaign ownership check then blocked Continue. Test the actual grant, a checkpoint with the temporary slot selected, and the Camp Continue action. For an already saved grant, keep the full original checkpoint as the travel identity and verify that resuming from the filtered copy preserves the bank, objective and shared firing cooldown. [Reconnaissance regression](../RegionsAndReconnaissance/Acceptance.md#development-cheat-and-continue)
 - When a route checkpoint allows mutable progress, compare its frozen layout separately and validate irreversible progress against the previous verified checkpoint. In Step 39, clearing puzzle completion or a side reward's consumed source could re-arm a source while keeping the bag. Submit a fresh operation with that rollback and verify that the previous generation and bank bytes still own Continue. Validate compatible selected payloads before both capture and restore, and cross-check active runtime checkpoints against the matching departure row when reading a bank. [Step 39 checks](../RuntimeExpeditionGeneration/Step39.md)
 - For an immutable verification file in UE 5.9 Win64, write to a unique sibling and publish with a no-replacement move. The Win64 writer used by `SaveArrayToFile` truncated an existing file in Step 42 even with `FILEWRITE_NoReplaceExisting`. Repeat the writer against the same directory and require a refusal and the original file hash. [Step 42 evidence](../RuntimeExpeditionGeneration/Execution.md#step-42--2026-12-12)
+
+## Reattaching multiple entrances
+
+When the same frozen route can reappear at another world translation, hash its route-local marker locations at stable precision. Step 60 found matching placements whose transformed coordinates differed only in the lowest floating-point bits. Check the original E1 signature first and preserve exact opening IDs and catalog bindings. Validate by suspending at one door, walking another, then resuming in reverse order. A full checkpoint hash changes with visit state. Compare the frozen route and the untouched dormant payload separately. [Step 60 evidence](../SeamlessExpeditions/Execution60.md#concurrent-expeditions)
+
+Project all spawned cover through the same room transform, and hold character movement while the streamed floor is disabled. A local cover box blocked a world-space seam on Hunt and a staged guard left its room when only actor tick was disabled. Verify sweeps on both sides after reconnecting, and keep the original enemy roster bounds check. When a landmark commits before the arrival observer, adopt its visited bit before the next capture. Exercise both survey points consecutively and on either side of suspension. [Paired cases](../SeamlessExpeditions/Execution60.md#win64-route-witnesses)

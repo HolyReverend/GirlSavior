@@ -16,6 +16,8 @@
 #include "Encounters/GirlSaviorExpeditionBagWidget.h"
 #include "Encounters/GirlSaviorExpeditionUpgradeWidgets.h"
 #include "Encounters/GirlSaviorLootFeedWidget.h"
+#include "Enemies/GirlSaviorEnemyAttackComponent.h"
+#include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -832,6 +834,35 @@ void AGirlSaviorCombatHUD::RefreshExpeditionReadout()
         if (const auto* Route = BoundEncounter->GetBoundExpeditionRoute())
         {
             View = Route->GetInteractionView(*BoundHero.Get());
+            if (View.EarlyDepositUnits.IsSet() || View.bTerminalPassage)
+            {
+                View.NextStep = View.bTerminalPassage
+                    ? LOCTEXT("FinalPassage", "Поход завершится")
+                    : LOCTEXT("EarlyPassage", "Поход отложится · Возврат через ту же дверь");
+                View.Prompt = View.bTerminalPassage
+                    ? LOCTEXT("LeaveFinalPassage", "Вернуться в Лагерь")
+                    : View.EarlyDepositUnits.GetValue() > 0
+                        ? LOCTEXT("DepositAndReturn", "Сдать добычу и уйти")
+                        : LOCTEXT("ReturnWithoutDeposit", "Уйти налегке");
+                const auto* Controller = Cast<AGirlSaviorPlayerController>(GetOwningPlayerController());
+                if (Controller && !Controller->GetExpeditionInteractionKeyText().IsEmpty())
+                {
+                    View.Prompt = FText::Format(LOCTEXT("PassageInput", "{0} · {1}"),
+                        Controller->GetExpeditionInteractionKeyText(), View.Prompt);
+                }
+                View.Status = View.PassageTransferSummary;
+                for (const auto* Enemy : BoundEncounter->GetLivingEnemies())
+                {
+                    if (!IsValid(Enemy) || !IsValid(Enemy->GetAttackComponent())) continue;
+                    const auto Phase = Enemy->GetAttackComponent()->GetAttackPhase();
+                    if ((Phase == EGirlSaviorEnemyAttackPhase::Preparation || Phase == EGirlSaviorEnemyAttackPhase::Active)
+                        && BoundEncounter->CanEnemyEngage(*Enemy))
+                    {
+                        View.NextStep = FText::Format(LOCTEXT("PassageThreat", "Атака врага!\n{0}"), View.NextStep);
+                        break;
+                    }
+                }
+            }
         }
     }
     VitalsWidget->SetExpeditionReadout(View);
@@ -971,7 +1002,7 @@ void AGirlSaviorCombatHUD::RefreshCheckpointPause()
     CheckpointPauseWidget->SetActions(Title, Status, bConfirm ? LOCTEXT("CancelExit", "Отмена")
         : bCheckpointRetry ? LOCTEXT("RetryWrite", "Повторить") : LOCTEXT("ContinueRun", "Продолжить"));
     CheckpointPauseWidget->SetSecondaryActionLabel(ExitLabel);
-    CheckpointPauseWidget->SetConfirmationLayout(bConfirm);
+    CheckpointPauseWidget->SetConfirmationLayout(bConfirm, ActiveEncounter && !ActiveEncounter->IsPassageEncounter());
     CheckpointPauseWidget->FocusPrimaryAction();
 }
 
@@ -1001,7 +1032,10 @@ void AGirlSaviorCombatHUD::HandleCheckpointExit()
 {
     if (!PendingCheckpointExit)
     {
-        ConfirmCheckpointExit(ECheckpointExit::Camp);
+        if (Encounter.IsValid() && !Encounter->IsPassageEncounter())
+        {
+            ConfirmCheckpointExit(ECheckpointExit::Camp);
+        }
         return;
     }
     if (auto* Current = Encounter.Get())

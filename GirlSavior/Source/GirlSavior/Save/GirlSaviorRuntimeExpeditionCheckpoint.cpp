@@ -527,7 +527,8 @@ bool HasValidRuntimeExpeditionCheckpointRoute(const FGirlSaviorExpeditionCheckpo
     const auto& Route = Checkpoint.Route;
     const auto& Assembly = Route.Assembly;
     const auto& Runtime = Route.Runtime;
-    if (!Route.IsRuntimeGenerated() || Checkpoint.RecordVersion != FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion
+    if (!Route.IsRuntimeGenerated() || Checkpoint.RecordVersion < FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion
+        || Checkpoint.RecordVersion > FGirlSaviorExpeditionCheckpoint::LatestSupportedRecordVersion
         || Runtime.ProfileId.IsNone() || Runtime.ProfileRevision <= 0 || Runtime.RegionId.IsNone()
         || !MatchesRunType(Runtime.Mode, Checkpoint.RunType) || Runtime.PrimaryPath.IsEmpty()
         || Runtime.PrimaryPath.Num() > MaximumRuntimeExpeditionRooms || Runtime.AlternatePath.Num() > MaximumRuntimeExpeditionRooms

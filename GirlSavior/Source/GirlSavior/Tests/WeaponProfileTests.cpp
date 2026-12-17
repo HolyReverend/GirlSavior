@@ -1,10 +1,12 @@
-﻿#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS
 
 #include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
 #include "Sound/SoundWave.h"
 #include "Weapons/GirlSaviorPistol.h"
@@ -18,7 +20,7 @@ namespace
 struct FWeaponProfileFixture
 {
     FGuid Namespace = FGuid::NewGuid();
-    FString Prefix = FString(TEXT("CampaignTest_")) + Namespace.ToString(EGuidFormats::Digits);
+    FString Prefix = FString(TEXT("E1_CampaignTest_")) + Namespace.ToString(EGuidFormats::Digits);
     FString LegacyPrefix = FString(TEXT("WeaponProfileTest_")) + Namespace.ToString(EGuidFormats::Digits);
     UDataTable* Table = NewObject<UDataTable>();
     UGirlSaviorWeaponProfileSubsystem* OpenProfile = nullptr;
@@ -48,6 +50,8 @@ struct FWeaponProfileFixture
     ~FWeaponProfileFixture()
     {
         CloseProfile();
+        IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("SaveGames")
+            / (TEXT("GirlSaviorEpoch1_") + Prefix.Mid(3) + TEXT(".state"))));
         UGameplayStatics::DeleteGameInSlot(Prefix + TEXT("_A"), 0);
         UGameplayStatics::DeleteGameInSlot(Prefix + TEXT("_B"), 0);
         UGameplayStatics::DeleteGameInSlot(LegacyPrefix + TEXT("_A"), 0);
@@ -235,59 +239,50 @@ bool FGirlSaviorWeaponProfileRecoveryTest::RunTest(const FString& Parameters)
     FWeaponProfileFixture Fixture;
     auto* Old = NewObject<UGirlSaviorWeaponSaveGame>();
     Old->Generation = 3;
-    Old->UnlockedWeaponIds = {TEXT("Removed"), TEXT("Shotgun"), TEXT("Shotgun")};
-    Old->ConfirmedLoadout.Slot1 = TEXT("Removed");
-    Old->ConfirmedLoadout.Slot2 = TEXT("Shotgun");
-    Old->ConfirmedLoadout.Slot3 = TEXT("Shotgun");
-    const FString SlotA = Fixture.LegacyPrefix + TEXT("_A");
-    const FString SlotB = Fixture.LegacyPrefix + TEXT("_B");
-    TestTrue(TEXT("Seed old supported record"), UGameplayStatics::SaveGameToSlot(Old, SlotA, 0));
-    const TArray<uint8> CorruptBytes = {0, 0, 0, 0, 0, 0, 0, 0};
-    TestTrue(TEXT("Seed unreadable slot"), UGameplayStatics::SaveDataToSlot(CorruptBytes, SlotB, 0));
-
+    Old->UnlockedWeaponIds = {TEXT("Removed"), TEXT("Shotgun")};
+    const FString Legacy = Fixture.LegacyPrefix + TEXT("_A");
+    if (!TestTrue(TEXT("Seed a recognized retired profile"), UGameplayStatics::SaveGameToSlot(Old, Legacy, 0))) { return false; }
     FText Error;
     auto* Profile = Fixture.NewProfile();
+    if (!TestTrue(TEXT("Fresh campaign after retirement"), Profile->EnsureLoaded(*Fixture.Table, Error))) { return false; }
+    TestFalse(TEXT("The retired test namespace was cleared"), UGameplayStatics::DoesSaveGameExist(Legacy, 0));
+    TestTrue(TEXT("No ownership leaks"), Profile->GetUnlockedWeaponIds() == TArray<FName>{FName(TEXT("Pistol"))});
+    TestNull(TEXT("Old profile cannot be offered for recovery"), Profile->GetRecoveryOffer());
+    FGirlSaviorWeaponLoadout Loadout;
+    Loadout.Slot1 = NAME_None;
+    Loadout.Slot2 = TEXT("Pistol");
+    if (!TestTrue(TEXT("Store a current generation"), Profile->TryConfirmLoadout(*Fixture.Table, Loadout, Error))) { return false; }
+    Fixture.CloseProfile();
+    const FString SlotA = Fixture.Prefix + TEXT("_A");
+    const FString SlotB = Fixture.Prefix + TEXT("_B");
+    TArray<uint8> Future;
+    if (!TestTrue(TEXT("Read a real epoch record"), UGameplayStatics::LoadDataFromSlot(Future, SlotA, 0)
+        && Future.Num() > 8 && FMemory::Memcmp(Future.GetData(), "GSE1", 4) == 0)) { return false; }
+    const TArray<uint8> CorruptBytes = {0, 0, 0, 0, 0, 0, 0, 0};
+    TestTrue(TEXT("Damage the peer"), UGameplayStatics::SaveDataToSlot(CorruptBytes, SlotB, 0));
+    Profile = Fixture.NewProfile();
     TestFalse(TEXT("A damaged companion requires explicit acceptance"), Profile->EnsureLoaded(*Fixture.Table, Error));
     const auto* Offer = Profile->GetRecoveryOffer();
-    if (!TestNotNull(TEXT("Legacy recovery offer is available"), Offer)
-        || !TestTrue(TEXT("Confirming the offer imports the surviving loadout"), Profile->ConfirmRecovery(*Fixture.Table, *Offer, Error)))
-    {
-        return false;
-    }
-    TestEqual(TEXT("Unknown slot is cleared"), Profile->GetConfirmedLoadout().Slot1, NAME_None);
-    TestEqual(TEXT("First valid occurrence keeps its position"), Profile->GetConfirmedLoadout().Slot2, FName(TEXT("Shotgun")));
-    TestEqual(TEXT("Duplicate slot is cleared"), Profile->GetConfirmedLoadout().Slot3, NAME_None);
-    TestTrue(TEXT("Pistol ownership is restored"), Profile->GetUnlockedWeaponIds().Contains(TEXT("Pistol")));
-    TestTrue(TEXT("Removed weapon stays owned"), Profile->GetUnlockedWeaponIds().Contains(TEXT("Removed")));
-    TestEqual(TEXT("Duplicate ownership is removed"), Profile->GetUnlockedWeaponIds().Num(), 3);
-
-    FWeaponProfileFixture BlockedFixture;
-    const FString BlockedSlotA = BlockedFixture.LegacyPrefix + TEXT("_A");
-    const FString BlockedSlotB = BlockedFixture.LegacyPrefix + TEXT("_B");
-    TestTrue(TEXT("Seed older supported legacy record"), UGameplayStatics::SaveGameToSlot(Old, BlockedSlotA, 0));
-    auto* Future = NewObject<UGirlSaviorWeaponSaveGame>();
-    Future->SchemaVersion = Old->SchemaVersion + 1;
-    Future->Generation = 4;
-    TestTrue(TEXT("Seed future record"), UGameplayStatics::SaveGameToSlot(Future, BlockedSlotB, 0));
-    auto* Blocked = BlockedFixture.NewProfile();
-    TestFalse(TEXT("Future schema blocks confirmation"),
-        Blocked->TryConfirmLoadout(*BlockedFixture.Table, FGirlSaviorWeaponLoadout{}, Error));
-    TestEqual(TEXT("Future schema blocks a new unlock"), Blocked->TryCommitExtractedWeapon(*BlockedFixture.Table,
+    if (!TestNotNull(TEXT("Campaign recovery offer"), Offer)
+        || !TestTrue(TEXT("Recover the current verified loadout"), Profile->ConfirmRecovery(*Fixture.Table, *Offer, Error))) { return false; }
+    TestEqual(TEXT("Recovered selection keeps its position"), Profile->GetConfirmedLoadout().Slot2, FName(TEXT("Pistol")));
+    Fixture.CloseProfile();
+    Future[4] = 2;
+    TestTrue(TEXT("Seed future epoch"), UGameplayStatics::SaveDataToSlot(Future, SlotB, 0));
+    auto* Blocked = Fixture.NewProfile();
+    TestFalse(TEXT("Future epoch blocks confirmation"),
+        Blocked->TryConfirmLoadout(*Fixture.Table, FGirlSaviorWeaponLoadout{}, Error));
+    TestEqual(TEXT("Future epoch blocks a new unlock"), Blocked->TryCommitExtractedWeapon(*Fixture.Table,
         FGuid::NewGuid(), FGuid::NewGuid(), TEXT("Search"), TEXT("AssaultRifle"), Error),
         EGirlSaviorCampaignCommitResult::Rejected);
-    const auto* PreservedFuture = Cast<UGirlSaviorWeaponSaveGame>(UGameplayStatics::LoadGameFromSlot(BlockedSlotB, 0));
-    if (TestNotNull(TEXT("Future record is preserved"), PreservedFuture))
-    {
-        TestEqual(TEXT("New unlock does not overwrite its schema"), PreservedFuture->SchemaVersion, Future->SchemaVersion);
-        TestEqual(TEXT("New unlock does not overwrite its generation"), PreservedFuture->Generation, Future->Generation);
-    }
-
-    BlockedFixture.CloseProfile();
-    TestTrue(TEXT("Replace old record with unreadable bytes"), UGameplayStatics::SaveDataToSlot(CorruptBytes, BlockedSlotA, 0));
-    TestTrue(TEXT("Replace future test record with unreadable bytes"), UGameplayStatics::SaveDataToSlot(CorruptBytes, BlockedSlotB, 0));
-    auto* Damaged = BlockedFixture.NewProfile();
-    TestFalse(TEXT("Two unreadable saves require recovery"), Damaged->EnsureLoaded(*BlockedFixture.Table, Error));
-    TestEqual(TEXT("Unreadable storage cannot be replaced by an unlock"), Damaged->TryCommitExtractedWeapon(*BlockedFixture.Table,
+    TArray<uint8> Preserved;
+    TestTrue(TEXT("Preserve the future record"), UGameplayStatics::LoadDataFromSlot(Preserved, SlotB, 0) && Future == Preserved);
+    Fixture.CloseProfile();
+    TestTrue(TEXT("Replace A with unreadable bytes"), UGameplayStatics::SaveDataToSlot(CorruptBytes, SlotA, 0));
+    TestTrue(TEXT("Replace B with unreadable bytes"), UGameplayStatics::SaveDataToSlot(CorruptBytes, SlotB, 0));
+    auto* Damaged = Fixture.NewProfile();
+    TestFalse(TEXT("Two unreadable saves require recovery"), Damaged->EnsureLoaded(*Fixture.Table, Error));
+    TestEqual(TEXT("Unreadable storage cannot be replaced by an unlock"), Damaged->TryCommitExtractedWeapon(*Fixture.Table,
         FGuid::NewGuid(), FGuid::NewGuid(), TEXT("Search"), TEXT("AssaultRifle"), Error), EGirlSaviorCampaignCommitResult::Rejected);
     return true;
 }

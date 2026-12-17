@@ -392,7 +392,7 @@ UPrimitiveComponent* GirlSaviorCamera::ResolveForegroundFadeTarget(const FHitRes
 	const FVector& CameraWorld, const FVector& HeroWorld, EOcclusionSample Sample)
 {
 	UPrimitiveComponent* Component = Hit.GetComponent();
-	if (!Component) return nullptr;
+	if (!Component || Component->ComponentHasTag(TEXT("PassageOpaque"))) return nullptr;
 
 	const bool bWallProbe = Component->ComponentHasTag(FadeParentTag);
 	if (bWallProbe || Component->ComponentHasTag(FadePanelTag))
@@ -406,7 +406,8 @@ UPrimitiveComponent* GirlSaviorCamera::ResolveForegroundFadeTarget(const FHitRes
 		if (bWallProbe) Component = Cast<UPrimitiveComponent>(Component->GetAttachParent());
 	}
 	else if (Sample == EOcclusionSample::WallOnly) return nullptr;
-	return Component && Component->ComponentHasTag(TEXT("CameraFade")) ? Component : nullptr;
+	return Component && !Component->ComponentHasTag(TEXT("PassageOpaque"))
+        && Component->ComponentHasTag(TEXT("CameraFade")) ? Component : nullptr;
 }
 
 void AGirlSaviorPlayerCameraManager::UpdateOcclusion(float DeltaTime, bool bImmediate)

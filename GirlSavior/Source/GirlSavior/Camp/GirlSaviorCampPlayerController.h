@@ -6,6 +6,7 @@
 #include "Progression/GirlSaviorProgressionRules.h"
 #include "Core/GirlSaviorPlayerController.h"
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#include "Save/GirlSaviorCampaignVisits.h"
 #include "Story/GirlSaviorStorySave.h"
 #include "Weapons/GirlSaviorWeaponDefinition.h"
 #include "GirlSaviorCampPlayerController.generated.h"
@@ -43,6 +44,7 @@ enum class EGirlSaviorCampPage : uint8
     CampEntryStatus,
     Results,
     ResultsPause,
+    AbandonConfirmation,
     Progression,
     VisualNovel
 };
@@ -53,6 +55,18 @@ class GIRLSAVIOR_API AGirlSaviorCampPlayerController : public AGirlSaviorPlayerC
     GENERATED_BODY()
 
 public:
+    bool IsSeamlessWorld() const;
+    void EnterLiveExpedition();
+    void LeaveLiveExpedition(bool bReturnThroughPassage = true);
+    void ShowPendingCampReceipt();
+    void RecoverPassageToMenu();
+    bool bLiveExpedition = false;
+    bool RegisterMountedCamp(ULevel& Level);
+    void UnregisterMountedCamp();
+    void SetPassageWalking(bool bOutsideCamp, bool bAllowDash);
+    void ShowPassagePrompt(const FText& Message);
+    FText GetCampPreparationKeyText() const;
+    FText GetCampAbandonKeyText() const;
     void OpenExpeditionTable(const UGirlSaviorCampDefinition& Catalog);
     bool TrySelectExpeditionRegion(FName RegionId);
     FName GetSelectedExpeditionRegionId() const { return SelectedRegionId; }
@@ -72,6 +86,7 @@ public:
     void RequestBack();
     void RequestLaunch();
     void ToggleRingSearch();
+    void CycleHuntTarget();
     void RequestResume();
     void OpenWeaponLoadout();
     void SelectWeaponCard(FName WeaponId);
@@ -99,7 +114,14 @@ protected:
     virtual void OnPossess(APawn* InPawn) override;
     virtual void OnUnPossess() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-    virtual bool IsDashAllowed() const override { return false; }
+    virtual bool IsDashAllowed() const override { return bPassageDash && Page == EGirlSaviorCampPage::Walking; }
+
+    bool bPassageDash = false;
+    bool bInPassage = false;
+    FText PassagePrompt;
+    TWeakObjectPtr<ULevel> MountedCamp;
+    UPROPERTY(Transient)
+    TObjectPtr<UInputMappingContext> CampContext;
 
     UPROPERTY(EditDefaultsOnly, Category="Camp|Input")
     TObjectPtr<UInputAction> InteractAction;
@@ -123,6 +145,8 @@ protected:
     TSubclassOf<UGirlSaviorCampPauseMenuWidget> CampPauseMenuWidgetClass;
 
 private:
+    TArray<FKey> GetCampPreparationKeys() const;
+    static FKey GetCampAbandonKey(const TArray<FKey>& PreparationKeys);
     bool ValidateInteractionIds();
     AGirlSaviorCampInteractable* PickInteractionTarget() const;
     void PollInteraction();
@@ -156,6 +180,11 @@ private:
     bool PresentExpeditionResult(const FGirlSaviorExpeditionReceipt& Receipt, const UGirlSaviorCampDefinition& Catalog,
         FGuid CampaignId);
     void AcknowledgeExpeditionResult();
+    static FText DescribeSuspendedObjective(const FGirlSaviorExpeditionCheckpoint& Checkpoint);
+    bool OpenAbandonConfirmation();
+    void ConfirmAbandon();
+    void CancelAbandon();
+    TOptional<FGirlSaviorVisitIntent> AbandonIntent;
     void OpenResultsPause();
     void CloseResultsPause();
     void QuitFromCampModal();

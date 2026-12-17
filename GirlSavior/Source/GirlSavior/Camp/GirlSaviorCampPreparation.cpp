@@ -15,6 +15,7 @@
 // Seed the draft only when the entire remembered pair is still available and valid.
 void FGirlSaviorCampPreparation::Begin(const UGirlSaviorCampDefinition& Catalog, TConstArrayView<FName> ConfirmedIds)
 {
+    HuntTargetId = NAME_None;
     bSearchForLioraRing = false;
     MissionId = Catalog.ExpeditionCatalog ? NAME_None : Catalog.MissionId;
     AbilityIds.Reset();
@@ -37,7 +38,7 @@ bool FGirlSaviorCampPreparation::SelectMission(FName RequestedMissionId, const U
     {
         return false;
     }
-    if (MissionId != SelectedExpedition.MissionId)
+    if (!bKeepGatheringPreference && MissionId != SelectedExpedition.MissionId)
     {
         bSearchForLioraRing = false;
     }

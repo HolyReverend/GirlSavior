@@ -16,6 +16,12 @@ enum class EGirlSaviorGeneratedLaunchFault : uint8;
 
 namespace GirlSavior::ExpeditionAssembly
 {
+struct FAsyncTableExpedition;
+struct FTablePlanningPoll
+{
+    TSharedPtr<FAsyncTableExpedition> Job;
+    bool bPending = false;
+};
 bool IsSupportedGeneratedCatalogPath(const FGirlSaviorExpeditionSpec& Spec, const FSoftObjectPath& Path);
 FName GetGeneratedExpeditionObjectiveId(const FGirlSaviorExpeditionSpec& Spec);
 bool TryPrepareRuntimeTableDeparture(const UGirlSaviorExpeditionCatalog* Table,
@@ -23,6 +29,7 @@ bool TryPrepareRuntimeTableDeparture(const UGirlSaviorExpeditionCatalog* Table,
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     , EGirlSaviorGeneratedLaunchFault Fault = static_cast<EGirlSaviorGeneratedLaunchFault>(0)
 #endif
+    , FTablePlanningPoll* Poll = nullptr
 );
 bool TryRecordFixedPuzzleWitness(const UGirlSaviorExpeditionDefinition& Definition, const FGirlSaviorExpeditionLaunchBudget& Budget,
     FGirlSaviorExpeditionLaunch& Launch, FText& OutError);

@@ -380,12 +380,14 @@ void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)
     ExpeditionPanel = MakePanel(*WidgetTree, FMargin(14, 10));
     ExpeditionColumn->AddChildToVerticalBox(ExpeditionPanel.Get());
     auto* Width = WidgetTree->ConstructWidget<USizeBox>();
-    Width->SetWidthOverride(282.f);
+    // Measure wrapped rows before the first paint, including after a prompt changes.
+    constexpr float ReadoutWidth = 282.f;
+    Width->SetWidthOverride(ReadoutWidth);
     ExpeditionPanel->AddChild(Width);
     auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
     Width->AddChild(Column);
     ExpeditionObjective = MakeText(*WidgetTree, FText::GetEmpty(), 15, TextColor, true);
-    ExpeditionObjective->SetAutoWrapText(true);
+    ExpeditionObjective->SetWrapTextAt(ReadoutWidth);
     Column->AddChildToVerticalBox(ExpeditionObjective.Get())->SetPadding(FMargin(0, 2));
     RescueChargeTrack = WidgetTree->ConstructWidget<USizeBox>();
     RescueChargeTrack->SetHeightOverride(5.f);
@@ -409,10 +411,11 @@ void UGirlSaviorCombatVitalsWidget::BuildExpeditionReadout(UCanvasPanel& Root)
     CampfireReadout->SetVisibility(ESlateVisibility::Collapsed);
     DisplayedCampfireFadeSeconds.Reset();
     bDisplayedCampfireSpent = false;
-    for (UTextBlock* Line : {ExpeditionNextStep.Get(), ExpeditionPersonalRequestStatus.Get(), ExpeditionPrompt.Get(),
-        ExpeditionStatus.Get(), CampfireReadout.Get()})
+    for (UTextBlock* Line : {CampfireReadout.Get(), ExpeditionNextStep.Get(), ExpeditionPersonalRequestStatus.Get(),
+        ExpeditionPrompt.Get(), ExpeditionStatus.Get()})
     {
-        Line->SetAutoWrapText(true);
+        Line->SetWrapTextAt(ReadoutWidth);
+        Line->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
         Column->AddChildToVerticalBox(Line)->SetPadding(FMargin(0, 2));
     }
     SetExpeditionReadout({});

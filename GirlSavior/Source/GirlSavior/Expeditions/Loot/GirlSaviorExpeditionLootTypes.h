@@ -82,6 +82,9 @@ struct GIRLSAVIOR_API FGirlSaviorRunLootSnapshot
 
     UPROPERTY()
     FName AppliedResourceGatheringObjectiveId;
+
+    // Rebound from the route when adopting saved loot.
+    FName FinalRewardCacheId;
 };
 
 struct FGirlSaviorRunLootInit
@@ -91,6 +94,8 @@ struct FGirlSaviorRunLootInit
     TSet<FName> RoomIds;
     const UGirlSaviorCombatLootProfile* CombatLootProfile = nullptr;
     TMap<FName, const UGirlSaviorLootCacheDefinition*> CacheDefinitions;
+    FName FinalRewardCacheId;
+    FName HuntRewardTargetId;
     FName WeaponPickupSourceId;
     FName PersonalRequestId;
     FName RewardWeaponId;
@@ -107,6 +112,7 @@ struct FGirlSaviorRunLootInit
     TMap<FName, TArray<FGirlSaviorMaterialAward>> RuntimePuzzleCacheAwards;
     TSet<FName> RestoredUnlockedPuzzleCacheIds;
     TMap<FName, TArray<FGirlSaviorMaterialAward>> RestoredRuntimeEncounterAwards;
+    TMap<FName, int32> PreviouslyDepositedMaterials;
     FGirlSaviorResourceGatheringSpec ResourceGathering;
     FName ResourceGatheringFinalCacheId;
     FGirlSaviorReconnaissanceSpec Reconnaissance;

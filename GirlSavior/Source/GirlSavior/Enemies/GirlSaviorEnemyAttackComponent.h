@@ -137,6 +137,11 @@ protected:
         FActorComponentTickFunction* ThisTickFunction) override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+public:
+    // The initial streamed checkpoint needs identity and tuning before combat is allowed to tick.
+    void PrepareHeldEncounter(AGirlSaviorCombatEncounter& Encounter, const UGirlSaviorEnemyDefinition& Definition,
+        ULineBatchComponent& VisualComponent) { BindEncounter(Encounter, Definition, VisualComponent); }
+
 private:
     static constexpr int32 PursuerFanSegments = 16;
 

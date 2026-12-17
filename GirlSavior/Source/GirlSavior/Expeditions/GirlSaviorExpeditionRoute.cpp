@@ -587,7 +587,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         }
         for (TActorIterator<AGirlSaviorExpeditionInteractionPoint> Point(GetWorld()); Point; ++Point)
         {
-            if (*Point != Fixed.FirstLandmark.Get() && *Point != Fixed.SecondLandmark.Get()
+            if (Point->GetLevel() == GetLevel() && *Point != Fixed.FirstLandmark.Get() && *Point != Fixed.SecondLandmark.Get()
                 && (Point->InteractionKind == EGirlSaviorExpeditionInteractionKind::ReconnaissanceLandmark
                     || Point->SourceId == Spec.Reconnaissance.FirstLandmarkId || Point->SourceId == Spec.Reconnaissance.SecondLandmarkId))
             {
@@ -1412,6 +1412,7 @@ AGirlSaviorCombatEncounter* AGirlSaviorExpeditionRoute::GetBoundEncounter() cons
 
 bool AGirlSaviorExpeditionRoute::CanHeroInteract(const AGirlSaviorCharacter& Hero) const
 {
+    if (Encounter.IsValid() && Encounter->IsPassageEncounter() && !Encounter->IsPassageGameplayReleased()) return false;
     return Encounter.IsValid() && Encounter->GetRunState() == EGirlSaviorRunState::Active
         && Encounter->GetCampRunId().IsValid() && !bOutcomeFinalized && Encounter->GetHero() == &Hero
         && Hero.IsLocallyControlled() && Hero.GetDamageReceiver()->IsAlive() && !GetWorld()->IsPaused();
@@ -1611,6 +1612,8 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
             ? LOCTEXT("GatheringComplete", "Финальный выход открыт. Можно вернуться через любой выход.")
             : GatheringTargetCount == 0 ? LOCTEXT("GatheringEarlyTarget", "Откройте отмеченный сундук у досрочного выхода.")
             : LOCTEXT("GatheringSharedTarget", "Найдите второй отмеченный сундук за развилкой.");
+        if (bObjectiveComplete && Encounter.IsValid() && Encounter->IsPassageEncounter())
+            View.NextStep = LOCTEXT("PassageComplete", "Оба сундука открыты. Вернитесь через любой выход.");
         if (IsValid(PersonalRequestPickup) && Loot.IsValid())
         {
             View.PersonalRequestStatus = Loot->HasPersonalRequestItem()
@@ -1752,9 +1755,38 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         else
         {
             View.Prompt = LOCTEXT("ExtractPrompt", "Вернуться с добычей");
-            if (Point == EarlyExtraction && !bObjectiveComplete)
+            const bool bInterim = Point == EarlyExtraction && !bObjectiveComplete;
+            if (bInterim) View.Status = LOCTEXT("UnfinishedObjective", "Цель не выполнена");
+            if (Encounter->IsPassageEncounter() && Loot.IsValid() && (Point == EarlyExtraction || Point == FinalExtraction))
             {
-                View.Status = LOCTEXT("UnfinishedObjective", "Цель не выполнена");
+                View.bTerminalPassage = !bInterim;
+                const auto& Bag = Loot->GetBagState();
+                int64 Units = 0;
+                TArray<FText> Items;
+                TArray<FName> MaterialIds;
+                Bag.MaterialCounts.GetKeys(MaterialIds);
+                MaterialIds.Sort(FNameLexicalLess());
+                for (const auto Id : MaterialIds)
+                {
+                    const auto* Table = Loot->GetMaterialTable();
+                    const auto* Material = Table ? Table->FindRow<FGirlSaviorMaterialRow>(Id, TEXT("Transfer"), false) : nullptr;
+                    const int32 Count = Bag.MaterialCounts.FindChecked(Id);
+                    Units += Count;
+                    Items.Add(FText::Format(LOCTEXT("TransferCount", "{0} × {1}"),
+                        Material ? Material->DisplayName : FText::FromName(Id), FText::AsNumber(Count)));
+                }
+                for (const auto& Find : Bag.IndividualFinds)
+                {
+                    if (bInterim && Find.FindKind != EGirlSaviorRunFindKind::RequestItem) continue;
+                    ++Units;
+                    Items.Add(Find.FindKind == EGirlSaviorRunFindKind::RequestItem ? LOCTEXT("RingCargo", "Медное кольцо")
+                        : Find.FindKind == EGirlSaviorRunFindKind::RegionMap ? LOCTEXT("MapCargo", "Карта Пограничья")
+                        : Find.DefinitionId == TEXT("Shotgun") ? LOCTEXT("ShotgunCargo", "Дробовик")
+                        : LOCTEXT("RifleCargo", "Штурмовая винтовка"));
+                }
+                if (bInterim) View.EarlyDepositUnits = int32(FMath::Min<int64>(Units, MAX_int32));
+                View.PassageTransferSummary = Items.IsEmpty() ? LOCTEXT("EmptyTransfer", "Нечего сдавать")
+                    : FText::Join(LOCTEXT("TransferSeparator", " · "), Items);
             }
         }
     }
@@ -2005,6 +2037,7 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     }
     else
     {
+        if (Encounter->IsPassageEncounter() && Point != EarlyExtraction && Point != FinalExtraction) return false;
         ExtractionRequest = FExtractionRequest{&Hero, Point, Encounter->GetCampRunId(), GFrameCounter};
     }
     return true;

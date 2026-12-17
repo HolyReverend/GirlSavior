@@ -76,6 +76,16 @@ void AGirlSaviorPlayerController::RefreshUserBindings()
 	}
 }
 
+void AGirlSaviorPlayerController::CopyExpeditionActions(const AGirlSaviorPlayerController& Source)
+{
+	ExpeditionWeaponMappingContext = Source.ExpeditionWeaponMappingContext;
+	WeaponSlotActions = Source.WeaponSlotActions;
+	ExpeditionInteractionMappingContext = Source.ExpeditionInteractionMappingContext;
+	ExpeditionInteractionAction = Source.ExpeditionInteractionAction;
+	ExpeditionBagAction = Source.ExpeditionBagAction;
+	ExpeditionUpgradesAction = Source.ExpeditionUpgradesAction;
+}
+
 void AGirlSaviorPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
@@ -331,6 +341,24 @@ void AGirlSaviorPlayerController::RestoreGameplayInputMode()
 	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 	InputMode.SetHideCursorDuringCapture(false);
 	SetInputMode(InputMode);
+}
+
+void AGirlSaviorPlayerController::SwitchWalkingContext(UInputMappingContext* Context)
+{
+	CancelFireSeries();
+	ClearAimCursorSample();
+	bDashRequested = false;
+	if (!Context || GameplayMappingContext == Context) return;
+	GameplayMappingContext = Context;
+	if (auto* Subsystem = RegisteredInputSubsystem.Get())
+	{
+		FModifyContextOptions Options;
+		// Held movement survives the switch. Boolean actions need a new press.
+		Options.bIgnoreAllPressedKeysUntilRelease = true;
+		Subsystem->RemoveMappingContext(RegisteredMappingContext, Options);
+		RegisteredMappingContext = CreateEffectiveMappingContext(Context);
+		Subsystem->AddMappingContext(RegisteredMappingContext, 0, Options);
+	}
 }
 
 void AGirlSaviorPlayerController::RegisterGameplayInput()

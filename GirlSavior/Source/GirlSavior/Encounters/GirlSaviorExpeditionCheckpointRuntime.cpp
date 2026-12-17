@@ -134,7 +134,7 @@ bool AGirlSaviorCombatEncounter::QueueCheckpointReconnaissanceLandmark(AGirlSavi
 
 void AGirlSaviorCombatEncounter::AtCheckpointUpdateEnd(UWorld* World, ELevelTick TickType, float DeltaSeconds)
 {
-    if (World != GetWorld() || World->bIsTearingDown || World->IsPaused() || PendingCheckpointTrigger || !bLiveCheckpoints)
+    if (World != GetWorld() || World->bIsTearingDown || World->IsPaused() || PendingCheckpointTrigger || bCheckpointCombatHeld || !bLiveCheckpoints)
     {
         return;
     }
@@ -215,6 +215,10 @@ void AGirlSaviorCombatEncounter::AtCheckpointUpdateEnd(UWorld* World, ELevelTick
     {
         FText Error;
         if (!TryPublishCheckpoint(Error, bHasStagedObjectiveLoot ? &StagedObjectiveLoot : nullptr)) { PresentCheckpointWriteFailure(Error); }
+    }
+    if (bPassageEncounter && !PendingCheckpointTrigger && !World->IsPaused())
+    {
+        TryResolvePendingExtraction(*Pawn);
     }
 }
 
@@ -459,7 +463,7 @@ bool AGirlSaviorCombatEncounter::RefreshCheckpointPause(const FText& Error)
         : LOCTEXT("NoSavedMarker", "Первая контрольная точка ещё не записана");
     const FText Message = !Error.IsEmpty() ? Error : (PendingCheckpointTrigger
         ? LOCTEXT("CheckpointWriteFailed", "Не удалось записать контрольную точку. Повторите запись.") : FText::GetEmpty());
-    return HUD->ShowCheckpointPause(Marker, Message, PendingCheckpointTrigger.IsSet());
+    return HUD->ShowCheckpointPause(Marker, Message, PendingCheckpointTrigger.IsSet() || PendingEarlyPassageDeposit.IsValid());
 }
 
 bool AGirlSaviorCombatEncounter::PollRestoredCheckpointReadiness(float DeltaSeconds)
@@ -471,13 +475,20 @@ bool AGirlSaviorCombatEncounter::PollRestoredCheckpointReadiness(float DeltaSeco
     if (bNavigationBusy && FPlatformTime::Seconds() < CheckpointNavDeadline) { return true; }
     CheckpointNavTicker.Reset();
     FText Error;
-    if (bNavigationBusy || !Session || !Session->CommitLaunch(*World, CampRunId, Error))
+    // The shared world already claimed the visit before navigation finished.
+    if (bNavigationBusy || !Session || (bPassageEncounter ? !Session->IsExpeditionActive(*World, CampRunId)
+        : !Session->CommitLaunch(*World, CampRunId, Error)))
     {
         EnterCampRecovery(CheckpointPauseController.Get(), Error.IsEmpty()
             ? LOCTEXT("ResumeNavigationUnavailable", "Не удалось подготовить проходы для продолжения.") : Error);
         return false;
     }
     bCheckpointNavReady = true;
+    if (bPassageEncounter && HasMandatoryExpeditionUpgradeChoice())
+    {
+        ContinueCheckpointPause();
+        return false;
+    }
     if (!RefreshCheckpointPause())
     {
         EnterCampRecovery(CheckpointPauseController.Get(), LOCTEXT("ResumeHUDUnavailable", "Не удалось открыть паузу вылазки."));
@@ -489,7 +500,7 @@ bool AGirlSaviorCombatEncounter::PollRestoredCheckpointReadiness(float DeltaSeco
 
 void AGirlSaviorCombatEncounter::ContinueCheckpointPause()
 {
-    if (!bOwnsCheckpointPause || PendingCheckpointTrigger || bCheckpointLeaving
+    if (!bOwnsCheckpointPause || PendingCheckpointTrigger || PendingEarlyPassageDeposit || bCheckpointLeaving
         || (bCheckpointCombatRestored && !bCheckpointNavReady))
     {
         return;
@@ -517,6 +528,11 @@ void AGirlSaviorCombatEncounter::ContinueCheckpointPause()
 
 void AGirlSaviorCombatEncounter::RetryCheckpointPause()
 {
+    if (bOwnsCheckpointPause && PendingEarlyPassageDeposit)
+    {
+        TryPublishEarlyPassageDeposit();
+        return;
+    }
     if (!bOwnsCheckpointPause || !PendingCheckpointTrigger || bCheckpointLeaving) { return; }
     FText Error;
     if (TryPublishCheckpoint(Error)) { ContinueCheckpointPause(); }
@@ -525,7 +541,7 @@ void AGirlSaviorCombatEncounter::RetryCheckpointPause()
 
 void AGirlSaviorCombatEncounter::ExitCheckpointToCamp()
 {
-    if (!bOwnsCheckpointPause || bCheckpointLeaving) { return; }
+    if (bPassageEncounter || !bOwnsCheckpointPause || bCheckpointLeaving) { return; }
     if (PendingCheckpointTrigger)
     {
         RefreshCheckpointPause(LOCTEXT("FinishWriteFirst", "Перед выходом завершите запись контрольной точки."));
@@ -546,7 +562,7 @@ void AGirlSaviorCombatEncounter::LeaveCheckpointSession(bool bQuitGame)
     if (!bOwnsCheckpointPause || bCheckpointLeaving) return;
     auto* Session = GetExpeditionSession();
     FText Error;
-    if (PendingCheckpointTrigger || !Session || !Session->VerifyCheckpointBeforeLeaving(*GetWorld(), Error))
+    if (PendingEarlyPassageDeposit || PendingCheckpointTrigger || !Session || !Session->VerifyCheckpointBeforeLeaving(*GetWorld(), Error))
     {
         RefreshCheckpointPause(Error.IsEmpty() ? LOCTEXT("FinishWriteFirst","Перед выходом завершите запись контрольной точки.") : Error);
         return;
@@ -595,6 +611,7 @@ void AGirlSaviorCombatEncounter::ClearCheckpointRuntime()
     }
     PendingCheckpointTrigger.Reset();
     PendingCheckpointCandidate.Reset();
+    PendingEarlyPassageDeposit.Reset();
     QueuedCheckpointPortalPawn.Reset();
     QueuedResourceGatheringClaim.Reset();
     QueuedReconnaissanceLandmark.Reset();

@@ -4203,35 +4203,22 @@ bool FGirlSaviorCampaignLegacyTest::RunTest(const FString& Parameters)
     const auto LegacyBytes = Fixture.Banks->BytesBySlot;
     FText Error;
     auto* Campaign = Fixture.NewCampaign();
-    if (!TestEqual(TEXT("Import opens the newest legacy generation"),
-        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
-    {
-        return false;
-    }
-    const FGuid CampaignId = Campaign->GetCampaignId();
-    TestTrue(TEXT("Import creates a campaign identity"), CampaignId.IsValid());
-    TestEqual(TEXT("Import creates campaign generation one"), Campaign->GetGeneration(), int64{1});
+    if (!TestEqual(TEXT("Old profiles cannot seed a campaign"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready)) { return false; }
+    TestEqual(TEXT("No imported generation"), Campaign->GetGeneration(), int64{0});
+    TestNull(TEXT("No legacy recovery"), Campaign->GetRecoveryOffer());
+    TestEqual(TEXT("Reading never writes an imported bank"), Fixture.Banks->WriteAttempts, 0);
+    const auto* State = Campaign->GetCommittedCampaignState();
+    if (!TestNotNull(TEXT("Fresh Camp state"), State)) { return false; }
+    TestTrue(TEXT("No historical unlocks"), State->UnlockedWeaponIds == TArray<FName>{CampaignTestPistol});
+    TestTrue(TEXT("No old slot selection"), State->ConfirmedLoadout.Slot1 == CampaignTestPistol
+        && State->ConfirmedLoadout.Slot2.IsNone() && State->ConfirmedLoadout.Slot3.IsNone());
+    TestEqual(TEXT("Commit a real first generation"), Campaign->TryStartNewCampaign(*Fixture.Table,
+        Campaign->GetCampaignId(), 0, Error), EGirlSaviorCampaignCommitResult::Applied);
     auto* Reloaded = Fixture.NewCampaign();
-    if (!TestEqual(TEXT("Campaign reopens with the legacy files still present"),
-        Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready))
-    {
-        return false;
-    }
-    TestEqual(TEXT("Reopen keeps the imported identity"), Reloaded->GetCampaignId(), CampaignId);
-    const auto* State = Reloaded->GetCommittedCampaignState();
-    if (!TestNotNull(TEXT("Imported state is available"), State))
-    {
-        return false;
-    }
-    TestEqual(TEXT("Empty leading slot remains empty"), State->ConfirmedLoadout.Slot1, NAME_None);
-    TestEqual(TEXT("Rifle remains in slot two"), State->ConfirmedLoadout.Slot2, CampaignTestRifle);
-    TestEqual(TEXT("Shotgun remains in slot three"), State->ConfirmedLoadout.Slot3, CampaignTestShotgun);
-    TestEqual(TEXT("Import drops empty and duplicate ownership entries"), State->UnlockedWeaponIds.Num(), 4);
-    TestTrue(TEXT("Import restores required Pistol ownership"), State->UnlockedWeaponIds.Contains(CampaignTestPistol));
-    TestTrue(TEXT("Import retains unknown historical ownership"), State->UnlockedWeaponIds.Contains(HistoricalWeapon));
-    TestTrue(TEXT("Both imported weapons remain owned"),
-        State->UnlockedWeaponIds.Contains(CampaignTestRifle) && State->UnlockedWeaponIds.Contains(CampaignTestShotgun));
-    TestEqual(TEXT("Reopening does not repeat the import"), Fixture.Banks->WriteAttempts, 1);
+    TestEqual(TEXT("Reopen the fresh campaign beside old records"),
+        Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready);
+    TestEqual(TEXT("Retain only the new ID"), Reloaded->GetCampaignId(), Campaign->GetCampaignId());
     for (const auto& LegacySlot : LegacyBytes)
     {
         TestTrue(TEXT("Legacy files remain byte-for-byte unchanged"),
@@ -4723,10 +4710,11 @@ bool FGirlSaviorCampaignNewestContentTest::RunTest(const FString& Parameters)
     auto* Campaign = Fixture.NewCampaign();
     FGirlSaviorWeaponLoadout ShotgunLoadout;
     ShotgunLoadout.Slot1 = CampaignTestShotgun;
-    if (!TestTrue(TEXT("Seed ownership with the starter equipped"),
-            Fixture.SeedLegacy(TEXT('A'), 1, {CampaignTestPistol, CampaignTestShotgun}, FGirlSaviorWeaponLoadout{}))
-        || !TestEqual(TEXT("Import creates a valid older generation"),
-            Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready)
+    if (!TestEqual(TEXT("Fresh generation opens"), Campaign->EnsureCampaignLoaded(*Fixture.Table, Error),
+            EGirlSaviorCampaignLoadStatus::Ready)
+        || !TestEqual(TEXT("Earn ownership before equipping"), Campaign->TryCommitLegacyExtractedWeapon(*Fixture.Table,
+            Campaign->GetCampaignId(), FGuid::NewGuid(), TEXT("WeaponSearch.Shotgun"), CampaignTestShotgun, Error),
+            EGirlSaviorCampaignCommitResult::Applied)
         || !TestEqual(TEXT("The newest generation equips the Shotgun"),
             Fixture.CommitLoadout(*Campaign, ShotgunLoadout, Error), EGirlSaviorCampaignCommitResult::Applied))
     {
@@ -4740,7 +4728,7 @@ bool FGirlSaviorCampaignNewestContentTest::RunTest(const FString& Parameters)
         Reloaded->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::ContentError);
     TestNull(TEXT("The older starter loadout is not published"), Reloaded->GetCommittedCampaignState());
     TestEqual(TEXT("Content error does not write"), Fixture.Banks->WriteAttempts, WritesBeforeLoad);
-    TestTrue(TEXT("Content error preserves both campaign banks and the legacy bank"),
+    TestTrue(TEXT("Content error preserves both campaign banks"),
         Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeLoad));
     return true;
 }
@@ -4784,9 +4772,12 @@ bool FGirlSaviorCampaignMalformedLegacyTest::RunTest(const FString& Parameters)
     const auto BeforeLoad = Fixture.Banks->BytesBySlot;
     FText Error;
     auto* Campaign = Fixture.NewCampaign();
-    TestEqual(TEXT("Invalid legacy header needs recovery from the surviving bank"),
-        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::RecoveryRequired);
-    TestNull(TEXT("Legacy recovery offer does not publish a campaign"), Campaign->GetCommittedCampaignState());
+    TestEqual(TEXT("Malformed legacy header is rejected by the legacy decoder"),
+        GirlSavior::CampaignStorage::DecodeLegacyBank({EGirlSaviorSlotReadStatus::Present, Bytes}).Status,
+        GirlSavior::CampaignStorage::EBankStatus::Damaged);
+    TestEqual(TEXT("Neither legacy slot can block the fresh Camp"),
+        Campaign->EnsureCampaignLoaded(*Fixture.Table, Error), EGirlSaviorCampaignLoadStatus::Ready);
+    TestNull(TEXT("No legacy recovery source"), Campaign->GetRecoveryOffer());
     TestEqual(TEXT("Malformed legacy header does not trigger an import write"), Fixture.Banks->WriteAttempts, 0);
     TestTrue(TEXT("Both legacy banks stay unchanged"),
         Fixture.Banks->BytesBySlot.OrderIndependentCompareEqual(BeforeLoad));
@@ -4794,6 +4785,61 @@ bool FGirlSaviorCampaignMalformedLegacyTest::RunTest(const FString& Parameters)
 }
 
 #if PLATFORM_WINDOWS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignEpochDiskTest, "GirlSavior.Save.Campaign.EpochIsolation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorCampaignEpochDiskTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::CampaignStorage;
+    const FString Id = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+    const FString OldPrefix = TEXT("CampaignTest_") + Id;
+    const FString Prefix = TEXT("E1_") + OldPrefix;
+    const FString OldKey = OldPrefix + TEXT("_A");
+    const FString Key = Prefix + TEXT("_A");
+    const FString HistoryKey = Prefix + TEXT("_H_") + FString::ChrN(64, 'a') + TEXT("_B");
+    const FString Peer = TEXT("CampaignTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT("_B");
+    const FString Marker = FPaths::ProjectSavedDir() / TEXT("SaveGames") / (TEXT("GirlSaviorEpoch1_") + OldPrefix + TEXT(".state"));
+    ON_SCOPE_EXIT
+    {
+        for (const auto& Slot : {OldKey, Key, HistoryKey, Peer})
+        {
+            if (UGameplayStatics::DoesSaveGameExist(Slot, 0)) { UGameplayStatics::DeleteGameInSlot(Slot, 0); }
+        }
+        IFileManager::Get().Delete(*Marker);
+    };
+    FBank Fresh;
+    Fresh.Generation = 1;
+    Fresh.CampaignId = FGuid::NewGuid();
+    FText Error;
+    if (!TestTrue(TEXT("Encode a clean Camp"), EncodeCampaignBank(Fresh))) { return false; }
+    auto Retired = Fresh.Bytes;
+    SetEnvelopeSchema(Retired, 20);
+    if (!TestTrue(TEXT("Create synthetic pre-epoch data"), UGameplayStatics::SaveDataToSlot(Retired, OldKey, 0)
+        && UGameplayStatics::SaveDataToSlot(Retired, Peer, 0))) { return false; }
+    auto Disk = MakeGirlSaviorLocalCampaignSlotStorage(Prefix, Error);
+    if (!TestNotNull(TEXT("Open epoch in the GUID namespace"), Disk.Get())) { return false; }
+    TestFalse(TEXT("Remove only the selected legacy GUID"), UGameplayStatics::DoesSaveGameExist(OldKey, 0));
+    TestTrue(TEXT("Leave adjacent namespace alone"), UGameplayStatics::DoesSaveGameExist(Peer, 0));
+    TestEqual(TEXT("No resurrection"), Disk->Read(Key).Status, EGirlSaviorSlotReadStatus::Missing);
+    TestFalse(TEXT("Reject a cross-namespace write"), Disk->Write(Peer, Fresh.Bytes));
+    TestTrue(TEXT("Persist the current bank and its independently typed page"), Disk->Write(Key, Fresh.Bytes)
+        && Disk->Write(HistoryKey, Fresh.Bytes));
+    TArray<uint8> Encoded;
+    TestTrue(TEXT("New history discriminator"), UGameplayStatics::LoadDataFromSlot(Encoded, HistoryKey, 0)
+        && Encoded.Num() > 8 && FMemory::Memcmp(Encoded.GetData(), "GHE1", 4) == 0);
+    TestTrue(TEXT("New campaign discriminator"), UGameplayStatics::LoadDataFromSlot(Encoded, Key, 0)
+        && Encoded.Num() > 8 && FMemory::Memcmp(Encoded.GetData(), "GSE1", 4) == 0);
+    Disk.Reset();
+    IFileManager::Get().Delete(*Marker);
+    Disk = MakeGirlSaviorLocalCampaignSlotStorage(Prefix, Error);
+    if (!TestNotNull(TEXT("Reopen without marker"), Disk.Get())) { return false; }
+    TestTrue(TEXT("Marker repair preserves current bytes"), Disk->Read(Key).Bytes == Fresh.Bytes
+        && Disk->Read(HistoryKey).Bytes == Fresh.Bytes);
+    TestTrue(TEXT("Copy pre-epoch bank to the new name"), UGameplayStatics::SaveDataToSlot(Retired, Key, 0));
+    TestEqual(TEXT("Wrong discriminator cannot become playable"), DecodeCampaignBank(Disk->Read(Key)).Status, EBankStatus::Damaged);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorCampaignDiskLeaseTest, "GirlSavior.Save.Campaign.Win64DiskLease",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -4948,7 +4994,7 @@ bool FGirlSaviorDeferredDiskResetTest::RunTest(const FString& Parameters)
     Campaign->Deinitialize();
     Storage = MakeGirlSaviorLocalCampaignSlotStorage(CampaignPrefix, Error, LegacyPrefix);
     if (!TestTrue(TEXT("Reacquire isolated campaign lease"), Storage.IsValid())) { return false; }
-    const FString OtherPrefix = CampaignPrefix + TEXT("Other");
+    const FString OtherPrefix = CampaignPrefix.LeftChop(1) + (CampaignPrefix.EndsWith(TEXT("0")) ? TEXT("1") : TEXT("0"));
     const FString OtherPage = OtherPrefix + TEXT("_H_") + Root + TEXT("_A");
     auto Other = MakeGirlSaviorLocalCampaignSlotStorage(OtherPrefix, Error);
     if (!TestTrue(TEXT("Acquire independent neighbouring lease"), Other.IsValid())) { return false; }

@@ -1,0 +1,59 @@
+# Step 57 · Live Gathering admission
+
+[Plan](Step57.md) · [World](World.md#step-57) · [Previous player review](Execution56.md#joint-player-review)
+
+Started 16 December 2026 at 20:23 Moscow on f44394e4303693014550d2ad4b83008e38a4b812 with uncommitted Steps 54–56, open items and unrelated working files preserved. The player confirmed the prior two stages together and authorized cleanup. No further save reset. Keep all probes in disposable namespaces and preserve the original fixed and generated maps. Stop at live play or checkpoint verification. Suspension and terminal travel belong to Steps 58 and 59.
+
+| Area | State |
+| --- | --- |
+| Baseline | [34 existing generation and passage cases](../../../GirlSavior/Saved/Step57Evidence/Baseline57/index.json) passed before replacing the provider using the accepted Step 56 Editor binary. [Shell inventory](../../../GirlSavior/Saved/Step57Evidence/Shells.log) records the source actors. |
+| Materializer and projections | Passed the socket test at four rotations and two origins, the occupied Camp rejection and the three live +X configurations. |
+| Session, campaign and cold restore | Passed verified admission and cold reconstruction on three packaged initial saves. |
+| Encounter activation | Verified ward containment and activation, HUD, a real cache interaction and a committed first-room marker. |
+| PIE and packaged checks, player review | Technical runs completed. Accepted after the subsequent manual check. |
+
+## Integration
+
+[SeamlessWorld](../../../GirlSavior/Content/Maps/SeamlessWorld.umap) retains one PlayerStart, character, controller and camera. [Shell conversion](../../../GirlSavior/Tests/AuthorPassageShell.py) takes the original ward-relative offset (0, 0, −5 cm), facing, navigation exclusion and projectile panel into a typed marker. The streamed levels have no competing start, Recast owner, holding platform or mode override. [Saved inspection](../../../GirlSavior/Saved/Step57Evidence/Author.log). The projected west opening is centered at (7100, 245, 0) cm, the ward marker at (7495, 245, 95). The two galleries do not contribute rooms. Main Menu travel remains outside this step.
+
+The door preloads the shell. [Session admission](../../../GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionPassageAdmission.inl) freezes the campaign, selection, progression and seed on crossing. The existing Table fitter dispatches native placement attempts to the thread pool with owned inputs. The game thread polls the job under the same world, transition, visit, door, run and generation. Discarding an attempt drops its result. [Materialization](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorExpeditionLayoutMaterializer.cpp) registers up to four rooms per frame before seams and payloads, then checks floor, capsule sweeps, gates and dynamic navigation. A projected instance uses local coordinates for signatures, transforms and runtime snapshots.
+
+The [transition owner](../../../GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionTransitionSubsystem.cpp) waits for full containment in the ward. A physical barrier holds the onward path until readback of the visit record. The encounter retains the same hero, copies the shared combat defaults, preserves carried health and releases input, AI and the existing HUD after the initial commit. The combat controller context suppresses old Camp prompts. The former mock remains reachable by the Step 56 regression flag. Settlement travel is disabled for this route.
+
+## Technical checks
+
+UE 5.9.0 CL 61469031, Win64 Development. [Editor build](../../../GirlSavior/Saved/Step57Evidence/Build11.log) SHA-256 `C9ED6E9BA05DA3EA59202467621CF418E5AF9048B806BC09F811ECA472986251`. [Cook and archive](../../../GirlSavior/Saved/Step57Evidence/Package1.log) succeeded with zero cook errors or warnings. The inner game binary SHA-256 is `D334883DBCEDBC25C2A4A8730FF205D72C3F91950AC0BD115BA06224EDD2A58B`.
+
+[Full2](../../../GirlSavior/Saved/Step57Evidence/Full2/index.json) contains 300 successes, including 20 with warnings, no failures or unfinished tests. [Discovery](Inventory/CompareAutomation.py) with `--live` matched all expected leaves. The new projection test compares worker and synchronous results on the actual maximum budgets, cancels and restarts a fit, checks both origins at every quarter turn and rejects overlap. The existing size, path, finite content and replay tests cover the intermediate thresholds and cap changes.
+
+| Walk | Rooms, path nodes, spurs | Sources | Plan + stream | Registration + navigation | Initial write |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [PIE return then Gathering](../../../GirlSavior/Saved/Step57Evidence/QAPIE57R/Walk.log) | 14, 10/10, 1 | 22 | 0.100 s | 0.212 s | 22.24 ms |
+| [PIE maximum](../../../GirlSavior/Saved/Step57Evidence/QAPIE57Max/Walk.log) | 33, 17/17, 3 | 47 | 0.435 s | 0.573 s | 24.91 ms |
+| [Win64 Gathering](../../../GirlSavior/Saved/Step57Evidence/QAWin57/Walk.log) | 14, 10/10, 1 | 22 | 0.083 s | 2.447 s | 13.26 ms |
+| [Win64 maximum headless](../../../GirlSavior/Saved/Step57Evidence/WinMax/Walk.log) | 33, 17/17, 3 | 47 | 0.367 s | 2.105 s | 17.10 ms |
+| [Win64 Liora control](../../../GirlSavior/Saved/Step57Evidence/QAWin57Rescue/Walk.log) | 50, 26/28, 4 | 81 | 0.367 s | 2.674 s | 24.13 ms |
+
+These are single observations. Plan and stream use game time. Registration and navigation combine elapsed real time, including frame scheduling. All five recorded zero wait at the gateway. The earlier synchronous registration took up to 171 ms for the 50-room control. The new queue time alone does not measure total work. No percentile, hitch-free guarantee or target-hardware claim follows.
+
+[Cold Gathering](../../../GirlSavior/Saved/Step57Evidence/QAWin57/Cold/Walk.log), [maximum](../../../GirlSavior/Saved/Step57Evidence/WinMax/Cold/Walk.log) and [Rescue](../../../GirlSavior/Saved/Step57Evidence/QAWin57Rescue/Cold/Walk.log) ran in fresh processes. Each rebuilt the local route and checked marker identity, binding signature, graph counts, campaign generation, run, visit, checkpoint digest and unchanged save-file hashes and timestamps. The cold harness stops after reconstruction. Menu Continue and post-suspension Camp entry are later steps.
+
+[Missing content](../../../GirlSavior/Saved/Step57Evidence/WinMissing/Walk.log) and [navigation rejection](../../../GirlSavior/Saved/Step57Evidence/WinNav/Walk.log) returned at generation 0. These inject at the provider boundaries without corrupting real assets. [Write rejection in PIE](../../../GirlSavior/Saved/Step57Evidence/Write2/Walk.log) and [Win64](../../../GirlSavior/Saved/Step57Evidence/WinWrite/Walk.log) held the hero against the protected exit, restored Camp and admitted a new run at generation 1 in the same process. [Lost readback](../../../GirlSavior/Saved/Step57Evidence/WinLost/Walk.log) adopted one already-applied visit at generation 1.
+
+The rendered probe injects Enhanced Input movement and actual Shift edges. The world, pawn, controller and camera stay the same from the fire through the arrival. [Initial HUD](../../../GirlSavior/Saved/Step57Evidence/QAWin57/Captures/06Active.png) shows 0/2. For the separate cache check only, the harness walks out of protection, then repositions the hero beside the eligible early cache and on the hub side of the next arch. It calls the real interaction and walks across the opening. [Next checkpoint](../../../GirlSavior/Saved/Step57Evidence/QAPIE57R/Captures/07CacheCheckpoint.png) reached 1/2 on Route.Link.04 with two eligible credits and no warehouse change. That is the Step 58 handoff. No claim of an uninterrupted full combat playthrough, both legs manually traversed, or live extraction. PIE frames are 640 × 360 and Win64 frames 1280 × 720. Bright highlights on the placeholder hero and gate trim remain visible. Background input and offscreen captures do not verify native focus or cursor feel.
+
+[Packaged cache follow-up](../../../GirlSavior/Saved/Step57Evidence/WinCache/Walk.log) also reached 1/2. A later Editor-only test extension [Objective1](../../../GirlSavior/Saved/Step57Evidence/Objective1/Walk.log) used `-Objective -NullRHI` and the same runtime. It confirmed the closed terminal gate had no complete navigation path from either side. After scripted placement at the second cache and a normal claim, generation 3 held 2/2, the terminal gate opened, paths completed both ways and the warehouse was unchanged. This test-only addition was compiled in [Build12](../../../GirlSavior/Saved/Step57Evidence/Build12.log) after the full suite and the retained Win64 package. It does not change player code.
+
+## Corrections
+
+The original interior clearance sample intersected the closed panel. Start the interior sample beyond the pocket and still sweep the complete join before opening. The first large runs failed while capturing held guardians. Binding their state separately from AI activation fixed the 33-room case. The real Liora catalog also required the scoped legacy region match. An independent review found a missing forward interlock and a retry blocked by a prior failed candidate. The same-process test then exposed the stale collision preset on re-entry. [Storage lessons](../Lessons/CampaignStorage.md#first-visit-in-a-streamed-level) · [Collision lesson](../Lessons/FixturesAndEvidence.md#choosing-fixtures-and-reading-test-results)
+
+## Generator sample
+
+[Distribution test](../../../GirlSavior/Source/GirlSavior/Tests/PassageDistributionTests.cpp) and [results](../../../GirlSavior/Saved/Step57Evidence/Full2/Tests.log) separate the one guaranteed puzzle per recipe. Across 1,024 three-end recipes the two free ends gave 1,025 puzzles and 1,023 battles, including 754 elite and 269 mini-boss. The four-end constrained case gave 1,541 puzzles and 1,531 battles, including 1,140 elite and 391 mini-boss. One or two battles occurred 517 and 507 times respectively. At the authored 50-room cap the 24-seed sample submitted 446 recipes, fitted 161 and selected 24. Free battle counts were 670/1,338, 239/483 and 36/72. Elite shares were 522/670, 176/239 and 25/36. All 92 reserve submissions fitted. No seed failed. The smaller selected sample does not settle long-run balance.
+
+## Reproduction and review
+
+Use the [walk runner](../../../GirlSavior/Tests/RunLivePassage.ps1) with a fresh `-Label`. For PIE use `-Reverse -Cache` or `-Max`. Package with `GirlSavior/Build/PackageGirlSaviorWin64.ps1 -OutputRoot GirlSavior/Saved/Seamless57/Package1 -Configuration Development`. For Win64 add `-PackagedExe <output>/Win64Development/Archive/GirlSavior/Binaries/Win64/GirlSavior.exe`. Gathering uses seed 0. The Development-only `-Rescue` override uses 693317394 with completed teaching and the actual level cap. Repeat the label with `-Cold -NullRHI` for the initial save. Each fault uses a fresh label and `-Fault Missing`, `Nav`, `Write` or `Lost`. An early sandbox PIE process stalled in TurnkeySupport and was retired. The fresh elevated run passed. Concurrent editor startup diagnostics for the optional listener did not affect the gameplay checks.
+
+The retired PlayLivePassage.cmd used a separate fresh profile per launch and the tested 14-room seed. The player confirmed that Abyss rooms and enemies appeared. The sealed starting door after admission was correct. On 16 December the conditional approval took effect and [cleanup](../../../GirlSavior/Saved/Step57Evidence/Retired.json) removed 3,471 files, 3,505,563,167 bytes, under Seamless57. The directory is absent. Both original WinCache banks were retained in Step57Evidence and their hashes verified. No Shipping run. The primary integrated the world and verification, bounded workers addressed the fitter, materializer, session, encounter, distributions and probe, and independent review and Unreal QA checked failure paths and rendered runs. Usage and cost telemetry unavailable.

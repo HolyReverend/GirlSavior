@@ -7,6 +7,7 @@
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionLayoutMaterializer.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionAdmission.h"
@@ -138,14 +139,21 @@ bool FGirlSaviorReplayWeightsTest::RunTest(const FString&)
     Fixture.Campaign.UnlockedWeaponIds.AddUnique(Fixture.Launch.MissionSpec.RewardWeaponId);
     Fixture.Campaign.Progression.BankedExperience = 3 * Fixture.Launch.PermanentBuild.ExperienceRules.ExperiencePerLevel;
     auto* Table = DuplicateObject<UGirlSaviorExpeditionCatalog>(Fixture.Table, GetTransientPackage());
+    // A reserved Camp approach changes which placement attempt fits. Compare the
+    // exact same seed set on both sides of the weight change.
     const auto CheckSupplies = [&](bool bExpected)
     {
-        auto Launch = Fixture.Launch;
-        Launch.bReplayForResources = true;
-        FText Error;
-        if (!TryPrepareRuntimeTableDeparture(Table, Fixture.Campaign, 27, Launch, Error)) { return false; }
-        return Launch.AssemblyRecord->Layout.Rooms.ContainsByPredicate(
-            [](const auto& Room) { return Room.RoleId == TEXT("Supplies"); }) == bExpected;
+        bool bSawSupplies = false;
+        for (int32 Seed = 0; Seed < 40; ++Seed)
+        {
+            auto Launch = Fixture.Launch;
+            Launch.bReplayForResources = true;
+            FText Error;
+            if (!TryPrepareRuntimeTableDeparture(Table, Fixture.Campaign, Seed, Launch, Error)) return false;
+            bSawSupplies |= Launch.AssemblyRecord->Layout.Rooms.ContainsByPredicate(
+                [](const auto& Room) { return Room.RoleId == TEXT("Supplies"); });
+        }
+        return bSawSupplies == bExpected;
     };
     TestTrue(TEXT("The reference replay draws supplies"), CheckSupplies(true));
     for (auto& Profile : Table->TypeProfiles)
@@ -207,7 +215,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorTableMusicalPlatesTest,
 bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
 {
     // Generate an isolated unrescued Camp for rendered verification without modifying any player slot.
-    if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorExportChoirIII")))
+    if (FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorCheckChoirIII")))
     {
         using namespace GirlSavior::CampaignStorage;
         FTableLaunchFixture Fresh;
@@ -228,16 +236,6 @@ bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
             AddError(Error.ToString());
             return false;
         }
-        const FString Id = Bank.CampaignId.ToString(EGuidFormats::Digits).ToLower();
-        const FString Directory = FPaths::ProjectSavedDir() / TEXT("MusicalPlates52/TierIII") / Id;
-        if (!TestTrue(TEXT("Create an isolated sample directory"), IFileManager::Get().MakeDirectory(*Directory, true))) { return false; }
-        for (const TCHAR* Suffix : {TEXT("_A.sav"), TEXT("_B.sav")})
-        {
-            const FString Path = Directory / (TEXT("CampaignTest_") + Id + Suffix);
-            TestTrue(TEXT("Write a fresh sample only"), FFileHelper::SaveArrayToFile(Bank.Bytes, *Path,
-                &IFileManager::Get(), FILEWRITE_NoReplaceExisting));
-        }
-        AddInfo(FString::Printf(TEXT("ChoirIII fixture=%s xp=%lld"), *Directory, Bank.State.Progression.BankedExperience));
     }
     for (const int32 Tier : {1, 2, 3})
     {
@@ -667,6 +665,76 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
         Rejected, Error, EGirlSaviorGeneratedLaunchFault::ImpossibleGeometry);
     TestTrue(TEXT("Failed native placement does not replace the card with a historical shape or authored fallback"),
         !bAdmitted && !Error.IsEmpty() && !Rejected.AssemblyRecord.IsValid() && Rejected.ExpeditionMap == Fixture.Launch.ExpeditionMap);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPassageProjectionTest, "GirlSavior.Seamless.ProjectedPlan",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPassageProjectionTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionAssembly;
+    for (const bool bRescue : {false, true})
+    {
+        FTableLaunchFixture Fixture;
+        if (!Fixture.Load(bRescue ? TEXT("Rescue.Liora") : TEXT("ResourceGathering.Weapon"), *this)) return false;
+        const auto& Rules = Fixture.Launch.PermanentBuild.ExperienceRules;
+        Fixture.Campaign.Progression.BankedExperience = int64(Rules.MaximumLevel - 1) * Rules.ExperiencePerLevel;
+        const int32 Seed = bRescue ? 693317394 : 0;
+        auto Baseline = Fixture.Launch;
+        auto AsyncLaunch = Fixture.Launch;
+        FText Error;
+        if (!TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Baseline, Error)) return false;
+        FTablePlanningPoll Poll;
+        const auto Plan = [&]()
+        {
+            return TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, AsyncLaunch, Error,
+                EGirlSaviorGeneratedLaunchFault::None, &Poll);
+        };
+        TestTrue(TEXT("One nonblocking placement request"), !Plan() && Poll.bPending && !AsyncLaunch.AssemblyRecord);
+        Poll = {};
+        const double Deadline = FPlatformTime::Seconds() + 10.;
+        bool bReady = false;
+        do
+        {
+            bReady = Plan();
+            if (Poll.bPending) FPlatformProcess::SleepNoStats(.001f);
+        } while (Poll.bPending && FPlatformTime::Seconds() < Deadline);
+        if (!TestTrue(TEXT("Replanned after cancellation"), bReady && AsyncLaunch.AssemblyRecord.IsValid())) return false;
+        const auto& Record = *AsyncLaunch.AssemblyRecord;
+        const auto& Canonical = Baseline.AssemblyRecord->Layout;
+        TestEqual(TEXT("Physical budget"), Record.Layout.Rooms.Num(), bRescue ? 50 : 33);
+        TestTrue(TEXT("Identical placements and graph"), Record.Layout.Rooms == Canonical.Rooms
+            && Record.Layout.Connections == Canonical.Connections && Record.Layout.WallCaps == Canonical.WallCaps
+            && Record.EntryOpening == Baseline.AssemblyRecord->EntryOpening);
+        FGirlSaviorExpeditionLayoutMaterializer Placement;
+        for (const FVector Origin : {FVector(200000, 65000, 0), FVector(-160000, 48000, 0)})
+        {
+            for (int32 Turn = 0; Turn < 4; ++Turn)
+            {
+                const FTransform Socket(FRotator(0., Turn * 90., 0.), Origin);
+                Placement.SetPassageSocket(Socket);
+                if (!TestTrue(TEXT("Whole map fits at rotated socket"),
+                    Placement.ResolvePassageProjection(Record, *AsyncLaunch.AssemblyCatalog, Error))) return false;
+                for (const auto& Row : Record.Layout.Rooms)
+                {
+                    const FVector Position(Row.GridCenter.X * Record.Layout.GridStepCm, Row.GridCenter.Y * Record.Layout.GridStepCm, 0.);
+                    const FVector World = Placement.RouteToWorld.TransformPosition(Position);
+                    TestTrue(TEXT("Reversible local placement"), Position.Equals(Placement.RouteToWorld.InverseTransformPosition(World), .001));
+                    if (Row.SlotId == Record.EntryRoomId)
+                    {
+                        const FVector Inward = Socket.GetRotation().GetForwardVector();
+                        TestTrue(TEXT("Start centre projects one half-depth inside gateway"), World.Equals(Origin + 1200. * Inward, .01));
+                        TestTrue(TEXT("Ward offset rotates with frame"), Placement.RouteToWorld.TransformPosition(
+                            Position + FVector(-805,0,95)).Equals(Origin + 395. * Inward + FVector(0,0,95), .01));
+                    }
+                }
+            }
+        }
+        AddExpectedError(TEXT("does not fit the passage envelope"), EAutomationExpectedErrorFlags::Contains, 1);
+        Placement.SetPassageSocket(FTransform(FVector(0,245,0)));
+        TestFalse(TEXT("Occupied Camp rejected"), Placement.ResolvePassageProjection(Record, *AsyncLaunch.AssemblyCatalog, Error));
+    }
     return true;
 }
 

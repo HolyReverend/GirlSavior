@@ -1,0 +1,70 @@
+# Step 60 · Physical door roster and concurrent expeditions
+
+[Plan](Step60.md) · [Player acceptance](Execution59.md#player-acceptance) · [Save rules](Persistence.md) · [Camp playtest](../../OpenItems/GS-019-CampInteractionPlaytest.md)
+
+Review build ready. Started 16 December 2026 23:32 Moscow. Baseline f44394e4303693014550d2ad4b83008e38a4b812 with [uncommitted earlier steps and unrelated changes](../../../GirlSavior/Saved/Step60Evidence/Before.txt). The player accepted Step 59 and authorized cleanup. [Verified removal](../../../GirlSavior/Saved/Step60Evidence/Retired59.json) covered Packages 1–5 and the Step 59 review profiles. Retain the E1 epoch and unrelated saves. No later rescues or release gate in this step.
+
+| Unit | Owner | Acceptance | State |
+| --- | --- | --- | --- |
+| A | Primary, data and map authoring | Fresh roster readback, seven unique door actors and streaming shells | Verified within the scope below |
+| B | halls60, Unreal procedural objects | Five readable hall cues and door states | Verified within the scope below |
+| C | ui60, Unreal UI | Table and door preparation, request and reward target | Verified within the scope below |
+| D | save60, bounded worker | Durable reservations, transfer, ownership and coexistence | Verified within the scope below |
+| E | Primary, session and world | Nine combinations, return, chapter and progression | Verified within the scope below |
+| F | Primary, review and Unreal QA | Automation, PIE and packaged restoration | Verified within the scope below |
+| G | Player | Find and continue another expedition after spending | Open |
+
+Primary owns integration and live editor until a QA handoff. [Catalog inventory](../../../GirlSavior/Saved/Step60Evidence/Roster.json) records source definitions and shell companions. Usage telemetry unavailable.
+
+## Roster and ownership
+
+[ReadEntranceRoster.py](../../../GirlSavior/Tests/ReadEntranceRoster.py) read the saved DA_CampPrototype and its DA_ExpeditionCatalog. [AuthorEntranceRoster.py](../../../GirlSavior/Tests/AuthorEntranceRoster.py) placed the seven BP_ExpeditionEntrance actors in SeamlessCamp, removed competing starts from the new streamable shells and recorded the local ward transforms and companions. [A fresh editor process](../../../GirlSavior/Saved/Step60Evidence/ReopenRoster.log) verified every package, route and anchor with zero errors and warnings. Default-authored regions resolve through the catalog to Abyss.Start. The six other doors share the original Gathering gallery assembly. The selected frame stays attached until the whole hero returns. The Camp origin is independent of the selected door's lane. Only a fresh outward crossing can create another visit.
+
+[Binding table](../../../GirlSavior/Source/GirlSavior/Expeditions/Passages/GirlSaviorEntranceRoster.h) and [admission check](../../../GirlSavior/Source/GirlSavior/Tests/EntranceRosterTests.cpp) define seven locations and nine playable combinations. ResourceGathering.Weapon retains its saved ID. A weapon delivery changes only that location's mode. [Entrance visuals](../../../GirlSavior/Source/GirlSavior/Expeditions/Passages/GirlSaviorHallArt.cpp) reuse the portal meshes with a state badge, hall emblem and approach labels. The first captures clipped the signs. The second pass added a directory and moved the nameplates toward the approach. [Before](../../../GirlSavior/Saved/Step60Evidence/Gather1/Captures/02Approach.png) · [After](../../../GirlSavior/Saved/Step60Evidence/Gather5/Captures/02Approach.png).
+
+### Win64 route witnesses
+
+The [runner](../../../GirlSavior/Tests/RunRoster.ps1) uses a fresh label per process. Example command `GirlSavior/Tests/RunRoster.ps1 -Label GatheringStart -Case Gathering -TakeOne -PackagedExe <exe>`. For the next launch use `-Label GatheringReturn -Case Gathering -SourceLabel GatheringStart -Complete`. Add `-Final` for the final room. The script records launch arguments, module hash and bank manifests. Each copied profile is isolated. The probe walks with Enhanced Input, stages the pawn at mission interactions and drives fixture damage through the encounter. Rescue charge tests isolate the hero from damage. These checks cover source identity and publication. Combat difficulty needs a player run. The tested normal seed is 0. Some cases establish Table II, rescued roster, region or weapon ownership using Development fixture transactions. Earlier failures are retained.
+
+| Door and case | Suspension | Cold re-entry and terminal |
+| --- | --- | --- |
+| Starting Gathering | [GW2](../../../GirlSavior/Saved/Step60Evidence/GW2/Walk.log) | [GR2](../../../GirlSavior/Saved/Step60Evidence/GR2/Walk.log) |
+| Liora | [WLiora with charge](../../../GirlSavior/Saved/Step60Evidence/WLiora/Walk.log) | [WLioraBack](../../../GirlSavior/Saved/Step60Evidence/WLioraBack/Walk.log) |
+| Stonebreaker | [HW2](../../../GirlSavior/Saved/Step60Evidence/HW2/Walk.log) | [QA60HuntResume](../../../GirlSavior/Saved/Step60Evidence/QA60HuntResume/Walk.log) |
+| Survey | [SurveyHalf](../../../GirlSavior/Saved/Step60Evidence/SurveyHalf/Walk.log) | [SurveyHalfBack](../../../GirlSavior/Saved/Step60Evidence/SurveyHalfBack/Walk.log) |
+| Borderland Gathering | [WBorder](../../../GirlSavior/Saved/Step60Evidence/WBorder/Walk.log) | [WBorderBack](../../../GirlSavior/Saved/Step60Evidence/WBorderBack/Walk.log) |
+| Supply Vault search | [WVault](../../../GirlSavior/Saved/Step60Evidence/WVault/Walk.log) | [WVaultBack](../../../GirlSavior/Saved/Step60Evidence/WVaultBack/Walk.log) |
+| Guardroom search | [WGuard](../../../GirlSavior/Saved/Step60Evidence/WGuard/Walk.log) | [WGuardBack](../../../GirlSavior/Saved/Step60Evidence/WGuardBack/Walk.log) |
+| Supply Vault after ownership | [WVaultReplay](../../../GirlSavior/Saved/Step60Evidence/WVaultReplay/Walk.log) | [WVaultReplayBack](../../../GirlSavior/Saved/Step60Evidence/WVaultReplayBack/Walk.log) |
+| Guardroom after ownership | [WGuardReplay](../../../GirlSavior/Saved/Step60Evidence/WGuardReplay/Walk.log) | [WGuardReplayBack](../../../GirlSavior/Saved/Step60Evidence/WGuardReplayBack/Walk.log) |
+
+[Locked Hunt](../../../GirlSavior/Saved/Step60Evidence/LockHunt/Walk.log), [Table prerequisite](../../../GirlSavior/Saved/Step60Evidence/LockedSurvey/Walk.log) and [completed survey](../../../GirlSavior/Saved/Step60Evidence/CompletedSurvey/Walk.log) denied departure without a new generation. The original HalfRecon input had already unlocked Borderland. Its closed survey was correct. SurveyHalf used an eligible campaign instead.
+
+## Concurrent expeditions
+
+[Starting Gathering](../../../GirlSavior/Saved/Step60Evidence/GW2/Walk.log) → [Hunt](../../../GirlSavior/Saved/Step60Evidence/CrossHunt/Walk.log) → [Supply Vault delivery](../../../GirlSavior/Saved/Step60Evidence/CrossVault/Walk.log) → [acknowledgement](../../../GirlSavior/Saved/Step60Evidence/AckVault/Walk.log) → [Hunt](../../../GirlSavior/Saved/Step60Evidence/ReverseHunt2/Walk.log) → [Gathering](../../../GirlSavior/Saved/Step60Evidence/ReverseGather2/Walk.log) kept campaign 78B4C7E74BD7C47FF71F349DCA5F5CEC. Each process checked dormant payload hashes. The equipment change moved the active slot to index 1. Both visits resumed as number 2, retaining WatchmanFiringPin and SparkAmber respectively. [The same delivered location](../../../GirlSavior/Saved/Step60Evidence/FromDelivery/Walk.log) offered resource replay. [Two separate regions](../../../GirlSavior/Saved/Step60Evidence/HalfBorder/Walk.log) retained 1/2 together.
+
+[Real-price purchase](../../../GirlSavior/Saved/Step58Evidence/S60Spend/Walk.log) consumed 8 of 9 shards plus the pin. The second visit kept 73 health, rank I and the selected slot. [Resumed defense](../../../GirlSavior/Saved/Step60Evidence/WDefense/Walk.log) retained the gateway checkpoint. [Ordinary Continue](../../../GirlSavior/Saved/Step60Evidence/QWinDefenseBoot/Walk.log) reopened it without changing either bank. [Taught Liora](../../../GirlSavior/Saved/Step60Evidence/Taught60/Walk.log) and [defeat on a later visit](../../../GirlSavior/Saved/Step60Evidence/TaughtBack/Walk.log) also passed. Direct fixture staging bypasses parts of the teaching walk. Check the three introductions in normal play.
+
+## Presentation and remaining checks
+
+All five directions passed rendered PIE on Build10. [Gathering](../../../GirlSavior/Saved/Step60Evidence/PIE60Gather2/Walk.log) · [Rescue](../../../GirlSavior/Saved/Step60Evidence/PIE60Liora2/Walk.log) · [Hunt](../../../GirlSavior/Saved/Step60Evidence/PIE60Hunt/Walk.log) · [Survey](../../../GirlSavior/Saved/Step60Evidence/PIE60Recon/Walk.log) · [Weapon](../../../GirlSavior/Saved/Step60Evidence/PIE60Vault/Walk.log). Embedded PIE produced 768 × 344 frames and cropped the edge of some return signs. The status badge and prompt remained visible. Use 1280 × 720 or larger for the player review. Step 61 should measure switching between adjacent doors, view clipping, streaming and navigation at speed. Each run's Walk.log includes registration time and gate wait. The warning about invalid navigation modifier bounds on shell retirement remains visible in some logs.
+
+## Final verification and follow-up
+
+[Editor Build12](../../../GirlSavior/Saved/Step60Evidence/Build12.log), DLL SHA-256 `66E8C31AE9C33CF5FA9EF1CC70E72FF108CB338A251DE53DDF4547BD9FBF296E`. [Full12](../../../GirlSavior/Saved/Step60Evidence/Full12/index.json) matched [CompareAutomation.py](Inventory/CompareAutomation.py) with `--roster`. All 311 expected leaves passed, including 23 with warnings. No failures, unfinished, duplicate or missing tests. [Win64 Package5](../../../GirlSavior/Saved/Step60Evidence/Package5.log) SHA-256 `9C19815DE50D2052226808E2CBB4A3B8FAF800C1D05AEBA10FDD7B809846820E`. Cook reported zero errors and warnings. Built with `GirlSavior/Build/PackageGirlSaviorWin64.ps1 -OutputRoot GirlSavior/Saved/Seamless60/Package5 -Configuration Development`. Packages 1–4 are superseded in the same root. No Shipping run.
+
+[Evidence summary](../../../GirlSavior/Saved/Step60Evidence/VerifiedRoster.json) covers 48 selected runs, 18 chains and the nine paired location/mode checks across the recorded builds. Each pair kept its campaign, mission, door and run. The checkpoint changed from initial admission to visit 2 at a restored rear edge. The in-game probe separately compares the frozen route digest before and after re-entry. A first independent comparison incorrectly expected the full mutable checkpoint hash to stay constant across that change. Verified source and copied bank hashes, sizes and timestamps instead. [Final PIE prompt](../../../GirlSavior/Saved/Step60Evidence/FinalPIEGather/Captures/03Door.png), [E and preparation](../../../GirlSavior/Saved/Step60Evidence/Chosen12/Captures/03Preparation.png) and [Win64 Hunt](../../../GirlSavior/Saved/Step60Evidence/FinalHuntMulti/Walk.log) exercise the updated UI. The fixture explicitly selected [the pending upgrade](../../../GirlSavior/Saved/Step60Evidence/FinalHuntMulti/Captures/04Upgrade.png) before [the result](../../../GirlSavior/Saved/Step60Evidence/FinalHuntMulti/Captures/06Result.png). The first ReverseHunt attempt ignored that modal. [Same-region identity check](../../../GirlSavior/Saved/Step60Evidence/BorderSame/Walk.log) resumed the correct Borderland visit with the other Gathering dormant.
+
+Door validation runs against the saved catalog on each mount. Main Menu dispatches the shared world, the Table saves preparation, and the session requires a real ticket for ordinary play. Active pause cannot send the hero directly to Camp. Historical Table launch and map dispatch are restricted to the isolated harness. The explicit generated-map cook list moved to Development. Keep the original assets and E1 destination identifiers until compatibility and isolated test dependencies have successors. The older Step 56–57 straight-walk probes assume the former Camp coordinates. Use RunRoster for these entrances. Saved S60Spend test profiles were consolidated under `GirlSavior/Saved/Seamless60/SpendFixture`.
+
+[Visit tests](../../../GirlSavior/Source/GirlSavior/Tests/VisitTransactionTests.cpp) cover a real ring transaction from reservation to pickup, interim delivery, cold read, replay and prevention of a second pickup. The [unique reward test](../../../GirlSavior/Source/GirlSavior/Tests/FinalRewardTests.cpp) includes an isolated support target. Only the weapon-target Hunt exists in the authored roster. Outstanding checks include an unassisted ring handover to Liora with a suspended mission, every teaching interruption, human navigation after a purchase, sound and small-viewport framing. The test probes use staged objective interactions. The initial sandboxed PIE sessions stalled at startup. The recorded host runs used isolated profiles and the saved map. Review and QA used the assigned project roles. No independent usage or token cost data. Work started on 16 December and continued on 17 December.
+
+## Player review
+
+The four launchers in `GirlSavior/Saved/Seamless60` start MainMenu in Russian with separate persistent profiles. PlayEntrances starts fresh. ResumeExpeditions uses the switched equipment and carries Hunt plus starting Gathering. TwoRegions carries a separate 1/2 in each Gathering region. RescueCharge carries 7.5 seconds of the 30-second charge. Enter with Continue in the prepared profiles. Those profiles use isolated prerequisite grants and progress from the checks. The shortcuts do not force a seed on future departures. Use E near a door to edit preparation and R to inspect the abandonment warning before selecting a suspended route. Keep the review tree until acceptance, then follow [test build cleanup](../ImplementationRules.md#test-build-cleanup-after-roadmap-acceptance).
+
+## Player acceptance
+
+On 17 December 2026 the player confirmed the manual run and authorized removal of all Step 60 test builds and saves, including the review profiles.
+[Verified removal](../../../GirlSavior/Saved/Step61Evidence/Retired60.json) covered 22,943 files including five packages and 195 save files in the isolated review tree. The retained evidence is separate.

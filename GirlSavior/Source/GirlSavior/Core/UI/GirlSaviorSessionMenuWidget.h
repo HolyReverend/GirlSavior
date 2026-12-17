@@ -17,6 +17,9 @@ public:
     void SetBusy(bool bInBusy);
     TSharedPtr<SWidget> GetPrimaryFocusTarget() const;
     void FocusPrimary();
+#if UE_BUILD_DEVELOPMENT && !WITH_EDITOR
+    bool IsContinueEnabledForTest() const { return bContinue && !bBusy; }
+#endif
     FSimpleDelegate OnContinue;
     FSimpleDelegate OnNewGame;
     FSimpleDelegate OnRecover;

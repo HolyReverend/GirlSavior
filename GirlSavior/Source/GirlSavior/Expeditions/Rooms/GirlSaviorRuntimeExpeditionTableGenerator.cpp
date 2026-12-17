@@ -1,5 +1,7 @@
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include "Async/Async.h"
 #include "Encounters/GirlSaviorWaveSettings.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
@@ -1223,66 +1225,119 @@ bool IsSupportedRuntimeTableCatalog(const UGirlSaviorExpeditionAssemblyCatalog& 
     return Card && Card->Mode == Mode && TryInitializeContent(Catalog, *Card, Content);
 }
 
-bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
+namespace
+{
+struct FTableGenerationInputs
+{
+    const FRuntimeCardRegistration* Card = nullptr;
+    FContent BaseContent;
+    FGirlSaviorTableCardSettings Settings;
+    int32 Target = 0;
+    FTableRecipe Requirements;
+    FFreeRoomPool Pool;
+    FFreeRoomPool CombatPool;
+    FGirlSaviorExpeditionLaunchBudget SelectionBudget;
+    TArray<FName> BlockingVariantOrder;
+};
+
+struct FTablePlacementResult
+{
+    FContent Content;
+    FGirlSaviorRuntimeExpeditionPlan Plan;
+    FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
+    bool bBuilt = false;
+};
+}
+
+struct FAsyncTableExpedition
+{
+    TOptional<FTableGenerationInputs> Inputs;
+    int32 NextTrial = 0;
+    int32 BestPenalty = MAX_int32;
+    bool bHasMajority = false;
+    FGirlSaviorRuntimeExpeditionDiagnostics BestDiagnostics;
+    FTableRecipe PendingRecipe;
+    TFuture<FTablePlacementResult> PendingFit;
+    FGirlSaviorRuntimeExpeditionPlan Plan;
+    FContent Content;
+    TOptional<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
+    FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
+};
+
+static bool AdvanceTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
     FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
-    FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics)
-{
-    OutPlan = {};
-    OutContent = {};
-    OutPuzzle.Reset();
-    OutDiagnostics = {};
-    const auto* Card = FindRuntimeCard(Catalog);
-    FContent Base;
-    if (!Card || !TryInitializeContent(Catalog, *Card, Base))
-    {
-        return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("Unregistered Table mission"), Catalog.MissionId);
-    }
-    // RescueLioraGenerated has a 24 m holding room at (-108, -48) m, unlike
-    // the other shells at (-180, 0). Keep the same six metre buffer on new fits.
-    if (Card->Mode == EMode::HeroineRescue) { Base.MinimumGridCorner.X = -90; }
-    const auto& Settings = bReplayForResources ? Catalog.ReplaySettings : Catalog.TableSettings;
-    int32 LengthLevel = Request.Budget.Progress.HeroLevel;
-#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
-    FString ProbeMode;
-    FString IsolatedProfile;
-    FString ManualMission;
-    if (((FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbe="), ProbeMode) && ProbeMode == TEXT("Generated"))
-        || (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorManualTableMission="), ManualMission) && ManualMission == Card->Mission))
-        && FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorWeaponTestProfile="), IsolatedProfile) && !IsolatedProfile.IsEmpty())
-    {
-        FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRouteLengthTestLevel="), LengthLevel);
-    }
+    FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics, FAsyncTableExpedition& Progress, bool bAsync
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+    , TFunctionRef<void(const FGirlSaviorRuntimeExpeditionProfile&, bool, bool)> ObserveTerminalFit
 #endif
-    const int32 Target = Settings.ResolveRoomCount(Table.RouteSize, Card->Mode, bReplayForResources, LengthLevel, MaximumLevel);
-    if (Target == 0)
+)
+{
+    if (!Progress.Inputs.IsSet())
     {
-        return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("No supported physical budget"), Catalog.MissionId);
-    }
-    const bool bWeaponSearch = Card->Mode == EMode::WeaponSearch;
-    if (bWeaponSearch && (Catalog.RequiredWeaponEncounterIds.Num() != 1 || Catalog.RequiredWeaponEncounterIds[0].IsNone()))
-    {
-        return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("Missing required encounter"), Catalog.MissionId);
-    }
-    const auto Requirements = MakeMissionRequirements(*Card, Target,
-        bWeaponSearch ? Catalog.RequiredWeaponEncounterIds[0] : NAME_None);
-    const auto Pool = ResolveFreeRoomPool(Catalog, Request, Requirements);
-    // Owned locations draw free rooms from Gathering. The checkpoint retains the weapon location's mission binding.
-    FGirlSaviorExpeditionLaunchBudget ReplayBudget;
-    if (bReplayForResources)
-    {
-        FGirlSaviorExpeditionTypeSnapshot Gathering;
-        FText Error;
-        if (!Table.TryResolveDepartureType(EMode::ResourceGathering, Gathering, Error) || !Gathering.IsValid())
+        const auto* Card = FindRuntimeCard(Catalog);
+        FTableGenerationInputs Inputs;
+        if (!Card || !TryInitializeContent(Catalog, *Card, Inputs.BaseContent))
         {
-            return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("Missing Gathering replay profile"), Catalog.MissionId);
+            return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("Unregistered Table mission"), Catalog.MissionId);
         }
-        ReplayBudget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Gathering, Request.Budget.Progress);
+        // RescueLioraGenerated has a 24 m holding room at (-108, -48) m, unlike
+        // the other shells at (-180, 0). Keep the same six metre buffer on new fits.
+        if (Card->Mode == EMode::HeroineRescue) { Inputs.BaseContent.MinimumGridCorner.X = -90; }
+        Inputs.Card = Card;
+        Inputs.Settings = bReplayForResources ? Catalog.ReplaySettings : Catalog.TableSettings;
+        int32 LengthLevel = Request.Budget.Progress.HeroLevel;
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+        FString ProbeMode;
+        FString IsolatedProfile;
+        FString ManualMission;
+        if (((FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbe="), ProbeMode) && ProbeMode == TEXT("Generated"))
+            || (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorManualTableMission="), ManualMission) && ManualMission == Card->Mission))
+            && FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorWeaponTestProfile="), IsolatedProfile) && !IsolatedProfile.IsEmpty())
+        {
+            FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRouteLengthTestLevel="), LengthLevel);
+        }
+#endif
+        const int32 Target = Inputs.Settings.ResolveRoomCount(Table.RouteSize, Card->Mode, bReplayForResources, LengthLevel, MaximumLevel);
+        if (Target == 0)
+        {
+            return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("No supported physical budget"), Catalog.MissionId);
+        }
+        const bool bWeaponSearch = Card->Mode == EMode::WeaponSearch;
+        if (bWeaponSearch && (Catalog.RequiredWeaponEncounterIds.Num() != 1 || Catalog.RequiredWeaponEncounterIds[0].IsNone()))
+        {
+            return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("Missing required encounter"), Catalog.MissionId);
+        }
+        Inputs.Target = Target;
+        Inputs.Requirements = MakeMissionRequirements(*Card, Target,
+            bWeaponSearch ? Catalog.RequiredWeaponEncounterIds[0] : NAME_None);
+        Inputs.Pool = ResolveFreeRoomPool(Catalog, Request, Inputs.Requirements);
+        Inputs.CombatPool = Inputs.Pool;
+        Inputs.CombatPool.bSupplies = Inputs.CombatPool.bRiskSupplies = Inputs.CombatPool.bFloor = false;
+        Inputs.CombatPool.TransitPuzzles.Reset();
+        // Owned locations draw free rooms from Gathering. The checkpoint retains the weapon location's mission binding.
+        FGirlSaviorExpeditionLaunchBudget ReplayBudget;
+        if (bReplayForResources)
+        {
+            FGirlSaviorExpeditionTypeSnapshot Gathering;
+            FText Error;
+            if (!Table.TryResolveDepartureType(EMode::ResourceGathering, Gathering, Error) || !Gathering.IsValid())
+            {
+                return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("Missing Gathering replay profile"), Catalog.MissionId);
+            }
+            ReplayBudget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Gathering, Request.Budget.Progress);
+        }
+        Inputs.SelectionBudget = bReplayForResources ? MoveTemp(ReplayBudget) : Request.Budget;
+        Inputs.BlockingVariantOrder = GetHuntBlockingVariantOrder(Catalog, Request, Target);
+        Inputs.BlockingVariantOrder.Add(NAME_None);
+        Progress.Inputs.Emplace(MoveTemp(Inputs));
     }
-    const auto& SelectionBudget = bReplayForResources ? ReplayBudget : Request.Budget;
-    int32 BestPenalty = MAX_int32;
-    FGirlSaviorRuntimeExpeditionDiagnostics BestDiagnostics;
+    const auto& Inputs = Progress.Inputs.GetValue();
+    const auto& Settings = Inputs.Settings;
+    const int32 Target = Inputs.Target;
+    int32& BestPenalty = Progress.BestPenalty;
+    auto& BestDiagnostics = Progress.BestDiagnostics;
     const int32 FreeAttempts = Target > 20 ? 10 : 4;
     constexpr int32 GuidedAttempts = 5;
     constexpr int32 ReserveAttempts = 4;
@@ -1291,14 +1346,10 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
     // A compact fork can be harder to fit than the large reserve. Give sparse
     // maps another bounded pass before accepting the best playable fallback.
     constexpr int32 DensityRetries = 16;
-    auto CombatPool = Pool;
-    CombatPool.bSupplies = CombatPool.bRiskSupplies = CombatPool.bFloor = false;
-    CombatPool.TransitPuzzles.Reset();
-    bool bHasMajority = false;
-    auto BlockingVariantOrder = GetHuntBlockingVariantOrder(Catalog, Request, Target);
-    BlockingVariantOrder.Add(NAME_None);
+    bool& bHasMajority = Progress.bHasMajority;
+    const auto& BlockingVariantOrder = Inputs.BlockingVariantOrder;
     const int32 AttemptsPerVariant = NormalAttempts + DensityRetries;
-    for (int32 Trial = 0; Trial < BlockingVariantOrder.Num() * AttemptsPerVariant; ++Trial)
+    for (int32& Trial = Progress.NextTrial; Trial < BlockingVariantOrder.Num() * AttemptsPerVariant; ++Trial)
     {
         const int32 Attempt = Trial % AttemptsPerVariant;
         if (Attempt == 0 && BestPenalty != MAX_int32) { break; }
@@ -1312,34 +1363,66 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
         // Only drop optional rolls after exhausting the regular draws. Keep every mission
         // objective, optional dead end and guaranteed reward, at the same physical size.
         const bool bCombatReserve = Attempt >= NormalAttempts + DensityRetries / 2;
-        auto Recipe = MakeTableRecipe(Requirements, Card->RoomPrefix, Target, int32(uint32(Request.Seed) + uint32(Attempt) * 0x9E3779B9u),
-            Settings, SelectionBudget, bCombatReserve ? CombatPool : Pool, bFullSize, bGuided && Attempt >= ReserveStart, BlockingVariant);
-        if (!Settings.AllowsPaths(Recipe.Profile.PrimaryPathRoomCount, Recipe.Profile.AlternatePathRoomCount))
-        {
-            continue;
-        }
-        auto Content = Base;
-        // First allow free placement. The final attempts protect space for the complete loop and all spurs.
-        if (bGuided) { Content.ReservedPassageDirections = MoveTemp(Recipe.ReserveDirections); }
-        BuildContentModules(Catalog, Request, Recipe, Content);
-        FGirlSaviorRuntimeExpeditionRequest Planning;
-        Planning.RegionId = Catalog.RegionId;
-        Planning.Assembly = Request;
-        Planning.Profile = Recipe.Profile;
-        Planning.MaxHeroLevel = MaximumLevel;
-        if (Target > 20) { Planning.MaximumAttempts = Attempt == 0 ? 2 : 1; }
-        if (PreviousGeometry)
-        {
-            Planning.PreviousGeometry = *PreviousGeometry;
-        }
-        if (Recipe.bNorthArenaExit)
-        {
-            const auto& End = Planning.Profile.Suffix;
-            Content.ReservedPassageDirections.FindOrAdd(End[End.Num() - 2].RoomId).Add(End.Last().RoomId, FIntPoint(0, 1));
-        }
+        FTableRecipe Recipe;
+        FContent Content;
         FGirlSaviorRuntimeExpeditionPlan Candidate;
         FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
-        const bool bBuilt = TryBuildRuntimeExpeditionPlan(Planning, Content, Candidate, Diagnostics);
+        bool bBuilt;
+        if (Progress.PendingFit.IsValid())
+        {
+            FTablePlacementResult Fit = Progress.PendingFit.Consume();
+            Recipe = MoveTemp(Progress.PendingRecipe);
+            Content = MoveTemp(Fit.Content);
+            Candidate = MoveTemp(Fit.Plan);
+            Diagnostics = MoveTemp(Fit.Diagnostics);
+            bBuilt = Fit.bBuilt;
+        }
+        else
+        {
+            FGirlSaviorRuntimeExpeditionRequest Planning;
+            Recipe = MakeTableRecipe(Inputs.Requirements, Inputs.Card->RoomPrefix, Target, int32(uint32(Request.Seed) + uint32(Attempt) * 0x9E3779B9u),
+                Settings, Inputs.SelectionBudget, bCombatReserve ? Inputs.CombatPool : Inputs.Pool, bFullSize, bGuided && Attempt >= ReserveStart, BlockingVariant);
+            if (!Settings.AllowsPaths(Recipe.Profile.PrimaryPathRoomCount, Recipe.Profile.AlternatePathRoomCount))
+            {
+                continue;
+            }
+            Content = Inputs.BaseContent;
+            // First allow free placement. The final attempts protect space for the complete loop and all spurs.
+            if (bGuided) { Content.ReservedPassageDirections = MoveTemp(Recipe.ReserveDirections); }
+            BuildContentModules(Catalog, Request, Recipe, Content);
+            Planning.RegionId = Catalog.RegionId;
+            Planning.Assembly = Request;
+            Planning.Profile = Recipe.Profile;
+            Planning.MaxHeroLevel = MaximumLevel;
+            if (Target > 20) { Planning.MaximumAttempts = Attempt == 0 ? 2 : 1; }
+            if (PreviousGeometry)
+            {
+                Planning.PreviousGeometry = *PreviousGeometry;
+            }
+            if (Recipe.bNorthArenaExit)
+            {
+                const auto& End = Planning.Profile.Suffix;
+                Content.ReservedPassageDirections.FindOrAdd(End[End.Num() - 2].RoomId).Add(End.Last().RoomId, FIntPoint(0, 1));
+            }
+            if (bAsync)
+            {
+                Progress.PendingRecipe = MoveTemp(Recipe);
+                Progress.PendingFit = Async(EAsyncExecution::ThreadPool,
+                    [Planning = MoveTemp(Planning), Content = MoveTemp(Content)]() mutable
+                    {
+                        TRACE_CPUPROFILER_EVENT_SCOPE(GS61_FitWorker);
+                        FTablePlacementResult Fit;
+                        Fit.Content = MoveTemp(Content);
+                        Fit.bBuilt = TryBuildRuntimeExpeditionPlan(Planning, Fit.Content, Fit.Plan, Fit.Diagnostics);
+                        return Fit;
+                    });
+                return false;
+            }
+            bBuilt = TryBuildRuntimeExpeditionPlan(Planning, Content, Candidate, Diagnostics);
+        }
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+        ObserveTerminalFit(Recipe.Profile, bBuilt, (bGuided && Attempt >= ReserveStart) || bCombatReserve);
+#endif
         Diagnostics.Attempts += OutDiagnostics.Attempts;
         Diagnostics.ExaminedPlacements += OutDiagnostics.ExaminedPlacements;
         OutDiagnostics = MoveTemp(Diagnostics);
@@ -1401,6 +1484,65 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
     OutDiagnostics = MoveTemp(BestDiagnostics);
     OutPlan.Load = MeasureTableRouteLoad(OutPlan, Catalog, Settings);
     return true;
+}
+
+bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
+    const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
+    const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
+    FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
+    FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+    , TFunctionRef<void(const FGirlSaviorRuntimeExpeditionProfile&, bool, bool)> ObserveTerminalFit
+#endif
+)
+{
+    OutPlan = {};
+    OutContent = {};
+    OutPuzzle.Reset();
+    OutDiagnostics = {};
+    FAsyncTableExpedition Progress;
+    return AdvanceTableExpedition(Catalog, Table, Request, MaximumLevel, bReplayForResources, PreviousGeometry,
+        OutPlan, OutContent, OutPuzzle, OutDiagnostics, Progress, false
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+        , ObserveTerminalFit
+#endif
+    );
+}
+
+EAsyncTableExpeditionStatus PollTableExpedition(TSharedPtr<FAsyncTableExpedition>& InOutJob,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
+    const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
+    const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
+    FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
+    FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics)
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(GS61_PlanPoll);
+    check(IsInGameThread());
+    if (!InOutJob)
+    {
+        InOutJob = MakeShared<FAsyncTableExpedition>();
+    }
+    auto& Job = *InOutJob;
+    if (Job.PendingFit.IsValid() && !Job.PendingFit.IsReady())
+    {
+        return EAsyncTableExpeditionStatus::Pending;
+    }
+    const bool bBuilt = AdvanceTableExpedition(Catalog, Table, Request, MaximumLevel, bReplayForResources,
+        PreviousGeometry, Job.Plan, Job.Content, Job.Puzzle, Job.Diagnostics, Job, true
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+        , [](const FGirlSaviorRuntimeExpeditionProfile&, bool, bool) {}
+#endif
+    );
+    if (!bBuilt && Job.PendingFit.IsValid())
+    {
+        return EAsyncTableExpeditionStatus::Pending;
+    }
+    OutPlan = MoveTemp(Job.Plan);
+    OutContent = MoveTemp(Job.Content);
+    OutPuzzle = MoveTemp(Job.Puzzle);
+    OutDiagnostics = MoveTemp(Job.Diagnostics);
+    InOutJob.Reset();
+    return bBuilt ? EAsyncTableExpeditionStatus::Ready : EAsyncTableExpeditionStatus::Failed;
 }
 
 bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,

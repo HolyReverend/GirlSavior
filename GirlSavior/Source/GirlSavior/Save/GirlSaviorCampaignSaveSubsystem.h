@@ -23,6 +23,13 @@ struct FGirlSaviorRescueObjectiveReceipt;
 struct FGirlSaviorStoryCheckpoint;
 struct FGirlSaviorStoryWriteIntent;
 struct FGirlSaviorWeaponLoadout;
+struct FGirlSaviorVisitIntent;
+struct FGirlSaviorVisitTerminalSnapshot;
+struct FGirlSaviorDoorProjection;
+struct FGirlSaviorVisitReceipt;
+struct FGirlSaviorVisitLoadout;
+struct FGirlSaviorRuntimeExpeditionContent;
+enum class EGirlSaviorVisitEvent : uint8;
 
 struct FGirlSaviorCampaignStorageStateDeleter
 {
@@ -114,6 +121,33 @@ public:
     EGirlSaviorCampaignCommitResult TryCommitProgressionPurchase(const UDataTable& WeaponTable,
         const UGirlSaviorProgressionRules& Rules, const FGirlSaviorProgressionPurchaseRequest& Request, FText& OutError);
     bool UsesIsolatedCampaignStorage() const;
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    bool PreparePassage57Fixture(const UGirlSaviorCampDefinition& Camp, bool bRescue, FText& Error);
+    bool PrepareRosterFixture(const UGirlSaviorCampDefinition& Camp, FName MissionId, bool bReplay, FText& Error);
+#endif
+    FGirlSaviorDoorProjection ProjectVisitDoor(const UGirlSaviorCampDefinition& Camp, FName MissionId,
+        const FGirlSaviorRuntimeExpeditionContent* SelectedContent = nullptr) const;
+    EGirlSaviorCampaignCommitResult TryBeginVisit(const UGirlSaviorCampDefinition& Camp,
+        const FGirlSaviorVisitIntent& Intent, const FGirlSaviorExpeditionCheckpoint& Initial,
+        const FGirlSaviorRuntimeExpeditionContent& Content, FText& Error);
+    EGirlSaviorCampaignCommitResult TrySaveVisitCheckpoint(const UGirlSaviorCampDefinition& Camp,
+        const FGirlSaviorVisitIntent& Intent, const FGirlSaviorExpeditionCheckpoint& Point, FText& Error,
+        const FGirlSaviorRescueObjectiveReceipt* Rescue = nullptr, bool bCompletesTeaching = false);
+    EGirlSaviorCampaignCommitResult TrySuspendVisit(const UGirlSaviorCampDefinition& Camp,
+        const FGirlSaviorVisitIntent& Intent, const FGirlSaviorExpeditionCheckpoint& Gateway,
+        const TSet<FName>& KnownMaterials, FText& Error);
+    bool PreviewVisitResume(const UGirlSaviorCampDefinition& Camp, const FGirlSaviorVisitIntent& Intent,
+        const FGirlSaviorVisitLoadout& Loadout, FGirlSaviorExpeditionCheckpoint& OutPoint, FText& Error) const;
+    EGirlSaviorCampaignCommitResult TryResumeVisit(const UGirlSaviorCampDefinition& Camp,
+        const FGirlSaviorVisitIntent& Intent, const FGirlSaviorRuntimeExpeditionContent& Content,
+        const FGirlSaviorVisitLoadout& Loadout, FText& Error);
+    EGirlSaviorCampaignCommitResult TryAbandonVisit(const UGirlSaviorCampDefinition& Camp,
+        const FGirlSaviorVisitIntent& Intent, FText& Error);
+    EGirlSaviorCampaignCommitResult TryAcknowledgeTransfer(const UDataTable& Table,
+        const FGirlSaviorVisitIntent& Intent, FText& Error);
+    EGirlSaviorCampaignCommitResult TrySettleVisit(const UDataTable& Table, const FGirlSaviorVisitIntent& Intent,
+        const FGirlSaviorExpeditionSettlementRequest& Request, const TSet<FName>& KnownMaterials, FText& Error,
+        const FGirlSaviorVisitTerminalSnapshot* Live = nullptr);
 #if !UE_BUILD_SHIPPING
     bool InitializeFixedTestCampaign(const UDataTable& WeaponTable, FText& OutError);
 #endif
@@ -140,6 +174,9 @@ public:
 
     EGirlSaviorCampaignCommitResult TryCommitWeaponLoadout(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
         const FGirlSaviorWeaponLoadout& Draft, FText& OutError);
+    EGirlSaviorCampaignCommitResult TryConfirmPreparation(const UGirlSaviorCampDefinition& Catalog,
+        FGuid ExpectedCampaignId, int64 ExpectedGeneration, TConstArrayView<FName> SupportIds,
+        FName MissionId, bool bSearchForLioraRing, FText& OutError, FName HuntTargetId = NAME_None);
     EGirlSaviorCampaignCommitResult TryCommitLegacyExtractedWeapon(const UDataTable& WeaponTable, FGuid ExpectedCampaignId,
         FGuid RunId, FName MissionId, FName WeaponId, FText& OutError);
     // Settlement contains the final credits after the expedition has applied its reward and loss rules.
@@ -162,15 +199,23 @@ public:
 #endif
 #if WITH_DEV_AUTOMATION_TESTS || UE_BUILD_DEVELOPMENT
     bool SetBankWriteFailureForTests(FGuid ExpectedCampaignId, bool bFail);
+    void LoseNextVisitReadbackForTest();
 #endif
 
 private:
+    EGirlSaviorCampaignCommitResult CommitVisitTransition(const UGirlSaviorCampDefinition& Camp,
+        const FGirlSaviorVisitIntent& Intent, EGirlSaviorVisitEvent Event, FText& Error,
+        const FGirlSaviorExpeditionCheckpoint* Point = nullptr, const FGirlSaviorRuntimeExpeditionContent* Content = nullptr,
+        const FGirlSaviorVisitLoadout* Loadout = nullptr, const TSet<FName>* Materials = nullptr);
+    EGirlSaviorCampaignCommitResult CommitTerminalResult(const UDataTable& Table, FGuid ExpectedCampaignId,
+        const FGirlSaviorExpeditionSettlementRequest& Request, const TSet<FName>& KnownMaterials, FText& Error,
+        const FGirlSaviorVisitIntent* Visit, const FGirlSaviorVisitTerminalSnapshot* Live = nullptr);
     EGirlSaviorCampaignCommitResult CommitStoryWrite(const UDataTable* WeaponTable,
         const UGirlSaviorVisualNovelCatalog* Catalog, FGuid CampaignId, FGirlSaviorStoryWriteIntent Intent, FText& OutError);
     EGirlSaviorCampaignCommitResult CommitExpeditionCheckpoint(const UDataTable& WeaponTable,
         FGuid ExpectedCampaignId, int64 ExpectedGeneration, const FGirlSaviorExpeditionCheckpoint& Checkpoint,
         const FGirlSaviorRescueObjectiveReceipt* RescueReceipt, FText& OutError, bool bCompletesExpeditionTeaching = false,
-        const FGirlSaviorGeneratedDepartureGeometry* GeneratedDeparture = nullptr);
+        const FGirlSaviorGeneratedDepartureGeometry* GeneratedDeparture = nullptr, const FGirlSaviorVisitIntent* Visit = nullptr);
 
 #if WITH_DEV_AUTOMATION_TESTS
     FGuid SupportFixtureCampaignId;

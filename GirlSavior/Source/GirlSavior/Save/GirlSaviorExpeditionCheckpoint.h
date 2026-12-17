@@ -893,7 +893,8 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
     static constexpr int32 FiniteEncounterBatchRecordVersion = 10;
     static constexpr int32 RuntimeRouteRecordVersion = 11;
     static constexpr int32 CurrentRecordVersion = FiniteEncounterBatchRecordVersion;
-    static constexpr int32 LatestSupportedRecordVersion = RuntimeRouteRecordVersion;
+    static constexpr int32 VisitRecordVersion = 12;
+    static constexpr int32 LatestSupportedRecordVersion = VisitRecordVersion;
     UPROPERTY()
     int32 RecordVersion = CurrentRecordVersion;
     UPROPERTY()
@@ -920,6 +921,15 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpoint
     FGirlSaviorExpeditionExperienceReceipt Experience;
     UPROPERTY()
     FGirlSaviorRunLootSnapshot Loot;
+
+    UPROPERTY()
+    TMap<FName, int32> DepositedMaterials;
+    UPROPERTY()
+    double FrozenRescueChargeSeconds = 0.;
+    UPROPERTY()
+    TArray<FGirlSaviorExpeditionCheckpointWeapon> InactiveWeapons;
+    UPROPERTY()
+    TArray<FGirlSaviorExpeditionCheckpointSupportSlot> InactiveSupport;
 
     FGirlSaviorRunLootSnapshot MakeLiveLootSnapshot() const;
 

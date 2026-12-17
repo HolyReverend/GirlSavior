@@ -10,9 +10,9 @@ public class GirlSavior : ModuleRules
 
 		PrivateIncludePaths.Add(ModuleDirectory);
 		PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
-	
+
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "UMG", "PhysicsCore" });
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "GeometryCore", "GeometryAlgorithms", "AIModule", "NavigationSystem", "Slate", "SlateCore", "AssetRegistry", "Niagara", "Json", "JsonUtilities" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "RenderCore", "RHI", "GeometryCore", "GeometryAlgorithms", "AIModule", "NavigationSystem", "Slate", "SlateCore", "AssetRegistry", "Niagara", "Json", "JsonUtilities" });
 	}
 }

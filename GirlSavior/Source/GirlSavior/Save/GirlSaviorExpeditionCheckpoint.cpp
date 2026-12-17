@@ -1093,7 +1093,13 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
             }
         }
         else if (!Find.FindInstanceId.IsValid() || Find.FindKind != EGirlSaviorRunFindKind::Weapon
-            || Find.DefinitionId.IsNone() || Find.SourceId.IsNone())
+            || Find.DefinitionId.IsNone() || Find.SourceId.IsNone()
+            || (Checkpoint.Combat.bHasRuntimeState && Checkpoint.Route.IsRuntimeGenerated()
+                && (Find.DefinitionId != Checkpoint.Launch.RewardWeaponId
+                    || !Checkpoint.Route.Sources.ContainsByPredicate([&Find](const auto& Source)
+                    {
+                        return Source.Kind == TEXT("WeaponPickup") && Source.SourceId == Find.SourceId;
+                    }))))
         {
             return false;
         }
@@ -1124,9 +1130,17 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
     {
         KnownAwards.FindOrAdd(Award.MaterialId) += Award.Count;
     }
+    if (Checkpoint.DepositedMaterials.Num() > MaxMaterials) { return false; }
+    TMap<FName, int64> Collected;
+    for (const auto& Entry : Checkpoint.DepositedMaterials)
+    {
+        if (Entry.Key.IsNone() || Entry.Value <= 0) { return false; }
+        Collected.Add(Entry.Key, Entry.Value);
+    }
+    for (const auto& Entry : Bag.MaterialCounts) { Collected.FindOrAdd(Entry.Key) += Entry.Value; }
     for (const auto& Entry : KnownAwards)
     {
-        if (Entry.Value > Bag.MaterialCounts.FindRef(Entry.Key))
+        if (Entry.Value > Collected.FindRef(Entry.Key))
         {
             return false;
         }
@@ -1162,7 +1176,7 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
     }
     int32 CombatMaterialKinds = 0;
     int64 BagCombatUnits = 0;
-    for (const auto& Entry : Bag.MaterialCounts)
+    for (const auto& Entry : Collected)
     {
         const int64 CombatUnits = int64(Entry.Value) - KnownAwards.FindRef(Entry.Key);
         CombatMaterialKinds += (CombatUnits > 0);
@@ -1587,9 +1601,9 @@ bool HasValidCombat(const FGirlSaviorExpeditionCheckpointCombat& Combat, const T
 }
 
 bool HasValidSupport(TConstArrayView<FGirlSaviorExpeditionCheckpointSupportSlot> Slots,
-    const TSet<FName>& RoomIds, const TSet<FName>& EnemyIds)
+    const TSet<FName>& RoomIds, const TSet<FName>& EnemyIds, bool bInactive = false)
 {
-    if (!Slots.IsEmpty() && Slots.Num() != FGirlSaviorSupportLoadout::SlotCount)
+    if (!bInactive && !Slots.IsEmpty() && Slots.Num() != FGirlSaviorSupportLoadout::SlotCount)
     {
         return false;
     }
@@ -1722,7 +1736,7 @@ bool HasValidUpgrades(const FGirlSaviorExpeditionCheckpointUpgrades& Upgrades)
 bool HasValidRouteFormat(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
 {
     const auto& Route = Checkpoint.Route;
-    if (Checkpoint.RecordVersion == FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion)
+    if (Checkpoint.RecordVersion >= FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion)
     {
         return Route.IsRuntimeGenerated();
     }
@@ -1886,11 +1900,15 @@ bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
     const bool bWeaponMission = RunType == EGirlSaviorExpeditionResultRunType::Weapon
         || RunType == EGirlSaviorExpeditionResultRunType::ResourceReplay;
     if (RecordVersion < 1 || RecordVersion > LatestSupportedRecordVersion
+        || (RecordVersion < VisitRecordVersion && (!DepositedMaterials.IsEmpty() || FrozenRescueChargeSeconds != 0.
+            || !InactiveWeapons.IsEmpty() || !InactiveSupport.IsEmpty()))
+        || InactiveWeapons.Num() > 32 || InactiveSupport.Num() > 32
+        || !IsNonnegative(FrozenRescueChargeSeconds)
+        || (FrozenRescueChargeSeconds > 0. && (RunType != EGirlSaviorExpeditionResultRunType::HeroineRescue || Objective.bCompleted))
         || !HasValidRouteFormat(*this) || !HasValidTypeSnapshot(*this)
         || (!Launch.PersonalRequestId.IsNone()
             && (RecordVersion < PersonalRequestRecordVersion
                 || Launch.PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
-                || MissionId != GirlSavior::ExpeditionRequests::GatheringMissionId
                 || RunType != EGirlSaviorExpeditionResultRunType::ResourceGathering))
         || (RecordVersion == 1 && (!Route.Assembly.FallbackReason.IsEmpty() || Route.Puzzle.bHintRevealed))
         || (!Route.Assembly.bAuthoredFallback && !Route.Assembly.FallbackReason.IsEmpty())
@@ -1920,11 +1938,26 @@ bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
         return false;
     }
 
+    TSet<FName> InactiveIds;
+    for (const auto& Weapon : InactiveWeapons)
+    {
+        if (Weapon.WeaponId.IsNone() || InactiveIds.Contains(Weapon.WeaponId)
+            || !IsNonnegative(Weapon.FireCooldownSeconds) || !IsNonnegative(Weapon.SpreadResetRemainingSeconds)
+            || Weapon.ShotsInBurst < 0 || Hero.WeaponSlots.ContainsByPredicate([&](const auto& Active)
+                { return Active.WeaponId == Weapon.WeaponId; })) { return false; }
+        InactiveIds.Add(Weapon.WeaponId);
+    }
+    for (const auto& Support : InactiveSupport)
+    {
+        if (Support.HeroineId.IsNone() || SupportSlots.ContainsByPredicate([&](const auto& Active)
+            { return Active.HeroineId == Support.HeroineId; })) { return false; }
+    }
     TSet<FName> RoomIds;
     TSet<FName> EnemyIds;
     return HasValidRoute(*this, RoomIds) && HasValidReconnaissanceState(*this) && HasValidLoot(*this, RoomIds)
         && HasValidCombat(Combat, RoomIds, EnemyIds) && HasValidFiniteEncounterState()
         && HasValidSupport(SupportSlots, RoomIds, EnemyIds)
+        && HasValidSupport(InactiveSupport, RoomIds, EnemyIds, true)
         && HasValidCampfires(Campfires, RoomIds, Route.IsRuntimeGenerated() ? MaxRuntimeRooms : MaxRooms)
         && MatchesRuntimeCampfireSources(*this);
 }
@@ -1961,7 +1994,7 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
         Ar.SetError();
         return true;
     }
-    if (RecordVersion == RuntimeRouteRecordVersion)
+    if (RecordVersion >= RuntimeRouteRecordVersion)
     {
         uint8 Format = static_cast<uint8>(Route.Format);
         Ar << Format;
@@ -2163,6 +2196,30 @@ bool FGirlSaviorExpeditionCheckpoint::Serialize(FArchive& Ar)
     if (Route.IsRuntimeGenerated())
     {
         Transfer(Ar, Route.Runtime);
+    }
+    if (RecordVersion >= VisitRecordVersion)
+    {
+        Transfer(Ar, DepositedMaterials, MaxMaterials);
+        Transfer(Ar, FrozenRescueChargeSeconds);
+        Transfer(Ar, InactiveWeapons, 32);
+        for (auto& Slot : InactiveWeapons)
+        {
+            Transfer(Ar, Slot.FirearmClass);
+            Transfer(Ar, Slot.ProjectileClass);
+        }
+        Transfer(Ar, InactiveSupport, 32);
+        for (auto& Slot : InactiveSupport)
+        {
+            Transfer(Ar, Slot.bBarrierRechargePending);
+            Transfer(Ar, Slot.bSealActive);
+        }
+    }
+    else if (Ar.IsLoading())
+    {
+        DepositedMaterials.Reset();
+        InactiveWeapons.Reset();
+        InactiveSupport.Reset();
+        FrozenRescueChargeSeconds = 0.;
     }
     if (Ar.IsLoading() && !Ar.IsError()
         && (Route.IsRuntimeGenerated() ? !IsStructurallyValid() : !HasValidFiniteEncounterState()))

@@ -39,6 +39,9 @@ struct FHistoryPage
 inline constexpr int32 IntentsPerPage = 1024;
 inline constexpr int32 MaxMigrationPageIntents = 32 * IntentsPerPage;
 using FPreparedPages = TArray<TSharedRef<const FHistoryPage>>;
+bool PrepareVisitArchive(FGuid CampaignId, FGirlSaviorCampaignVisits& SaveCopy, FPreparedPages& OutPages);
+bool RestoreVisitArchive(FGuid CampaignId, FGirlSaviorCampaignVisits& Loaded, IGirlSaviorCampaignSlotStorage& Storage,
+    const FString& Prefix, bool& bUnavailable);
 
 struct FBank : FBankRecord
 {
@@ -47,6 +50,7 @@ struct FBank : FBankRecord
     FGirlSaviorCampaignState State;
     TMap<FGuid, FHistoryValue> HistoryIndex;
     FPreparedPages NewPages;
+    FPreparedPages VisitPages;
 };
 
 inline constexpr int32 RecentOrdinaryReports = 8;
@@ -73,6 +77,6 @@ FBlake3Hash HashExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& R
 bool HaveSameExpeditionIntent(const FGirlSaviorExpeditionSettlementRequest& Left,
     const FGirlSaviorExpeditionSettlementRequest& Right);
 bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementRequest& Request);
-FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot);
+FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot, IGirlSaviorCampaignSlotStorage* Storage = nullptr, const FString& Prefix = {});
 FBank DecodeLegacyBank(FGirlSaviorSlotRead Slot);
 }

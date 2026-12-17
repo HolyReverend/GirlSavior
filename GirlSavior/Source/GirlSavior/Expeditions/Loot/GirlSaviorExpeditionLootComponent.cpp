@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Loot/GirlSaviorFinalReward.h"
 #include "Math/RandomStream.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorExpeditionLoot"
@@ -16,6 +17,9 @@ struct FValidatedCacheAwards
     TArray<FGirlSaviorMaterialAward> Fixed;
     TOptional<TArray<FGirlSaviorMaterialAward>> LegacyFixed;
     TArray<FName> Pool;
+    TArray<FGirlSaviorMaterialAward> AuthoredFixed;
+    TArray<FName> AuthoredPool;
+    bool bUsesFinalReward = false;
 };
 
 bool AreMaterialAwardRowsAvailable(const UDataTable* Table, TConstArrayView<FGirlSaviorMaterialAward> Awards)
@@ -49,7 +53,8 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
     }
     if (!Init.PersonalRequestId.IsNone()
         && (Init.PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
-            || Init.MissionId != GirlSavior::ExpeditionRequests::GatheringMissionId
+            || (Init.MissionId != GirlSavior::ExpeditionRequests::GatheringMissionId
+                && Init.MissionId != FName(TEXT("ResourceGathering.Borderland")))
             || Init.ResourceGathering.ObjectiveId.IsNone()))
     {
         OutError = LOCTEXT("InvalidRequestItem", "Данные личной просьбы не совпадают с вылазкой.");
@@ -169,6 +174,14 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
         }
     }
 
+    if (!Init.FinalRewardCacheId.IsNone()
+        && (!Init.CacheDefinitions.Contains(Init.FinalRewardCacheId)
+            || Init.FinalRewardCacheId == Init.PuzzleCacheId
+            || Init.RuntimePuzzleCacheAwards.Contains(Init.FinalRewardCacheId)))
+    {
+        OutError = LOCTEXT("InvalidFinalRewardCache", "Не найден сундук для финальной награды.");
+        return false;
+    }
     for (const auto& Entry : Init.CacheDefinitions)
     {
         const auto* Definition = Entry.Value;
@@ -200,6 +213,30 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
             return false;
         }
         Cache.Pool = Definition->RandomMaterialPool;
+        if (Entry.Key == Init.FinalRewardCacheId)
+        {
+            using namespace GirlSavior::ExpeditionRewards;
+            Cache.bUsesFinalReward = true;
+            Cache.AuthoredFixed = Cache.Fixed;
+            Cache.AuthoredPool = MoveTemp(Cache.Pool);
+            Cache.Fixed.RemoveAll([&Init](const FGirlSaviorMaterialAward& Award)
+            {
+                const auto* Material = Init.CombatLootProfile->MaterialTable->FindRow<FGirlSaviorMaterialRow>(
+                    Award.MaterialId, TEXT("FinalReward"), false);
+                return Material && Material->Tier == EGirlSaviorMaterialTier::Unique;
+            });
+            for (const FName MaterialId : GetGeneralPool())
+            {
+                const auto* Material = Init.CombatLootProfile->MaterialTable->FindRow<FGirlSaviorMaterialRow>(
+                    MaterialId, TEXT("FinalReward"), false);
+                if (!Material || Material->Tier != EGirlSaviorMaterialTier::Unique)
+                {
+                    OutError = LOCTEXT("InvalidFinalRewardPool", "В таблице материалов отсутствует уникальная финальная награда.");
+                    return false;
+                }
+                Cache.Pool.Add(MaterialId);
+            }
+        }
     }
     return true;
 }
@@ -300,6 +337,17 @@ bool MatchesResolvedAwards(const TArray<FGirlSaviorMaterialAward>& Fixed, const 
     });
 }
 
+bool MatchesCacheAwards(const FValidatedCacheAwards& Cache, const TArray<FGirlSaviorMaterialAward>& Saved)
+{
+    if (MatchesResolvedAwards(Cache.Fixed, Cache.Pool, Saved))
+    {
+        return true;
+    }
+    const auto& LegacyPool = Cache.bUsesFinalReward ? Cache.AuthoredPool : Cache.Pool;
+    return (Cache.bUsesFinalReward && MatchesResolvedAwards(Cache.AuthoredFixed, LegacyPool, Saved))
+        || (Cache.LegacyFixed.IsSet() && MatchesResolvedAwards(*Cache.LegacyFixed, LegacyPool, Saved));
+}
+
 bool MatchesRescueObjective(const FGirlSaviorRescueObjectiveReceipt& Receipt, FGuid RunId, FName MissionId,
     FName HeroineId, const TArray<FGirlSaviorMaterialAward>& CanonicalAwards)
 {
@@ -348,9 +396,7 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
     {
         const auto* Definition = Caches.Find(Entry.Key);
         const auto& Cache = Entry.Value;
-        if (!Definition || (!MatchesResolvedAwards(Definition->Fixed, Definition->Pool, Cache.ResolvedAwards)
-                && (!Definition->LegacyFixed.IsSet()
-                    || !MatchesResolvedAwards(*Definition->LegacyFixed, Definition->Pool, Cache.ResolvedAwards)))
+        if (!Definition || !MatchesCacheAwards(*Definition, Cache.ResolvedAwards)
             || (Cache.bOpened && Init.WeaponGatedCacheIds.Contains(Entry.Key) && Snapshot.Bag.IndividualFinds.IsEmpty())
             || (Cache.bOpened && Init.RescueGatedCacheIds.Contains(Entry.Key) && Snapshot.AppliedRescueObjectiveId.IsNone())
             || (Cache.bOpened && Init.HuntGatedCacheIds.Contains(Entry.Key) && !bHuntAwardsApplied)
@@ -411,6 +457,13 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
             return false;
         }
     }
+    for (const auto& Deposit : Init.PreviouslyDepositedMaterials)
+    {
+        auto* Earned = ExpectedMaterialCounts.Find(Deposit.Key);
+        if (!Earned || Deposit.Value <= 0 || *Earned < Deposit.Value) { return false; }
+        *Earned -= Deposit.Value;
+        if (!*Earned) { ExpectedMaterialCounts.Remove(Deposit.Key); }
+    }
     return ExpectedMaterialCounts.OrderIndependentCompareEqual(Snapshot.Bag.MaterialCounts);
 }
 }
@@ -443,6 +496,21 @@ bool UGirlSaviorExpeditionLootComponent::TryInitializeRun(const FGirlSaviorRunLo
     CacheIds.Sort(FNameLexicalLess());
     FRandomStream NewRunStream(static_cast<int32>(GetTypeHash(FGuid::NewGuid())));
     FRandomStream& Stream = RandomStream ? *RandomStream : NewRunStream;
+    FName HuntMaterial;
+    if (!Init.FinalRewardCacheId.IsNone() && !Init.HuntTargetInstanceId.IsNone())
+    {
+        using namespace GirlSavior::ExpeditionRewards;
+        HuntMaterial = ForWeapon(Init.HuntRewardTargetId);
+        if (HuntMaterial.IsNone())
+        {
+            HuntMaterial = ForSupportSkill(Init.HuntRewardTargetId);
+        }
+        if (HuntMaterial.IsNone())
+        {
+            OutError = LOCTEXT("InvalidHuntRewardTarget", "Выберите цель охоты для финальной награды.");
+            return false;
+        }
+    }
     for (const FName CacheId : CacheIds)
     {
         const auto& Definition = Caches.FindChecked(CacheId);
@@ -450,7 +518,8 @@ bool UGirlSaviorExpeditionLootComponent::TryInitializeRun(const FGirlSaviorRunLo
         Resolved = Definition.Fixed;
         if (!Definition.Pool.IsEmpty())
         {
-            const FName AwardId = Definition.Pool[Stream.RandRange(0, Definition.Pool.Num() - 1)];
+            const FName AwardId = Definition.bUsesFinalReward && !HuntMaterial.IsNone()
+                ? HuntMaterial : Definition.Pool[Stream.RandRange(0, Definition.Pool.Num() - 1)];
             if (!GirlSavior::Loot::TryAccumulateMaterialAward(Resolved, {AwardId, 1}))
             {
                 OutError = LOCTEXT("InvalidCacheRoll", "Не удалось подготовить награду сундука.");
@@ -488,6 +557,7 @@ bool UGirlSaviorExpeditionLootComponent::TryRestoreRunLoot(const FGirlSaviorRunL
 void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& Init, FGirlSaviorRunLootSnapshot Snapshot,
     TArray<FGirlSaviorMaterialAward> InHuntAwardTotal)
 {
+    Snapshot.FinalRewardCacheId = Init.FinalRewardCacheId;
     const UGirlSaviorCombatLootProfile& Profile = *Init.CombatLootProfile;
     MaterialTable = Profile.MaterialTable;
     Rules = {Profile.OrdinaryMaterialId, Profile.OrdinaryUnitsPerRoom, Profile.CountingMode,

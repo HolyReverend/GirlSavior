@@ -198,6 +198,10 @@ bool FGirlSaviorSidePuzzleRewardTest::RunTest(const FString& Parameters)
                 if (Tier > 1)
                 {
                     Expected.Add({Pair.Special, Tier - 1});
+                    Expected.Sort([](const auto& First, const auto& Second)
+                    {
+                        return First.MaterialId.LexicalLess(Second.MaterialId);
+                    });
                 }
                 TestTrue(FString::Printf(TEXT("Side tier %d at %.6f uses the exact %s award"),
                     Tier, Case.Budget, *Pair.Ordinary.ToString()),

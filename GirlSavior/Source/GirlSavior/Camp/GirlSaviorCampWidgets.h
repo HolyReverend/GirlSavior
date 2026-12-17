@@ -305,6 +305,8 @@ public:
         const FGirlSaviorCampConstructionOfferView& Shelter, const FText& Status, bool bCanConfirm, bool bRetry);
     void FocusBuilding(EGirlSaviorCampBuilding Building);
     void FocusMissionSelection();
+    void FocusPreparationAction();
+    void ShowFinalReward(const FText& Label, bool bCanChange);
     void FocusAfterLaunchFailure();
     void FocusWeaponEntry(bool bShowPreparation);
     UButton* GetWeaponEntryButton(bool bShowPreparation) const;
@@ -366,6 +368,9 @@ private:
     void AddTableTabs(UWidgetTree& Tree, UVerticalBox& Column, bool bBuildings);
     UFUNCTION() void RequestBuildings();
     UFUNCTION() void ToggleRingSearch();
+    UFUNCTION() void CycleHuntTarget();
+    UPROPERTY(Transient) TObjectPtr<UButton> FinalRewardButton;
+    UPROPERTY(Transient) TObjectPtr<UTextBlock> FinalRewardLabel;
     UPROPERTY(Transient)
     TObjectPtr<UButton> RingSearchButton;
     UPROPERTY(Transient)

@@ -38,7 +38,7 @@ private:
     void ContinueCampaign();
     void StartCampaign();
     void RecoverCampaign();
-    bool OpenCamp(FText& OutError);
+    FName ResolveCampBootstrapMap(FText& OutError) const;
     void SetTravelPending(bool bPending);
     void HandleExpeditionTravelFailure(UWorld& World, const FText& Error);
     void HandleTravelFailure(UWorld* World, ETravelFailure::Type Failure, const FString& Error);
@@ -50,6 +50,7 @@ private:
     TObjectPtr<UGirlSaviorSessionMenuWidget> Menu;
 
     FGuid DisplayedCampaignId;
+    FGuid DisplayedRecoveryOfferId;
     int64 DisplayedGeneration = 0;
     bool bTravelPending = false;
     bool bRetryNewGame = false;

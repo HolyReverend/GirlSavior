@@ -8,6 +8,7 @@
 #include "GameFramework/SaveGame.h"
 #include "Hash/Blake3.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
+#include "Save/GirlSaviorCampaignVisits.h"
 #include "Story/GirlSaviorStorySave.h"
 #include "Weapons/GirlSaviorWeaponLoadout.h"
 #include "GirlSaviorCampaignSaveGame.generated.h"
@@ -147,10 +148,30 @@ struct GIRLSAVIOR_API FGirlSaviorCampaignState
     EGirlSaviorResumeDestination ResumeDestination = EGirlSaviorResumeDestination::Camp;
 
     UPROPERTY()
+    float HeroHealthFraction = 1.f;
+
+    UPROPERTY()
+    FGirlSaviorCampaignVisits Visits;
+
+    UPROPERTY()
+    TMap<FGuid, int64> OpenRunStartingExperience;
+
+    UPROPERTY()
     TArray<FName> UnlockedWeaponIds = { GirlSavior::Weapons::GetStarterWeaponId() };
 
     UPROPERTY()
     FGirlSaviorWeaponLoadout ConfirmedLoadout;
+
+    static constexpr int32 ConfirmedSupportSlotCount = 2;
+
+    UPROPERTY()
+    TArray<FName> ConfirmedSupportIds;
+
+    UPROPERTY()
+    bool bSearchForLioraRing = false;
+
+    UPROPERTY(SaveGame)
+    FName HuntTargetId;
 
     UPROPERTY()
     TMap<FName, int32> Warehouse;
@@ -228,7 +249,7 @@ class GIRLSAVIOR_API UGirlSaviorCampaignSaveGame : public USaveGame
     GENERATED_BODY()
 
 public:
-    static constexpr int32 CurrentSchemaVersion = 20;
+    static constexpr int32 CurrentSchemaVersion = 21;
 
     UPROPERTY()
     FGirlSaviorCampaignState Campaign;

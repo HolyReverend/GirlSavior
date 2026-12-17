@@ -76,7 +76,7 @@ namespace GirlSavior::AbyssWall
 
 bool AGirlSaviorExpeditionRoomModule::TryInstallStoneWalls(const UStaticMeshComponent& Floor,
     const FGirlSaviorResolvedExpeditionRoom& Placement, const UGirlSaviorRoomConnectionStandard& Standard,
-    const FGirlSaviorResolvedExpeditionLayout& Layout)
+    const FGirlSaviorResolvedExpeditionLayout& Layout, bool bOpenOppositeEntry)
 {
     using namespace GirlSavior::AbyssWall;
     const double HalfSpanCm = FootprintInGridSteps.X * Standard.GridStepCm * 0.5;
@@ -121,6 +121,22 @@ bool AGirlSaviorExpeditionRoomModule::TryInstallStoneWalls(const UStaticMeshComp
 
     TArray<UStaticMeshComponent*> Authored;
     if (!CollectKitPieces(*this, HalfSpanCm, Kinds, Authored)) { return false; }
+
+    int32 ExteriorSide = INDEX_NONE;
+    if (bOpenOppositeEntry)
+    {
+        if (ActiveCount != 1) return false;
+        for (int32 Index = 0; Index < 4; ++Index)
+        {
+            if (Kinds[Index] == ESideKind::Passage || Kinds[Index] == ESideKind::Gate)
+            {
+                ExteriorSide = (Index + 2) % 4;
+                break;
+            }
+        }
+        if (ExteriorSide == INDEX_NONE) return false;
+        Kinds[ExteriorSide] = ESideKind::Passage;
+    }
 
     const uint32 RoomSeed = FCrc::StrCrc32(*Placement.SlotId.ToString(), static_cast<uint32>(Layout.Request.Seed));
     FRandomStream Decoration(RoomSeed);
@@ -190,6 +206,24 @@ bool AGirlSaviorExpeditionRoomModule::TryInstallStoneWalls(const UStaticMeshComp
         else { AddProbe(-HalfSpanCm, HalfSpanCm - 40, 0); }
     }
 
+    if (ExteriorSide != INDEX_NONE)
+    {
+        // The resident gate owns the centre. Retain the kit's collision on both sides of the exterior socket.
+        const FRotator Rotation(0., ExteriorSide * 90., 0.);
+        const double Span = HalfSpanCm - 40.;
+        for (double Sign : {-1., 1.})
+        {
+            auto* Jamb = NewObject<UBoxComponent>(this, NAME_None, RF_Transient);
+            Pending.Add(Jamb);
+            Jamb->SetupAttachment(GetRootComponent());
+            Jamb->InitBoxExtent(FVector(20., (Span - 170.) / 2., 175.));
+            Jamb->SetRelativeLocationAndRotation(Rotation.RotateVector(
+                FVector(HalfSpanCm - 20., Sign * (Span + 170.) / 2., 175.)), Rotation);
+            Jamb->SetCollisionProfileName(TEXT("BlockAll"));
+            Jamb->SetGenerateOverlapEvents(false);
+        }
+    }
+
     for (auto& Part : Pending)
     {
         Part->RegisterComponent();
@@ -203,6 +237,11 @@ bool AGirlSaviorExpeditionRoomModule::TryInstallStoneWalls(const UStaticMeshComp
     StoneWallParts = MoveTemp(Pending);
     for (auto* Mesh : Authored)
     {
+        if (ExteriorSide != INDEX_NONE)
+        {
+            const TCHAR* Names[] = { TEXT("EastWall"), TEXT("NorthWall"), TEXT("WestWall"), TEXT("SouthWall") };
+            if (Mesh->GetName().StartsWith(Names[ExteriorSide])) Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        }
         Mesh->SetVisibility(false);
         Mesh->SetCollisionResponseToChannel(GirlSaviorCamera::OcclusionChannel, ECR_Ignore);
     }

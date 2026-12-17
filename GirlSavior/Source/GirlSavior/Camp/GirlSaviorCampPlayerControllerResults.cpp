@@ -3,6 +3,9 @@
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Camp/GirlSaviorCampHeroine.h"
 #include "EngineUtils.h"
+#include "Expeditions/GirlSaviorExpeditionCatalog.h"
+#include "Expeditions/GirlSaviorExpeditionDefinition.h"
+#include "Expeditions/GirlSaviorExpeditionTransitionSubsystem.h"
 #include "Core/GirlSaviorMainMenu.h"
 #include "Camp/GirlSaviorCampWidgets.h"
 #include "Camp/GirlSaviorExpeditionResultsWidget.h"
@@ -38,6 +41,7 @@ void AGirlSaviorCampPlayerController::RefreshCampHeroines()
     const auto RescuedHeroineIds = GetRescuedHeroineIds();
     for (TActorIterator<AGirlSaviorCampHeroine> It(GetWorld()); It; ++It)
     {
+        if (MountedCamp.IsValid() && It->GetLevel() != MountedCamp.Get()) continue;
         It->RefreshAvailability(RescuedHeroineIds);
     }
 }
@@ -46,6 +50,152 @@ void AGirlSaviorCampPlayerController::RefreshRescuedHeroineProgress()
 {
     RefreshCampHeroines();
     RefreshSupportPresentation();
+}
+
+void AGirlSaviorCampPlayerController::RecoverPassageToMenu()
+{
+    const FText Error = LOCTEXT("PassageRestoreError", "Не удалось восстановить маршрут. Сохранение не изменено.");
+    if (auto* Session = GetExpeditionSession()) Session->RecordResumeFailure(Error);
+    const auto OnFailure = FSimpleDelegate::CreateWeakLambda(this, [this, Error]
+    {
+        if (!GetWorld() || GetWorld()->bIsTearingDown) return;
+        PresentCampEntryStatus(Error);
+        if (SecondaryModal) SecondaryModal->OnPrimary.BindUObject(this, &ThisClass::RecoverPassageToMenu);
+    });
+    if (!GirlSavior::MainMenu::Open(*GetWorld(), OnFailure)) OnFailure.ExecuteIfBound();
+}
+
+void AGirlSaviorCampPlayerController::ShowPendingCampReceipt()
+{
+    if (!bLiveExpedition && Page == EGirlSaviorCampPage::Walking)
+    {
+        ResolveCampArrival();
+    }
+}
+
+FText AGirlSaviorCampPlayerController::DescribeSuspendedObjective(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    const auto& Objective = Checkpoint.Objective;
+    using EKind = EGirlSaviorExpeditionObjectiveKind;
+    if (Objective.bCompleted) return LOCTEXT("ObjectiveDone", "Цель выполнена");
+    switch (Objective.Kind)
+    {
+    case EKind::OpenMarkedCaches:
+        return FText::Format(LOCTEXT("Caches", "Открыто тайников · {0} из {1}"),
+            FText::AsNumber(Objective.CurrentCount), FText::AsNumber(Objective.TargetCount));
+    case EKind::SurveyLandmarks:
+        return FText::Format(LOCTEXT("Survey", "Ориентиры · {0} из {1}"),
+            FText::AsNumber(Objective.CurrentCount), FText::AsNumber(Objective.TargetCount));
+    case EKind::HeroineRescue:
+        return FText::Format(LOCTEXT("RescueCharge", "Заряд портала · {0} с"),
+            FText::AsNumber(Checkpoint.FrozenRescueChargeSeconds));
+    case EKind::MarkedEliteDefeat: return LOCTEXT("MarkedElite", "Отмеченная цель жива");
+    case EKind::WeaponPickup: return LOCTEXT("Pickup", "Оружие ещё не найдено");
+    case EKind::CombatClear: return LOCTEXT("Clear", "Зачистка не завершена");
+    }
+    return LOCTEXT("ObjectivePending", "Цель не выполнена");
+}
+
+bool AGirlSaviorCampPlayerController::OpenAbandonConfirmation()
+{
+    const auto* Transition = GetWorld()->GetSubsystem<UGirlSaviorExpeditionTransitionSubsystem>();
+    const FName DoorId = Transition ? Transition->GetAbandonableDoorId() : NAME_None;
+    if (DoorId.IsNone()) return false;
+    const auto* Camp = ResolveAuthoredCampCatalog();
+    const auto* Save = GetCampaignSave();
+    if (!Camp || !Save) return false;
+    const auto Door = Save->ProjectVisitDoor(*Camp, DoorId);
+    if (Door.Availability != EGirlSaviorVisitAvailability::Suspended || Door.bPendingTransfer) return false;
+
+    FText Error;
+    FGirlSaviorExpeditionSpec Mission;
+    if (!Camp->ResolveExpedition(Door.Door.MissionId, Mission, Error)) return false;
+    const auto* Region = IsValid(Camp->ExpeditionCatalog) ? Camp->ExpeditionCatalog->Regions.FindByPredicate(
+        [&Door](const auto& Entry) { return Entry.RegionId == Door.Door.RegionId; }) : nullptr;
+    const FText RegionName = Region ? Region->DisplayName : FText::FromName(Door.Door.RegionId);
+    const auto* State = Save->GetCommittedCampaignState();
+    const auto* Suspended = State ? State->Visits.FindDoor(DoorId) : nullptr;
+    if (!Suspended || Suspended->Visit.RunId != Door.RunId) return false;
+    const FText Progress = DescribeSuspendedObjective(Suspended->Checkpoint);
+    const FText MissionName = Door.Door.Mode == EGirlSaviorExpeditionResultRunType::ResourceReplay
+        ? FText::Format(LOCTEXT("ReplayName", "{0} · сбор ресурсов"), Mission.DisplayName) : Mission.DisplayName;
+    auto* Widget = CreateWidget<UGirlSaviorCampPauseMenuWidget>(this, UGirlSaviorCampPauseMenuWidget::StaticClass());
+    if (!PresentModal(Widget, EGirlSaviorCampPage::AbandonConfirmation)) return false;
+    SecondaryModal = Widget;
+    AbandonIntent = FGirlSaviorVisitIntent{Door.CampaignId, Door.Generation,
+        {Door.Door, Door.RunId, Door.VisitNumber}, FGuid::NewGuid()};
+    Widget->SetActions(LOCTEXT("AbandonTitle", "Оставить поход?"),
+        FText::Format(LOCTEXT("AbandonLoss", "{0} · {1}\n{2}\nМаршрут и временные усиления исчезнут.\nОпыт, открытия и сданная добыча сохранятся."),
+            RegionName, MissionName, Progress), LOCTEXT("CancelAbandon", "Отмена"));
+    Widget->SetSecondaryActionLabel(LOCTEXT("Abandon", "Оставить поход"));
+    Widget->OnPrimary.BindUObject(this, &ThisClass::CancelAbandon);
+    Widget->OnBack.BindUObject(this, &ThisClass::CancelAbandon);
+    Widget->OnQuit.BindUObject(this, &ThisClass::ConfirmAbandon);
+    Widget->FocusPrimaryAction();
+    DeferModalFocus();
+    return true;
+}
+
+static void ShowVerifiedAbandonFeedback(UWorld& World, const UGirlSaviorCampaignSaveSubsystem& Save,
+    const FGirlSaviorVisitIntent& Intent)
+{
+    const auto* State = Save.GetCommittedCampaignState();
+    if (!State || Save.GetCampaignId() != Intent.CampaignId) return;
+    const auto* Receipt = State->Visits.FindReceipt(Intent.Visit.RunId, Intent.Visit.Number, EGirlSaviorVisitEvent::Abandon);
+    if (!Receipt || Receipt->OperationId != Intent.OperationId) return;
+
+    int64 DepositedUnits = 0;
+    for (const auto& Transfer : State->Visits.Receipts)
+    {
+        if (Transfer.Event != EGirlSaviorVisitEvent::Suspend || Transfer.Visit.RunId != Intent.Visit.RunId) continue;
+        for (const auto& Material : Transfer.Materials) DepositedUnits += Material.Value;
+    }
+    if (auto* Transition = World.GetSubsystem<UGirlSaviorExpeditionTransitionSubsystem>())
+    {
+        Transition->ShowCampReturnFeedback(FText::Format(
+            LOCTEXT("Abandoned", "Поход оставлен · Ранее сдано {0} ед. · Новых начислений нет"),
+            FText::AsNumber(DepositedUnits)));
+    }
+}
+
+void AGirlSaviorCampPlayerController::CancelAbandon()
+{
+    if (Page != EGirlSaviorCampPage::AbandonConfirmation) return;
+    if (auto* Save = GetCampaignSave(); Save && Save->HasUncertainWrite())
+    {
+        FText Error;
+        if (!Save->VerifyPendingWrite(Error))
+        {
+            SecondaryModal->SetActions(LOCTEXT("VerifyAbandon", "Проверка сохранения"), Error,
+                LOCTEXT("VerifyAgain", "Проверить ещё раз"));
+            return;
+        }
+        if (AbandonIntent) ShowVerifiedAbandonFeedback(*GetWorld(), *Save, *AbandonIntent);
+    }
+    ResumeCampWalking();
+}
+
+void AGirlSaviorCampPlayerController::ConfirmAbandon()
+{
+    if (Page != EGirlSaviorCampPage::AbandonConfirmation || !SecondaryModal || !AbandonIntent) return;
+    const auto* Camp = ResolveAuthoredCampCatalog();
+    auto* Save = GetCampaignSave();
+    FText Error;
+    if (Camp && Save)
+    {
+        const auto Result = Save->TryAbandonVisit(*Camp, *AbandonIntent, Error);
+        if (Result == EGirlSaviorCampaignCommitResult::Applied || Result == EGirlSaviorCampaignCommitResult::AlreadyApplied)
+        {
+            ShowVerifiedAbandonFeedback(*GetWorld(), *Save, *AbandonIntent);
+            ResumeCampWalking();
+            return;
+        }
+    }
+    SecondaryModal->SetActions(LOCTEXT("AbandonFailed", "Поход не подтверждён"),
+        Error.IsEmpty() ? LOCTEXT("AbandonError", "Не удалось проверить сохранение.") : Error,
+        Save && Save->HasUncertainWrite() ? LOCTEXT("VerifyAgain", "Проверить ещё раз") : LOCTEXT("CancelAbandon", "Отмена"));
+    SecondaryModal->SetSecondaryActionLabel(LOCTEXT("RetryAbandon", "Повторить отказ"));
+    SecondaryModal->FocusPrimaryAction();
 }
 
 void AGirlSaviorCampPlayerController::ResolveCampArrival()
@@ -90,7 +240,7 @@ void AGirlSaviorCampPlayerController::ResolveCampArrival()
     }
     RefreshCampConstructionPresentation();
     const auto* Session = GetExpeditionSession();
-    const auto* TestSave = Session ? Session->GetFixedTestResultCampaign(*World) : nullptr;
+    const auto* TestSave = !IsSeamlessWorld() && Session ? Session->GetFixedTestResultCampaign(*World) : nullptr;
     const auto* ResultSave = TestSave ? TestSave : Save;
     if (const auto* Pending = ResultSave->GetPendingExpeditionResult())
     {
@@ -217,7 +367,7 @@ void AGirlSaviorCampPlayerController::AcknowledgeExpeditionResult()
     const auto* Catalog = ResolveAuthoredCampCatalog();
     auto* World = GetWorld();
     auto* Session = GetExpeditionSession();
-    auto* TestSave = Session && World ? Session->GetFixedTestResultCampaign(*World) : nullptr;
+    auto* TestSave = !IsSeamlessWorld() && Session && World ? Session->GetFixedTestResultCampaign(*World) : nullptr;
     auto* Save = TestSave ? TestSave : GetCampaignSave();
     if (!Catalog || !Catalog->WeaponTable || !Save)
     {
@@ -370,7 +520,8 @@ void AGirlSaviorCampPlayerController::FocusCurrentCampModal()
     {
         ResultsWidget->RestoreFocusAfterPause();
     }
-    else if ((Page == EGirlSaviorCampPage::ResultsPause || Page == EGirlSaviorCampPage::CampEntryStatus) && SecondaryModal)
+    else if ((Page == EGirlSaviorCampPage::ResultsPause || Page == EGirlSaviorCampPage::CampEntryStatus
+        || Page == EGirlSaviorCampPage::AbandonConfirmation) && SecondaryModal)
     {
         SecondaryModal->FocusPrimaryAction();
     }
@@ -415,6 +566,7 @@ void AGirlSaviorCampPlayerController::ResetResultModals()
         }
         ResultsWidget = nullptr;
     }
+    AbandonIntent.Reset();
     ResultCampaignId.Invalidate();
     ResultRunId.Invalidate();
     bAcknowledgementInProgress = false;

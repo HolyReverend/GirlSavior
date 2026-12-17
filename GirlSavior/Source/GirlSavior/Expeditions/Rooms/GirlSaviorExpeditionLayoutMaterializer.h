@@ -38,14 +38,23 @@ public:
     FGirlSaviorExpeditionLayoutMaterializer(const FGirlSaviorExpeditionLayoutMaterializer&) = delete;
     FGirlSaviorExpeditionLayoutMaterializer& operator=(const FGirlSaviorExpeditionLayoutMaterializer&) = delete;
 
+    void SetPassageSocket(const FTransform& WorldSocket, FBox2D OccupiedCamp = FBox2D(FVector2D(-1100, -800), FVector2D(1100, 800)))
+    {
+        PassageSocket = WorldSocket;
+        RetainedCampBounds = OccupiedCamp;
+    }
     bool Begin(const FGirlSaviorExpeditionLayoutRecord& Record, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
         AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, FText& OutError);
-    EGirlSaviorExpeditionLayoutReadiness Poll(const AGirlSaviorCharacter& Pawn, FText& OutError) const;
+    EGirlSaviorExpeditionLayoutReadiness Poll(const AGirlSaviorCharacter& Pawn, FText& OutError);
     FTransform GetEntryTransform() const { return EntryTransform; }
+    bool HasStagedPassageGeometry() const { return !PendingPassageBuild && BoundRoute.IsValid(); }
     bool MovePlayerStartToEntry();
     void Reset();
 
 private:
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+    friend class FPassageProjectionTest;
+#endif
     struct FSeam
     {
         FName Id;
@@ -75,10 +84,17 @@ private:
     bool Build(const FGirlSaviorExpeditionLayoutRecord& Record, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
         AGirlSaviorCombatEncounter& Encounter, AGirlSaviorExpeditionRoute& Route, FText& OutError);
     struct FBuildRooms;
+    struct FPendingPassageBuild;
+    EGirlSaviorExpeditionLayoutReadiness PollPassageBuild(const AGirlSaviorCharacter& Pawn, FText& OutError);
+    bool FinishBuild(const FGirlSaviorExpeditionLayoutRecord& Record,
+        const UGirlSaviorExpeditionAssemblyCatalog& Catalog, AGirlSaviorCombatEncounter& Encounter,
+        AGirlSaviorExpeditionRoute& Route, AGirlSaviorRoomConnectionLayout* Manifest, UStaticMesh* Cube,
+        FBuildRooms& LiveRooms, FText& OutError);
     bool SpawnLayoutRooms(const FGirlSaviorExpeditionLayoutRecord& Record,
         const UGirlSaviorExpeditionAssemblyCatalog& Catalog, AGirlSaviorCombatEncounter& Encounter,
         AGirlSaviorExpeditionRoute& Route, AGirlSaviorRoomConnectionLayout& Manifest, UStaticMesh& Cube,
-        double SpawnCenterHeightCm, double WidestWaveRadiusCm, FBuildRooms& LiveRooms, FText& OutError);
+        double SpawnCenterHeightCm, double WidestWaveRadiusCm, int32 FirstRoomIndex, int32 EndRoomIndex,
+        FBuildRooms& LiveRooms, FText& OutError);
     bool SpawnLayoutSeamActors(const FGirlSaviorResolvedExpeditionLayout& Layout,
         AGirlSaviorRoomConnectionLayout& Manifest, UStaticMesh& Cube, const FBuildRooms& LiveRooms,
         AGirlSaviorCombatDoor*& FinalGate, AGirlSaviorCombatDoor*& PuzzleGate, FText& OutError);
@@ -119,6 +135,15 @@ private:
         const AGirlSaviorCombatRoom& Early, const FVector& LegacyOffset);
     void PlaceExitVolume(UBoxComponent& Exit, const AGirlSaviorCombatRoom& Final, const FVector& LegacyOffset);
 
+    bool ResolvePassageProjection(const FGirlSaviorExpeditionLayoutRecord& Record,
+        const UGirlSaviorExpeditionAssemblyCatalog& Catalog, FText& OutError);
+    bool PlaceStartWard(AGirlSaviorCombatEncounter& Encounter, const AGirlSaviorCombatRoom& Start, FText& OutError);
+
+    TSharedPtr<FPendingPassageBuild> PendingPassageBuild;
+    TOptional<FTransform> PassageSocket;
+    FBox PassageNavigationBounds = FBox(ForceInit);
+    FBox2D RetainedCampBounds = FBox2D(ForceInit);
+    FTransform RouteToWorld = FTransform::Identity;
     TWeakObjectPtr<AGirlSaviorCombatEncounter> BoundEncounter;
     TWeakObjectPtr<AGirlSaviorExpeditionRoute> BoundRoute;
     TWeakObjectPtr<UGirlSaviorWaveProfile> OriginalActiveRescueProfile;
@@ -138,8 +163,8 @@ private:
     TArray<FRoomReadiness> Rooms;
     FTransform EntryTransform = FTransform::Identity;
     FVector EntryLandingFloor = FVector::ZeroVector;
-    FVector OriginalFirstRoomVolumeLocation = FVector::ZeroVector;
-    FVector OriginalExitVolumeLocation = FVector::ZeroVector;
+    FTransform OriginalFirstRoomVolumeTransform = FTransform::Identity;
+    FTransform OriginalExitVolumeTransform = FTransform::Identity;
     FVector OriginalExitVolumeExtent = FVector::ZeroVector;
     TWeakObjectPtr<AGirlSaviorCombatRoom> SmallExitHearthRoom;
     TWeakObjectPtr<AGirlSaviorRoomConnectionLayout> OriginalReconnaissanceLayout;

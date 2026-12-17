@@ -465,6 +465,20 @@ bool FRuntimeExpeditionFitter::IsFootprintAvailable(FIntPoint Center, FIntPoint 
         return false;
     }
 
+    // A branch must not turn back through the occupied corridor or any Camp approach.
+    if (Depth > 0 && Content.bRequireEastEntryPassage)
+    {
+        const auto& Start = Rooms[PlacementOrder[0]];
+        const double Step = Content.ConnectionRules.GridStepCm;
+        const int32 Plane = Start.GridCenter.X - Start.Placement->WorldFootprint.X / 2;
+        const double West = (Lower.X - Plane) * Step;
+        const double East = (Upper.X - Plane) * Step;
+        const double South = (Lower.Y - Start.GridCenter.Y) * Step;
+        const double North = (Upper.Y - Start.GridCenter.Y) * Step;
+        if ((West < 0 && East > -6000 && South < 600 && North > -1045)
+            || (West < -6000 && East > -10000 && South < 7200 && North > -7200)) return false;
+    }
+
     for (int32 Index = 0; Index < Depth; ++Index)
     {
         const FFitRoom& Placed = Rooms[PlacementOrder[Index]];

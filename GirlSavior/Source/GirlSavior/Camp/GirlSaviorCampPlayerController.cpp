@@ -1,5 +1,8 @@
 #include "Camp/GirlSaviorCampPlayerController.h"
 #include "InputKeyEventArgs.h"
+#include "InputMappingContext.h"
+#include "Expeditions/GirlSaviorExpeditionTransitionSubsystem.h"
+#include "Expeditions/Loot/GirlSaviorFinalReward.h"
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
@@ -17,6 +20,7 @@
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
 #include "Expeditions/GirlSaviorExpeditionAccess.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Expeditions/GirlSaviorFixedTestExpedition.h"
@@ -79,6 +83,19 @@ FText ExpeditionEnemyLabel(EGirlSaviorEnemyRole EnemyRole)
         return LOCTEXT("ExpeditionStonebreaker", "Камнелом");
     }
     return FText::GetEmpty();
+}
+
+FText ExpeditionHallName(EGirlSaviorExpeditionMode Mode)
+{
+    switch (Mode)
+    {
+    case EGirlSaviorExpeditionMode::WeaponSearch: return LOCTEXT("WeaponHall", "Добыча оружия");
+    case EGirlSaviorExpeditionMode::HeroineRescue: return LOCTEXT("RescueHall", "Спасение");
+    case EGirlSaviorExpeditionMode::Hunt: return LOCTEXT("HuntHall", "Охота");
+    case EGirlSaviorExpeditionMode::ResourceGathering: return LOCTEXT("GatheringHall", "Сбор ресурсов");
+    case EGirlSaviorExpeditionMode::Reconnaissance: return LOCTEXT("SurveyHall", "Разведка");
+    default: return FText::GetEmpty();
+    }
 }
 
 FText ResourceReplayObjective()
@@ -377,10 +394,64 @@ TArray<FGirlSaviorExpeditionCardView> BuildExpeditionCardViews(const UGirlSavior
 }
 }
 
+TArray<FKey> AGirlSaviorCampPlayerController::GetCampPreparationKeys() const
+{
+    const auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer());
+    if (Input && InteractAction)
+    {
+        TArray<FKey> Keys = Input->QueryKeysMappedToAction(InteractAction);
+        if (!Keys.IsEmpty()) return Keys;
+    }
+    // The passage walking context has no Camp interaction action.
+    return {EKeys::E};
+}
+
+FKey AGirlSaviorCampPlayerController::GetCampAbandonKey(const TArray<FKey>& PreparationKeys)
+{
+    if (!PreparationKeys.Contains(EKeys::R)) return EKeys::R;
+    return PreparationKeys.Contains(EKeys::E) ? EKeys::BackSpace : EKeys::E;
+}
+
+FText AGirlSaviorCampPlayerController::GetCampPreparationKeyText() const
+{
+    return GetCampPreparationKeys()[0].GetDisplayName();
+}
+
+FText AGirlSaviorCampPlayerController::GetCampAbandonKeyText() const
+{
+    return GetCampAbandonKey(GetCampPreparationKeys()).GetDisplayName();
+}
+
 bool AGirlSaviorCampPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
-    if (Params.Key == EKeys::Escape && Params.Event == IE_Pressed && Page == EGirlSaviorCampPage::Walking
-        && CanUseGameplayInput())
+    if (bLiveExpedition || Params.Event != IE_Pressed || Page != EGirlSaviorCampPage::Walking
+        || !CanUseGameplayInput()) return Super::InputKey(Params);
+    const TArray<FKey> PreparationKeys = GetCampPreparationKeys();
+    if (PreparationKeys.Contains(Params.Key) && IsSeamlessWorld())
+    {
+        const auto* Transition = GetWorld()->GetSubsystem<UGirlSaviorExpeditionTransitionSubsystem>();
+        const FName MissionId = Transition ? Transition->GetPreparationMissionId() : NAME_None;
+        const auto* Camp = ResolveAuthoredCampCatalog();
+        if (Camp && !MissionId.IsNone())
+        {
+            FGirlSaviorExpeditionSpec Mission;
+            FText Error;
+            if (Camp->ResolveExpedition(MissionId, Mission, Error))
+            {
+                OpenExpeditionTable(*Camp);
+                if (TrySelectExpeditionRegion(Mission.RegionId) && TrySelectExpeditionMission(MissionId, Error))
+                {
+                    OpenPreparationPage();
+                }
+            }
+            return true;
+        }
+    }
+    if (Params.Key == GetCampAbandonKey(PreparationKeys) && OpenAbandonConfirmation())
+    {
+        return true;
+    }
+    if (Params.Key == EKeys::Escape)
     {
         OpenResultsPause();
         return Page == EGirlSaviorCampPage::ResultsPause;
@@ -391,6 +462,10 @@ bool AGirlSaviorCampPlayerController::InputKey(const FInputKeyEventArgs& Params)
 // Use an input action edge so holding E cannot reopen a panel.
 void AGirlSaviorCampPlayerController::SetupInputComponent()
 {
+    if (const auto* Mode = GetWorld()->GetAuthGameMode<AGirlSaviorSeamlessGameMode>())
+    {
+        CopyExpeditionActions(*Mode->ActionDefaults.GetDefaultObject());
+    }
     Super::SetupInputComponent();
     auto* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent);
     if (EnhancedInput && InteractAction && InteractAction->ValueType == EInputActionValueType::Boolean)
@@ -413,6 +488,13 @@ void AGirlSaviorCampPlayerController::OnPossess(APawn* InPawn)
     auto* CampPawn = Cast<ACharacter>(GetPawn());
     if (!IsLocalController() || !CampPawn)
     {
+        return;
+    }
+    if (IsSeamlessWorld())
+    {
+        CampContext = GameplayMappingContext;
+        CampPawn->GetCapsuleComponent()->SetGenerateOverlapEvents(true);
+        Page = EGirlSaviorCampPage::CampEntryStatus;
         return;
     }
     if (auto* Session = GetExpeditionSession())
@@ -453,6 +535,99 @@ void AGirlSaviorCampPlayerController::EndPlay(const EEndPlayReason::Type EndPlay
     Super::EndPlay(EndPlayReason);
 }
 
+bool AGirlSaviorCampPlayerController::IsSeamlessWorld() const
+{
+    return GetWorld() && Cast<AGirlSaviorSeamlessGameMode>(GetWorld()->GetAuthGameMode()) != nullptr;
+}
+
+void AGirlSaviorCampPlayerController::LeaveLiveExpedition(bool bReturnThroughPassage)
+{
+    bLiveExpedition = false;
+    SetPassageWalking(bReturnThroughPassage, false);
+    if (!bReturnThroughPassage) FlushPressedKeys();
+    SetFireAllowed(false);
+    RemoveWeaponInput();
+    RemoveExpeditionInteractionInput();
+    RestoreGameplayInputMode();
+    bShowMouseCursor = !bReturnThroughPassage;
+    SetGameplayInputAvailable(true);
+    // Cold Continue can enter combat before mounting Camp or creating its interaction prompt.
+    if (!PromptWidget) ResumeCampWalking();
+    if (!GetWorldTimerManager().IsTimerActive(InteractionPoll))
+        GetWorldTimerManager().SetTimer(InteractionPoll, this, &ThisClass::PollInteraction, .1f, true);
+}
+
+void AGirlSaviorCampPlayerController::EnterLiveExpedition()
+{
+    Page = EGirlSaviorCampPage::Walking;
+    bLiveExpedition = true;
+    bInPassage = true;
+    bPassageDash = true;
+    GetWorldTimerManager().ClearTimer(InteractionPoll);
+    ShowPassagePrompt(FText::GetEmpty());
+    RestoreGameplayInputMode();
+    SetGameplayInputAvailable(true);
+}
+
+bool AGirlSaviorCampPlayerController::RegisterMountedCamp(ULevel& Level)
+{
+    if (MountedCamp.Get() == &Level && ExpeditionTable.IsValid()) return true;
+    MountedCamp = &Level;
+    if (!ValidateInteractionIds() || !ResolveAuthoredCampCatalog())
+    {
+        MountedCamp.Reset();
+        return false;
+    }
+    if (Page == EGirlSaviorCampPage::CampEntryStatus)
+    {
+        ResolveCampArrival();
+    }
+    else
+    {
+        RefreshCampHeroines();
+        RefreshCampConstructionPresentation();
+        SetDisplayedTarget(nullptr);
+        PollInteraction();
+    }
+    return true;
+}
+
+void AGirlSaviorCampPlayerController::UnregisterMountedCamp()
+{
+    GetWorldTimerManager().ClearTimer(CampArrivalTimer);
+    SetDisplayedTarget(nullptr);
+    ExpeditionTable.Reset();
+    MountedCamp.Reset();
+}
+
+void AGirlSaviorCampPlayerController::SetPassageWalking(bool bOutsideCamp, bool bAllowDash)
+{
+    if (bInPassage == bOutsideCamp && bPassageDash == bAllowDash) return;
+    bPassageDash = bAllowDash;
+    bInPassage = bOutsideCamp;
+    const auto* Mode = GetWorld()->GetAuthGameMode<AGirlSaviorSeamlessGameMode>();
+    SwitchWalkingContext(bOutsideCamp && Mode ? Mode->PassageContext.Get() : CampContext.Get());
+    SetDisplayedTarget(nullptr);
+    if (Page == EGirlSaviorCampPage::Walking)
+    {
+        RestoreGameplayInputMode();
+        bShowMouseCursor = !bOutsideCamp;
+        PollInteraction();
+    }
+}
+
+void AGirlSaviorCampPlayerController::ShowPassagePrompt(const FText& Message)
+{
+    if (PassagePrompt.EqualTo(Message)) return;
+    PassagePrompt = Message;
+    if (PromptWidget && Page == EGirlSaviorCampPage::Walking)
+    {
+        SetDisplayedTarget(nullptr);
+        PromptWidget->SetPrompt(Message);
+        if (Message.IsEmpty()) PollInteraction();
+    }
+}
+
 // Stable, unique IDs make the same set of candidates resolve in a predictable order.
 bool AGirlSaviorCampPlayerController::ValidateInteractionIds()
 {
@@ -460,6 +635,7 @@ bool AGirlSaviorCampPlayerController::ValidateInteractionIds()
     TSet<FName> Ids;
     for (TActorIterator<AGirlSaviorCampInteractable> It(GetWorld()); It; ++It)
     {
+        if (MountedCamp.IsValid() && It->GetLevel() != MountedCamp.Get()) continue;
         const FName Id = It->GetInteractionId();
         if (Id.IsNone() || Ids.Contains(Id))
         {
@@ -515,7 +691,8 @@ AGirlSaviorCampInteractable* AGirlSaviorCampPlayerController::PickInteractionTar
     for (AActor* Actor : Overlaps)
     {
         auto* Target = Cast<AGirlSaviorCampInteractable>(Actor);
-        if (!IsValid(Target) || !Target->IsInteractionEnabled())
+        if (!IsValid(Target) || !Target->IsInteractionEnabled()
+            || (IsSeamlessWorld() && Target->GetLevel() != MountedCamp.Get()))
         {
             continue;
         }
@@ -551,6 +728,11 @@ AGirlSaviorCampInteractable* AGirlSaviorCampPlayerController::PickInteractionTar
 // The sole prompt follows the current candidate while walking.
 void AGirlSaviorCampPlayerController::PollInteraction()
 {
+    if (bInPassage || !PassagePrompt.IsEmpty())
+    {
+        if (PromptWidget && Page == EGirlSaviorCampPage::Walking) PromptWidget->SetPrompt(PassagePrompt);
+        return;
+    }
     SetDisplayedTarget(Page == EGirlSaviorCampPage::Walking && CanUseGameplayInput() ? PickInteractionTarget() : nullptr);
 }
 
@@ -587,7 +769,7 @@ void AGirlSaviorCampPlayerController::SetDisplayedTarget(AGirlSaviorCampInteract
 // A changed target refreshes the prompt immediately. The next press confirms the new target.
 void AGirlSaviorCampPlayerController::OnInteractPressed()
 {
-    if (Page != EGirlSaviorCampPage::Walking || !PromptWidget || !CanUseGameplayInput())
+    if (bInPassage || Page != EGirlSaviorCampPage::Walking || !PromptWidget || !CanUseGameplayInput())
     {
         return;
     }
@@ -614,7 +796,7 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
         ActiveCatalog = &Catalog;
         const auto* Save = GetCampaignSave();
         const auto* Campaign = Save ? Save->GetCommittedCampaignState() : nullptr;
-        if (Campaign && Campaign->GetActiveExpeditionCheckpoint())
+        if (!IsSeamlessWorld() && Campaign && Campaign->GetActiveExpeditionCheckpoint())
         {
             const auto& Checkpoint = Campaign->ActiveExpeditionCheckpoint;
             Page = EGirlSaviorCampPage::ContinueExpedition;
@@ -642,7 +824,7 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
             return;
         }
 #if !UE_BUILD_SHIPPING
-        if (Catalog.ExpeditionCatalog && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLegacyCombatRoute")))
+        if (!IsSeamlessWorld() && Catalog.ExpeditionCatalog && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorLegacyCombatRoute")))
         {
             LegacyProbeCatalog = DuplicateObject(&Catalog, this);
             LegacyProbeCatalog->SetFlags(RF_Transient);
@@ -650,7 +832,7 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
             LegacyProbeCatalog->ExpeditionCatalog = nullptr;
             ActiveCatalog = LegacyProbeCatalog.Get();
         }
-        else if (Catalog.ExpeditionCatalog && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorSettlementTrial")))
+        else if (!IsSeamlessWorld() && Catalog.ExpeditionCatalog && FParse::Param(FCommandLine::Get(), TEXT("GirlSaviorSettlementTrial")))
         {
             auto* Trial = LoadObject<UGirlSaviorExpeditionDefinition>(nullptr,
                 TEXT("/Game/Data/DataAssets/Expeditions/DA_Expedition_SettlementTrial.DA_Expedition_SettlementTrial"));
@@ -675,6 +857,7 @@ void AGirlSaviorCampPlayerController::OpenExpeditionTable(const UGirlSaviorCampD
         const auto& VisitCatalog = *ActiveCatalog.Get();
         SelectedRegionId = UGirlSaviorExpeditionCatalog::GetStartingRegionId();
         Draft.Begin(VisitCatalog);
+        Draft.bKeepGatheringPreference = IsSeamlessWorld();
         InspectedMissionId = Draft.GetMissionId();
         auto* Profile = GetWeaponProfile();
         if (TryLoadWeaponProfile())
@@ -711,6 +894,16 @@ void AGirlSaviorCampPlayerController::RestoreSupportDraft(const UGirlSaviorCampD
     RefreshCampHeroines();
     if (Campaign && Session)
     {
+        if (IsSeamlessWorld())
+        {
+            if (const auto* State = Campaign->GetCommittedCampaignState())
+            {
+                Draft.RestoreSupportSlots(Catalog, State->ConfirmedSupportIds, GetRescuedHeroineIds());
+                Draft.HuntTargetId = State->HuntTargetId;
+                Draft.bSearchForLioraRing = State->bSearchForLioraRing && GirlSavior::Story::CanSearchForLioraCopperRing(*State);
+            }
+            return;
+        }
         Draft.RestoreSupportSlots(Catalog, Session->GetLastConfirmedAbilityIds(Campaign->GetCampaignId()),
             GetRescuedHeroineIds());
     }
@@ -761,6 +954,16 @@ void AGirlSaviorCampPlayerController::SelectInitialExpedition(const UGirlSaviorC
         if (!Catalog.ResolveExpedition(MissionId, Spec, Error) || Spec.RegionId != SelectedRegionId)
         {
             continue;
+        }
+        if (IsSeamlessWorld())
+        {
+            const auto* Save = GetCampaignSave();
+            if (!CampaignState || !Save) continue;
+            const auto Door = Save->ProjectVisitDoor(Catalog, MissionId);
+            if (Door.bPendingTransfer || (Door.Availability != EGirlSaviorVisitAvailability::Available
+                && Door.Availability != EGirlSaviorVisitAvailability::Suspended)) continue;
+            if (Draft.SelectMission(MissionId, Catalog, Error)) InspectedMissionId = MissionId;
+            return;
         }
         if (CampaignState && !GirlSavior::ExpeditionAccess::ValidateExpeditionCampaignAccess(Spec, *CampaignState, Error))
         {
@@ -1272,7 +1475,10 @@ void AGirlSaviorCampPlayerController::OpenPreparationPage()
             Page = EGirlSaviorCampPage::Preparation;
         }
         RefreshPreparation(Error);
-        ModalWidget->SetUserFocus(this);
+        if (Page == EGirlSaviorCampPage::Preparation && TableWidget && IsSeamlessWorld())
+            TableWidget->FocusPreparationAction();
+        else
+            ModalWidget->SetUserFocus(this);
     }
 }
 
@@ -1297,6 +1503,35 @@ bool AGirlSaviorCampPlayerController::ResolvePreparableExpedition(FGirlSaviorExp
         && OutSpec.RegionId != SelectedRegionId)
     {
         OutError = LOCTEXT("MissionOutsideSelectedRegion", "Выберите вылазку в этом регионе.");
+        return false;
+    }
+    if (IsSeamlessWorld())
+    {
+        const auto* Save = GetCampaignSave();
+        if (!Save || !bWeaponProfileLoaded || Save->GetCampaignId() != TableVisitCampaignId
+            || GirlSavior::FixedTestExpedition::IsMission(OutSpec.MissionId))
+        {
+            OutError = LOCTEXT("PreparationUnavailable", "Подготовка недоступна.");
+            return false;
+        }
+        const auto Door = Save->ProjectVisitDoor(*Catalog, OutSpec.MissionId);
+        using EAvailability = EGirlSaviorVisitAvailability;
+        if (!Door.bPendingTransfer && (Door.Availability == EAvailability::Available
+            || Door.Availability == EAvailability::Suspended)) return true;
+        if (Door.Availability == EAvailability::Completed)
+        {
+            OutError = LOCTEXT("DoorCompleted", "Вылазка завершена.");
+            return false;
+        }
+        if (Door.Availability != EAvailability::Locked)
+        {
+            OutError = LOCTEXT("DoorUnavailable", "Вход временно недоступен.");
+            return false;
+        }
+        const auto* State = Save->GetCommittedCampaignState();
+        if (State && !GirlSavior::ExpeditionAccess::ValidateExpeditionCampaignAccess(OutSpec, *State, OutError)) return false;
+        OutError = OutSpec.Mode == EGirlSaviorExpeditionMode::Hunt ? HuntLockedStatus(*Catalog, OutSpec)
+            : LOCTEXT("DoorLocked", "Вход закрыт.");
         return false;
     }
     if (OutSpec.Mode == EGirlSaviorExpeditionMode::LegacyCombat)
@@ -1421,7 +1656,9 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
     const auto RescuedHeroineIds = GetRescuedHeroineIds();
     const bool bOwnedSupport = (!First.Heroine || RescuedHeroineIds.Contains(First.Heroine->HeroineId))
         && (!Second.Heroine || RescuedHeroineIds.Contains(Second.Heroine->HeroineId));
-    const bool bCanLaunch = bValidSupport && bOwnedSupport && bProfileAvailable && !bPendingLoadout && !bWriteUncertain && !PendingConstruction;
+    const bool bIsolatedLaunch = bProfileAvailable && Profile->GetCampaignSave()
+        && (IsSeamlessWorld() || Profile->GetCampaignSave()->UsesIsolatedCampaignStorage());
+    bool bCanLaunch = bValidSupport && bOwnedSupport && bIsolatedLaunch && !bPendingLoadout && !bWriteUncertain && !PendingConstruction;
     FText VisibleStatus = Status;
     if (bStaleVisit)
     {
@@ -1493,8 +1730,49 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
             RegionName = Row ? Row->DisplayName : LOCTEXT("ImplicitStartingRegion", "Стартовый район");
         }
         Widget->RefreshRegionSelector(RegionName, NextOpenRegion);
-        const auto Cards = bStaleVisit ? TArray<FGirlSaviorExpeditionCardView>{}
+        auto Cards = bStaleVisit ? TArray<FGirlSaviorExpeditionCardView>{}
             : BuildExpeditionCardViews(*Catalog, SelectedRegionId, bValidCatalog, bProfileAvailable ? Profile : nullptr, CampaignState);
+        if (IsSeamlessWorld())
+        {
+            Cards.RemoveAll([](const auto& Card) { return GirlSavior::FixedTestExpedition::IsMission(Card.MissionId); });
+            if (const auto* Save = GetCampaignSave(); Save && CampaignState && bValidCatalog)
+            {
+                for (auto& Card : Cards)
+                {
+                    const auto Door = Save->ProjectVisitDoor(*Catalog, Card.MissionId);
+                    using EAvailability = EGirlSaviorVisitAvailability;
+                    if (Door.bPendingTransfer || Door.Availability == EAvailability::Unavailable
+                        || Door.Availability == EAvailability::Active)
+                    {
+                        Card.Status = EGirlSaviorExpeditionCardStatus::Unavailable;
+                        Card.StatusText = LOCTEXT("DoorUnavailable", "Вход временно недоступен.");
+                    }
+                    else if (Door.Availability == EAvailability::Completed)
+                    {
+                        Card.Status = EGirlSaviorExpeditionCardStatus::Completed;
+                    }
+                    else if (Door.Availability == EAvailability::Locked)
+                    {
+                        Card.Status = EGirlSaviorExpeditionCardStatus::Unavailable;
+                    }
+                    else
+                    {
+                        Card.Status = EGirlSaviorExpeditionCardStatus::Available;
+                        if (Door.Door.Mode == EGirlSaviorExpeditionResultRunType::ResourceReplay)
+                        {
+                            Card.RewardIcon = nullptr;
+                            Card.RewardName = LOCTEXT("ReplayLoot", "Материалы для улучшений");
+                        }
+                        if (const auto* Visit = CampaignState->Visits.FindDoor(Card.MissionId);
+                            Door.Availability == EAvailability::Suspended && Visit)
+                        {
+                            Card.StatusText = FText::Format(LOCTEXT("ReturnToDoor", "Поход отложен · {0}"),
+                                DescribeSuspendedObjective(Visit->Checkpoint));
+                        }
+                    }
+                }
+            }
+        }
         if (Cards.IsEmpty() && Catalog->ExpeditionCatalog && bProfileAvailable && !bStaleVisit && Status.IsEmpty() && bValidCatalog
             && !bPendingLoadout && !bWriteUncertain && !PendingConstruction)
         {
@@ -1520,12 +1798,76 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
         WeaponActionLabel = LOCTEXT("RetryCampaignLoad", "Повторить загрузку");
     }
     const auto* PreparationState = FindTableCampaignState(bProfileAvailable ? Profile : nullptr, TableVisitCampaignId);
+    if (bOnPreparation && bProfileAvailable && !bIsolatedLaunch && VisibleStatus.IsEmpty())
+    {
+        VisibleStatus = LOCTEXT("PassagePending", "Входы в Бездну пока закрыты.");
+    }
     const bool bRingRequested = PreparationState && GirlSavior::Story::CanSearchForLioraCopperRing(*PreparationState);
-    const bool bCanSearch = bRingRequested && bOnPreparation && bCanPrepare
-        && Draft.GetMissionId() == GirlSavior::ExpeditionRequests::GatheringMissionId;
-    if (bRingRequested && !bFixedTest && !bOnPreparation && VisibleStatus.IsEmpty())
+    const auto* Suspended = PreparationState ? PreparationState->Visits.FindDoor(Draft.GetMissionId()) : nullptr;
+    const FGuid ReservedRun = PreparationState ? PreparationState->Visits.FindRequestReservation(
+        GirlSavior::ExpeditionRequests::LioraCopperRingId, PreparationState->GetActiveExpeditionCheckpoint()) : FGuid{};
+    const bool bRequestReserved = ReservedRun.IsValid();
+    const bool bCanSearch = bRingRequested && bOnPreparation && bCanPrepare && !Suspended && !bRequestReserved
+        && (IsSeamlessWorld() ? SelectedExpedition.Mode == EGirlSaviorExpeditionMode::ResourceGathering
+            : Draft.GetMissionId() == GirlSavior::ExpeditionRequests::GatheringMissionId);
+    FText FinalReward;
+    bool bCanChooseReward = false;
+    if (IsSeamlessWorld() && bOnPreparation && bCanPrepare && PreparationState)
+    {
+        if (SelectedExpedition.Mode == EGirlSaviorExpeditionMode::Hunt)
+        {
+            bCanChooseReward = !Suspended && !bWriteUncertain && !bLaunchInProgress;
+            const FName MaterialId = Suspended ? GirlSavior::ExpeditionRewards::GetFrozenMaterial(Suspended->Checkpoint.Loot)
+                : GirlSavior::ExpeditionRewards::ForWeapon(Draft.HuntTargetId);
+            const auto* Materials = SelectedExpedition.CombatLootProfile
+                ? SelectedExpedition.CombatLootProfile->MaterialTable.Get() : nullptr;
+            const auto* Material = Materials && !MaterialId.IsNone()
+                ? Materials->FindRow<FGirlSaviorMaterialRow>(MaterialId, TEXT("Camp Hunt reward"), false) : nullptr;
+            const auto* Weapon = Catalog->WeaponTable && !Draft.HuntTargetId.IsNone()
+                ? Catalog->WeaponTable->FindRow<FGirlSaviorWeaponRow>(Draft.HuntTargetId, TEXT("Camp Hunt target"), false) : nullptr;
+            if (Suspended)
+            {
+                FinalReward = Material ? FText::Format(LOCTEXT("FrozenReward", "Награда похода · {0}"), Material->DisplayName)
+                    : LOCTEXT("SavedReward", "Награда сохранена в походе");
+            }
+            else if (Weapon && Material && Profile->GetUnlockedWeaponIds().Contains(Draft.HuntTargetId))
+            {
+                FinalReward = FText::Format(LOCTEXT("HuntReward", "Сундук · {0} · {1}  ›"), Weapon->DisplayName, Material->DisplayName);
+            }
+            else
+            {
+                FinalReward = LOCTEXT("ChooseReward", "Выберите оружие для награды из сундука  ›");
+                bCanLaunch = false;
+            }
+        }
+        else
+        {
+            FinalReward = LOCTEXT("RandomReward", "Финальный сундук · 1 случайный уникальный ресурс");
+        }
+        if (Status.IsEmpty() && !bWriteUncertain && !bPendingLoadout && !PendingConstruction)
+        {
+            if (Suspended)
+            {
+                VisibleStatus = FText::Format(LOCTEXT("FrozenObjective", "Поход отложен · {0}. Можно изменить снаряжение и поддержку."),
+                    DescribeSuspendedObjective(Suspended->Checkpoint));
+            }
+            if (bRequestReserved && SelectedExpedition.Mode == EGirlSaviorExpeditionMode::ResourceGathering)
+            {
+                VisibleStatus = Suspended && Suspended->Visit.RunId == ReservedRun
+                    ? FText::Format(LOCTEXT("RingThisRun", "{0} · Поиск медного кольца"), VisibleStatus)
+                    : FText::Format(LOCTEXT("RingOtherRun", "{0} · Кольцо Лиоры ищем в другом походе."), VisibleStatus);
+            }
+        }
+    }
+    Widget->ShowFinalReward(FinalReward, bCanChooseReward);
+    if (bRingRequested && !bRequestReserved && !bFixedTest && !bOnPreparation && VisibleStatus.IsEmpty())
     {
         VisibleStatus = LOCTEXT("BoardRingSearch", "Просьба Лиоры: выберите «Сбор ресурсов», нажмите «Настроить вылазку» и включите поиск медного кольца.");
+    }
+    if (IsSeamlessWorld() && bCanPrepare && !bOnPreparation && VisibleStatus.IsEmpty())
+    {
+        VisibleStatus = FText::Format(LOCTEXT("SelectedDoor", "Зал «{0}» · дверь «{1}»"),
+            ExpeditionHallName(SelectedExpedition.Mode), SelectedExpedition.DisplayName);
     }
     Widget->Refresh(*Catalog, SelectedExpedition.DisplayName, SelectedExpedition.Description,
         BuildRescueCardView(*Catalog, SelectedExpedition), bFixedTest ? TConstArrayView<FName>{} : Draft.GetAbilityIds(),
@@ -1538,7 +1880,7 @@ void AGirlSaviorCampPlayerController::RefreshPreparation(const FText& Status)
 // The session validates and snapshots the draft before scheduling absolute map travel.
 void AGirlSaviorCampPlayerController::RequestResume()
 {
-    if (Page != EGirlSaviorCampPage::ContinueExpedition || !TableWidget || !ActiveCatalog.IsValid() || IsLaunchInProgress()) return;
+    if (IsSeamlessWorld() || Page != EGirlSaviorCampPage::ContinueExpedition || !TableWidget || !ActiveCatalog.IsValid() || IsLaunchInProgress()) return;
     auto* Session = GetExpeditionSession();
     FText Error;
     if (!Session || !Session->RequestResume(*GetWorld(), *ActiveCatalog.Get(), PresentedCheckpointCampaignId,
@@ -1550,13 +1892,40 @@ void AGirlSaviorCampPlayerController::RequestResume()
     TableWidget->ShowCheckpoint(PresentedCheckpointLabel, LOCTEXT("ResumeTravel", "Загрузка контрольной точки…"), false);
 }
 
+void AGirlSaviorCampPlayerController::CycleHuntTarget()
+{
+    const auto* Profile = GetWeaponProfile();
+    FGirlSaviorExpeditionSpec Spec;
+    FText Error;
+    if (!IsSeamlessWorld() || Page != EGirlSaviorCampPage::Preparation || !Profile || IsLaunchInProgress()
+        || !ResolvePreparableExpedition(Spec, Error) || Spec.Mode != EGirlSaviorExpeditionMode::Hunt) return;
+    const auto* State = FindTableCampaignState(Profile, TableVisitCampaignId);
+    if (!State || State->Visits.FindDoor(Spec.MissionId)) return;
+    const auto& Owned = Profile->GetUnlockedWeaponIds();
+    const int32 Current = Owned.IndexOfByKey(Draft.HuntTargetId);
+    for (int32 Offset = 1; Offset <= Owned.Num(); ++Offset)
+    {
+        const FName Candidate = Owned[(Current + Offset) % Owned.Num()];
+        if (GirlSavior::ExpeditionRewards::ForWeapon(Candidate).IsNone()) continue;
+        Draft.HuntTargetId = Candidate;
+        RefreshPreparation();
+        return;
+    }
+}
+
 void AGirlSaviorCampPlayerController::ToggleRingSearch()
 {
     const auto* State = FindTableCampaignState(GetWeaponProfile(), TableVisitCampaignId);
     if (Page == EGirlSaviorCampPage::Preparation && !IsLaunchInProgress() && State
-        && Draft.GetMissionId() == GirlSavior::ExpeditionRequests::GatheringMissionId
+        && !State->Visits.FindDoor(Draft.GetMissionId())
+        && !State->Visits.FindRequestReservation(GirlSavior::ExpeditionRequests::LioraCopperRingId,
+            State->GetActiveExpeditionCheckpoint()).IsValid()
         && GirlSavior::Story::CanSearchForLioraCopperRing(*State))
     {
+        FGirlSaviorExpeditionSpec Spec;
+        FText Error;
+        if (!ResolvePreparableExpedition(Spec, Error) || Spec.Mode != EGirlSaviorExpeditionMode::ResourceGathering
+            || (!IsSeamlessWorld() && Draft.GetMissionId() != GirlSavior::ExpeditionRequests::GatheringMissionId)) return;
         Draft.bSearchForLioraRing = !Draft.bSearchForLioraRing;
         RefreshPreparation();
     }
@@ -1575,6 +1944,38 @@ void AGirlSaviorCampPlayerController::RequestLaunch()
     if (!bWeaponProfileLoaded || PendingWeaponLoadout.IsSet() || PendingConstruction || !Profile || Profile->HasUncertainWrite())
     {
         RefreshPreparation();
+        return;
+    }
+    if (IsSeamlessWorld())
+    {
+        auto* Save = GetCampaignSave();
+        FGirlSaviorExpeditionSpec Spec;
+        if (Save && ResolvePreparableExpedition(Spec, Error))
+        {
+            const auto* State = Save->GetCommittedCampaignState();
+            if (!State) return;
+            const bool bSuspended = State->Visits.FindDoor(Spec.MissionId) != nullptr;
+            const bool bChooseTarget = !bSuspended && Spec.Mode == EGirlSaviorExpeditionMode::Hunt;
+            if (bChooseTarget && GirlSavior::ExpeditionRewards::ForWeapon(Draft.HuntTargetId).IsNone())
+            {
+                RefreshPreparation(LOCTEXT("MissingHuntTarget", "Выберите оружие для награды."));
+                return;
+            }
+            const auto Result = Save->TryConfirmPreparation(*Catalog, TableVisitCampaignId, Save->GetGeneration(),
+                Draft.GetAbilityIds(), Draft.GetMissionId(), bSuspended ? State->bSearchForLioraRing : Draft.bSearchForLioraRing,
+                Error, bChooseTarget ? Draft.HuntTargetId : NAME_None);
+            if (Result == EGirlSaviorCampaignCommitResult::Applied || Result == EGirlSaviorCampaignCommitResult::AlreadyApplied
+                || Result == EGirlSaviorCampaignCommitResult::NoChange)
+            {
+                CloseModal();
+                if (auto* Transition = GetWorld()->GetSubsystem<UGirlSaviorExpeditionTransitionSubsystem>())
+                {
+                    Transition->ShowCampReturnFeedback(LOCTEXT("PreparationSaved", "Подготовка сохранена. Пройдите через дверь нужной вылазки."));
+                }
+                return;
+            }
+        }
+        RefreshPreparation(Error.IsEmpty() ? LOCTEXT("PreparationFailed", "Не удалось сохранить подготовку.") : Error);
         return;
     }
     auto* Session = GetExpeditionSession();
@@ -1634,6 +2035,10 @@ void AGirlSaviorCampPlayerController::RequestBack()
     {
         HandleStoryAction(EGirlSaviorVisualNovelAction::Back, NAME_None);
     }
+    else if (Page == EGirlSaviorCampPage::AbandonConfirmation)
+    {
+        CancelAbandon();
+    }
     else if (Page == EGirlSaviorCampPage::ResultsPause)
     {
         CloseResultsPause();
@@ -1685,6 +2090,7 @@ void AGirlSaviorCampPlayerController::ResumeCampWalking()
     ResetPanel();
     FlushPressedKeys();
     RestoreGameplayInputMode();
+    if (bInPassage) bShowMouseCursor = false;
     UWidgetBlueprintLibrary::SetFocusToGameViewport();
     SetGameplayInputAvailable(true);
     if (PromptWidgetClass && !PromptWidget)

@@ -1,11 +1,11 @@
 # Technical development roadmap
 
-Updated 2026-12-15. Steps 1–53 and [Magic Shooting Gallery, now 63](Roadmap/PlayableBaseline.md#step-63) are accepted. Start [step 54](Roadmap/SeamlessExpeditions.md#step-54) next. After step 62 check the retained gallery regression, then proceed to [Betraying Floor](Roadmap/FurtherMechanics.md#step-64). [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-17. Steps 1–53 and [Magic Shooting Gallery, now 63](Roadmap/PlayableBaseline.md#step-63) are accepted. [Step 54](Roadmap/PlayableBaseline.md#step-54) is accepted. [Steps 55 and 56](SeamlessExpeditions/Execution56.md#joint-player-review) were accepted together. [Step 57](SeamlessExpeditions/Execution57.md) was accepted. [Step 58 was accepted](SeamlessExpeditions/Execution58.md#player-acceptance). [Step 59 was accepted](SeamlessExpeditions/Execution59.md#player-acceptance). [Step 60 was accepted](SeamlessExpeditions/Execution60.md#player-acceptance). [Step 61 was accepted](SeamlessExpeditions/Execution61.md#player-acceptance). [Step 62 was accepted](SeamlessExpeditions/Execution62.md#player-acceptance). The next feature is [Betraying Floor](Roadmap/FurtherMechanics.md#step-64). [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–53 and 63, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Encounter rebalance](Roadmap/PlayableBaseline.md#step-37) · [Runtime rollout](Roadmap/PlayableBaseline.md#step-42) · [Abyss floors, walls and doors](Roadmap/PlayableBaseline.md#step-43) |
-| Steps 54–62, physical entrances, same-world travel, suspended expeditions and save reset | [Seamless expeditions](Roadmap/SeamlessExpeditions.md) · [Implementation plan](SeamlessExpeditions/ImplementationPlan.md) |
+| Steps 1–63, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Encounter rebalance](Roadmap/PlayableBaseline.md#step-37) · [Runtime rollout](Roadmap/PlayableBaseline.md#step-42) · [Abyss floors, walls and doors](Roadmap/PlayableBaseline.md#step-43) |
+| Accepted steps 54–62, same-world expeditions | [Seamless expeditions](Roadmap/SeamlessExpeditions.md) · [Implementation plan](SeamlessExpeditions/ImplementationPlan.md) |
 | Steps 64–68, five traps | [Further mechanics](Roadmap/FurtherMechanics.md) |
 | Steps 69–73, procedural Camp objects and their integration | [Camp objects in Unreal Engine](Roadmap/CampObjects.md) |
 | Steps 74–77, Shieldbearer, Summoner, Burrower and Rift Weaver | [Enemy mechanics](Roadmap/EnemyMechanics.md) |

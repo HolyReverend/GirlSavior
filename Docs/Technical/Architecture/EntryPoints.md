@@ -1,12 +1,12 @@
 # Entry points and assets
 
-The maps and Table bindings below describe the current implementation. For the planned physical Camp entrances and same-world transition, see [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md).
+The maps and Table bindings below describe the current implementation. [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md) describes the live Camp entrances and same-world transition.
 
 Saved maps, base classes and shared asset bindings. [Current project architecture](../Architecture.md)
 
 ## Demo and shared Blueprints
 
-`Config/DefaultEngine.ini` opens `/Game/Maps/Demo` for both editor and game. The map overrides the GameMode.
+`Config/DefaultEngine.ini` opens `/Game/Maps/Demo` for the editor and `/Game/Maps/MainMenu` for play. The map overrides the GameMode.
 
 ```text
 Demo → BP_GameMode
@@ -32,6 +32,8 @@ Blueprints under `Content/Blueprints/Core/` and `Characters/` configure the matc
 
 For the room connection probe and the separate Table regression, use [12D acceptance](../ExpeditionRoomConnections/Acceptance.md).
 
+The Development cook also includes [SeamlessPassageProof](../../../GirlSavior/Content/Maps/TestMaps/SeamlessPassageProof.umap). Only this map creates the passage proof subsystem. It uses the combat pawn, its base Torch settings and dynamic navigation. A permanent 12 m gateway shares its rear opening with either the two gallery sections or a prior room. The map can be walked directly. The `-Passage54Walk` flag drives input, faults and capture for the [Step 54 proof](../SeamlessExpeditions/Execution.md).
+
 `/Game/Maps/TestMaps/StonebreakerArena` and `StonebreakerMixedArena` are Editor combat fixtures. They use `BP_EnemyStonebreaker` and `DA_EnemyStonebreaker`. The attack component locks clipped floor geometry at preparation, applies direct slab damage or one swept floor-hazard contact per crest, and holds the encounter's shared dangerous-attack slot until the threat ends. The Stonebreaker controller stays inside its authored volume and walks back toward its initial position when the hero leaves. The mixed fixture places two Pursuers. Ordinary wave recipes still draw from the three ordinary roles. [Step 11A combat](../EliteHunt/Stonebreaker.md)
 
 The expedition pawn uses `DA_ExpeditionTorchSettings`. The bound light and alternate preset are shared by direct combat and Camp-launched expeditions. [Torch runtime](../TorchAndCampfires/Torch.md)
@@ -41,6 +43,8 @@ The expedition pawn uses `DA_ExpeditionTorchSettings`. The bound light and alter
 `/Game/Maps/MainMenu` uses `AGirlSaviorMainMenuGameMode` and `AGirlSaviorMainMenuPlayerController`. It loads the authored Camp definition and presents verified campaign destinations. The map is on the Win64 cook list. [Destination admission](../GameMenus/CampaignAndContinue.md#destination-admission)
 
 ## Camp and Expedition Table
+
+The [Step 57 direct Development entry](../SeamlessExpeditions/Execution57.md) uses `/Game/Maps/SeamlessWorld` with a disposable campaign namespace. Its GameMode starts one Camp controller and one shared character over the streamed `SeamlessCamp` floor. The persistent world owns the galleries, gate collision and camera. The Table saves preparation. [Step 60](../SeamlessExpeditions/Execution60.md) uses five signed approaches and seven saved entrance actors. Each outward crossing resolves one mission against its actual location. Weapon locations change to resource replay on delivery. The roster selects the matching shell under /Game/Maps/Passages. The new shell maps are on the normal cook list. Explicit generated TestMaps cook entries are scoped to Development. Their original soft identities are retained for existing E1 records. The streamed GatheringShell contains route and encounter owners and a ward-relative marker. It receives a projected procedural plan. The initial visit is committed only on entering the safe ward. The inert test room and maximum-size Liora control are isolated Development checks. The [Step 58 early gateway](../SeamlessExpeditions/Execution58.md) suspends an incomplete Gathering run and returns the hero to Camp. The same physical entrance restores the prior route and binds the previous room behind the hero. [Step 59](../SeamlessExpeditions/Execution59.md) selects the same world from the saved MainMenu map for ordinary play. The stored CampMap on DA_CampPrototype remains available to isolated fixtures. A live return uses the original entrance in the same world. A cold start recreates Camp at the approach or rebinds the active marker from the stored plan. Camp orientation stays fixed across both corridor directions.
 
 `/Game/Maps/TestMaps/CampPrototype` uses `BP_CampGameMode`, the shared `BP_Character` and `BP_CameraManager`, and `BP_CampPlayerController` with `IMC_Camp`. The walkable floor contains the expedition table, three heroine placeholders, a campfire, workshop, shelter site and one camera room bounds actor. The table assigns `/Game/Data/DataAssets/Camp/DA_CampPrototype` and binds its survey detail actors and `BP_LivingShelterSite` in the saved level. The Buildings tab is part of the existing `WBP_CampPreparation` native layout. [Camp scene](../CampPrototype/CampScene.md) · [Construction presentation](../CampConstruction/TableAndCamp.md)
 

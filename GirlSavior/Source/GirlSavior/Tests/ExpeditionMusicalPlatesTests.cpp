@@ -18,7 +18,7 @@
 namespace
 {
 using ESymbol = EGirlSaviorMusicalPlateSymbol;
-using EPhase = EGirlSaviorMusicalPlatesPhase;
+using EMusicalPlatesPhase = EGirlSaviorMusicalPlatesPhase;
 using EStep = EGirlSaviorMusicalPlatesStep;
 
 UGirlSaviorMusicalPlatesDefinition* MakeTierThree()
@@ -64,7 +64,7 @@ bool FGirlSaviorMusicalPlatesTimingTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Second note appears after an ordinary pause"), Attempt.AdvanceShow(*TierOne, 0.902));
     TestEqual(TEXT("Second note active"), Attempt.GetActiveShowIndex(), 1);
     TestTrue(TEXT("Input starts as soon as the last note ends"), Attempt.AdvanceShow(*TierOne, 1.553));
-    TestTrue(TEXT("Accepting input after Tier I"), Attempt.GetPhase() == EPhase::AcceptingInput);
+    TestTrue(TEXT("Accepting input after Tier I"), Attempt.GetPhase() == EMusicalPlatesPhase::AcceptingInput);
 
     Attempt.StartShow(*TierThree, 0.0);
     for (int32 Segment = 1; Segment <= 5; ++Segment)
@@ -118,17 +118,17 @@ bool FGirlSaviorMusicalPlatesMiddlePhraseTest::RunTest(const FString&)
         const double Now = Miss * 10.;
         TestTrue(TEXT("First step after playback or recovery"), Attempt.EnterPlate(*Definition, ESymbol::Triangle, Now - 1.) == EStep::Correct);
         TestTrue(TEXT("Star misses the second slot"), Attempt.EnterPlate(*Definition, ESymbol::Star, Now) == EStep::Wrong
-            && Attempt.GetPhase() == EPhase::Recovering && Attempt.GetErrorStep() == 1 && Attempt.GetEnteredCount() == 0);
+            && Attempt.GetPhase() == EMusicalPlatesPhase::Recovering && Attempt.GetErrorStep() == 1 && Attempt.GetEnteredCount() == 0);
         TestEqual(TEXT("Unlock only on second miss"), Attempt.IsHintAvailable(), Miss == 2);
         TestFalse(TEXT("Cannot pin the answer during recovery"), Attempt.TryRevealHint());
         Attempt.StartShow(*Definition, Now + .2);
-        TestTrue(TEXT("Cannot skip the pause with Show"), Attempt.GetPhase() == EPhase::Recovering);
+        TestTrue(TEXT("Cannot skip the pause with Show"), Attempt.GetPhase() == EMusicalPlatesPhase::Recovering);
         TestFalse(TEXT("Red ends before input resumes"), Attempt.FinishRecoveryIfDue(Now + .5));
         TestTrue(TEXT("Direct entry during wait has no effect"),
             Attempt.EnterPlate(*Definition, ESymbol::Triangle, Now + 1.) == EStep::Ignored && Attempt.GetErrorCount() == Miss);
         TestFalse(TEXT("Last frame of rest"), Attempt.FinishRecoveryIfDue(Now + 1.999));
         TestTrue(TEXT("Resume after exactly two seconds"), Attempt.FinishRecoveryIfDue(Now + 2.)
-            && Attempt.GetPhase() == EPhase::AcceptingInput && Attempt.GetErrorStep() == INDEX_NONE);
+            && Attempt.GetPhase() == EMusicalPlatesPhase::AcceptingInput && Attempt.GetErrorStep() == INDEX_NONE);
     }
     TestTrue(TEXT("Pin"), Attempt.TryRevealHint());
     Attempt.ResetAttempt();
@@ -214,7 +214,7 @@ bool FGirlSaviorMusicalPlatesHintTest::RunTest(const FString& Parameters)
 
     TestTrue(TEXT("Input entered before interruption"), Attempt.EnterPlate(*Definition, ESymbol::Circle, 13.) == EStep::Correct);
     Attempt.ResetAttempt();
-    TestTrue(TEXT("Interruption during input returns to AwaitShow"), Attempt.GetPhase() == EPhase::AwaitShow);
+    TestTrue(TEXT("Interruption during input returns to AwaitShow"), Attempt.GetPhase() == EMusicalPlatesPhase::AwaitShow);
     TestEqual(TEXT("Interruption clears partial input"), Attempt.GetEnteredCount(), 0);
     TestTrue(TEXT("Interruption preserves the revealed hint"), Attempt.IsHintRevealed());
     TestEqual(TEXT("Interruption preserves the two errors"), Attempt.GetErrorCount(), 2);
@@ -227,9 +227,9 @@ bool FGirlSaviorMusicalPlatesHintTest::RunTest(const FString& Parameters)
     FinishShow(Attempt, *Definition);
     TestTrue(TEXT("The same first symbol remains valid after replay"), Attempt.EnterPlate(*Definition, ESymbol::Circle, 13.) == EStep::Correct);
     TestTrue(TEXT("The same final symbol requests a solve"), Attempt.EnterPlate(*Definition, ESymbol::Star, 14.) == EStep::Complete);
-    TestTrue(TEXT("Input completion alone does not commit the solve"), Attempt.GetPhase() == EPhase::AcceptingInput);
+    TestTrue(TEXT("Input completion alone does not commit the solve"), Attempt.GetPhase() == EMusicalPlatesPhase::AcceptingInput);
     Attempt.ApplySolvedState(true);
-    TestTrue(TEXT("After the reward owner commits, the puzzle can show its solve"), Attempt.GetPhase() == EPhase::Solved);
+    TestTrue(TEXT("After the reward owner commits, the puzzle can show its solve"), Attempt.GetPhase() == EMusicalPlatesPhase::Solved);
     TestTrue(TEXT("Solved puzzles ignore further entries"), Attempt.EnterPlate(*Definition, ESymbol::Circle, 13.) == EStep::Ignored);
     return true;
 }
@@ -323,7 +323,7 @@ bool FGirlSaviorMusicalPlatesBindingTest::RunTest(const FString& Parameters)
             Puzzle->CanRestoreCheckpoint(Saved, Loot, FamilyId, VariantId, AdmittedAwards, false)))
         {
             Puzzle->ApplyCheckpoint(Saved);
-            TestTrue(TEXT("Restore returns unfinished input to AwaitShow"), Puzzle->GetPhase() == EPhase::AwaitShow);
+            TestTrue(TEXT("Restore returns unfinished input to AwaitShow"), Puzzle->GetPhase() == EMusicalPlatesPhase::AwaitShow);
             TestEqual(TEXT("Restore clears the live cursor"), Puzzle->GetEnteredCount(), 0);
             TestTrue(TEXT("Restore keeps the two errors and the revealed hint"),
                 Puzzle->GetErrorCount() == 2 && Puzzle->IsHintAvailable() && Puzzle->IsHintRevealed());
@@ -360,13 +360,13 @@ bool FGirlSaviorMusicalPlatesBindingTest::RunTest(const FString& Parameters)
     Puzzle->SetActorTickEnabled(true);
     Puzzle->ApplySolvedState(false);
     TestTrue(TEXT("Replacing unsolved loot cancels its in-flight show"),
-        Puzzle->GetPhase() == EPhase::AwaitShow && !Puzzle->IsActorTickEnabled());
+        Puzzle->GetPhase() == EMusicalPlatesPhase::AwaitShow && !Puzzle->IsActorTickEnabled());
     Attempt.StartShow(*Definition, 0.0);
     FinishShow(Attempt, *Definition);
     Attempt.EnterPlate(*Definition, ESymbol::Circle, 13.);
     Puzzle->ApplySolvedState(false);
     TestTrue(TEXT("Replacing unsolved loot clears a partial attempt"),
-        Puzzle->GetPhase() == EPhase::AwaitShow && Puzzle->GetEnteredCount() == 0);
+        Puzzle->GetPhase() == EMusicalPlatesPhase::AwaitShow && Puzzle->GetEnteredCount() == 0);
 
     Puzzle->ApplySolvedState(true);
     TestTrue(TEXT("Solved state reveals the cache"), !Puzzle->RewardCache->IsHidden());

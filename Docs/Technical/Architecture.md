@@ -1,6 +1,6 @@
 # Current project architecture
 
-This architecture describes the current implementation. The planned replacement for Table departure and map travel is tracked in [Seamless expedition transitions](SeamlessExpeditions/ImplementationPlan.md).
+[Step 54](SeamlessExpeditions/Execution.md) introduced epoch 1 and a reversible test passage. [Step 55](SeamlessExpeditions/Execution55.md) adds campaign visits, suspended runs and receipts. [Step 59](SeamlessExpeditions/Execution59.md) routes New Game and Continue from the main menu into the shared Camp world. [Step 60](SeamlessExpeditions/Execution60.md) connects seven physical entrances and two alternate modes to the same visit and return flow. The former Table travel loop remains available to isolated Development fixtures. [Step 61](SeamlessExpeditions/Execution61.md) ties the physical opening to the admission checks and leaf clearance. The transition subsystem owns the player visibility mask, local audio and per-visit measurement. [Step 62](SeamlessExpeditions/Execution62.md) keeps the persistent navigation volume aligned to projected routes and validates repeated visits and interrupted writes.
 
 GirlSavior targets Unreal Engine 5.9 Release (Epic Games Launcher, build 5.9.0 CL 61469031). The single Runtime module is `GirlSavior`. `Config/DefaultEngine.ini` opens `/Game/Maps/MainMenu` for play and `/Game/Maps/Demo` for editor startup. [Release verification](Unreal59ReleaseVerification.md)
 

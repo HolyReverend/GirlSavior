@@ -67,6 +67,7 @@ struct FGirlSaviorExpeditionResultView
 
     UPROPERTY()
     TObjectPtr<UTexture2D> RescuedHeroinePortrait;
+    TArray<FGirlSaviorExpeditionResultLootView> PriorDeposits;
     TArray<FGirlSaviorExpeditionResultLootView> Resources;
     TArray<FGirlSaviorExpeditionResultLootView> Finds;
     FText WarehouseStatus;
@@ -217,7 +218,7 @@ public:
     void SetSecondaryActionLabel(const FText& Label);
     void ShowSessionActions(bool bExpedition, bool bVisible = true);
     void FocusExitAction(bool bQuit, bool bCamp = false);
-    void SetConfirmationLayout(bool bConfirmation);
+    void SetConfirmationLayout(bool bConfirmation, bool bAllowCampExit);
     FSimpleDelegate OnMainMenu;
     FSimpleDelegate OnQuitExpedition;
     bool HasRequiredControls() const;

@@ -271,7 +271,7 @@ bool ReadCheckpointBanks(TArray<uint8>& BankA, TArray<uint8>& BankB)
     FGuid ProfileId;
     if (!FGuid::ParseExact(Profile, EGuidFormats::Digits, ProfileId) || !ProfileId.IsValid()) { return false; }
     const FString Base = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SaveGames"),
-        TEXT("CampaignTest_") + ProfileId.ToString(EGuidFormats::Digits));
+        TEXT("E1_CampaignTest_") + ProfileId.ToString(EGuidFormats::Digits));
     const bool bReadA = FFileHelper::LoadFileToArray(BankA, *(Base + TEXT("_A.sav")), FILEREAD_Silent);
     const bool bReadB = FFileHelper::LoadFileToArray(BankB, *(Base + TEXT("_B.sav")), FILEREAD_Silent);
     return bReadA || bReadB;

@@ -34,8 +34,9 @@ constexpr uint32 GameMenusSchemaVersion = 17;
 constexpr uint32 ExpeditionTeachingSchemaVersion = 18;
 constexpr uint32 GeneratedDepartureGeometrySchemaVersion = 19;
 constexpr uint32 RuntimeExpeditionCheckpointSchemaVersion = 20;
+constexpr uint32 CampaignVisitsSchemaVersion = 21;
 constexpr int32 MaximumExpeditionTeachingMissions = 64;
-static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == RuntimeExpeditionCheckpointSchemaVersion,
+static_assert(UGirlSaviorCampaignSaveGame::CurrentSchemaVersion == CampaignVisitsSchemaVersion,
     "Install the ordered campaign migrations before incrementing the schema.");
 
 template <typename UInt>
@@ -170,13 +171,33 @@ bool HasValidFullReport(const FGirlSaviorExpeditionReceipt& Receipt, const TSet<
     {
         return false;
     }
+    if (Report.PriorEnemyExperience < 0 || Report.PriorEnemyExperience > Request.Experience.StartingExperience
+        || Report.FirstVisitStartingExperience < INDEX_NONE
+        || (Report.FirstVisitStartingExperience != INDEX_NONE && (!Request.Experience.bHasExperience
+            || Report.FirstVisitStartingExperience > Request.Experience.StartingExperience - Report.PriorEnemyExperience)))
+    {
+        return false;
+    }
+    FName PreviousMaterialId;
+    for (const auto& Deposit : Report.PriorDeposits)
+    {
+        if (Deposit.MaterialId.IsNone() || Deposit.OriginalCount <= 0 || Deposit.DisplayName.IsEmpty()
+            || Deposit.Find != FGirlSaviorRunFind{}
+            || (!PreviousMaterialId.IsNone() && !PreviousMaterialId.LexicalLess(Deposit.MaterialId)))
+        {
+            return false;
+        }
+        PreviousMaterialId = Deposit.MaterialId;
+    }
     if (Request.Experience.bHasExperience)
     {
         int64 FinalExperience = 0;
         const auto& Rules = Request.Experience.Rules;
+        const int64 StartingExperience = Report.FirstVisitStartingExperience == INDEX_NONE
+            ? Request.Experience.StartingExperience : Report.FirstVisitStartingExperience;
         if (!Request.Experience.TryGetFinalExperience(Request.Objective.bCompleted, FinalExperience)
             || FinalExperience > BankedExperience
-            || Report.LevelBefore != Rules.ProjectHeroLevel(Request.Experience.StartingExperience)
+            || Report.LevelBefore != Rules.ProjectHeroLevel(StartingExperience)
             || Report.LevelAfter != Rules.ProjectHeroLevel(FinalExperience))
         {
             return false;
@@ -352,6 +373,15 @@ bool HasValidGeneratedDepartures(const FGirlSaviorCampaignState& State, uint32 S
 
 bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid CampaignId, uint32 SchemaVersion)
 {
+    const TArray<FName>& SupportIds = State.ConfirmedSupportIds;
+    if (SupportIds.Num() > FGirlSaviorCampaignState::ConfirmedSupportSlotCount
+        || (SupportIds.Num() == 2 && !SupportIds[0].IsNone() && SupportIds[0] == SupportIds[1]))
+    {
+        return false;
+    }
+    if (!FMath::IsFinite(State.HeroHealthFraction) || State.HeroHealthFraction <= 0.f
+        || State.HeroHealthFraction > 1.f || !State.Visits.IsValid(State)
+        || (SchemaVersion < CampaignVisitsSchemaVersion && !State.Visits.Receipts.IsEmpty())) { return false; }
     const FGirlSaviorExpeditionCheckpoint* Checkpoint = State.GetActiveExpeditionCheckpoint();
     FGirlSaviorExpeditionCheckpoint EmptyCheckpoint;
     if (State.ActiveExpeditionCheckpoint.RecordVersion >= 1
@@ -403,7 +433,8 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
     const bool bCompletedConductorScene = State.Story.HasCompletedScene(LioraConductorSceneId);
     if (CopperRingCount > 1 || (CopperRingCount == 1 && (!bAcceptedRequest || bCompletedHandover))
         || (bHasSupportRanks && !bCompletedHandover) || (bCompletedConductorScene && !bHasSupportRanks)
-        || (Checkpoint && !Checkpoint->Launch.PersonalRequestId.IsNone() && !CanSearchForLioraCopperRing(State))
+        || (Checkpoint && !Checkpoint->Launch.PersonalRequestId.IsNone()
+            && !State.Visits.HasDeliveredRequest(Checkpoint->RunId) && !CanSearchForLioraCopperRing(State))
         || (Checkpoint && Checkpoint->SupportSlots.ContainsByPredicate([&State](const auto& Slot)
         {
             return Slot.HeroineId == LioraHeroineId
@@ -478,6 +509,7 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
         Owned.Add(WeaponId);
     }
     if (!Owned.Contains(GirlSavior::Weapons::GetStarterWeaponId())
+        || (!State.HuntTargetId.IsNone() && !Owned.Contains(State.HuntTargetId))
         || !HasValidCampaignProgression(State.Progression, Owned, SchemaVersion)
         || !HasValidProgressionPurchaseReceipts(State, CampaignId, SchemaVersion))
     {
@@ -583,7 +615,9 @@ bool HasValidCampaignValues(const FGirlSaviorCampaignState& State, FGuid Campaig
             PreviouslyDeliveredWeapons.Add(Receipt.ExtractedWeaponId);
         }
     }
-    return (!Checkpoint || !SettledRuns.Contains(Checkpoint->RunId))
+    return !State.Visits.Suspended.ContainsByPredicate([&](const auto& Entry)
+        { return SettledRuns.Contains(Entry.Visit.RunId) || RescueByRun.Contains(Entry.Visit.RunId); })
+        && (!Checkpoint || !SettledRuns.Contains(Checkpoint->RunId))
         && (!State.PendingExpeditionResultRunId.IsValid() || State.PendingExpeditionResultRunId == LatestFullResultRunId);
 }
 }
@@ -867,8 +901,28 @@ bool EncodeCampaignBank(FBank& Bank)
     {
         return false;
     }
+    Bank.VisitPages.Reset();
+    for (auto& Record : Bank.State.Visits.Suspended)
+    {
+        Record.PayloadHash.Reset();
+        Record.PayloadSize = 0;
+        auto Page = MakeShared<FHistoryPage>();
+        FMemoryWriter Writer(Page->Bytes, true);
+        FGuid Owner = Bank.CampaignId;
+        Writer << Owner;
+        if (!Record.Checkpoint.Serialize(Writer) || Writer.IsError() || Page->Bytes.Num() > MaxCampaignPayloadBytes) { return false; }
+        // A 64-door inline roster leaves 12 MiB for the active visit and campaign metadata.
+        if (Page->Bytes.Num() > 64 * 1024)
+        {
+            Page->Hash = LexToString(FBlake3::HashBuffer(Page->Bytes.GetData(), Page->Bytes.Num()));
+            Record.PayloadHash = Page->Hash;
+            Record.PayloadSize = Page->Bytes.Num();
+            Bank.VisitPages.Add(Page);
+        }
+    }
     auto* Save = NewObject<UGirlSaviorCampaignSaveGame>();
     Save->Campaign = Bank.State;
+    if (!PrepareVisitArchive(Bank.CampaignId, Save->Campaign.Visits, Bank.VisitPages)) { return false; }
     Save->ReplacedCampaignId = Bank.ReplacedCampaignId;
     TArray<uint8> Payload;
     if (!UGameplayStatics::SaveGameToMemory(Save, Payload) || Save->HasArchiveError()
@@ -895,7 +949,7 @@ bool EncodeCampaignBank(FBank& Bank)
     return true;
 }
 
-FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
+FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot, IGirlSaviorCampaignSlotStorage* Storage, const FString& Prefix)
 {
     FBank Bank = MakeBankFromSlot(MoveTemp(Slot));
     if (Bank.Bytes.Num() <= CampaignHeaderBytes)
@@ -1007,10 +1061,47 @@ FBank DecodeCampaignBank(FGirlSaviorSlotRead Slot)
     case ExpeditionTeachingSchemaVersion:
     case GeneratedDepartureGeometrySchemaVersion:
     case RuntimeExpeditionCheckpointSchemaVersion:
+    case CampaignVisitsSchemaVersion:
         break;
     default:
         return Bank;
     }
+    if (!Save->Campaign.Visits.ReceiptPageHashes.IsEmpty())
+    {
+        bool bUnavailable = false;
+        if (!Storage || !RestoreVisitArchive(CampaignId, Save->Campaign.Visits, *Storage, Prefix, bUnavailable))
+        {
+            if (bUnavailable) { Bank.Status = EBankStatus::Unavailable; }
+            return Bank;
+        }
+    }
+    for (auto& Record : Save->Campaign.Visits.Suspended)
+    {
+        if (!Record.PayloadSize) { continue; }
+        FBlake3Hash Hash;
+        if (!Storage || !TryLexFromString(Hash, FStringView(Record.PayloadHash))
+            || LexToString(Hash) != Record.PayloadHash) { return Bank; }
+        bool bMounted = false, bUnavailable = false;
+        for (const TCHAR* Suffix : {TEXT("_A"), TEXT("_B")})
+        {
+            const auto Page = Storage->Read(Prefix + TEXT("_H_") + Record.PayloadHash + Suffix);
+            bUnavailable |= Page.Status == EGirlSaviorSlotReadStatus::Unavailable;
+            if (Page.Status != EGirlSaviorSlotReadStatus::Present || Page.Bytes.Num() != Record.PayloadSize
+                || FBlake3::HashBuffer(Page.Bytes.GetData(), Page.Bytes.Num()) != Hash) { continue; }
+            FMemoryReader Reader(Page.Bytes, true);
+            FGuid Owner;
+            Reader << Owner;
+            if (Owner != CampaignId || !Record.Checkpoint.Serialize(Reader) || Reader.IsError() || !Reader.AtEnd()) { return Bank; }
+            bMounted = true;
+            break;
+        }
+        if (!bMounted)
+        {
+            if (bUnavailable) { Bank.Status = EBankStatus::Unavailable; }
+            return Bank;
+        }
+    }
+    if ((!Save->Campaign.Visits.Receipts.IsEmpty() && Save->Campaign.Visits.Receipts.Last().Generation > Bank.Generation)) { return Bank; }
     if (HasValidCampaignValues(Save->Campaign, CampaignId, SchemaVersion))
     {
         Bank.ReplacedCampaignId = Save->ReplacedCampaignId;

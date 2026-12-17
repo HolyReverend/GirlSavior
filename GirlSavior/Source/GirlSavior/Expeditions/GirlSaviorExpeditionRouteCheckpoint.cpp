@@ -22,6 +22,9 @@
 #include "Hash/Blake3.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#include "Kismet/GameplayStatics.h"
 #include "Save/GirlSaviorRuntimeExpeditionCheckpoint.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -288,9 +291,10 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
                 { return Actor && Actor->RoomInstanceId == Row.RoomId; });
             if (!Module) { return false; }
             Row.TemplateId = (*Module)->TemplateId;
-            Row.GridCenter = FIntPoint(FMath::RoundToInt((*Module)->GetActorLocation().X / Step),
-                FMath::RoundToInt((*Module)->GetActorLocation().Y / Step));
-            Row.YawQuarterTurns = (FMath::RoundToInt((*Module)->GetActorRotation().Yaw / 90.0) + 4) % 4;
+            const auto Local = (*Module)->GetActorTransform().GetRelativeTransform(PassageRoot);
+            Row.GridCenter = FIntPoint(FMath::RoundToInt(Local.GetLocation().X / Step),
+                FMath::RoundToInt(Local.GetLocation().Y / Step));
+            Row.YawQuarterTurns = (FMath::RoundToInt(Local.Rotator().Yaw / 90.0) + 4) % 4;
         }
         for (const auto& Connection : Manifest->Connections)
         {
@@ -311,10 +315,12 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
                 if (!Opening || !Opening->bAllowsEntry || !Row
                     || !GirlSavior::RoomConnection::TryResolveOpeningGeometry(Module.FootprintInGridSteps,
                         Row->GridCenter, Row->YawQuarterTurns, *Opening, *Manifest->Standard, Geometry)) { return false; }
-                const FVector Threshold(Geometry.Threshold.X * Step, Geometry.Threshold.Y * Step, Module.GetActorLocation().Z);
+                const FVector Threshold = PassageRoot.TransformPosition(FVector(Geometry.Threshold.X * Step,
+                    Geometry.Threshold.Y * Step, Module.GetActorLocation().Z - PassageRoot.GetLocation().Z));
                 Seam.Entries[Index] = MakeEntry(Endpoint, Connection.ConnectionId,
                     Opening->EntryTransformLocal * Module.GetActorTransform(), Threshold,
-                    FVector(-Geometry.Normal.X, -Geometry.Normal.Y, 0), Manifest->Standard->ClearWidthCm * 0.5);
+                    PassageRoot.TransformVectorNoScale(FVector(-Geometry.Normal.X, -Geometry.Normal.Y, 0)),
+                    Manifest->Standard->ClearWidthCm * 0.5);
             }
             if (!AddSeam(MoveTemp(Seam), Connection.InsertKind)) { return false; }
         }
@@ -404,6 +410,7 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
     if (bReconnaissance)
     {
         const auto* Pawn = Encounter->GetHero();
+        if (!Pawn && Encounter->IsPassageEncounter()) Pawn = Cast<AGirlSaviorCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
         const auto AddSurveyMarker = [&](FName PointId, FName RoomId)
         {
             const auto* Authored = CheckpointLandmarks.Find(PointId);
@@ -426,6 +433,7 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         const FName MergeRoomId = FixedResourceGatheringRoute.MergeRoomId;
         const auto* MergeRoom = Rooms.FindRef(MergeRoomId);
         const auto* Pawn = Encounter->GetHero();
+        if (!Pawn && Encounter->IsPassageEncounter()) Pawn = Cast<AGirlSaviorCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
         if (!bGathering || !Pawn || !MergeRoom)
         {
             return false;
@@ -556,7 +564,16 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
     FMemoryWriter Writer(SignatureBytes, true);
     const auto WriteId = [&Writer](FName Name) { FString Text = Name.ToString(); Writer << Text; };
     WriteId(MissionId);
-    auto WriteTransform = [&Writer](FTransform Transform) { Writer << Transform; };
+    TMap<int64, FTransform> LocalTransforms;
+    auto WriteTransform = [this, &Writer, &LocalTransforms](FTransform Transform)
+    {
+        if (!PassageRoot.Equals(FTransform::Identity))
+        {
+            Transform = Transform.GetRelativeTransform(PassageRoot);
+            LocalTransforms.Add(Writer.Tell(), Transform);
+        }
+        Writer << Transform;
+    };
     for (const auto& Room : Route.Rooms)
     {
         WriteId(Room.RoomId);
@@ -638,6 +655,25 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
         return Hash;
     };
     Route.BindingSignature = HashBindings();
+    if (!LocalTransforms.IsEmpty()
+        && (!Launch.ResumeCheckpoint || Launch.ResumeCheckpoint->Route.BindingSignature != Route.BindingSignature))
+    {
+        // Reconnecting another door translates the whole layout. Quantize sub-micron
+        // subtraction noise only after checking the original E1 signature.
+        const int64 End = Writer.Tell();
+        for (auto& Pair : LocalTransforms)
+        {
+            auto& Transform = Pair.Value;
+            FVector P = Transform.GetLocation();
+            for (int32 Axis = 0; Axis < 3; ++Axis)
+                P[Axis] = FMath::RoundToInt64(P[Axis] * 10000.) / 10000.;
+            Transform.SetLocation(P);
+            Writer.Seek(Pair.Key);
+            Writer << Transform;
+        }
+        Writer.Seek(End);
+        Route.BindingSignature = HashBindings();
+    }
     if (LegacyGatheringGoal && Launch.ResumeCheckpoint.IsValid() && ObjectiveTransformOffset != INDEX_NONE
         && Launch.ResumeCheckpoint->Route.BindingSignature != Route.BindingSignature)
     {
@@ -649,9 +685,23 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
             Route.BindingSignature = PreviousSignature;
         }
     }
+    if (!PassageRoot.Equals(FTransform::Identity) && Launch.ResumeCheckpoint.IsValid())
+    {
+        const auto& Saved = *Launch.ResumeCheckpoint;
+        const auto* Marker = Binding->FindMarker(Saved.Marker);
+        if (!Marker || !SameMarker(Marker->Identity, Saved.Marker) || Saved.Route.BindingSignature != Route.BindingSignature
+            || Saved.Route.Rooms.Num() != Route.Rooms.Num() || Saved.Route.Connections.Num() != Route.Connections.Num())
+        {
+            UE_LOG(LogTemp, Warning, TEXT("GS57 cold binding drift marker=%d saved=%llu bound=%llu"),
+                Marker != nullptr, Saved.Route.BindingSignature, Route.BindingSignature);
+            return false;
+        }
+    }
     auto* StartRoom = Route.Rooms.FindByPredicate([this](const auto& Room) { return Room.RoomId == EntryRoom->RoomId; });
     StartRoom->bVisited = StartRoom->bEntryCheckpointHandled = true;
-    if (!Launch.PersonalRequestId.IsNone())
+    const auto* Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>() : nullptr;
+    const auto* Campaign = Save ? Save->GetCommittedCampaignState() : nullptr;
+    if (!Launch.PersonalRequestId.IsNone() && (!Campaign || !Campaign->Visits.HasDeliveredRequest(Launch.RunId)))
     {
         const FName SourceId = GirlSavior::ExpeditionRequests::LioraCopperRingSourceId;
         const auto& PickupMarker = Binding->Landmarks.FindChecked(SourceId);
@@ -753,17 +803,75 @@ bool AGirlSaviorExpeditionRoute::GetPendingCheckpointEntry(FGirlSaviorExpedition
     return true;
 }
 
+bool AGirlSaviorExpeditionRoute::StageEarlyGatewayMarker(FGirlSaviorExpeditionCheckpoint& Candidate, FText& Error) const
+{
+    if (!CheckpointBindings || Candidate.RunId != CheckpointBindings->RunId || Candidate.Objective.bCompleted) return false;
+    const auto& Primary = Candidate.Route.Runtime.PrimaryPath;
+    const FName Hub = GetGatewayRoomId(false);
+    const int32 Index = Primary.IndexOfByKey(Hub);
+    if (Index <= 0) return false;
+    for (const auto& Seam : CheckpointBindings->Seams)
+    {
+        const auto* Entry = Seam.GetDestination(Primary[Index - 1]);
+        if (!Entry || Entry->Identity.RoomId != Hub) continue;
+        auto* Saved = Candidate.Route.Rooms.FindByPredicate([Hub](const auto& Room) { return Room.RoomId == Hub; });
+        if (!Saved) return false;
+        Saved->bEntryCheckpointHandled = Saved->bVisited = true;
+        Candidate.Trigger = ETrigger::FirstRoomEntry;
+        Candidate.Marker = Entry->Identity;
+        Error = FText::GetEmpty();
+        return true;
+    }
+    Error = LOCTEXT("MissingGateway", "Не найден обратный проход. Отойдите от выхода.");
+    return false;
+}
+
+FName AGirlSaviorExpeditionRoute::GetGatewayRoomId(bool bFinal) const
+{
+    if (!CheckpointBindings) return NAME_None;
+    const auto& Runtime = CheckpointBindings->Route.Runtime;
+    const FName Source = bFinal ? Runtime.FinalExitSourceId : Runtime.EarlyExitSourceId;
+    const auto* Match = Runtime.RoomBindings.FindByPredicate([Source](const auto& Row) { return Row.SourceId == Source; });
+    return Match ? Match->RoomId : NAME_None;
+}
+
+bool AGirlSaviorExpeditionRoute::GetReturnGatewaySockets(bool bFinal, FTransform& Rear, TArray<FTransform>& Other) const
+{
+    if (!CheckpointBindings) return false;
+    const auto& Primary = CheckpointBindings->Route.Runtime.PrimaryPath;
+    const FName Hub = GetGatewayRoomId(bFinal);
+    const int32 Index = Primary.IndexOfByKey(Hub);
+    if (Index <= 0) return false;
+    Other.Reset();
+    bool bRear = false;
+    for (const auto& Seam : CheckpointBindings->Seams)
+    {
+        for (int32 Side = 0; Side < 2; ++Side)
+        {
+            const auto& Entry = Seam.Entries[Side];
+            if (Entry.Identity.RoomId != Hub) continue;
+            const FTransform Socket(Entry.Inward.Rotation(), Entry.Threshold);
+            if (Seam.Entries[1-Side].Identity.RoomId == Primary[Index - 1])
+            {
+                if (bRear) return false;
+                bRear = true;
+                Rear = Socket;
+            }
+            else Other.Add(Socket);
+        }
+    }
+    return bRear && (bFinal || !Other.IsEmpty());
+}
+
 void AGirlSaviorExpeditionRoute::MarkRouteCheckpointCommitted(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
 {
     if (!CheckpointBindings || Checkpoint.RunId != CheckpointBindings->RunId) { return; }
-    // A side victory can commit before the arrival observer sees the crossing.
-    if (Checkpoint.Trigger == ETrigger::SideChallengeUpdated)
+    // A landmark or side victory can commit before the arrival observer sees
+    // the crossing. Keep that verified visit in the next route capture.
+    if (auto* Room = CheckpointBindings->Route.Rooms.FindByPredicate([&](const auto& Row)
+        { return Row.RoomId == Checkpoint.Marker.RoomId; }))
     {
-        if (auto* Room = CheckpointBindings->Route.Rooms.FindByPredicate([&](const auto& Row)
-            { return Row.RoomId == Checkpoint.Marker.RoomId; }))
-        {
-            Room->bVisited = true;
-        }
+        Room->bVisited = true;
     }
     if (!CheckpointBindings->PendingArrival) { return; }
     const FName RoomId = CheckpointBindings->PendingArrival->RoomId;
@@ -839,6 +947,8 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     const bool bStageSecondLandmark = bReconnaissance && Trigger == ETrigger::ObjectiveCompleted;
     const bool bStageRequest = bGathering && Trigger == ETrigger::PersonalRequestItemCollected;
     const bool bStageGathering = bGathering && StagedObjectiveLoot && Trigger == ETrigger::ObjectiveCompleted;
+    const bool bFreezingCharge = Trigger == ETrigger::InitialLaunch && RescuePhase == EGirlSaviorRescuePhase::Charging
+        && Encounter.IsValid() && Encounter->IsPassageEncounter();
     const bool bStageEvacuation = RescueReceipt && RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit
         && Trigger == ETrigger::ObjectiveCompleted;
     if (!CheckpointBindings || !BoundLoot || !BoundLoot->HasActiveRun() || bOutcomeFinalized
@@ -849,7 +959,7 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
         || (Trigger == ETrigger::ReconnaissanceLandmarkActivated && (!bStageFirstLandmark || SurveyedLandmarkCount != 0))
         || (bStageSecondLandmark && (SurveyedLandmarkCount != 1 || !StagedObjectiveLoot))
         || (Trigger == ETrigger::BeforeRescueActivation && RescuePhase != EGirlSaviorRescuePhase::AwaitingActivation)
-        || (!bStageEvacuation && (RescuePhase == EGirlSaviorRescuePhase::Charging || RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit
+        || (!bStageEvacuation && !bFreezingCharge && (RescuePhase == EGirlSaviorRescuePhase::Charging || RescuePhase == EGirlSaviorRescuePhase::AwaitingCommit
             || (RescueReceipt != nullptr) != (RescuePhase == EGirlSaviorRescuePhase::Evacuated))))
     {
         OutError = LOCTEXT("CheckpointStateUnavailable", "Состояние маршрута ещё не готово к записи.");
@@ -920,6 +1030,11 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
         Arrival->bEntryCheckpointHandled = true;
     }
 
+    if (!RescueHeroineId.IsNone() && !bStageEvacuation && !IsObjectiveComplete())
+    {
+        Candidate.FrozenRescueChargeSeconds = RescueChargeSeconds;
+        if (RescueChargeSeconds > 0.) Candidate.RecordVersion = FGirlSaviorExpeditionCheckpoint::VisitRecordVersion;
+    }
     Candidate.Loot = StagedObjectiveLoot ? *StagedObjectiveLoot : BoundLoot->CaptureRunLoot();
     if (bReconnaissance)
     {
@@ -1032,7 +1147,8 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     }
     if (Route.IsRuntimeGenerated())
     {
-        Candidate.RecordVersion = FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion;
+        // Visit records also carry the already deposited stacks and temporarily unequipped effects.
+        Candidate.RecordVersion = FMath::Max(Candidate.RecordVersion, FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion);
         // The serialized puzzle carries the unlock. The loot component still uses the singleton cache identity.
         Candidate.Loot.UnlockedPuzzleCacheId = NAME_None;
         if (!GirlSavior::ExpeditionAssembly::HasValidRuntimeExpeditionCheckpointRoute(Candidate))
@@ -1202,6 +1318,7 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
             if (!Saved || !Floor->TryRestore(*Saved)) { return false; }
         }
         auto RestoredInit = LootInit;
+        RestoredInit.PreviouslyDepositedMaterials = Checkpoint.DepositedMaterials;
         auto RestoredChallenges = SideChallenges;
         for (auto& Row : RestoredChallenges)
         {
@@ -1216,8 +1333,10 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
         if (bReconnaissance) { SurveyedLandmarkCount = Checkpoint.Objective.CurrentCount; }
         if (RescuePortal)
         {
-            RescuePhase = bEvacuated ? EGirlSaviorRescuePhase::Evacuated : EGirlSaviorRescuePhase::AwaitingActivation;
-            RescueChargeSeconds = bEvacuated ? RescueTargetSeconds : 0.f;
+            RescuePhase = bEvacuated ? EGirlSaviorRescuePhase::Evacuated
+                : Checkpoint.FrozenRescueChargeSeconds > 0. ? EGirlSaviorRescuePhase::Charging
+                : EGirlSaviorRescuePhase::AwaitingActivation;
+            RescueChargeSeconds = bEvacuated ? RescueTargetSeconds : static_cast<float>(Checkpoint.FrozenRescueChargeSeconds);
             NextRescueSaveAttemptAt = 0.0;
             RescueFullFrame = 0;
             bRescueVisualHeroInChargeZone = false;

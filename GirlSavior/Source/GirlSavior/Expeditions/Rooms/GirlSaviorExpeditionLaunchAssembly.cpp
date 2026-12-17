@@ -776,6 +776,8 @@ bool TryReadRecordedPuzzleFixture(const UGirlSaviorExpeditionAssemblyCatalog& Ca
     return true;
 }
 
+#endif
+
 template<typename T>
 bool HaveMatchingReplayRecords(const TArray<T>& Actual, const TArray<T>& Expected)
 {
@@ -784,6 +786,7 @@ bool HaveMatchingReplayRecords(const TArray<T>& Actual, const TArray<T>& Expecte
         && !Actual.ContainsByPredicate([&Expected](const T& Row) { return !Expected.Contains(Row); });
 }
 
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
 bool MatchesPuzzleFixture(const FGirlSaviorExpeditionLayoutRecord& Actual, const FGirlSaviorExpeditionLayoutRecord& Recorded)
 {
     const auto& Layout = Actual.Layout;
@@ -1473,8 +1476,10 @@ bool TryPrepareRuntimeTableDeparture(const UGirlSaviorExpeditionCatalog* Table,
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     , EGirlSaviorGeneratedLaunchFault Fault
 #endif
+    , FTablePlanningPoll* Poll
 )
 {
+    if (Poll) Poll->bPending = false;
     const double StartedAt = FPlatformTime::Seconds();
     auto* Modules = Launch.MissionSpec.LaunchPolicy.AssemblyCatalog.LoadSynchronous();
     FGirlSaviorExpeditionAssemblyRequest Request;
@@ -1509,7 +1514,7 @@ bool TryPrepareRuntimeTableDeparture(const UGirlSaviorExpeditionCatalog* Table,
         UE_LOG(LogGirlSaviorGeneratedExpedition, Warning,
             TEXT("Runtime Table departure rejected mission=%s seed=%d attempts=%d subject=%s reason=%s"),
             *Launch.MissionId.ToString(), Seed, Diagnostics.Attempts, *Diagnostics.SubjectId.ToString(), *Reason);
-        OutError = LOCTEXT("RuntimeTableAssemblyUnavailable", "Не удалось собрать маршрут вылазки. Попробуйте ещё раз со Стола.");
+        OutError = LOCTEXT("RuntimeTableAssemblyUnavailable", "Не удалось собрать маршрут вылазки.");
         return false;
     };
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
@@ -1519,7 +1524,16 @@ bool TryPrepareRuntimeTableDeparture(const UGirlSaviorExpeditionCatalog* Table,
     else if (Fault == EFault::MissingGateRegistration) { Candidate.AssemblyReadinessTest = EGirlSaviorAssemblyReadinessTest::RemoveGeneratedGate; }
     else if (Fault != EFault::None) { return Reject(TEXT("Development fixture rejected placement.")); }
 #endif
-    if (!TryBuildTableExpedition(*Modules, *Table, Request, Launch.PermanentBuild.ExperienceRules.MaximumLevel,
+    if (Poll)
+    {
+        const auto Status = PollTableExpedition(Poll->Job, *Modules, *Table, Request,
+            Launch.PermanentBuild.ExperienceRules.MaximumLevel, Launch.bReplayForResources,
+            Previous ? &Previous->Geometry : nullptr, *Plan, *Content, Puzzle, Diagnostics);
+        Poll->bPending = Status == EAsyncTableExpeditionStatus::Pending;
+        if (Poll->bPending) return false;
+        if (Status != EAsyncTableExpeditionStatus::Ready) return Reject(Diagnostics.Reason);
+    }
+    else if (!TryBuildTableExpedition(*Modules, *Table, Request, Launch.PermanentBuild.ExperienceRules.MaximumLevel,
         Launch.bReplayForResources, Previous ? &Previous->Geometry : nullptr, *Plan, *Content, Puzzle, Diagnostics))
     {
         return Reject(Diagnostics.Reason);

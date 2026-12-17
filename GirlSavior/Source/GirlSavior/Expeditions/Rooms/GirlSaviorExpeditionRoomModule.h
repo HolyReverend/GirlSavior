@@ -76,7 +76,8 @@ public:
     TObjectPtr<UMaterialInterface> GateMaterial;
 
     bool TryInstallStoneWalls(const UStaticMeshComponent& Floor, const FGirlSaviorResolvedExpeditionRoom& Placement,
-        const UGirlSaviorRoomConnectionStandard& Standard, const FGirlSaviorResolvedExpeditionLayout& Layout);
+        const UGirlSaviorRoomConnectionStandard& Standard, const FGirlSaviorResolvedExpeditionLayout& Layout,
+        bool bOpenOppositeEntry = false);
     bool HasStoneWalls() const { return !StoneWallParts.IsEmpty(); }
 
 private:

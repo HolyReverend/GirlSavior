@@ -1,6 +1,8 @@
 #include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Expeditions/Loot/GirlSaviorLootCache.h"
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Camp/GirlSaviorCampPlayerController.h"
 #include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Characters/GirlSaviorCharacter.h"
 #include "Characters/GirlSaviorTorchSettings.h"
@@ -26,6 +28,8 @@
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
+#include "Expeditions/GirlSaviorExpeditionTransitionSubsystem.h"
+#include "Save/GirlSaviorVisitRoute.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutMaterializer.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
@@ -57,6 +61,18 @@ void ConfigureTrigger(UBoxComponent& Volume)
     Volume.SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
     Volume.SetGenerateOverlapEvents(true);
     Volume.SetCanEverAffectNavigation(false);
+}
+
+bool ContainsWholePawn(const UBoxComponent& Volume, const UCapsuleComponent& Capsule)
+{
+    const FQuat BoxRotation = Volume.GetComponentQuat();
+    const FVector LocalCenter = BoxRotation.UnrotateVector(Capsule.GetComponentLocation() - Volume.GetComponentLocation());
+    const FVector LocalCapsuleAxis = BoxRotation.UnrotateVector(Capsule.GetUpVector()).GetAbs();
+    const double Radius = Capsule.GetScaledCapsuleRadius();
+    const double AxisHalfLength = Capsule.GetScaledCapsuleHalfHeight() - Radius;
+    const FVector RequiredExtent = LocalCenter.GetAbs() + FVector(Radius) + LocalCapsuleAxis * AxisHalfLength;
+    const FVector BoxExtent = Volume.GetScaledBoxExtent();
+    return RequiredExtent.X <= BoxExtent.X && RequiredExtent.Y <= BoxExtent.Y && RequiredExtent.Z <= BoxExtent.Z;
 }
 }
 
@@ -214,102 +230,301 @@ void AGirlSaviorCombatEncounter::PollGeneratedAssembly()
     bInitialized = FinishRunInitialization(*Pawn, MoveTemp(Launch));
 }
 
+void AGirlSaviorCombatEncounter::ConfigureForPassage()
+{
+    check(IsInGameThread());
+    bPassageEncounter = true;
+    bInitializationAttempted = true;
+}
+
+bool AGirlSaviorCombatEncounter::BeginPassageAssembly(const FGirlSaviorExpeditionLaunch& Launch,
+    const FTransform& EntrySocket, FText& OutError)
+{
+    check(IsInGameThread());
+    if (bInitialized) { return false; }
+    ConfigureForPassage();
+    auto* Session = GetExpeditionSession();
+    const auto* Requested = Session ? Session->GetPassageLaunch(*GetWorld()) : nullptr;
+    if (LayoutMaterializer || !Requested || Requested->RunId != Launch.RunId
+        || !Launch.IsGeneratedLayout() || !IsValid(ExpeditionRoute)
+        || !ExpeditionRoute->SupportsGeneratedCatalog(Launch.AssemblyCatalog) || !ApplyLaunchWavePolicy(Launch))
+    {
+        OutError = LOCTEXT("PassageAssemblyUnavailable", "Не удалось подготовить маршрут за дверью.");
+        return false;
+    }
+
+    bCampOrigin = true;
+    CampRunId = Launch.RunId;
+    GeneratedReadinessDeadlineSeconds = FPlatformTime::Seconds() + 10.0;
+    LayoutMaterializer = MakeShared<FGirlSaviorExpeditionLayoutMaterializer>();
+    const auto* Transition = GetWorld()->GetSubsystem<UGirlSaviorExpeditionTransitionSubsystem>();
+    const FVector2D CampOrigin(Transition->GetCampOrigin());
+    // During a re-entry only the gateway is visible until Camp and the galleries detach.
+    const FBox2D Retained = Launch.ResumeCheckpoint ? FBox2D(ForceInit)
+        : FBox2D(CampOrigin + FVector2D(-1100,-3605), CampOrigin + FVector2D(2800,4095));
+    LayoutMaterializer->SetPassageSocket(EntrySocket, Retained);
+    if (!LayoutMaterializer->Begin(*Launch.AssemblyRecord, *Launch.AssemblyCatalog, *this, *ExpeditionRoute, OutError))
+    {
+        return false;
+    }
+    PendingGeneratedLaunch = Launch;
+    if (Launch.AssemblyReadinessTest == EGirlSaviorAssemblyReadinessTest::RemoveGeneratedGate && ExpeditionRoute->GeneratedObjectiveGate)
+    {
+        ExpeditionRoute->GeneratedObjectiveGate->Destroy();
+    }
+    return true;
+}
+
+EGirlSaviorExpeditionLayoutReadiness AGirlSaviorCombatEncounter::PollPassageAssembly(const AGirlSaviorCharacter& Pawn, FText& OutError)
+{
+    using EReady = EGirlSaviorExpeditionLayoutReadiness;
+    auto* Session = GetExpeditionSession();
+    const auto* Launch = Session ? Session->GetPassageLaunch(*GetWorld()) : nullptr;
+    if (!bPassageEncounter || !LayoutMaterializer || !Launch || Launch->RunId != CampRunId)
+    {
+        OutError = LOCTEXT("PassageAssemblyStale", "Подготовка этого маршрута больше недоступна.");
+        return EReady::Failed;
+    }
+    if (bPassageLayoutReady)
+    {
+        return EReady::Ready;
+    }
+    // The human may spend any amount of time in the corridor. Only time the two registration phases.
+    if (GeneratedReadinessDeadlineSeconds == 0.) GeneratedReadinessDeadlineSeconds = FPlatformTime::Seconds() + 10.;
+    if (bPassageBindingAttempted || FPlatformTime::Seconds() >= GeneratedReadinessDeadlineSeconds
+        || Launch->AssemblyReadinessTest == EGirlSaviorAssemblyReadinessTest::Fail)
+    {
+        OutError = LOCTEXT("PassageAssemblyTimeout", "Маршрут за дверью не успел подготовиться.");
+        return EReady::Failed;
+    }
+    if (Launch->AssemblyReadinessTest == EGirlSaviorAssemblyReadinessTest::RemainPending)
+    {
+        return EReady::Pending;
+    }
+    const bool bBuilding = !LayoutMaterializer->HasStagedPassageGeometry();
+    const EReady Readiness = LayoutMaterializer->Poll(Pawn, OutError);
+    if (bBuilding && LayoutMaterializer->HasStagedPassageGeometry() && Launch->ResumeCheckpoint)
+        GeneratedReadinessDeadlineSeconds = 0.;
+    if (Readiness != EReady::Ready)
+    {
+        return Readiness;
+    }
+
+    FGirlSaviorRunLootInit LootInit;
+    bPassageBindingAttempted = true;
+    const bool bBoundRoute = PrepareRun(PendingGeneratedLaunch, LootInit, OutError)
+        && FPlatformTime::Seconds() < GeneratedReadinessDeadlineSeconds
+        && Session->AcknowledgeGeneratedLayout(*GetWorld(), CampRunId, ExpeditionRoute, &OutError);
+    const auto* Admitted = bBoundRoute ? Session->GetAdmittedLaunch(*GetWorld(), CampRunId) : nullptr;
+    if (!Admitted || !ExpeditionRoute->InitializeCheckpointBindings(*Admitted, GetPassageEntryTransform(), OutError)
+        || FPlatformTime::Seconds() >= GeneratedReadinessDeadlineSeconds)
+    {
+        if (OutError.IsEmpty()) { OutError = LOCTEXT("PassageBindingUnavailable", "Не удалось связать объекты маршрута."); }
+        return EReady::Failed;
+    }
+    if (Admitted->ResumeCheckpoint) { PassageResumeLootInit = MakeShared<FGirlSaviorRunLootInit>(MoveTemp(LootInit)); }
+    bPassageLayoutReady = true;
+    return EReady::Ready;
+}
+
+bool AGirlSaviorCombatEncounter::HasStagedPassageGeometry() const
+{
+    return LayoutMaterializer.IsValid() && LayoutMaterializer->HasStagedPassageGeometry();
+}
+
+FTransform AGirlSaviorCombatEncounter::GetPassageEntryTransform() const
+{
+    return LayoutMaterializer ? LayoutMaterializer->GetEntryTransform() : FTransform::Identity;
+}
+
+EGirlSaviorCampaignCommitResult AGirlSaviorCombatEncounter::TryActivatePassage(AGirlSaviorCharacter& Pawn, FText& OutError)
+{
+    using EResult = EGirlSaviorCampaignCommitResult;
+    auto* Session = GetExpeditionSession();
+    const auto* Launch = Session ? Session->GetPassageLaunch(*GetWorld()) : nullptr;
+    if (IsPassageGameplayReleased() && Hero.Get() == &Pawn)
+    {
+        return EResult::AlreadyApplied;
+    }
+    const bool bResuming = Launch && Launch->ResumeCheckpoint.IsValid();
+    const bool bContinue = bResuming && Session->IsContinuingVisit();
+    if (!bPassageLayoutReady || !Launch || Launch->RunId != CampRunId || !IsValid(ExpeditionRoute)
+        || Pawn.GetWorld() != GetWorld() || !Pawn.IsLocallyControlled() || !IsValid(SafeArea)
+        || !IsValid(SafeArea->SafeVolume)
+        || (!bResuming && !ContainsWholePawn(*SafeArea->SafeVolume, *Pawn.GetCapsuleComponent())))
+    {
+        OutError = LOCTEXT("PassageActivationUnavailable", "Эта вылазка больше недоступна.");
+        return bPassageCommitUncertain ? EResult::Uncertain : EResult::Rejected;
+    }
+
+    if (!bPassageActivationStarted)
+    {
+        bPassageActivationStarted = true;
+        if (!InitializeCombat(Pawn, true) || !ValidateInitialExpeditionUpgradeBuild(OutError))
+        {
+            if (OutError.IsEmpty()) { OutError = LOCTEXT("PassageCombatUnavailable", "Не удалось подготовить героя к вылазке."); }
+            return EResult::Rejected;
+        }
+        if (bResuming)
+        {
+            const auto& Saved = *Launch->ResumeCheckpoint;
+            FGirlSaviorExpeditionCheckpoint WorldCombat = Saved;
+            FTransform Spawn;
+            const auto* Rescue = Session->GetVerifiedRescueReceipt(*GetWorld(), CampRunId);
+            if ((bContinue && !AcquireCheckpointPause()) || !PassageResumeLootInit
+                || !GirlSavior::Visits::TransformCheckpointFrame(WorldCombat, ExpeditionRoute->PassageRoot, false)
+                || !ExpeditionRoute->RestoreRouteCheckpoint(Saved, *PassageResumeLootInit, *ExpeditionLoot, Rescue, Pawn, Spawn, OutError)
+                || !RestoreCombatCheckpointHeld(WorldCombat, Spawn, OutError, !bContinue))
+            {
+                return EResult::Rejected;
+            }
+            PendingCheckpointCandidate = Launch->ResumeCheckpoint;
+        }
+        else
+        {
+            const auto* Campaign = GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+            const auto* State = Campaign ? Campaign->GetCommittedCampaignState() : nullptr;
+            if (!State) return EResult::Rejected;
+            auto* Vitals = Pawn.GetDamageReceiver();
+            const double CarriedHealth = State->Visits.CurrentHealth > 0. ? State->Visits.CurrentHealth
+                : Vitals->GetMaxHealth() * State->HeroHealthFraction;
+            if (!Vitals->TryRestoreExpeditionHealth(FMath::Min(CarriedHealth, Vitals->GetHealth())))
+                return EResult::Rejected;
+            if (SupportRun && !SupportRun->Attach(Pawn, OutError))
+            {
+                return EResult::Rejected;
+            }
+            if (SupportRun) { SupportRun->SetSuspended(true); }
+
+            auto Candidate = MakeShared<FGirlSaviorExpeditionCheckpoint>();
+            {
+                TGuardValue<bool> AllowHeldCapture(bCheckpointCombatHeld, false);
+                if (!StageRouteCheckpoint(EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch, nullptr, *Candidate, OutError)
+                    || !StageCombatCheckpoint(*Candidate, OutError))
+                {
+                    return EResult::Rejected;
+                }
+            }
+            PendingCheckpointCandidate = MoveTemp(Candidate);
+        }
+    }
+    if (!PendingCheckpointCandidate || Hero.Get() != &Pawn)
+    {
+        OutError = LOCTEXT("PassageCheckpointUnavailable", "Не удалось подготовить контрольную точку вылазки.");
+        return bPassageCommitUncertain ? EResult::Uncertain : EResult::Rejected;
+    }
+
+    const EResult Result = bContinue ? EResult::AlreadyApplied
+        : bResuming ? Session->TryCommitPassageResume(*GetWorld(), OutError)
+        : Session->TryCommitCheckpoint(*GetWorld(), *PendingCheckpointCandidate, OutError);
+    bPassageCommitUncertain = Result == EResult::Uncertain;
+    if (Result != EResult::Applied && Result != EResult::AlreadyApplied)
+    {
+        return Result;
+    }
+    if (!Session->CommitLaunch(*GetWorld(), CampRunId, OutError))
+    {
+        bPassageCommitUncertain = true;
+        return EResult::Uncertain;
+    }
+
+    ExpeditionRoute->MarkRouteCheckpointCommitted(*PendingCheckpointCandidate);
+    bCheckpointObjectiveCommitted = PendingCheckpointCandidate->Objective.bCompleted;
+    PassageResumeLootInit.Reset();
+    PendingCheckpointCandidate.Reset();
+    PendingGeneratedLaunch = {};
+    bLiveCheckpoints = true;
+    bInitialized = true;
+    PassageHeroController = Cast<AGirlSaviorPlayerController>(Pawn.GetController());
+    CheckpointUpdateHandle = FWorldDelegates::OnWorldTickEnd.AddUObject(this, &ThisClass::AtCheckpointUpdateEnd);
+    ExpeditionRoute->ActivateNavigationCues();
+    if (bContinue)
+    {
+        // The streamed presenter arrived before the hero. Bind the restored HUD now,
+        // while the combat hold still prevents input and simulation.
+        OnHeroChanged.Broadcast(&Pawn);
+        CheckpointTravelFailureHandle = Session->OnTravelRequestFailed.AddUObject(this, &ThisClass::HandleCheckpointTravelFailure);
+        CheckpointNavDeadline = FPlatformTime::Seconds() + 8.0;
+        CheckpointNavTicker = FTSTicker::GetCoreTicker().AddTicker(
+            FTickerDelegate::CreateUObject(this, &ThisClass::PollRestoredCheckpointReadiness), 0.1f);
+        return Result;
+    }
+    if (bResuming)
+    {
+        if (!ReleaseRestoredCombatCheckpoint(OutError))
+        {
+            bPassageCommitUncertain = true;
+            return EResult::Uncertain;
+        }
+        UE_LOG(LogGirlSaviorEncounter, Display, TEXT("Passage resumed checkpoint verified: run=%s pawn=%s"),
+            *CampRunId.ToString(), *Pawn.GetName());
+        return Result;
+    }
+    bCheckpointCombatHeld = false;
+    for (const auto& Entry : LiveEnemies)
+    {
+        if (auto* Enemy = Entry.Key.Get())
+        {
+            Enemy->SetActorEnableCollision(true);
+            ActivateRegisteredEnemy(*Enemy);
+        }
+    }
+    if (SupportRun) { SupportRun->SetSuspended(false); }
+    UE_LOG(LogGirlSaviorEncounter, Display, TEXT("Passage initial checkpoint verified: run=%s pawn=%s"),
+        *CampRunId.ToString(), *Pawn.GetName());
+    OnHeroChanged.Broadcast(&Pawn);
+    return Result;
+}
+
+void AGirlSaviorCombatEncounter::ReleaseRejectedPassageHero()
+{
+    if (!bPassageEncounter || bPassageCommitUncertain || bInitialized) return;
+    UnbindHero();
+    PendingCheckpointCandidate.Reset();
+}
+
+void AGirlSaviorCombatEncounter::CancelPassageAssembly()
+{
+    check(IsInGameThread());
+    if (!bPassageEncounter || bPassageCommitUncertain || bInitialized)
+    {
+        return;
+    }
+    bPassageLayoutReady = false;
+    ClearCheckpointRuntime();
+    CloseExpeditionUpgrades();
+    StopCampfire();
+    UnbindHero();
+    for (const auto& Entry : LiveEnemies)
+    {
+        if (auto* Enemy = Entry.Key.Get())
+        {
+            Enemy->StopForEncounter();
+            Enemy->SetActorEnableCollision(false);
+        }
+    }
+    LiveEnemies.Reset();
+    for (const auto& Entry : LiveProjectiles)
+    {
+        if (auto* Projectile = Entry.Get()) { Projectile->Destroy(); }
+    }
+    LiveProjectiles.Reset();
+    ExpeditionLoot->ResetRun();
+    PendingGeneratedLaunch = {};
+    LayoutMaterializer.Reset();
+    CampRunId.Invalidate();
+}
+
 bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSaviorExpeditionLaunch Launch)
 {
     auto* Session = GetExpeditionSession();
     FText Error;
     FGirlSaviorRunLootInit LootInit;
     const bool bResuming = Launch.ResumeCheckpoint.IsValid();
-    if (bCampOrigin)
+    if (!PrepareRun(Launch, LootInit, Error))
     {
-        const bool bWeaponSearch = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
-        const bool bRescue = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
-        const bool bHunt = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt;
-        const bool bReconnaissance = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Reconnaissance;
-        const bool bSettlementRoute = bWeaponSearch || bRescue || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear
-            || bHunt || bReconnaissance || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
-        const auto* RewardRow = bWeaponSearch && Launch.WeaponTable
-            ? Launch.WeaponTable->FindRow<FGirlSaviorWeaponRow>(Launch.MissionSpec.RewardWeaponId, TEXT("ExpeditionRoute"), false)
-            : nullptr;
-        if ((bSettlementRoute && (!IsValid(ExpeditionRoute)
-                || !ExpeditionRoute->BindRoute(*this, Launch.MissionSpec, RewardRow, Launch.bReplayForResources, Error,
-                    Launch.IsGeneratedLayout() ? Launch.AssemblyRecord.Get() : nullptr,
-                    Launch.IsGeneratedLayout() ? Launch.AssemblyCatalog.Get() : nullptr)))
-            || (!bSettlementRoute && ExpeditionRoute))
-        {
-            UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Invalid expedition scene for %s: %s"),
-                *Launch.MissionId.ToString(), *Error.ToString());
-            EnterCampRecovery(Pawn.GetController(), LOCTEXT("InvalidExpeditionScene", "Не удалось настроить маршрут вылазки."));
-            return false;
-        }
-        bSettlementRouteBound = bSettlementRoute;
-        if (bSettlementRoute && !RunExperience.Initialize(CampRunId, Launch.PermanentBuild.StartingExperience,
-            Launch.PermanentBuild.ExperienceRules))
-        {
-            EnterCampRecovery(Pawn.GetController(), LOCTEXT("InvalidRunExperience", "Не удалось подготовить опыт вылазки."));
-            return false;
-        }
-        MissionName = Launch.MissionSpec.DisplayName;
-        ResultRunType = Launch.bReplayForResources ? EGirlSaviorExpeditionResultRunType::ResourceReplay
-            : (bWeaponSearch ? EGirlSaviorExpeditionResultRunType::Weapon
-                : bRescue ? EGirlSaviorExpeditionResultRunType::HeroineRescue
-                : bHunt ? EGirlSaviorExpeditionResultRunType::Hunt
-                : bReconnaissance ? EGirlSaviorExpeditionResultRunType::Reconnaissance
-                : Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering
-                    ? EGirlSaviorExpeditionResultRunType::ResourceGathering : EGirlSaviorExpeditionResultRunType::CombatClear);
-        ExpeditionLootWeaponTable = Launch.WeaponTable;
-        if (Launch.MissionSpec.CombatLootProfile)
-        {
-            LootInit.RunId = Launch.RunId;
-            LootInit.MissionId = Launch.MissionId;
-            LootInit.CombatLootProfile = Launch.MissionSpec.CombatLootProfile.Get();
-            LootInit.RescueObjectiveId = Launch.MissionSpec.RescuedHeroineId;
-            LootInit.PersonalRequestId = Launch.PersonalRequestId;
-            LootInit.RescueObjectiveAwards = Launch.MissionSpec.RescueObjectiveAwards;
-            LootInit.HuntTargetInstanceId = Launch.MissionSpec.Hunt.TargetInstanceId;
-            LootInit.HuntEliteAwards = Launch.MissionSpec.Hunt.EliteKillAwards;
-            LootInit.HuntObjectiveAwards = Launch.MissionSpec.Hunt.ObjectiveAwards;
-            for (const AGirlSaviorCombatRoom* Room : Rooms)
-            {
-                if (!IsValid(Room) || Room->RoomId.IsNone() || LootInit.RoomIds.Contains(Room->RoomId))
-                {
-                    EnterCampRecovery(Pawn.GetController(), LOCTEXT("InvalidLootRoom", "Проверьте идентификаторы комнат вылазки."));
-                    return false;
-                }
-                LootInit.RoomIds.Add(Room->RoomId);
-            }
-            if (bSettlementRouteBound)
-            {
-                ExpeditionRoute->PopulateLootSources(LootInit);
-            }
-            if (!bResuming && !ExpeditionLoot->TryInitializeRun(LootInit, Error))
-            {
-                EnterCampRecovery(Pawn.GetController(), Error);
-                return false;
-            }
-            if (bSettlementRouteBound && !bResuming)
-            {
-                ExpeditionRoute->BindLoot(*ExpeditionLoot);
-            }
-        }
-        RunPermanentMaxHealthMultiplier = Launch.PermanentBuild.MaximumHealthMultiplier;
-        RunWeaponSlots = MoveTemp(Launch.WeaponSlots);
-        if (!Launch.SupportSlots.IsEmpty())
-        {
-            SupportRun = NewObject<UGirlSaviorSupportRun>(this);
-            if (!SupportRun->ConfigureSlots(Launch.SupportSlots, Error))
-            {
-                EnterCampRecovery(Pawn.GetController(), Error);
-                return false;
-            }
-            SupportRun->OnChanged.AddWeakLambda(this, [this] { OnSupportChanged.Broadcast(); });
-            SupportRun->OnCue.AddWeakLambda(this, [this](const FGirlSaviorSupportCue& Cue) { OnSupportCue.Broadcast(Cue); });
-        }
-        if (!InitializeExpeditionUpgrades(Error))
-        {
-            EnterCampRecovery(Pawn.GetController(), Error);
-            return false;
-        }
+        EnterCampRecovery(Pawn.GetController(), Error);
+        return false;
     }
 
     auto* CombatPawn = Cast<AGirlSaviorCharacter>(&Pawn);
@@ -346,6 +561,113 @@ bool AGirlSaviorCombatEncounter::FinishRunInitialization(APawn& Pawn, FGirlSavio
             Controller->SetGameplayInputAvailable(true);
         }
     }
+    return true;
+}
+
+bool AGirlSaviorCombatEncounter::PrepareRun(FGirlSaviorExpeditionLaunch& Launch, FGirlSaviorRunLootInit& LootInit, FText& Error)
+{
+    const bool bResuming = Launch.ResumeCheckpoint.IsValid();
+    if (bCampOrigin)
+    {
+        const bool bWeaponSearch = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
+        const bool bRescue = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
+        const bool bHunt = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Hunt;
+        const bool bReconnaissance = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::Reconnaissance;
+        const bool bSettlementRoute = bWeaponSearch || bRescue || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::CombatClear
+            || bHunt || bReconnaissance || Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
+        const auto* RewardRow = bWeaponSearch && Launch.WeaponTable
+            ? Launch.WeaponTable->FindRow<FGirlSaviorWeaponRow>(Launch.MissionSpec.RewardWeaponId, TEXT("ExpeditionRoute"), false)
+            : nullptr;
+        if ((bSettlementRoute && (!IsValid(ExpeditionRoute)
+                || !ExpeditionRoute->BindRoute(*this, Launch.MissionSpec, RewardRow, Launch.bReplayForResources, Error,
+                    Launch.IsGeneratedLayout() ? Launch.AssemblyRecord.Get() : nullptr,
+                    Launch.IsGeneratedLayout() ? Launch.AssemblyCatalog.Get() : nullptr)))
+            || (!bSettlementRoute && ExpeditionRoute))
+        {
+            UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Invalid expedition scene for %s: %s"),
+                *Launch.MissionId.ToString(), *Error.ToString());
+            Error = LOCTEXT("InvalidExpeditionScene", "Не удалось настроить маршрут вылазки.");
+            return false;
+        }
+        bSettlementRouteBound = bSettlementRoute;
+        if (bSettlementRoute && !RunExperience.Initialize(CampRunId, Launch.PermanentBuild.StartingExperience,
+            Launch.PermanentBuild.ExperienceRules))
+        {
+            Error = LOCTEXT("InvalidRunExperience", "Не удалось подготовить опыт вылазки.");
+            return false;
+        }
+        MissionName = Launch.MissionSpec.DisplayName;
+        ResultRunType = Launch.bReplayForResources ? EGirlSaviorExpeditionResultRunType::ResourceReplay
+            : (bWeaponSearch ? EGirlSaviorExpeditionResultRunType::Weapon
+                : bRescue ? EGirlSaviorExpeditionResultRunType::HeroineRescue
+                : bHunt ? EGirlSaviorExpeditionResultRunType::Hunt
+                : bReconnaissance ? EGirlSaviorExpeditionResultRunType::Reconnaissance
+                : Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::ResourceGathering
+                    ? EGirlSaviorExpeditionResultRunType::ResourceGathering : EGirlSaviorExpeditionResultRunType::CombatClear);
+        ExpeditionLootWeaponTable = Launch.WeaponTable;
+        if (Launch.MissionSpec.CombatLootProfile)
+        {
+            LootInit.RunId = Launch.RunId;
+            LootInit.MissionId = Launch.MissionId;
+            LootInit.CombatLootProfile = Launch.MissionSpec.CombatLootProfile.Get();
+            LootInit.RescueObjectiveId = Launch.MissionSpec.RescuedHeroineId;
+            LootInit.PersonalRequestId = Launch.PersonalRequestId;
+            LootInit.RescueObjectiveAwards = Launch.MissionSpec.RescueObjectiveAwards;
+            LootInit.HuntTargetInstanceId = Launch.MissionSpec.Hunt.TargetInstanceId;
+            LootInit.HuntEliteAwards = Launch.MissionSpec.Hunt.EliteKillAwards;
+            LootInit.HuntObjectiveAwards = Launch.MissionSpec.Hunt.ObjectiveAwards;
+            for (const AGirlSaviorCombatRoom* Room : Rooms)
+            {
+                if (!IsValid(Room) || Room->RoomId.IsNone() || LootInit.RoomIds.Contains(Room->RoomId))
+                {
+                    Error = LOCTEXT("InvalidLootRoom", "Проверьте идентификаторы комнат вылазки.");
+                    return false;
+                }
+                LootInit.RoomIds.Add(Room->RoomId);
+            }
+            if (bSettlementRouteBound)
+            {
+                ExpeditionRoute->PopulateLootSources(LootInit);
+                if (bPassageEncounter)
+                {
+                    for (const auto& Cache : ExpeditionRoute->LootCaches)
+                    {
+                        if (Cache && Cache->bRequiresObjective && (Cache->CacheId.ToString().EndsWith(TEXT(".FinalCache")) || Cache->CacheId.ToString().EndsWith(TEXT(".Cache.Final")) || Cache->CacheId == LootInit.ResourceGatheringFinalCacheId))
+                            LootInit.FinalRewardCacheId = Cache->CacheId;
+                    }
+                    const auto* Save = GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+                    const auto* Campaign = Save ? Save->GetCommittedCampaignState() : nullptr;
+                    if (Campaign && ResultRunType == EGirlSaviorExpeditionResultRunType::Hunt)
+                        LootInit.HuntRewardTargetId = Campaign->HuntTargetId;
+                }
+            }
+            if (!bResuming && !ExpeditionLoot->TryInitializeRun(LootInit, Error))
+            {
+                return false;
+            }
+            if (bSettlementRouteBound && !bResuming)
+            {
+                ExpeditionRoute->BindLoot(*ExpeditionLoot);
+            }
+        }
+        RunPermanentMaxHealthMultiplier = Launch.PermanentBuild.MaximumHealthMultiplier;
+        RunWeaponSlots = MoveTemp(Launch.WeaponSlots);
+        if (!Launch.SupportSlots.IsEmpty())
+        {
+            SupportRun = NewObject<UGirlSaviorSupportRun>(this);
+            if (!SupportRun->ConfigureSlots(Launch.SupportSlots, Error))
+            {
+                return false;
+            }
+            SupportRun->OnChanged.AddWeakLambda(this, [this] { OnSupportChanged.Broadcast(); });
+            SupportRun->OnCue.AddWeakLambda(this, [this](const FGirlSaviorSupportCue& Cue) { OnSupportCue.Broadcast(Cue); });
+        }
+        if (!InitializeExpeditionUpgrades(Error))
+        {
+            return false;
+        }
+    }
+
     return true;
 }
 
@@ -708,10 +1030,17 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
     {
         if (auto* Pawn = UGameplayStatics::GetPlayerPawn(this, 0))
         {
-            bInitialized = InitializeRun(*Pawn);
+            if (Pawn->GetController() && Pawn->GetController()->IsA<AGirlSaviorCampPlayerController>())
+            {
+                ConfigureForPassage();
+            }
+            else
+            {
+                bInitialized = InitializeRun(*Pawn);
+            }
         }
     }
-    if (PendingGeneratedLaunch.RunId.IsValid())
+    if (!bPassageEncounter && PendingGeneratedLaunch.RunId.IsValid())
     {
         PollGeneratedAssembly();
     }
@@ -747,7 +1076,13 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
                 LOCTEXT("HuntActorsRemoved", "Цель, арена или выход охоты больше недоступны."));
             return;
         }
-        APawn* Current = UGameplayStatics::GetPlayerPawn(this, 0);
+        const auto* PassageController = PassageHeroController.Get();
+        if (bPassageEncounter && (!PassageController || PassageController->GetPawn() != Hero.Get()))
+        {
+            EnterCampRecovery(nullptr, LOCTEXT("PassageHeroChanged", "Управление героем вылазки прервано."));
+            return;
+        }
+        APawn* Current = bPassageEncounter ? Hero.Get() : UGameplayStatics::GetPlayerPawn(this, 0);
         if (Current != Hero.Get() || (!Current && !Hero.IsExplicitlyNull()))
         {
             const bool bBound = TryRebindHero(Current);
@@ -812,7 +1147,8 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
         if (bSettlementRouteBound)
         {
             ExpeditionRoute->AdvanceRescue(*Hero.Get(), DeltaSeconds);
-            if (!TryResolvePendingExtraction(*Hero.Get()) && !bLiveCheckpoints && ExpeditionRoute->IsRescueCommitReady(*Hero.Get()))
+            if (!bPassageEncounter && !TryResolvePendingExtraction(*Hero.Get()) && !bLiveCheckpoints
+                && ExpeditionRoute->IsRescueCommitReady(*Hero.Get()))
             {
                 TryVerifyActiveRescue();
             }
@@ -866,6 +1202,14 @@ bool AGirlSaviorCombatEncounter::StageRouteCheckpoint(EGirlSaviorExpeditionCheck
     }
     FGirlSaviorExpeditionCheckpoint Candidate = OutCheckpoint;
     Candidate.RecordVersion = FGirlSaviorExpeditionCheckpoint::CurrentRecordVersion;
+    if (bPassageEncounter && Launch->ResumeCheckpoint)
+    {
+        const auto& Prior = *Launch->ResumeCheckpoint;
+        Candidate.RecordVersion = FGirlSaviorExpeditionCheckpoint::VisitRecordVersion;
+        Candidate.DepositedMaterials = Prior.DepositedMaterials;
+        Candidate.InactiveWeapons = Prior.InactiveWeapons;
+        Candidate.InactiveSupport = Prior.InactiveSupport;
+    }
     Candidate.OperationId = FGuid::NewGuid();
     Candidate.RunId = CampRunId;
     Candidate.MissionId = Launch->MissionId;
@@ -910,9 +1254,132 @@ bool AGirlSaviorCombatEncounter::TryResolvePendingExtraction(AGirlSaviorCharacte
         return true;
     }
     FText Error;
+    if (bPassageEncounter && ExitKind == EGirlSaviorExpeditionInteractionKind::EarlyExtraction
+        && !ExpeditionRoute->IsObjectiveComplete())
+    {
+        auto* Transition = World.GetSubsystem<UGirlSaviorExpeditionTransitionSubsystem>();
+        if (Transition && Transition->CanIsolateEarlyGateway(*this, Error))
+        {
+            auto Candidate = MakeShared<FGirlSaviorExpeditionCheckpoint>();
+            const auto* Rescue = Session->GetVerifiedRescueReceipt(World, CampRunId);
+            if (StageRouteCheckpoint(EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch, Rescue, *Candidate, Error)
+                && ExpeditionRoute->StageEarlyGatewayMarker(*Candidate, Error)
+                && StageCombatCheckpoint(*Candidate, Error))
+            {
+                if (!AcquireCheckpointPause())
+                {
+                    GetBoundExpeditionRoute()->RecordExtractionFailure();
+                    return true;
+                }
+                bCheckpointCombatHeld = true;
+                PendingEarlyPassageDeposit = MoveTemp(Candidate);
+                TryPublishEarlyPassageDeposit();
+                return true;
+            }
+        }
+        ExpeditionRoute->RecordExtractionFailure();
+        UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Passage deposit unavailable: %s"), *Error.ToString());
+        return true;
+    }
+    if (bPassageEncounter)
+    {
+        auto* Transition = World.GetSubsystem<UGirlSaviorExpeditionTransitionSubsystem>();
+        if (!Transition || !Transition->CanReturnThroughGateway(*this,
+            ExitKind == EGirlSaviorExpeditionInteractionKind::FinalExtraction, Error))
+        {
+            ExpeditionRoute->RecordExtractionFailure();
+            UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("GS59 exit unavailable: %s"), *Error.ToString());
+            return true;
+        }
+    }
     TryFinishExpedition(ExitKind == EGirlSaviorExpeditionInteractionKind::FinalExtraction
         ? EGirlSaviorExpeditionEnding::FinalExit : EGirlSaviorExpeditionEnding::EarlyExit, Error);
     return true;
+}
+
+void AGirlSaviorCombatEncounter::TryPublishEarlyPassageDeposit()
+{
+    using EResult = EGirlSaviorCampaignCommitResult;
+    auto* Session = GetExpeditionSession();
+    auto* World = GetWorld();
+    if (!PendingEarlyPassageDeposit || !Session || !World) { return; }
+    FText Error;
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    auto* ProbeSave = GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
+    const bool bProbe = ProbeSave && ProbeSave->UsesIsolatedCampaignStorage()
+        && FParse::Param(FCommandLine::Get(), TEXT("Passage58Walk"));
+    if (bProbe && FParse::Param(FCommandLine::Get(), TEXT("Passage58LostDeposit")))
+        ProbeSave->LoseNextVisitReadbackForTest();
+    if (bProbe && FParse::Param(FCommandLine::Get(), TEXT("Passage58Before")))
+    {
+        UE_LOG(LogGirlSaviorEncounter, Display, TEXT("PASSAGE58 RESULT PASS stopped before publication generation=%lld run=%s"),
+            ProbeSave->GetGeneration(), *CampRunId.ToString());
+        FPlatformMisc::RequestExitWithStatus(false, 0, TEXT("Passage58Before"));
+        return;
+    }
+#endif
+    const auto Result = Session->TryDepositPassage(*World, *PendingEarlyPassageDeposit, Error);
+    UE_LOG(LogGirlSaviorEncounter, Display, TEXT("GS58 deposit result=%d run=%s operation=%s reason=%s"),
+        int32(Result), *CampRunId.ToString(), *PendingEarlyPassageDeposit->OperationId.ToString(), *Error.ToString());
+    if (Result == EResult::Uncertain)
+    {
+        RefreshCheckpointPause(Error.IsEmpty()
+            ? LOCTEXT("PassageDepositUncertain", "Проверка записи не завершена. Повторите запись.") : Error);
+        return;
+    }
+    PendingEarlyPassageDeposit.Reset();
+    if (Result != EResult::Applied && Result != EResult::AlreadyApplied)
+    {
+        bCheckpointCombatHeld = false;
+        if (bOwnsCheckpointPause) { ReleaseCheckpointPause(true); }
+        if (auto* Route = GetBoundExpeditionRoute()) { Route->RecordExtractionFailure(); }
+        UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Passage deposit rejected: %s"), *Error.ToString());
+        return;
+    }
+
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    if (bProbe && FParse::Param(FCommandLine::Get(), TEXT("Passage58After")))
+    {
+        UE_LOG(LogGirlSaviorEncounter, Display, TEXT("PASSAGE58 RESULT PASS stopped after publication generation=%lld run=%s"),
+            ProbeSave->GetGeneration(), *CampRunId.ToString());
+        FPlatformMisc::RequestExitWithStatus(false, 0, TEXT("Passage58After"));
+        return;
+    }
+#endif
+    Session->FinishDepositedPassage(*World);
+    RetireLivingPassage(false, false);
+}
+
+void AGirlSaviorCombatEncounter::RetireLivingPassage(bool bTerminal, bool bFinal)
+{
+    ClearCheckpointRuntime();
+    CloseExpeditionUpgrades();
+    StopCampfire();
+    CancelReservation(TEXT("passage-return"));
+    if (SupportRun) { SupportRun->CloseDispatch(); }
+    UnbindHero();
+    const auto Projectiles = MoveTemp(LiveProjectiles);
+    for (const auto& Entry : Projectiles)
+    {
+        if (auto* Projectile = Entry.Get()) { Projectile->Destroy(); }
+    }
+    const auto Enemies = MoveTemp(LiveEnemies);
+    for (const auto& Entry : Enemies)
+    {
+        if (auto* Enemy = Entry.Key.Get())
+        {
+            Enemy->StopForEncounter();
+            if (Entry.Value.bPublished) { OnEnemyRemoved.Broadcast(Enemy); }
+            Enemy->Destroy();
+        }
+    }
+    ExpeditionLoot->ResetRun();
+    RunState = EGirlSaviorRunState::Recovery;
+    OnRunStateChanged.Broadcast(RunState);
+    if (auto* Transition = GetWorld()->GetSubsystem<UGirlSaviorExpeditionTransitionSubsystem>())
+    {
+        Transition->BeginDepositedReturn(*this, bTerminal, bFinal);
+    }
 }
 
 void AGirlSaviorCombatEncounter::TryVerifyActiveRescue()
@@ -1076,17 +1543,30 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
             {
                 TryAwardCompletedObjectiveExperience();
                 PendingExtractionSave = CaptureSettlement(Ending);
+                if (bPassageEncounter && Hero.IsValid())
+                {
+                    PendingTerminalSnapshot = MakeShared<FGirlSaviorVisitTerminalSnapshot>();
+                    auto& Snapshot = *PendingTerminalSnapshot;
+                    Snapshot.Loot = ExpeditionLoot->CaptureRunLoot();
+                    Snapshot.Experience = PendingExtractionSave->Experience;
+                    Snapshot.Objective = PendingExtractionSave->Objective;
+                    Snapshot.MaterialTable = ExpeditionLoot->GetMaterialTable();
+                    Snapshot.Health = Hero->GetDamageReceiver()->GetHealth();
+                    Snapshot.MaximumHealth = Hero->GetDamageReceiver()->GetMaxHealth();
+                }
             }
         }
         if (PendingExtractionSave.IsSet())
         {
-            Result = Session->TryCommitExpeditionResult(*GetWorld(), PendingExtractionSave.GetValue(), OutError);
+            Result = Session->TryCommitExpeditionResult(*GetWorld(), PendingExtractionSave.GetValue(), OutError, PendingTerminalSnapshot.Get());
         }
     }
     const bool bCommitted = Result == FResult::Applied || Result == FResult::AlreadyApplied;
     auto* Controller = Hero.IsValid() ? Cast<AGirlSaviorPlayerController>(Hero->GetController()) : nullptr;
 
-    if (!bCommitted && (Result != FResult::FailedUnchanged || bDefeated))
+    // The writer retains its candidate even after a verified refusal. Retry the
+    // same operation and snapshot while the exit remains held.
+    if (!bCommitted && (bPassageEncounter || Result != FResult::FailedUnchanged || bDefeated))
     {
         const bool bWasRejected = bSettlementRejected;
         bSettlementRejected = Result == FResult::Rejected;
@@ -1126,6 +1606,7 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
     }
     PendingSettlementEnding.Reset();
     PendingExtractionSave.Reset();
+    PendingTerminalSnapshot.Reset();
     ExtractionSaveMessage = FText::GetEmpty();
     ReleaseExtractionPause();
     RunState = EGirlSaviorRunState::Active;
@@ -1157,6 +1638,16 @@ bool AGirlSaviorCombatEncounter::TryFinishExpedition(EGirlSaviorExpeditionEnding
 
     DeferredRescueAward.Reset();
     ExpeditionRoute->FinalizeOutcome(Ending, CreditedUnits);
+    if (bPassageEncounter)
+    {
+        Session->FinishTerminalPassage(*GetWorld());
+        if (!bDefeated)
+        {
+            RetireLivingPassage(true, Ending == EGirlSaviorExpeditionEnding::FinalExit);
+            return true;
+        }
+        GetWorld()->GetSubsystem<UGirlSaviorExpeditionTransitionSubsystem>()->BeginDefeatReturn();
+    }
     CloseRun(bDefeated ? EGirlSaviorRunState::Defeated : EGirlSaviorRunState::Succeeded);
     if (bDefeated && bWasPending)
     {
@@ -1193,7 +1684,7 @@ void AGirlSaviorCombatEncounter::BindAdmission(UGirlSaviorDamageReceiverComponen
 EGirlSaviorDamageOutcome AGirlSaviorCombatEncounter::CheckDamageBoundary(
     const AActor& Target, const FGirlSaviorDamageSpec& Spec) const
 {
-    if (RunState == EGirlSaviorRunState::Defeated || RunState == EGirlSaviorRunState::Succeeded
+    if (bCheckpointCombatHeld || RunState == EGirlSaviorRunState::Defeated || RunState == EGirlSaviorRunState::Succeeded
         || RunState == EGirlSaviorRunState::Recovery)
     {
         return EGirlSaviorDamageOutcome::Rejected;
@@ -1212,7 +1703,7 @@ EGirlSaviorDamageOutcome AGirlSaviorCombatEncounter::CheckDamageBoundary(
 bool AGirlSaviorCombatEncounter::CanEnemyEngage(const AActor& Source) const
 {
     const auto* Enemy = Cast<AGirlSaviorEnemyCharacter>(&Source);
-    if (!(RunState == EGirlSaviorRunState::Active && Hero.IsValid() && IsValid(SafeArea)
+    if (!(!bCheckpointCombatHeld && RunState == EGirlSaviorRunState::Active && Hero.IsValid() && IsValid(SafeArea)
         && Hero->IsLocallyControlled() && Hero->GetDamageReceiver()->IsAlive() && !IsActorProtected(Source)
         && !IsHeroProtected()
         && (!Enemy || !Enemy->Definition || Enemy->Definition->Role != EGirlSaviorEnemyRole::Stonebreaker
@@ -1893,6 +2384,26 @@ void AGirlSaviorCombatEncounter::CloseRun(EGirlSaviorRunState TerminalState)
 // Publish the diagnostic only after releasing the partial setup and recording trusted recovery.
 void AGirlSaviorCombatEncounter::EnterCampRecovery(AController* LocalController, const FText& Message)
 {
+    if (bPassageEncounter)
+    {
+        RecoveryMessage = Message;
+        UE_LOG(LogGirlSaviorEncounter, Warning, TEXT("Passage recovery run=%s reason=%s"), *CampRunId.ToString(), *Message.ToString());
+        ClearCheckpointRuntime();
+        if (bInitialized)
+        {
+            RunState = EGirlSaviorRunState::Recovery;
+            bCheckpointCombatHeld = true;
+            CancelReservation(TEXT("passage-recovery"));
+            for (const auto& Entry : LiveEnemies)
+            {
+                if (auto* Enemy = Entry.Key.Get()) { Enemy->StopForEncounter(); }
+            }
+            UnbindHero();
+            OnRunStateChanged.Broadcast(RunState);
+        }
+        if (auto* Controller = Cast<AGirlSaviorCampPlayerController>(LocalController)) Controller->RecoverPassageToMenu();
+        return;
+    }
     ClearCheckpointRuntime();
     CloseExpeditionUpgrades();
     RecoveryMessage = Message.IsEmpty() ? LOCTEXT("LaunchFailed", "Не удалось запустить вылазку.") : Message;
@@ -1935,7 +2446,7 @@ bool AGirlSaviorCombatEncounter::IsOutcomeVisible() const
 bool AGirlSaviorCombatEncounter::IsWaitingForAutomaticCampReturn() const
 {
     const auto* Session = GetExpeditionSession();
-    return bSettlementRouteBound && (RunState == EGirlSaviorRunState::Succeeded || RunState == EGirlSaviorRunState::Defeated)
+    return !bPassageEncounter && bSettlementRouteBound && (RunState == EGirlSaviorRunState::Succeeded || RunState == EGirlSaviorRunState::Defeated)
         && (!bAutomaticCampReturnAttempted || (Session && Session->IsReturnPendingFrom(*GetWorld())));
 }
 
@@ -1952,14 +2463,14 @@ bool AGirlSaviorCombatEncounter::Retry()
 
 bool AGirlSaviorCombatEncounter::CanRetry() const
 {
-    return !bCampOrigin && !bRequiresCampLaunch && !bRetryRequested && IsOutcomeVisible();
+    return !bPassageEncounter && !bCampOrigin && !bRequiresCampLaunch && !bRetryRequested && IsOutcomeVisible();
 }
 
 // Only the trusted route instance can return to its recorded Camp.
 bool AGirlSaviorCombatEncounter::CanReturnToCamp() const
 {
     const auto* Session = GetExpeditionSession();
-    return bCampOrigin && RunState != EGirlSaviorRunState::ExtractionSavePending
+    return !bPassageEncounter && bCampOrigin && RunState != EGirlSaviorRunState::ExtractionSavePending
         && IsOutcomeVisible() && Session && Session->CanReturn(*GetWorld());
 }
 
@@ -1982,6 +2493,23 @@ void AGirlSaviorCombatEncounter::EndPlay(const EEndPlayReason::Type EndPlayReaso
     ReleaseExtractionPause();
     CancelReservation(TEXT("end-play"));
     UnbindHero();
+    if (bPassageEncounter)
+    {
+        const auto Projectiles = MoveTemp(LiveProjectiles);
+        const auto Enemies = MoveTemp(LiveEnemies);
+        for (const auto& Entry : Projectiles)
+        {
+            if (auto* Projectile = Entry.Get()) { Projectile->Destroy(); }
+        }
+        for (const auto& Entry : Enemies)
+        {
+            if (auto* Enemy = Entry.Key.Get())
+            {
+                Enemy->StopForEncounter();
+                Enemy->Destroy();
+            }
+        }
+    }
     LiveProjectiles.Reset();
     LiveEnemies.Reset();
     PendingRetirements.Reset();

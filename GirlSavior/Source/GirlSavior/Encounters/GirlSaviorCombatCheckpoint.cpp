@@ -12,13 +12,14 @@
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
-#include "EngineUtils.h"
+#include "Engine/Level.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
+#include "Save/GirlSaviorVisitRoute.h"
 #include "Support/GirlSaviorSupportRun.h"
 
 #define LOCTEXT_NAMESPACE "GirlSaviorCombatCheckpoint"
@@ -283,7 +284,11 @@ bool AGirlSaviorCombatEncounter::StageCombatCheckpoint(FGirlSaviorExpeditionChec
         UpgradeRun->CaptureCheckpoint(Staged.Upgrades);
     }
     Combat.bHasRuntimeState = true;
-    if (!Staged.IsStructurallyValid()) { return false; }
+    if ((bPassageEncounter && !GirlSavior::Visits::TransformCheckpointFrame(Staged, Route->PassageRoot, true))
+        || !Staged.IsStructurallyValid())
+    {
+        return false;
+    }
     Checkpoint = MoveTemp(Staged);
     OutError = FText::GetEmpty();
     return true;
@@ -301,14 +306,14 @@ bool AGirlSaviorCombatEncounter::RestoreCampfireProtection(AGirlSaviorSafeArea& 
 }
 
 bool AGirlSaviorCombatEncounter::RestoreCombatCheckpointHeld(const FGirlSaviorExpeditionCheckpoint& Checkpoint,
-    const FTransform& Spawn, FText& OutError)
+    const FTransform& Spawn, FText& OutError, bool bKeepLivePassagePawn)
 {
     OutError = LOCTEXT("RestoreFailed", "Сохранённое состояние боя не удалось восстановить.");
     auto* Pawn = Hero.Get();
     auto* Route = GetBoundExpeditionRoute();
     auto* Movement = Pawn ? Cast<UGirlSaviorCharacterMovementComponent>(Pawn->GetCharacterMovement()) : nullptr;
     const auto& Combat = Checkpoint.Combat;
-    if (!bCheckpointCombatHeld || bCheckpointCombatRestored || !GetWorld()->IsPaused() || !Pawn || !Route || !Movement
+    if (!bCheckpointCombatHeld || bCheckpointCombatRestored || (!bKeepLivePassagePawn && !GetWorld()->IsPaused()) || !Pawn || !Route || !Movement
         || !Combat.bHasRuntimeState || Checkpoint.RunId != CampRunId || !Checkpoint.IsStructurallyValid()
         || !LiveProjectiles.IsEmpty() || Spawn.ContainsNaN())
     {
@@ -370,14 +375,17 @@ bool AGirlSaviorCombatEncounter::RestoreCombatCheckpointHeld(const FGirlSaviorEx
     RunActiveWeaponIndex = SavedHero.ActiveWeaponSlot;
     RunShotDeadline = Pawn->GetFireComponent()->GetNextShotGameTime();
     auto* SpawnRoom = FindCheckpointRoom(Checkpoint.Marker.RoomId);
-    if (!SpawnRoom || !Pawn->SetActorLocationAndRotation(Spawn.GetLocation(), Spawn.Rotator(), false, nullptr, ETeleportType::TeleportPhysics)
+    if (!SpawnRoom
+        || (bKeepLivePassagePawn && !SpawnRoom->ContainsPoint(Pawn->GetActorLocation()))
+        || (!bKeepLivePassagePawn
+            && !Pawn->SetActorLocationAndRotation(Spawn.GetLocation(), Spawn.Rotator(), false, nullptr, ETeleportType::TeleportPhysics))
         || !Movement->TryRestoreCheckpointDash(SavedHero, Now))
     {
         return false;
     }
     CurrentRoom = SpawnRoom;
     if (IsValid(SafeArea)) { SafeArea->RegisterPawn(Pawn); }
-    if (auto* Controller = Cast<AGirlSaviorPlayerController>(Pawn->GetController()))
+    if (auto* Controller = Cast<AGirlSaviorPlayerController>(Pawn->GetController()); Controller && !bKeepLivePassagePawn)
     {
         if (auto* Camera = Cast<AGirlSaviorPlayerCameraManager>(Controller->PlayerCameraManager)) { Camera->RequestFollowSnap(); }
     }
@@ -483,16 +491,17 @@ bool AGirlSaviorCombatEncounter::RestoreCombatCheckpointHeld(const FGirlSaviorEx
     }
     bRestoredCombatActive = Combat.bCombatActive;
     bCheckpointCombatRestored = true;
-    for (TActorIterator<AGirlSaviorCombatFeedbackPresenter> It(GetWorld()); It; ++It)
+    for (AActor* Actor : GetLevel()->Actors)
     {
-        if (It->Encounter != this) { continue; }
+        auto* Presenter = Cast<AGirlSaviorCombatFeedbackPresenter>(Actor);
+        if (!IsValid(Presenter) || Presenter->Encounter != this) { continue; }
         for (const auto& Entry : LiveEnemies)
         {
-            if (auto* Enemy = Entry.Key.Get()) { It->BindExpeditionCheckpointEnemy(*Enemy); }
+            if (auto* Enemy = Entry.Key.Get()) { Presenter->BindExpeditionCheckpointEnemy(*Enemy); }
         }
         for (const auto& Entry : LiveProjectiles)
         {
-            if (auto* Projectile = Entry.Get()) { It->BindExpeditionCheckpointProjectile(*Projectile); }
+            if (auto* Projectile = Entry.Get()) { Presenter->BindExpeditionCheckpointProjectile(*Projectile); }
         }
     }
     for (const auto& Entry : LiveEnemies)
@@ -541,7 +550,7 @@ bool AGirlSaviorCombatEncounter::ReleaseRestoredCombatCheckpoint(FText& OutError
     {
         Controller->SetFireAllowed(RunState == EGirlSaviorRunState::Active);
     }
-    OnHeroChanged.Broadcast(Hero.Get());
+    if (!bPassageEncounter || !bCheckpointNavReady) OnHeroChanged.Broadcast(Hero.Get());
     OutError = FText::GetEmpty();
     return true;
 }
