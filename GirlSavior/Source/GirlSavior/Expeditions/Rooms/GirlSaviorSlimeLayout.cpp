@@ -43,7 +43,6 @@ static bool TryResolveDirectedFloorLayout(const FGirlSaviorResolvedExpeditionLay
     const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm, int32 Tier,
     FGirlSaviorSlimeLayout& OutLayout)
 {
-    using namespace SlimeFit;
     if (Tier == 0 || Room.SlotId.IsNone() || !FMath::IsNearlyEqual(RoomWidthCm, 2400.0))
     {
         return false;
@@ -85,13 +84,13 @@ static bool TryResolveDirectedFloorLayout(const FGirlSaviorResolvedExpeditionLay
     };
     const auto* PreviousRoom = FindRoom(Incoming->First.RoomInstanceId);
     const auto* NextRoom = FindRoom(Outgoing->Second.RoomInstanceId);
-    if (!PreviousRoom || !NextRoom || PreviousRoom == NextRoom || !HasCompatibleApproachRoster(*PreviousRoom)
-        || !HasCompatibleApproachRoster(*NextRoom))
+    if (!PreviousRoom || !NextRoom || PreviousRoom == NextRoom || !SlimeFit::HasCompatibleApproachRoster(*PreviousRoom)
+        || !SlimeFit::HasCompatibleApproachRoster(*NextRoom))
     {
         return false;
     }
-    const FVector Forward = FacingFromGridDelta(Room.GridCenter - PreviousRoom->GridCenter);
-    const FVector Onward = FacingFromGridDelta(NextRoom->GridCenter - Room.GridCenter);
+    const FVector Forward = SlimeFit::FacingFromGridDelta(Room.GridCenter - PreviousRoom->GridCenter);
+    const FVector Onward = SlimeFit::FacingFromGridDelta(NextRoom->GridCenter - Room.GridCenter);
     if (Forward.IsZero() || Onward.IsZero() || (Forward + Onward).IsZero())
     {
         return false;
@@ -100,8 +99,8 @@ static bool TryResolveDirectedFloorLayout(const FGirlSaviorResolvedExpeditionLay
     const bool bTurns = Forward != Onward;
     if ((Result.Tier == 1 && bTurns)
         || (Result.Tier == 2 && !bTurns)
-        || (Result.Tier == 3 && (bTurns || !HasQualifiedPursuerRoster(Room)))
-        || (Result.Tier < 3 && !HasQuietRoster(Room)))
+        || (Result.Tier == 3 && (bTurns || !SlimeFit::HasQualifiedPursuerRoster(Room)))
+        || (Result.Tier < 3 && !SlimeFit::HasQuietRoster(Room)))
     {
         return false;
     }
