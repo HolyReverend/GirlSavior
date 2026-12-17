@@ -4,6 +4,8 @@ When changing expedition admission, checkpoint ownership, settlement or Continue
 
 Use these rules when planning or carrying out work on Unreal code, assets, configuration, builds, tests, or the editor.
 
+> **Testing on the owner's PC.** This machine has a history of intermittent GPU driver resets (TDR) in other games. If a packaged run crashes, save the logs and repeat the same scenario on the unchanged build. A single reset or access violation (`0xC0000005`) alone cannot establish the cause. Report both attempts and investigate reproducible failures.
+
 Open the [technical planning guide](../../Codex/TechnicalPlanning.md) only when the task includes writing or revising a technical plan. When implementing an existing plan, start with its `ImplementationPlan.md` and follow the links for the assigned work.
 
 ## Project approach
@@ -25,7 +27,9 @@ After each Unreal task, review [Architecture.md](Architecture.md) against the co
 
 Before implementing, auditing, or refactoring, read the lessons that apply to the affected systems. When you document a reusable recommendation, add or update the link to its owning section here.
 
-- Campaign saves and history. [Work during active play](Lessons/CampaignStorage.md#moving-work-out-of-active-play) · [History growth and disk cost](Lessons/CampaignStorage.md#planning-for-history-growth-and-disk-cost) · [Commit failures and retries](Lessons/CampaignStorage.md#preserving-the-commit-boundary-during-failures)
+- Navigation window and staged enemies. [Long same-world visits](Lessons/FixturesAndEvidence.md#long-same-world-visits)
+- Passage clearance, occlusion and timing. [Check both closing directions](Lessons/PresentationAndSelection.md#occlusion-during-a-passage)
+- Campaign saves and history. [Work during active play](Lessons/CampaignStorage.md#moving-work-out-of-active-play) · [History growth and disk cost](Lessons/CampaignStorage.md#planning-for-history-growth-and-disk-cost) · [Commit failures and retries](Lessons/CampaignStorage.md#preserving-the-commit-boundary-during-failures) · [Reattaching multiple entrances](Lessons/CampaignStorage.md#reattaching-multiple-entrances)
 - C++ ownership, reflected identities and cooking native asset references. [C++ and saved assets](Lessons/CodeAndSavedAssets.md#moving-c-ownership-while-preserving-saved-assets)
 - Test data and verification. [Fixtures and test results](Lessons/FixturesAndEvidence.md#choosing-fixtures-and-reading-test-results)
 - Procedural meshes. [Sloping bevels, triangle normals and sliding faces](Lessons/PresentationAndSelection.md#procedural-stone-bevels) · [Hinges and capture readiness](Lessons/PresentationAndSelection.md#hinged-props) · [Foreground probes and shadows](Lessons/PresentationAndSelection.md#instanced-visuals-and-state-replacement)
