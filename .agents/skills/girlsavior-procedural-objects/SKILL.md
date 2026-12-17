@@ -1,6 +1,6 @@
 ---
 name: girlsavior-procedural-objects
-description: Plan, create, review or polish procedural GirlSavior props, architecture and interactive assemblies in Unreal Engine. Use for generated geometry, materials and instances, seeded variation, moving parts, local effects and action feedback, including finish-only changes to a сундук, дверь or колонна. Exclude placement alone, route generation, finished mesh imports, concept art alone and gameplay rules alone.
+description: Plan, create, review or polish procedural GirlSavior props, architecture, cloth and interactive assemblies in Unreal Engine. Use for generated geometry, materials and instances, seeded variation, moving parts, local effects and action feedback, including finish-only or motion-only work on сундуки, двери, колонны, ткани, занавесы, навесы, флаги, скатерти and плащи. Exclude placement alone, route generation, finished mesh imports, concept art alone and gameplay rules alone.
 ---
 
 # Procedural objects in GirlSavior
@@ -13,6 +13,7 @@ Follow [project routing](../../../AGENTS.md#procedural-objects-in-unreal). For U
 | --- | --- |
 | How should vertices, winding, normals, UVs and sections be submitted? | [Mesh buffers and Unreal API](references/mesh-buffers.md) |
 | How can a contour, moving highlight, wear pattern or engraving improve at play distance? | [Surface detail and second pass](references/surface-detail.md) |
+| How should procedural fabric hang, move and catch light? For cloth, including motion-only or material-only work, read this before choosing a technique. | [Cloth by use, motion and finish](references/cloth.md) |
 | How do materials, effects and reactions follow gameplay state? | [Abyss bindings and feedback](references/abyss-objects.md) |
 | How should a family of hinged objects share a recipe and keep its identity on reuse? | [Production reward chests](references/expedition-chest.md) |
 | What proves the result, and how should versions be compared? | [Validation and measurements](references/validation.md) |

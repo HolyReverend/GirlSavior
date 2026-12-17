@@ -55,6 +55,8 @@ The specialist inspects actual Unreal captures against the concept and performs 
 
 ## Unreal gameplay verification
 
+Cap routine agent-run packaged tests at **120 FPS**, including offscreen runs, captures and retries. Use `-ExecCmds="t.MaxFPS 120"` or merge the command into the existing launch arguments, replacing any conflicting cap. Run performance measurements and stress tests **uncapped** with `t.MaxFPS 0`, VSync off and frame smoothing disabled. Check the effective limit after startup, especially when reusing scripts or test profiles. Keep overrides local to the test run and leave player settings unchanged.
+
 Delegate to [`unreal-qa`](.codex/agents/unreal-qa.toml) after a substantial GirlSavior change is stable and its acceptance criteria require an end-to-end gameplay run. Use it when code must work with saved maps, Blueprints or Data Assets, when a route crosses travel and campaign saves, or when behavior must be confirmed in a Win64 Development build.
 
 Assign the exact revision, player entry point, scenarios, expected results, and required execution modes. Give the agent exclusive use of any assigned editor session and separate save and output paths. The primary verifies the material evidence and records any separate player acceptance.
