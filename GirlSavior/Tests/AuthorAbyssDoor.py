@@ -177,14 +177,14 @@ for index, (expression, position) in enumerate([(mask, 0), (travel, 1), (surface
 ue.log("Door45 verified surface, shadow, motion and instance")
 if not AUTHOR:
     modules = set()
-    for suffix in rooms.CARDS:
-        catalog = ASSETS.load_asset(rooms.CATALOG_ROOT + suffix)
-        assert catalog and not catalog.get_assembly_validation_errors(), suffix
+    missions = rooms.load_generated_missions()
+    for mission_id, (_, catalog) in missions.items():
+        assert not catalog.get_assembly_validation_errors(), mission_id
         for row in catalog.templates:
             modules.add(row.module_class.get_path_name())
     paths = [path for path in ASSETS.list_assets("/Game/Blueprints/Expeditions/Rooms")
              if path.startswith(rooms.rooms.ROOM_ROOT)]
-    assert len(paths) == 16 and len(modules) == 10 and len(rooms.CARDS) == 7
+    assert len(paths) == 16 and len(modules) == 10
     for path in paths:
         defaults = ue.get_default_object(ASSETS.load_asset(path).generated_class())
         assert defaults.get_editor_property("gate_material") == instance, path

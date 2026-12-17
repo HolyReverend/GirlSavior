@@ -305,7 +305,7 @@ EDataValidationResult UGirlSaviorExpeditionCatalog::IsDataValid(FDataValidationC
         }
         if (Expedition->LaunchPolicy.Policy != EGirlSaviorExpeditionLaunchPolicy::Authored)
         {
-            const auto* Modules = Expedition->LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+            const auto* Modules = Expedition->LaunchPolicy.Generation.Get();
             const auto Mode = Expedition->Mode;
             // A single-level range resolves the largest compatible size.
             if (!Modules || !Modules->TableSettings.ResolveRoomCount(RouteSize, Mode, false, 1, 1)

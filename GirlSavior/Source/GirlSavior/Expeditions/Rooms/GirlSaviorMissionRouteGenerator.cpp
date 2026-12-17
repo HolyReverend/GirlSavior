@@ -1,4 +1,4 @@
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
+#include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Async/Async.h"
@@ -790,8 +790,8 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
 
 bool TryInitializeContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FRuntimeCardRegistration& Card, FContent& Content)
 {
-    const FSoftObjectPath CatalogPath(&Catalog);
-    const FSoftObjectPath ExpectedCatalog = GetRuntimeTableCatalogPath(Catalog.MissionId);
+    const FSoftObjectPath CatalogPath = GetCatalogSaveKey(&Catalog);
+    const FSoftObjectPath ExpectedCatalog = GetMissionCatalogSaveKey(Catalog.MissionId);
     const FSoftObjectPath ExpectedShell(FString::Printf(TEXT("%s.%s"), Card.ShellPackage, *FPackageName::GetShortName(Card.ShellPackage)));
     if (CatalogPath != ExpectedCatalog || Catalog.DestinationMap.ToSoftObjectPath() != ExpectedShell
         || Catalog.RegionId != Card.Region || Catalog.ObjectiveId != Card.Objective
@@ -1146,46 +1146,48 @@ FGirlSaviorRouteLoad MeasureTableRouteLoad(const FGirlSaviorRuntimeExpeditionPla
 
 FTableRouteTurns MeasureTableRouteTurns(const FGirlSaviorRuntimeExpeditionPlan& Plan)
 {
-    TMap<FName, FIntPoint> Centers;
-    TMap<FName, FName> Templates;
+    TMap<FName, const FGirlSaviorResolvedExpeditionRoom*> RoomsBySlot;
+    RoomsBySlot.Reserve(Plan.Layout.Rooms.Num());
     for (const auto& Room : Plan.Layout.Rooms)
     {
-        Centers.Add(Room.SlotId, Room.GridCenter);
-        Templates.Add(Room.SlotId, Room.TemplateId);
+        RoomsBySlot.Add(Room.SlotId, &Room);
     }
     FTableRouteTurns Turns;
     const auto Count = [&](TConstArrayView<FName> Path, FName Host = NAME_None, bool bCountJunctions = false)
     {
-        int32 Changes = 0;
-        if (Host.IsNone())
+        if (Path.Num() < 2)
         {
-            int32 Straight = 0;
-            int32 Repeats = 1;
-            bool bPreviousVertical = false;
-            for (int32 Index = 1; Index < Path.Num(); ++Index)
+            return 0;
+        }
+        const bool bIsSpur = !Host.IsNone();
+        auto* From = RoomsBySlot.FindChecked(Path[0]);
+        bool bPreviousVertical = bIsSpur && RoomsBySlot.FindChecked(Host)->GridCenter.X == From->GridCenter.X;
+        int32 Changes = 0;
+        int32 Straight = 0;
+        int32 Repeats = 1;
+        for (int32 Index = 1; Index < Path.Num(); ++Index)
+        {
+            const auto* To = RoomsBySlot.FindChecked(Path[Index]);
+            const bool bVertical = From->GridCenter.X == To->GridCenter.X;
+            const bool bTurn = (bIsSpur || Index > 1) && bPreviousVertical != bVertical;
+            if (bTurn)
             {
-                const FName From = Path[Index - 1];
-                const FName To = Path[Index];
-                const bool bVertical = Centers.FindChecked(From).X == Centers.FindChecked(To).X;
-                Straight = bVertical == bPreviousVertical ? Straight + 1 : 1;
-                bPreviousVertical = bVertical;
-                Repeats = Templates.FindChecked(From) == Templates.FindChecked(To) ? Repeats + 1 : 1;
+                ++Changes;
+                if (bCountJunctions && Plan.Spurs.ContainsByPredicate([From](const auto& Spur)
+                    { return Spur.HostRoomId == From->SlotId; }))
+                {
+                    ++Turns.Junctions;
+                }
+            }
+            if (!bIsSpur)
+            {
+                Straight = bTurn ? 1 : Straight + 1;
+                Repeats = From->TemplateId == To->TemplateId ? Repeats + 1 : 1;
                 Turns.LongestStraight = FMath::Max(Turns.LongestStraight, Straight);
                 Turns.LongestRepeat = FMath::Max(Turns.LongestRepeat, Repeats);
             }
-        }
-        for (int32 Index = Host.IsNone() ? 2 : 1; Index < Path.Num(); ++Index)
-        {
-            const auto A = Centers.FindChecked(Index == 1 ? Host : Path[Index - 2]);
-            const auto B = Centers.FindChecked(Path[Index - 1]);
-            const auto C = Centers.FindChecked(Path[Index]);
-            if ((A.X == B.X) == (B.X == C.X)) { continue; }
-            ++Changes;
-            if (bCountJunctions && Plan.Spurs.ContainsByPredicate([&](const auto& Spur)
-                { return Spur.HostRoomId == Path[Index - 1]; }))
-            {
-                ++Turns.Junctions;
-            }
+            bPreviousVertical = bVertical;
+            From = To;
         }
         return Changes;
     };
@@ -1205,20 +1207,66 @@ bool IsGeneratedExpeditionShell(const UWorld& World)
     return false;
 }
 
-FSoftObjectPath GetRuntimeTableCatalogPath(FName MissionId)
+namespace
 {
-    for (const auto& Card : RuntimeCards)
+struct FMissionGenerationIdentity
+{
+    FName Mission;
+    FSoftObjectPath SaveKey;
+    FSoftObjectPath Generation;
+};
+
+const TArray<FMissionGenerationIdentity>& GenerationIdentities()
+{
+    static const auto Identities = []
     {
-        if (MissionId == Card.Mission)
+        TArray<FMissionGenerationIdentity> Result;
+        Result.Reserve(UE_ARRAY_COUNT(RuntimeCards));
+        for (const auto& Card : RuntimeCards)
         {
-            const FString AssetName = FString::Printf(TEXT("DA_ExpeditionAssembly_%s"), Card.CatalogStem);
-            return FSoftObjectPath(FString::Printf(TEXT("/Game/Data/DataAssets/Expeditions/%s.%s"), *AssetName, *AssetName));
+            const FString Key = FString::Printf(TEXT("DA_ExpeditionAssembly_%s"), Card.CatalogStem);
+            FString Name = FPackageName::GetShortName(Card.ShellPackage);
+            Name.RemoveFromEnd(TEXT("Generated"));
+            Name = TEXT("DA_Expedition_") + Name;
+            Result.Add({FName(Card.Mission),
+                FSoftObjectPath(FString::Printf(TEXT("/Game/Data/DataAssets/Expeditions/%s.%s"), *Key, *Key)),
+                FSoftObjectPath(FString::Printf(TEXT("/Game/Data/DataAssets/Expeditions/%s.%s:Generation"), *Name, *Name))});
         }
-    }
+        return Result;
+    }();
+    return Identities;
+}
+}
+
+FSoftObjectPath GetMissionCatalogSaveKey(FName MissionId)
+{
+    for (const auto& Identity : GenerationIdentities())
+        if (Identity.Mission == MissionId) return Identity.SaveKey;
     return {};
 }
 
-bool IsSupportedRuntimeTableCatalog(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, EGirlSaviorExpeditionMode Mode)
+FSoftObjectPath GetCatalogSaveKey(const UGirlSaviorExpeditionAssemblyCatalog* Generation)
+{
+    if (!Generation) return {};
+    const FSoftObjectPath Path(Generation);
+    for (const auto& Identity : GenerationIdentities())
+        if (Identity.Generation == Path && Generation->MissionId == Identity.Mission) return Identity.SaveKey;
+    return Path;
+}
+
+FSoftObjectPath GetMissionGenerationPath(const FSoftObjectPath& SaveKey)
+{
+    for (const auto& Identity : GenerationIdentities())
+        if (Identity.SaveKey == SaveKey) return Identity.Generation;
+    return SaveKey;
+}
+
+UGirlSaviorExpeditionAssemblyCatalog* LoadSavedGeneration(const FSoftObjectPath& SaveKey)
+{
+    return Cast<UGirlSaviorExpeditionAssemblyCatalog>(GetMissionGenerationPath(SaveKey).TryLoad());
+}
+
+bool IsSupportedMissionGeneration(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, EGirlSaviorExpeditionMode Mode)
 {
     const auto* Card = FindRuntimeCard(Catalog);
     FContent Content;
@@ -1249,7 +1297,7 @@ struct FTablePlacementResult
 };
 }
 
-struct FAsyncTableExpedition
+struct FExpeditionPlanningJob
 {
     TOptional<FTableGenerationInputs> Inputs;
     int32 NextTrial = 0;
@@ -1264,11 +1312,11 @@ struct FAsyncTableExpedition
     FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
 };
 
-static bool AdvanceTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
+static bool AdvanceMissionPlanning(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
     FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
-    FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics, FAsyncTableExpedition& Progress, bool bAsync
+    FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics, FExpeditionPlanningJob& Progress, bool bAsync
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
     , TFunctionRef<void(const FGirlSaviorRuntimeExpeditionProfile&, bool, bool)> ObserveTerminalFit
 #endif
@@ -1486,7 +1534,7 @@ static bool AdvanceTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& C
     return true;
 }
 
-bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
+bool TryBuildMissionRoute(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
     FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
@@ -1500,8 +1548,8 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
     OutContent = {};
     OutPuzzle.Reset();
     OutDiagnostics = {};
-    FAsyncTableExpedition Progress;
-    return AdvanceTableExpedition(Catalog, Table, Request, MaximumLevel, bReplayForResources, PreviousGeometry,
+    FExpeditionPlanningJob Progress;
+    return AdvanceMissionPlanning(Catalog, Table, Request, MaximumLevel, bReplayForResources, PreviousGeometry,
         OutPlan, OutContent, OutPuzzle, OutDiagnostics, Progress, false
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
         , ObserveTerminalFit
@@ -1509,7 +1557,7 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
     );
 }
 
-EAsyncTableExpeditionStatus PollTableExpedition(TSharedPtr<FAsyncTableExpedition>& InOutJob,
+EExpeditionPlanningStatus PollMissionRoute(TSharedPtr<FExpeditionPlanningJob>& InOutJob,
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
@@ -1520,14 +1568,14 @@ EAsyncTableExpeditionStatus PollTableExpedition(TSharedPtr<FAsyncTableExpedition
     check(IsInGameThread());
     if (!InOutJob)
     {
-        InOutJob = MakeShared<FAsyncTableExpedition>();
+        InOutJob = MakeShared<FExpeditionPlanningJob>();
     }
     auto& Job = *InOutJob;
     if (Job.PendingFit.IsValid() && !Job.PendingFit.IsReady())
     {
-        return EAsyncTableExpeditionStatus::Pending;
+        return EExpeditionPlanningStatus::Pending;
     }
-    const bool bBuilt = AdvanceTableExpedition(Catalog, Table, Request, MaximumLevel, bReplayForResources,
+    const bool bBuilt = AdvanceMissionPlanning(Catalog, Table, Request, MaximumLevel, bReplayForResources,
         PreviousGeometry, Job.Plan, Job.Content, Job.Puzzle, Job.Diagnostics, Job, true
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
         , [](const FGirlSaviorRuntimeExpeditionProfile&, bool, bool) {}
@@ -1535,14 +1583,14 @@ EAsyncTableExpeditionStatus PollTableExpedition(TSharedPtr<FAsyncTableExpedition
     );
     if (!bBuilt && Job.PendingFit.IsValid())
     {
-        return EAsyncTableExpeditionStatus::Pending;
+        return EExpeditionPlanningStatus::Pending;
     }
     OutPlan = MoveTemp(Job.Plan);
     OutContent = MoveTemp(Job.Content);
     OutPuzzle = MoveTemp(Job.Puzzle);
     OutDiagnostics = MoveTemp(Job.Diagnostics);
     InOutJob.Reset();
-    return bBuilt ? EAsyncTableExpeditionStatus::Ready : EAsyncTableExpeditionStatus::Failed;
+    return bBuilt ? EExpeditionPlanningStatus::Ready : EExpeditionPlanningStatus::Failed;
 }
 
 bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,

@@ -73,9 +73,11 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionLaunchPolicySpec
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Launch")
     EGirlSaviorExpeditionLaunchPolicy Policy = EGirlSaviorExpeditionLaunchPolicy::Authored;
 
-    // Каталог модулей, вариантов и параметров процедурной сборки этой миссии.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Launch")
-    TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> AssemblyCatalog;
+    // Параметры подбора комнат и вариантов хранятся внутри этой миссии.
+    UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category="Expedition|Launch")
+    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> Generation;
+
+    FSoftObjectPath GetCatalogSaveKey() const;
 
     // Комнаты вводного урока в порядке прохождения. В каждой должна появиться вводная волна.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Launch")
@@ -291,7 +293,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
     TArray<EGirlSaviorEnemyRole> EnemyRoles;
 
-    // Сохранённая карта, которую откроет запуск вылазки.
+    // Карта авторской версии для проверок. Физический вход использует оболочку своей миссии.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition")
     TSoftObjectPtr<UWorld> DestinationMap;
 

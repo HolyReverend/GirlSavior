@@ -597,7 +597,7 @@ bool ValidateMaterializationRecord(const FGirlSaviorExpeditionLayoutRecord& Reco
     }
     const auto& Planned = RuntimePlan->Layout;
     if (!IsValid(Catalog.Standard) || !MatchesConnectionStandard(*Catalog.Standard, RuntimeContent->ConnectionRules)
-        || Record.Catalog != FSoftObjectPath(&Catalog)
+        || Record.Catalog != GirlSavior::ExpeditionAssembly::GetCatalogSaveKey(&Catalog)
         || RuntimePlan->Catalog != Record.Catalog || Layout.CatalogRevision != Catalog.Revision
         || RuntimePlan->ArchClass != FSoftClassPath(ATargetPoint::StaticClass())
         || RuntimePlan->GateClass != FSoftClassPath(AGirlSaviorCombatDoor::StaticClass())

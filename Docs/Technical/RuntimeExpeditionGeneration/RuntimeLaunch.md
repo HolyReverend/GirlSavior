@@ -1,6 +1,6 @@
 # Launch, world assembly and readiness
 
-This contract covers the current Table launch and map handoff. [Seamless expedition transitions](../SeamlessExpeditions/ImplementationPlan.md) owns the planned admission and materialization path through physical Camp entrances.
+This historical plan describes Table launch and map handoff. For current departures use the [physical entrance and session path](../SeamlessExpeditions/Refactor.md#live-path).
 
 **Current Table policy, 13 December 2026.** [Revision 4 and its evidence](Execution.md#table-generation-revision) supersede the compact rollout and fixture-only size restrictions in this stage plan. All generated cards use level-scaled maps and one to four detours that the player may skip on fresh departure. Procedural checkpoints keep their original profile. [Active catalog ownership](../Architecture/EntryPoints.md#table-catalogs) supersedes references to prebuilt catalogs and comparison tests in the original stage plan.
 
@@ -18,7 +18,7 @@ This contract covers the current Table launch and map handoff. [Seamless expedit
 ### New departure
 
 1. In `UGirlSaviorExpeditionSessionSubsystem::RequestLaunch`, resolve campaign and card identity and validate region, objective availability, lesson, hero/support equipment and current save state using the existing path. Settle stale or uncertain campaign writes as that path requires. Liora uses the same generator on the first departure. Committed teaching controls known threats. Resolve the weapon-location mode before picking a profile. No mode or reward change occurs while travel is pending. [Current Table call chain](../../../GirlSavior/Source/GirlSavior/Expeditions/GirlSaviorExpeditionSessionSubsystem.cpp#L871)
-2. Call `TryPrepareRuntimeTableDeparture` for eligible cards. Validate the catalog and profile, construct the immutable request, check module references and readiness metadata, and run exact mission binding preflight. Use the existing `CanOpenMap` destination check before arming travel. Candidate search can use a runtime placement reserve with the same room budget. If all runtime placements fail, keep the same card and preparation selections open, display the error and preserve campaign saves. The separate fixed test mission has its own policy.
+2. Call `TryPrepareGeneratedExpeditionLaunch` for eligible cards. Validate the catalog and profile, construct the immutable request, check module references and readiness metadata, and run exact mission binding preflight. Use the existing `CanOpenMap` destination check before arming travel. Candidate search can use a runtime placement reserve with the same room budget. If all runtime placements fail, keep the same card and preparation selections open, display the error and preserve campaign saves. The separate fixed test mission has its own policy.
 3. Keep the resolved route owned by the session across travel. Match the destination map, current world, RunId, trusted player and campaign again at claim. Do not retain actor references across worlds. If planning is moved off the game thread after profiling, submit immutable copied values, cancel on world/campaign invalidation, and post exactly one result through the same admission checks. Game-thread loading, spawning, actor access and bank publication remain with their current owners.
 
 ### Continue

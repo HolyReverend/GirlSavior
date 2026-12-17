@@ -3,9 +3,14 @@ import math
 from pathlib import Path
 import random
 import struct
+import sys
 import wave
 
 import unreal as ue
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import AuthorRuntimeExpeditionReturns as tables
 
 WRITE = "-WriteRunawayKey" in ue.SystemLibrary.get_command_line()
 DATA = "/Game/Data/DataAssets/Expeditions"
@@ -82,7 +87,7 @@ if not ASSETS.does_asset_exist(f"{folder}/{name}"):
 definition = ASSETS.load_asset(f"{folder}/{name}")
 assert definition.get_editor_property("runaway_key")
 assert definition.get_editor_property("rest_sound") == rest and definition.get_editor_property("solve_sound") == release
-catalog = ASSETS.load_asset(DATA + "/DA_ExpeditionAssembly_HuntStonebreakerEncounterRebalance")
+owner, catalog = tables.load_generated_missions()["Hunt.Stonebreaker"]
 variants = list(catalog.variants)
 prior = [v.export_text() for v in variants]
 if not any(str(v.variant_id) == KEY_ID for v in variants):
@@ -99,12 +104,13 @@ if not any(str(v.variant_id) == KEY_ID for v in variants):
     anchors.secondary_action = ue.Transform(location=ue.Vector(525, 335, 90))
     row.puzzle_anchors = anchors
     variants.append(row)
+    owner.modify()
     catalog.modify()
     catalog.set_editor_property("variants", variants)
     assert [v.export_text() for v in catalog.variants][:len(prior)] == prior
     errors = list(catalog.get_assembly_validation_errors())
     assert not errors, errors
-    assert ASSETS.save_loaded_asset(catalog)
+    assert ASSETS.save_loaded_asset(owner, False), owner.get_path_name()
 key, = [v for v in catalog.variants if str(v.variant_id) == KEY_ID]
 assert key.puzzle_definition == definition and str(key.family_id) == "RunawayKey"
 assert list(key.allowed_yaw_quarter_turns) == [0] and str(key.template_ids[0]) == "Rescue.Room.MediumStraight"

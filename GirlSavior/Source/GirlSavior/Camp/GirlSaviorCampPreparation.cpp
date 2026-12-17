@@ -150,7 +150,7 @@ bool FGirlSaviorCampPreparation::ResolveForLaunch(const UGirlSaviorCampDefinitio
 bool FGirlSaviorCampPreparation::RequestExpeditionLaunch(UWorld& World, const UGirlSaviorCampDefinition& Catalog,
     UGirlSaviorExpeditionSessionSubsystem& Session, FText& OutError, TOptional<FGuid> ExpectedCampaignId) const
 {
-    return Session.RequestLaunch(World, Catalog,
+    return Session.RequestIsolatedMapLaunch(World, Catalog,
         [this, &Catalog](FGirlSaviorExpeditionSelection& Selection, FText& Error)
         {
             FGirlSaviorSupportOffer First;

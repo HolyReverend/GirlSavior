@@ -28,7 +28,7 @@
 #include "Support/GirlSaviorHeroineDefinition.h"
 #include "Support/GirlSaviorSupportTypes.h"
 #include "Save/RuntimeExpeditionCheckpointFixture.h"
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
+#include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Weapons/GirlSaviorPistol.h"
 #include "Save/GirlSaviorWeaponSaveGame.h"
@@ -429,7 +429,7 @@ bool FGirlSaviorGeneratedDepartureCommitTest::RunTest(const FString& Parameters)
         return false;
     }
     auto& Launch = RuntimeFixture.Checkpoint;
-    Launch.Route.Assembly.Catalog = GetRuntimeTableCatalogPath(Launch.MissionId);
+    Launch.Route.Assembly.Catalog = GetMissionCatalogSaveKey(Launch.MissionId);
     const FGirlSaviorGeneratedDepartureGeometry Departure{Launch.MissionId, Launch.Route.Runtime.RegionId, Launch.RunId,
         {TEXT("0,0,6,0,1,0|12,0,|"), TEXT("0,0,6,0,1,0|12,0,|")}};
     const int64 BeforeLaunch = Campaign->GetGeneration();
@@ -529,7 +529,7 @@ bool FGirlSaviorRuntimeCheckpointAtomicBanksTest::RunTest(const FString& Paramet
     }
     auto& Launch = RuntimeFixture.Checkpoint;
     // The bank validates that the catalog package exists. The fixture supplies the in-memory room content.
-    Launch.Route.Assembly.Catalog = GetRuntimeTableCatalogPath(Launch.MissionId);
+    Launch.Route.Assembly.Catalog = GetMissionCatalogSaveKey(Launch.MissionId);
     const FGirlSaviorGeneratedDepartureGeometry Departure{Launch.MissionId, Launch.Route.Runtime.RegionId, Launch.RunId,
         {TEXT("0,0,6,0,1,0|12,0,|"), TEXT("0,0,6,0,1,0|12,0,|")}};
 

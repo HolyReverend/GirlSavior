@@ -149,10 +149,10 @@ def check():
         seen.add(package)
         if package.startswith("/Game/Maps/TestMaps/") and package.endswith("Generated"):
             catalog_refs = [str(ref) for ref in registry.get_referencers(package, options) or []
-                            if str(ref).startswith("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_")]
+                            if str(ref).startswith("/Game/Data/DataAssets/Expeditions/DA_Expedition_")]
             require(catalog_refs, f"Unowned generated world dependency {package}")
             for ref in catalog_refs:
-                assembly = ue.load_asset(ref)
+                assembly = ue.load_asset(ref).get_editor_property("launch_policy").generation
                 saved_world = assembly.get_editor_property("destination_map")
                 require(saved_world and saved_world.get_path_name().split(".")[0] == package,
                         f"Assembly {ref} points at a different world than {package}")

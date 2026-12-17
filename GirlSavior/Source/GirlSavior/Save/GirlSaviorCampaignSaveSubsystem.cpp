@@ -1,4 +1,5 @@
 #include "Save/GirlSaviorCampaignSaveSubsystem.h"
+#include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Expeditions/GirlSaviorFixedTestExpedition.h"
 
@@ -469,7 +470,7 @@ bool ValidateCampaignContent(const UDataTable& Table, const FGirlSaviorCampaignS
         return !Weapon.WeaponId.IsNone() && !HasValidWeaponRow(Table, Weapon.WeaponId);
     };
     if (!HasPackage(Checkpoint->DestinationMap) || !HasPackage(Checkpoint->Launch.MissionDefinition)
-        || !HasPackage(Checkpoint->Launch.WeaponTable) || !HasPackage(Checkpoint->Route.Assembly.Catalog)
+        || !HasPackage(Checkpoint->Launch.WeaponTable) || !HasPackage(GirlSavior::ExpeditionAssembly::GetMissionGenerationPath(Checkpoint->Route.Assembly.Catalog))
         || Checkpoint->Hero.WeaponSlots.ContainsByPredicate(MissingWeapon)
         || (!Checkpoint->Launch.RewardWeaponId.IsNone() && !HasValidWeaponRow(Table, Checkpoint->Launch.RewardWeaponId)))
     {
@@ -1308,7 +1309,7 @@ bool UGirlSaviorCampaignSaveSubsystem::UsesIsolatedCampaignStorage() const
 }
 
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
-bool UGirlSaviorCampaignSaveSubsystem::PreparePassage57Fixture(const UGirlSaviorCampDefinition& Camp,
+bool UGirlSaviorCampaignSaveSubsystem::PrepareMaximumLevelFixture(const UGirlSaviorCampDefinition& Camp,
     bool bRescue, FText& Error)
 {
     check(IsInGameThread());
@@ -1316,7 +1317,7 @@ bool UGirlSaviorCampaignSaveSubsystem::PreparePassage57Fixture(const UGirlSavior
     const auto* Rules = Camp.ProgressionRules.Get();
     const auto* State = GetCommittedCampaignState();
     if (!UsesIsolatedCampaignStorage() || !FParse::Param(CommandLine, bRescue ? TEXT("Passage57Rescue") : TEXT("Passage57Max"))
-        || FParse::Param(CommandLine, TEXT("Passage57Cold")) || !State || !Camp.WeaponTable
+        || !State || !Camp.WeaponTable
         || !Rules || !Rules->ExperienceRules.IsValid() || !VerifyPendingWrite(Error))
     {
         Error = LOCTEXT("PassageFixtureUnavailable", "Для проверки похода нужно отдельное сохранение лагеря.");

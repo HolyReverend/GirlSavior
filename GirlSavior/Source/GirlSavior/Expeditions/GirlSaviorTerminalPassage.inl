@@ -1,7 +1,7 @@
 void UGirlSaviorExpeditionTransitionSubsystem::TickContinue(AGirlSaviorCampPlayerController& Controller,
     AGirlSaviorCharacter& Hero)
 {
-    UpdateLiveDestination(true);
+    UpdateLiveDestination();
     if (!bStreamingFailed && !bLiveReady) return;
     if (!bStreamingFailed && StagedEncounter.IsValid())
     {

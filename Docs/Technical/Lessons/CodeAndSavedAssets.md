@@ -4,6 +4,7 @@
 
 ## Moving C++ ownership while preserving saved assets
 
+- Before embedding a standalone Data Asset in another asset, check checkpoint identifiers and route hashes as well as package dependencies. Preserve any serialized key separately from the live object path. Capture active and suspended saves with the old module, remove the old package from Content, reopen every owner in a fresh process, compare all nested values and resume both saves. [Mission generation migration](../SeamlessExpeditions/Refactor.md#verification)
 - When a Development fixture and production validation share a helper, put only the fixture behind its build guard. In [Step 54](../SeamlessExpeditions/Execution.md#54b-storage), Shipping still checked recorded sources but could not compile the comparison template. Build the actual Shipping target and start its cook before treating an installed-build check as covered.
 
 - When changing a native constructor's hard asset reference, rebuild the Editor target before cooking. The cooker loads its defaults from the Editor module. A Game build alone let the new executable request a panel instance while the older cooker collected only the parent. Check the cooked asset list and startup log for missing packages and constructor errors even if the primary visual works. [Panel instance regression](../AbyssWalls/SurfaceAudit.md#verification)

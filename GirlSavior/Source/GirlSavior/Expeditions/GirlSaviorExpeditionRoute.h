@@ -21,6 +21,7 @@ class AGirlSaviorExpeditionPuzzle;
 class AGirlSaviorMusicalPlates;
 class AGirlSaviorMusicalPlatesDisplay;
 class UGirlSaviorExpeditionAssemblyCatalog;
+class UGirlSaviorExpeditionDefinition;
 struct FGirlSaviorExpeditionLayoutRecord;
 class UGirlSaviorExpeditionUpgradeCatalog;
 class AGirlSaviorLootCache;
@@ -241,9 +242,9 @@ public:
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Puzzle")
     TObjectPtr<AGirlSaviorMusicalPlatesDisplay> SidePuzzleEntrancePreview;
 
-    // Каталог, из которого создаются комнаты этой карты.
+    // Миссия, которой принадлежит эта оболочка и её набор комнат.
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Generation")
-    TObjectPtr<UGirlSaviorExpeditionAssemblyCatalog> GeneratedAssemblyCatalog;
+    TObjectPtr<UGirlSaviorExpeditionDefinition> GeneratedMission;
 
     bool SupportsGeneratedCatalog(const UGirlSaviorExpeditionAssemblyCatalog* Catalog) const;
 

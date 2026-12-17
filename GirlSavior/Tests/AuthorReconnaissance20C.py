@@ -164,7 +164,7 @@ def build_survey_world():
     props(encounter, rooms=[], placed_enemies=[], placed_targets=[], waves_enabled=True)
     assert encounter.wave_settings
     props(route, mission_id=SURVEY_ID, rescue_portal=None, active_rescue_wave_profile=None,
-          campfire=None, upgrade_catalog=None, generated_assembly_catalog=None,
+          campfire=None, upgrade_catalog=None, generated_mission=None,
           fixed_rescue_route=unreal.GirlSaviorFixedRescueRouteBindings(),
           fixed_resource_gathering_route=unreal.GirlSaviorFixedResourceGatheringRouteBindings(),
           fixed_reconnaissance_route=unreal.GirlSaviorFixedReconnaissanceRouteBindings(),

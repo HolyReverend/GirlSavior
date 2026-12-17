@@ -2,7 +2,7 @@
 
 #if !UE_BUILD_SHIPPING
 
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
+#include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 
 #include "Characters/GirlSaviorCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -229,8 +229,8 @@ ERuntimeExpeditionLongProfileStatus BuildRuntimeExpeditionLongGeometryWitness(in
         OutFailureReason = FString::Printf(TEXT("No saved-module geometry witness for %d physical rooms"), PhysicalRoomCount);
         return EStatus::UnsupportedRoomCount;
     }
-    const auto CatalogPath = GirlSavior::ExpeditionAssembly::GetRuntimeTableCatalogPath(TEXT("Rescue.Liora"));
-    const auto* Catalog = Cast<UGirlSaviorExpeditionAssemblyCatalog>(CatalogPath.TryLoad());
+    const auto CatalogPath = GirlSavior::ExpeditionAssembly::GetMissionCatalogSaveKey(TEXT("Rescue.Liora"));
+    const auto* Catalog = GirlSavior::ExpeditionAssembly::LoadSavedGeneration(CatalogPath);
     if (!Catalog || !Catalog->Standard || Catalog->Standard->GridStepCm != 100.0)
     {
         OutFailureReason = FString::Printf(TEXT("The saved one-meter module catalog is unavailable: %s"), *CatalogPath.ToString());
@@ -244,7 +244,7 @@ ERuntimeExpeditionLongProfileStatus BuildRuntimeExpeditionLongGeometryWitness(in
     Content.ObjectiveId = Catalog->ObjectiveId;
     Content.RegionId = Catalog->RegionId;
     Content.Mode = Recipe.Profile.Mode;
-    Content.Catalog = FSoftObjectPath(Catalog);
+    Content.Catalog = GirlSavior::ExpeditionAssembly::GetCatalogSaveKey(Catalog);
     Content.Revision = Catalog->Revision;
     Content.ConnectionRules = FGirlSaviorRoomConnectionRules::FromStandard(*Catalog->Standard);
     Content.MinimumGridCorner = FIntPoint(-20, -120);
@@ -320,7 +320,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogRuntimeExpeditionLongWitness, Log, All);
 bool CheckCookedModuleCollision(UWorld& World, const FGirlSaviorRuntimeExpeditionPlan& Plan,
     int32& OutMountedRooms, int32& OutCheckedPassages, FString& OutReason)
 {
-    const auto* Catalog = Cast<UGirlSaviorExpeditionAssemblyCatalog>(Plan.Catalog.ResolveObject());
+    const auto* Catalog = GirlSavior::ExpeditionAssembly::LoadSavedGeneration(Plan.Catalog);
     const auto* Capsule = GetDefault<AGirlSaviorCharacter>()->GetCapsuleComponent();
     if (!Catalog || !Catalog->Standard || !Capsule)
     {

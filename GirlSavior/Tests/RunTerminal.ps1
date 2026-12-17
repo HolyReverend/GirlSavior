@@ -79,7 +79,7 @@ $before = @(Get-BankEvidence)
 ConvertTo-Json -InputObject $before | Set-Content -LiteralPath "$evidence/BanksBefore.json"
 $arguments = @('/Game/Maps/MainMenu', '-Passage59Walk', "-Passage59Mode=$Mode", '-GirlSaviorCompactSeed=0',
     '-unattended', '-nosplash', '-nosound', '-NoCrashDialog', '-ForceLogFlush', '-windowed',
-    '-RenderOffscreen', '-ForceRes', '-ResX=1280', '-ResY=720', '-d3d11', '-ExecCmds=t.MaxFPS 60',
+    '-RenderOffscreen', '-ForceRes', '-ResX=1280', '-ResY=720', '-d3d11', '-ExecCmds=t.MaxFPS 120',
     "-UserDir=$user/", "-abslog=$evidence/Walk.log", $profileArg)
 if ($Mode -eq 'SeedPortal') {
     $arguments = @($arguments | Where-Object { $_ -notlike '-GirlSaviorCompactSeed=*' })

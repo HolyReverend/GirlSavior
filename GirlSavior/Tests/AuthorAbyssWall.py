@@ -218,16 +218,16 @@ if MODE == "Material" and not wall.get_editor_property("parent"):
 verify(material, wall)
 if MODE == "Verify":
     modules = set()
-    for suffix in rooms.CARDS:
-        catalog = ASSETS.load_asset(rooms.CATALOG_ROOT + suffix)
-        assert catalog and not catalog.get_assembly_validation_errors(), suffix
+    missions = rooms.load_generated_missions()
+    for mission_id, (_, catalog) in missions.items():
+        assert not catalog.get_assembly_validation_errors(), mission_id
         for row in catalog.templates:
             assert ue.get_default_object(row.module_class).get_editor_property("wall_material") == wall
             assert ue.get_default_object(row.module_class).get_editor_property("closed_panel_material") == panel_material
             modules.add(row.module_class.get_path_name())
     paths = [path for path in ASSETS.list_assets("/Game/Blueprints/Expeditions/Rooms")
              if path.startswith(rooms.rooms.ROOM_ROOT)]
-    assert len(paths) == 16 and len(modules) == 10 and len(rooms.CARDS) == 7, (paths, modules)
+    assert len(paths) == 16 and len(modules) == 10 and len(missions) == 7, (paths, modules)
     for path in paths:
         blueprint = ASSETS.load_asset(path)
         assert ue.get_default_object(blueprint.generated_class()).get_editor_property("wall_material") == wall
@@ -235,4 +235,4 @@ if MODE == "Verify":
         ue.log("Wall44 kit " + path + " " + str(sorted(parts)))
         visuals = [mesh for name, mesh in parts.items() if name.removesuffix("_GEN_VARIABLE").endswith("Visual")]
         assert visuals and all(mesh.get_material(0).get_name() == "M_PrototypeCameraFade" for mesh in visuals), path
-    ue.log(f"Wall44 verified {len(rooms.CARDS)} catalogs, {len(modules)} referenced classes, {len(paths)} modules")
+    ue.log(f"Wall44 verified {len(missions)} catalogs, {len(modules)} referenced classes, {len(paths)} modules")

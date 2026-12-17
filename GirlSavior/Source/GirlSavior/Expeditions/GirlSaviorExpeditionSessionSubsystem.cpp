@@ -297,7 +297,7 @@ bool GirlSavior::Visits::ValidateVisitAdmission(const UGirlSaviorCampDefinition&
         return false;
     }
     const auto* Definition = Camp.ExpeditionCatalog->FindUniqueExpedition(Point.MissionId, Error);
-    if (!Definition || Candidate.MissionSpec.LaunchPolicy.AssemblyCatalog.ToSoftObjectPath() != Point.Route.Assembly.Catalog)
+    if (!Definition || Candidate.MissionSpec.LaunchPolicy.GetCatalogSaveKey() != Point.Route.Assembly.Catalog)
     {
         return false;
     }
@@ -311,7 +311,7 @@ bool GirlSavior::Visits::ValidateVisitAdmission(const UGirlSaviorCampDefinition&
     Candidate.bReplayForResources = Point.RunType == EGirlSaviorExpeditionResultRunType::ResourceReplay;
     if (Point.Combat.bHasRuntimeState)
     {
-        const auto* Catalog = Candidate.MissionSpec.LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+        const auto* Catalog = Candidate.MissionSpec.LaunchPolicy.Generation.Get();
         if (!Catalog || Catalog->MissionId != Point.MissionId || Point.Launch.MissionDefinition.IsNull()
             || Point.Launch.WeaponTable.IsNull()) { return false; }
         Candidate.ExpeditionMap = Catalog->DestinationMap;
@@ -469,7 +469,7 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
     }
     if (AssemblyRecord.IsValid() && (!IsValid(AssemblyCatalog)
         || !GirlSavior::ExpeditionAssembly::IsSupportedGeneratedCatalogPath(MissionSpec, AssemblyRecord->Catalog)
-        || AssemblyRecord->Catalog != FSoftObjectPath(AssemblyCatalog)
+        || AssemblyRecord->Catalog != GirlSavior::ExpeditionAssembly::GetCatalogSaveKey(AssemblyCatalog)
         || AssemblyRecord->RunId != RunId || AssemblyRecord->Destination != ExpeditionMap.ToSoftObjectPath()
         || AssemblyRecord->Layout.Request.MissionId != MissionId
         || AssemblyRecord->Layout.Request.ObjectiveId != GirlSavior::ExpeditionAssembly::GetGeneratedExpeditionObjectiveId(MissionSpec)
@@ -566,7 +566,7 @@ UGirlSaviorCampaignSaveSubsystem* UGirlSaviorExpeditionSessionSubsystem::GetRunC
 }
 
 // Confirm and retain the entire draft before queuing the one effective travel request.
-bool UGirlSaviorExpeditionSessionSubsystem::RequestLaunch(UWorld& World, const UGirlSaviorCampDefinition& Camp,
+bool UGirlSaviorExpeditionSessionSubsystem::RequestIsolatedMapLaunch(UWorld& World, const UGirlSaviorCampDefinition& Camp,
     TFunctionRef<bool(FGirlSaviorExpeditionSelection&, FText&)> ResolveSelection, FText& OutError,
     TOptional<FGuid> ExpectedCampaignId)
 {
@@ -938,10 +938,10 @@ bool UGirlSaviorExpeditionSessionSubsystem::PrepareLaunchFromCamp(UWorld& World,
         if (Ticket)
         {
             PassageSeed = Seed;
-            PassagePlanning = MakeShared<GirlSavior::ExpeditionAssembly::FTablePlanningPoll>();
+            PassagePlanning = MakeShared<GirlSavior::ExpeditionAssembly::FExpeditionPlanningPoll>();
             return true;
         }
-        if (!GirlSavior::ExpeditionAssembly::TryPrepareRuntimeTableDeparture(
+        if (!GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(
                 Camp.ExpeditionCatalog, *VerifiedCampaign, Seed, Launch, OutError
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
                 , Fault
@@ -978,7 +978,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::PrepareLaunchFromCamp(UWorld& World,
 bool UGirlSaviorExpeditionSessionSubsystem::RequestResume(UWorld& World, const UGirlSaviorCampDefinition& Camp,
     FGuid CampaignId, FGuid RunId, int64 Generation, FText& OutError)
 {
-    if (!PrepareCheckpointLaunch(World, Camp, CampaignId, RunId, Generation, OutError, false)) return false;
+    if (!PrepareCheckpointLaunch(World, Camp, CampaignId, RunId, Generation, OutError)) return false;
     const auto* State = GetRunCampaignSave()->GetCommittedCampaignState();
     if (State && State->Visits.Active.RunId == RunId)
     {
@@ -996,11 +996,11 @@ bool UGirlSaviorExpeditionSessionSubsystem::RequestResume(UWorld& World, const U
 }
 
 bool UGirlSaviorExpeditionSessionSubsystem::PrepareCheckpointLaunch(UWorld& World, const UGirlSaviorCampDefinition& Camp,
-    FGuid CampaignId, FGuid RunId, int64 Generation, FText& OutError, bool bPassageColdRead, const GirlSavior::Passage::FTicket* ResumeTicket)
+    FGuid CampaignId, FGuid RunId, int64 Generation, FText& OutError, const GirlSavior::Passage::FTicket* ResumeTicket)
 {
     using namespace GirlSavior::ExpeditionTravel;
     if (Phase != EPhase::Idle || !OwnsWorld(World) || World.bIsTearingDown || GetGameInstance()->GetWorld() != &World
-        || (!bPassageColdRead && !MatchesMap(World, Camp.CampMap) && !GirlSavior::MainMenu::IsMenuWorld(World))
+        || (!ResumeTicket && !MatchesMap(World, Camp.CampMap) && !GirlSavior::MainMenu::IsMenuWorld(World))
         || !IsValid(Camp.WeaponTable))
     {
         OutError = LOCTEXT("ResumeUnavailable", "Сейчас нельзя продолжить вылазку.");
@@ -1308,7 +1308,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::CommitLaunch(UWorld& World, FGuid Ru
         || bTravelFailed || !RunId.IsValid() || Launch.RunId != RunId
         || (Launch.IsGeneratedLayout() && (!bGeneratedLayoutReady || !IsGeneratedLayoutPending(World, RunId)))
         || !Launch.ValidateMission(OutError)
-        || (PassageTicket.IsSet() ? (bPassageColdWitness || !HasVerifiedPassageAdmission())
+        || (PassageTicket.IsSet() ? !HasVerifiedPassageAdmission()
             : !ValidateLaunchCampaignAccess(OutError, &VerifiedGeneration))
         || !Launch.ValidateAbilities(OutError)
         || !Launch.ValidateWeapons(OutError))
@@ -1616,7 +1616,7 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
         return FResult::Uncertain;
     }
     auto Result = FResult::Rejected;
-    if (PassageTicket.IsSet() && PassageCamp && !bPassageColdWitness)
+    if (PassageTicket.IsSet() && PassageCamp)
     {
         const auto& Ticket = *PassageTicket;
         const FGirlSaviorVisitIntent Intent{Ticket.CampaignId, ExpeditionGeneration, Ticket.Visit, Checkpoint.OperationId};
@@ -1962,7 +1962,6 @@ void UGirlSaviorExpeditionSessionSubsystem::ClearRun()
     PassageResumeLoadout.Reset();
     PassageDepositOperationId.Invalidate();
     PassageDepositDigest.Reset();
-    bPassageColdWitness = false;
     bContinuingVisit = false;
     TerminalOperation.Invalidate();
     FixedTestCampaign = nullptr;

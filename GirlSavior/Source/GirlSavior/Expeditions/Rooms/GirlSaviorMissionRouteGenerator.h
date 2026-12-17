@@ -46,10 +46,10 @@ FGirlSaviorRouteLoad MeasureTableRouteLoad(const FGirlSaviorRuntimeExpeditionPla
 
 FTableRouteTurns MeasureTableRouteTurns(const FGirlSaviorRuntimeExpeditionPlan& Plan);
 
-FSoftObjectPath GetRuntimeTableCatalogPath(FName MissionId);
-bool IsSupportedRuntimeTableCatalog(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, EGirlSaviorExpeditionMode Mode);
+FSoftObjectPath GetMissionCatalogSaveKey(FName MissionId);
+bool IsSupportedMissionGeneration(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, EGirlSaviorExpeditionMode Mode);
 
-bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
+bool TryBuildMissionRoute(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
     FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
@@ -60,9 +60,9 @@ bool TryBuildTableExpedition(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
 #endif
 );
 
-struct FAsyncTableExpedition;
+struct FExpeditionPlanningJob;
 
-enum class EAsyncTableExpeditionStatus : uint8
+enum class EExpeditionPlanningStatus : uint8
 {
     Pending,
     Ready,
@@ -71,7 +71,7 @@ enum class EAsyncTableExpeditionStatus : uint8
 
 // Poll on the game thread with the same inputs and a job owned by this departure.
 // Reset the job to discard a canceled departure. Outputs are assigned only on completion.
-EAsyncTableExpeditionStatus PollTableExpedition(TSharedPtr<FAsyncTableExpedition>& InOutJob,
+EExpeditionPlanningStatus PollMissionRoute(TSharedPtr<FExpeditionPlanningJob>& InOutJob,
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,

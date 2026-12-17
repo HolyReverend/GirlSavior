@@ -18,7 +18,7 @@
 #include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
 #include "Expeditions/Puzzles/MagicShootingGallery.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
-#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Expeditions/Passages/GirlSaviorPassageProbeInput.h"
 #include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
 #include "Camp/GirlSaviorCampDefinition.h"
@@ -72,41 +72,8 @@ bool ExitRosterProbe(bool bPass, const TCHAR* Reason)
 
 
 // The probe walks the gallery. Stage only at interaction points within an admitted route.
-bool StageAt(AGirlSaviorCharacter& Pawn, AGirlSaviorExpeditionRoute& Route, const UBoxComponent& Volume)
-{
-    FVector Position = Volume.GetComponentLocation();
-    FHitResult Floor;
-    if (!Pawn.GetWorld()->LineTraceSingleByChannel(Floor, Position + FVector(0., 0., 200.),
-        Position - FVector(0., 0., 300.), ECC_WorldStatic,
-        FCollisionQueryParams(SCENE_QUERY_STAT(Passage60Fixture), false, &Pawn)))
-    {
-        return false;
-    }
-    Position.Z = Floor.ImpactPoint.Z + Pawn.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.;
-    Pawn.GetCharacterMovement()->StopMovementImmediately();
-    if (!Pawn.SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics)) return false;
-    Route.ResetCheckpointArrival(Pawn.GetActorLocation());
-    return true;
-}
-
-bool MoveAlong(AGirlSaviorCampPlayerController& Controller, const FVector& Position, const FVector& Target)
-{
-    if (!Controller.CanUseGameplayInput())
-    {
-        if (Controller.GetCurrentPage() == EGirlSaviorCampPage::Walking)
-            UWidgetBlueprintLibrary::SetFocusToGameViewport();
-        return true;
-    }
-    const auto* Camera = Cast<AGirlSaviorPlayerCameraManager>(Controller.PlayerCameraManager);
-    auto* Input = Cast<UEnhancedPlayerInput>(Controller.PlayerInput);
-    const auto* Move = FindObject<UInputAction>(nullptr, TEXT("/Game/Input/Actions/IA_Move.IA_Move"));
-    if (!Camera || !Input || !Move) return false;
-    const FVector Direction = (Target - Position).GetSafeNormal2D();
-    const FVector2D Intent(FVector::DotProduct(Direction, Camera->ToWorldMoveIntent(FVector2D(1, 0))),
-        FVector::DotProduct(Direction, Camera->ToWorldMoveIntent(FVector2D(0, 1))));
-    Input->InjectInputForAction(Move, FInputActionValue(Intent));
-    return true;
-}
+using GirlSavior::Passage::Probe::StageAt;
+using GirlSavior::Passage::Probe::MoveAlong;
 
 struct FRosterCase
 {
@@ -349,10 +316,10 @@ private:
                     Camera ? Camera->GetCameraRotation().Yaw : 0.);
             }
         }
-        constexpr double GatePlanes[] = {0., 2400., 4800., 6000.};
-        for (int32 Gate = 0; Gate < UE_ARRAY_COUNT(GatePlanes); ++Gate)
+        constexpr double ProbeGatePlanes[] = {0., 2400., 4800., 6000.};
+        for (int32 Gate = 0; Gate < UE_ARRAY_COUNT(ProbeGatePlanes); ++Gate)
         {
-            if (FMath::Abs(D - GatePlanes[Gate]) > 220.) continue;
+            if (FMath::Abs(D - ProbeGatePlanes[Gate]) > 220.) continue;
             const TCHAR* Status = Transition.IsGateMoving(Gate) ? TEXT("Moving")
                 : Transition.IsGateOpen(Gate) ? TEXT("Clear") : TEXT("Blocked");
             RequestCapture(FString::Printf(TEXT("61%s_Gate%d_%s"), Leg, Gate, Status));

@@ -229,9 +229,26 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
         FGirlSaviorExpeditionSpec Spec;
         if (TestTrue(TEXT("Saved card resolves its launch policy"), SavedCamp->ResolveExpedition(MissionId, Spec, Error)))
         {
-            const auto* Modules = Spec.LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+            const auto* Modules = Spec.LaunchPolicy.Generation.Get();
             if (!TestNotNull(TEXT("Load the card's Table catalog"), Modules)) { continue; }
             TestTrue(MissionId.ToString(), Modules->MissionId == MissionId && Modules->GetAssemblyValidationErrors().IsEmpty());
+            // These names come from the E1 assets shipped before the inline migration.
+            // Do not generate the expected keys with the production resolver.
+            static const TMap<FName, FString> OriginalNames = {
+                {TEXT("WeaponSearch.Shotgun"), TEXT("SupplyVaultEncounterRebalance")},
+                {TEXT("WeaponSearch.AssaultRifle"), TEXT("AbandonedGuardroomEncounterRebalance")},
+                {TEXT("Rescue.Liora"), TEXT("RescueLioraEncounterRebalancePacing")},
+                {TEXT("Hunt.Stonebreaker"), TEXT("HuntStonebreakerEncounterRebalance")},
+                {TEXT("ResourceGathering.Weapon"), TEXT("ResourceGatheringEncounterRebalancePacing")},
+                {TEXT("Reconnaissance.Borderland"), TEXT("ReconnaissanceBorderlandEncounterRebalance")},
+                {TEXT("ResourceGathering.Borderland"), TEXT("ResourceGatheringBorderlandEncounterRebalance")}
+            };
+            const FString Asset = TEXT("DA_ExpeditionAssembly_") + OriginalNames.FindChecked(MissionId);
+            const FSoftObjectPath OriginalKey(FString::Printf(TEXT("/Game/Data/DataAssets/Expeditions/%s.%s"), *Asset, *Asset));
+            TestEqual(TEXT("Full E1 identity remains stable"), Spec.LaunchPolicy.GetCatalogSaveKey(), OriginalKey);
+            TestTrue(TEXT("Archived catalog key resolves the owned generation recipe"),
+                GirlSavior::ExpeditionAssembly::LoadSavedGeneration(OriginalKey) == Modules
+                && Modules->GetOuter()->IsA<UGirlSaviorExpeditionDefinition>());
             const UWorld* Shell = Modules->DestinationMap.LoadSynchronous();
             if (!TestTrue(TEXT("Load the card's destination shell"), Shell && Shell->PersistentLevel)) { continue; }
             int32 MatchingRoutes = 0;
@@ -246,17 +263,13 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
             TestEqual(FString::Printf(TEXT("Saved rollout policy for %s"), *MissionId.ToString()), Spec.LaunchPolicy.Policy, ExpectedPolicy);
             if (bTeaching)
             {
-                TestEqual(TEXT("The saved card uses the finite encounter rescue catalog for new generated departures"),
-                    Spec.LaunchPolicy.AssemblyCatalog.ToSoftObjectPath().GetAssetFName(),
-                    FName(TEXT("DA_ExpeditionAssembly_RescueLioraEncounterRebalancePacing")));
                 TestTrue(TEXT("The saved teaching policy follows the three single-role introductions"),
                     Spec.LaunchPolicy.TeachingRoomIds == TArray<FName>{TEXT("Rescue.Liora.IntroPursuer"),
                         TEXT("Rescue.Liora.IntroShooter"), TEXT("Rescue.Liora.IntroCharger")});
                 Spec.LaunchPolicy.TeachingRoomIds.Add(TEXT("Rescue.Liora.IntroPursuer"));
                 TestFalse(TEXT("Duplicate teaching rooms cannot admit a new departure"), Spec.ValidateLaunchPolicy(Error));
                 Spec.LaunchPolicy.TeachingRoomIds.Pop();
-                Spec.LaunchPolicy.AssemblyCatalog = TSoftObjectPtr<UGirlSaviorExpeditionAssemblyCatalog>(FSoftObjectPath(
-                    TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraCopy.DA_ExpeditionAssembly_RescueLioraCopy")));
+                Spec.LaunchPolicy.Generation = DuplicateObject(Modules, GetTransientPackage());
                 TestFalse(TEXT("The shell and checkpoint reader must both support the catalog path"), Spec.ValidateLaunchPolicy(Error));
             }
         }
@@ -324,7 +337,7 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     };
     for (const auto* Search : {&Shotgun, &Rifle})
     {
-        const auto* Catalog = Search->LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+        const auto* Catalog = Search->LaunchPolicy.Generation.Get();
         if (TestNotNull(TEXT("Load the card's saved weapon assembly catalog"), Catalog))
         {
             TestEqual(TEXT("The saved catalog belongs to the exact card"), Catalog->MissionId, Search->MissionId);

@@ -175,7 +175,7 @@ AGirlSaviorExpeditionRoute::AGirlSaviorExpeditionRoute()
 
 bool AGirlSaviorExpeditionRoute::SupportsGeneratedCatalog(const UGirlSaviorExpeditionAssemblyCatalog* Catalog) const
 {
-    return IsValid(Catalog) && GeneratedAssemblyCatalog.Get() == Catalog;
+    return IsValid(Catalog) && GeneratedMission && GeneratedMission->LaunchPolicy.Generation == Catalog;
 }
 
 bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncounter, const FGirlSaviorExpeditionSpec& Spec,
@@ -213,7 +213,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         || (!bInHunt && MarkedHuntTarget)
         || ((bInResourceGathering || bInReconnaissance)
             && (RescuePortal || ActiveRescueWaveProfile || Campfire
-                || (GeneratedAssemblyCatalog
+                || (GeneratedMission
                     && !bGeneratedGathering && !bGeneratedReconnaissance)))
         || (!bInReconnaissance && (FixedReconnaissanceRoute.Layout || FixedReconnaissanceRoute.FirstLandmark
             || FixedReconnaissanceRoute.SecondLandmark))

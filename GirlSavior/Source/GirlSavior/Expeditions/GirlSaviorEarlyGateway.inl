@@ -123,7 +123,7 @@ FTransform UGirlSaviorExpeditionTransitionSubsystem::FitSuspendedGallery(FName M
     const auto* Hub = Find(Point.Marker.RoomId);
     const auto* Prior = Index > 0 ? Find(Path[Index - 1]) : nullptr;
     const auto* Start = Path.IsEmpty() ? nullptr : Find(Path[0]);
-    const auto* Kit = Cast<UGirlSaviorExpeditionAssemblyCatalog>(Point.Route.Assembly.Catalog.TryLoad());
+    const auto* Kit = GirlSavior::ExpeditionAssembly::LoadSavedGeneration(Point.Route.Assembly.Catalog);
     if (!Start || !Prior || !Hub || !Kit || !Kit->Standard) return FTransform(Offset);
     const double Step = Kit->Standard->GridStepCm;
     const FIntPoint GridOffset = Hub->GridCenter - Start->GridCenter;
@@ -151,7 +151,7 @@ void UGirlSaviorExpeditionTransitionSubsystem::RestoreCampFrame()
 #endif
     bool bAtDoor = false;
     if (bContinueActive) SelectedDoor = Pending.Visit.Door.DoorId;
-    else if (!bUseMock && !bColdRead && State && GirlSavior::Passage::FindEntrance(State->Visits.CampApproach))
+    else if (State && GirlSavior::Passage::FindEntrance(State->Visits.CampApproach))
     {
         SelectedDoor = State->Visits.CampApproach;
         bAtDoor = State->Visits.CurrentHealth > 0. && !State->GetActiveExpeditionCheckpoint();
@@ -186,7 +186,9 @@ void UGirlSaviorExpeditionTransitionSubsystem::SelectPassage(FName MissionId)
     if (Preload.IsValid()) Preload->CancelHandle();
     Preload.Reset();
     TravelTrace.PrefetchTime = 0.;
-    SummaryGeneration = ProjectedGeneration = INDEX_NONE;
+    ProjectedGeneration = INDEX_NONE;
+    EntrancePrompt.Reset();
+    SelectedProjection = {};
     Previous.Reset();
     Outward = {};
     Inward = {};
@@ -211,6 +213,7 @@ void UGirlSaviorExpeditionTransitionSubsystem::RefreshEntrance(const FVector& He
     }
     if (ProjectedGeneration == Save->GetGeneration() && ProjectedCampaign == Save->GetCampaignId()
         && bProjectedUncertain == Save->HasUncertainWrite()) return;
+    EntrancePrompt.Reset();
     ProjectedGeneration = Save->GetGeneration();
     ProjectedCampaign = Save->GetCampaignId();
     bProjectedUncertain = Save->HasUncertainWrite();
@@ -227,6 +230,7 @@ void UGirlSaviorExpeditionTransitionSubsystem::ApplyEntranceState(FName DoorId, 
     const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
     if (!State || !Catalog.IsValid()) return;
     const auto Door = Save->ProjectVisitDoor(*Catalog, DoorId);
+    if (DoorId == SelectedDoor) SelectedProjection = Door;
     Art.SetGatheringDirections(State->UnlockedWeaponIds.Contains(TEXT("Shotgun")),
         State->UnlockedWeaponIds.Contains(TEXT("AssaultRifle")));
     Art.SetEntranceState(DoorId, Door.Availability, DoorId == SelectedDoor,

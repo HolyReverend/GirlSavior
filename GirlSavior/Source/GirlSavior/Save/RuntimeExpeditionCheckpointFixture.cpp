@@ -265,8 +265,8 @@ bool TryMakeFixture(int32 PhysicalRoomCount, const FGirlSaviorExpeditionSpec& Sp
     const bool bGathering = Spec.Mode == EMode::ResourceGathering;
     Content.ObjectiveId = bWeaponSearch ? Spec.RewardWeaponId : Objective.ObjectiveId;
     Content.Revision = 3;
-    Content.Catalog = Spec.LaunchPolicy.AssemblyCatalog.IsNull()
-        ? FSoftObjectPath(FixtureAssetPath(TEXT("Catalog"))) : Spec.LaunchPolicy.AssemblyCatalog.ToSoftObjectPath();
+    Content.Catalog = !Spec.LaunchPolicy.Generation
+        ? FSoftObjectPath(FixtureAssetPath(TEXT("Catalog"))) : Spec.LaunchPolicy.GetCatalogSaveKey();
     Content.ArchClass = FSoftClassPath(FixtureAssetPath(TEXT("Arch"), true));
     Content.GateClass = FSoftClassPath(FixtureAssetPath(TEXT("Gate"), true));
     Content.WallCapClass = FSoftClassPath(FixtureAssetPath(TEXT("WallCap"), true));

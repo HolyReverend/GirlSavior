@@ -296,17 +296,18 @@ struct FGirlSaviorExpeditionAssemblyVariant
     bool HasValidPuzzleDefinition() const;
 };
 
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, EditInlineNew)
 class GIRLSAVIOR_API UGirlSaviorExpeditionAssemblyCatalog : public UDataAsset
 {
     GENERATED_BODY()
 
 public:
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Table generation")
+    // Размеры и состав нового маршрута при первом прохождении миссии.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation", meta=(DisplayName="Mission settings"))
     FGirlSaviorTableCardSettings TableSettings;
 
-    // Weapon cards retain their own required milestones on resource replays.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Table generation")
+    // Отдельный бюджет повторного сбора после получения оружия.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Generation")
     FGirlSaviorTableCardSettings ReplaySettings;
 
     // ID карточки миссии, которой разрешена сборка.
@@ -341,7 +342,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
     TObjectPtr<UGirlSaviorRoomConnectionStandard> Standard;
 
-    // Карта, которая принимает выбранную сборку.
+    // Идентификатор мира в сохранениях E1 и карта автономных проверок. В игре загружается оболочка входа.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Assembly")
     TSoftObjectPtr<UWorld> DestinationMap;
 
@@ -362,3 +363,12 @@ public:
 
     TArray<FString> GetAssemblyMetadataErrors() const;
 };
+
+namespace GirlSavior::ExpeditionAssembly
+{
+// E1 stores a stable catalog key in checkpoints, receipts and route digests.
+// Resolve it at the asset boundary without changing serialized history.
+FSoftObjectPath GetCatalogSaveKey(const UGirlSaviorExpeditionAssemblyCatalog* Generation);
+FSoftObjectPath GetMissionGenerationPath(const FSoftObjectPath& SaveKey);
+UGirlSaviorExpeditionAssemblyCatalog* LoadSavedGeneration(const FSoftObjectPath& SaveKey);
+}

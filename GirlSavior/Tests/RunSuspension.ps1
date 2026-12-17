@@ -74,7 +74,7 @@ function Get-BankEvidence {
 }
 ConvertTo-Json -InputObject @(Get-BankEvidence) | Set-Content -LiteralPath "$evidence/BanksBefore.json"
 $arguments = @($map,'-Passage58Walk','-unattended','-nosplash','-nosound','-NoCrashDialog','-ForceLogFlush',
-    '-windowed','-RenderOffscreen','-ForceRes',"-ResX=$width","-ResY=$height",'-d3d11','-ExecCmds=t.MaxFPS 60',
+    '-windowed','-RenderOffscreen','-ForceRes',"-ResX=$width","-ResY=$height",'-d3d11','-ExecCmds=t.MaxFPS 120',
     "-UserDir=$user","-abslog=$evidence/Walk.log") + $profileArg + $scenario
 if (!$exe) {
     $exe = 'C:/Program Files/Epic Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'

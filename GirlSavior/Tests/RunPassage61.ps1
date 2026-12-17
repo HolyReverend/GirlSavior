@@ -136,7 +136,7 @@ ConvertTo-Json -InputObject $before | Set-Content -LiteralPath "$evidence/BanksB
 
 $commands = if ($FixedStep) { @('t.MaxFPS 0', 'r.VSync 0') } elseif ($Measure) {
     @('t.MaxFPS 0', 'r.VSync 0', 'r.DynamicRes.OperationMode 0', 'r.ScreenPercentage 100')
-} else { @('t.MaxFPS 60') }
+} elseif ($PackagedExe) { @('t.MaxFPS 120') } else { @('t.MaxFPS 60') }
 if ($Low) {
     $commands += @('sg.ViewDistanceQuality 0', 'sg.AntiAliasingQuality 0', 'sg.ShadowQuality 0',
         'sg.GlobalIlluminationQuality 0', 'sg.ReflectionQuality 0', 'sg.PostProcessQuality 0',
@@ -168,7 +168,7 @@ if ($FromMenu) { $arguments = @($arguments | Select-Object -Skip 1) + @('-Passag
 if ($Gallery) { $arguments += '-Passage62Gallery' }
 if ($Maximum) { $arguments += '-Passage57Max' }
 if ($SoakGroups) { $arguments += "-Passage62Groups=$SoakGroups" }
-if ($FixedStep) { $arguments += @('-benchmark', '-fps=30', '-NoVSync') }
+if ($FixedStep) { $arguments += @('-benchmark', '-fps=30', '-NoVSync', '-ini:Engine:[/Script/Engine.Engine]:bSmoothFrameRate=False') }
 if ($LongRescue) { $arguments += '-Passage57Rescue' }
 if ($Muted) { $arguments += '-nosound' }
 if ($Trace) {

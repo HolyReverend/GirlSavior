@@ -1,0 +1,40 @@
+    if (!bUseMock)
+    {
+        UpdateLiveDestination(false);
+        return;
+    }
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+    if (bMockReady) return;
+    if (bInjectFaults && Requests == 1)
+    {
+        StaleResponse = Pending;
+        bStreamingFailed = true;
+        UE_LOG(LogSeamless, Display, TEXT("Injected destination failure"));
+        return;
+    }
+    if (StaleResponse.TransitionId.IsValid())
+    {
+        if (Session.Accepts(StaleResponse, *World, Save->GetCampaignId(), Save->GetGeneration()))
+        {
+            UE_LOG(LogSeamless, Error, TEXT("Accepted expired response"));
+            bStreamingFailed = true;
+            return;
+        }
+        StaleResponse = {};
+        UE_LOG(LogSeamless, Display, TEXT("Ignored expired response"));
+    }
+    if (!Destination.IsValid())
+    {
+        bool bStarted = false;
+        Destination = ULevelStreamingDynamic::LoadLevelInstance(World, TEXT("/Game/Maps/TestMaps/SeamlessMock"),
+            FVector::ZeroVector, FRotator::ZeroRotator, bStarted);
+        if (!bStarted || !Destination.IsValid()) { bStreamingFailed = true; return; }
+    }
+    if (Destination->IsLevelVisible() && SupportedJoin(*Gates[3].Door, *World->GetFirstPlayerController()->GetPawn()))
+    {
+        bMockReady = true;
+        UE_LOG(LogSeamless, Display, TEXT("Mock supported after %.3fs transition=%s"),
+            World->GetTimeSeconds() - RequestedAt, *Pending.TransitionId.ToString());
+    }
+    else if (World->GetTimeSeconds() - RequestedAt > 12.) bStreamingFailed = true;
+#endif

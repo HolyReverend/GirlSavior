@@ -17,7 +17,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::PreparePassageLaunch(UWorld& World, 
             ClearRun();
             return Reject();
         }
-        const bool bFit = GirlSavior::ExpeditionAssembly::TryPrepareRuntimeTableDeparture(
+        const bool bFit = GirlSavior::ExpeditionAssembly::TryPrepareGeneratedExpeditionLaunch(
             Camp.ExpeditionCatalog, *State, PassageSeed, Launch, OutError
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
             , Campaign->UsesIsolatedCampaignStorage() && FParse::Param(FCommandLine::Get(), TEXT("Passage60Walk"))
@@ -69,7 +69,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::PreparePassageLaunch(UWorld& World, 
     if (bResume)
     {
         if (!PrepareCheckpointLaunch(World, Camp, Ticket.CampaignId, Ticket.Visit.RunId, Ticket.Generation,
-                OutError, true, &Ticket) || !Launch.IsGeneratedLayout())
+                OutError, &Ticket) || !Launch.IsGeneratedLayout())
         {
             ClearRun();
             return false;
@@ -140,7 +140,7 @@ void UGirlSaviorExpeditionSessionSubsystem::CancelPassageLaunch(UWorld& World)
         return;
     }
     const auto* Campaign = GetRunCampaignSave();
-    if (bPassageColdWitness || (!PassageResumeLoadout && PassageInitialDigest.IsEmpty())
+    if ((!PassageResumeLoadout && PassageInitialDigest.IsEmpty())
         || (Campaign && !Campaign->HasUncertainWrite() && !HasVerifiedPassageAdmission()
             && (Campaign->GetGeneration() == PassageTicket->Generation
                 || (PassageResumeLoadout && Campaign->GetCommittedCampaignState()
@@ -217,7 +217,7 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
 {
     using FResult = EGirlSaviorCampaignCommitResult;
     auto* Campaign = GetRunCampaignSave();
-    if (!PassageCamp || !PassageTicket.IsSet() || !Campaign || bPassageColdWitness)
+    if (!PassageCamp || !PassageTicket.IsSet() || !Campaign)
     {
         OutError = LOCTEXT("PassageCheckpointUnavailable", "Сохранение похода недоступно.");
         return FResult::Rejected;
@@ -379,41 +379,3 @@ void UGirlSaviorExpeditionSessionSubsystem::FinishDepositedPassage(UWorld& World
         ClearRun();
     }
 }
-
-#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
-bool UGirlSaviorExpeditionSessionSubsystem::PreparePassageColdRead(UWorld& World, const UGirlSaviorCampDefinition& Camp,
-    FText& OutError)
-{
-    if (!FParse::Param(FCommandLine::Get(), TEXT("Passage57Cold")) || !IsValid(Camp.WeaponTable))
-    {
-        return false;
-    }
-    auto* Profile = GetWeaponProfile();
-    if (!Profile || !Profile->EnsureLoaded(*Camp.WeaponTable, OutError))
-    {
-        return false;
-    }
-    const auto* Campaign = Profile->GetCampaignSave();
-    const auto* State = Campaign && Campaign->UsesIsolatedCampaignStorage() ? Campaign->GetCommittedCampaignState() : nullptr;
-    const auto* Point = State ? State->GetActiveExpeditionCheckpoint() : nullptr;
-    const auto* Receipt = Point ? State->Visits.FindReceipt(Point->RunId, 1, EGirlSaviorVisitEvent::Begin) : nullptr;
-    if (!Receipt || State->Visits.Active != Receipt->Visit || Receipt->OperationId != Point->OperationId
-        || Receipt->Generation != Campaign->GetGeneration() || Point->Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
-        || Receipt->Digest != GirlSavior::Visits::CheckpointDigest(*Point) || !Point->Route.IsRuntimeGenerated()
-        || !PrepareCheckpointLaunch(World, Camp, Campaign->GetCampaignId(), Point->RunId, Campaign->GetGeneration(), OutError, true))
-    {
-        if (OutError.IsEmpty())
-        {
-            OutError = LOCTEXT("PassageColdInvalid", "Подтверждённая точка входа для проверки недоступна.");
-        }
-        return false;
-    }
-    PassageCamp = &Camp;
-    PassageTicket = GirlSavior::Passage::FTicket{&World, FGuid::NewGuid(), Campaign->GetCampaignId(),
-        Campaign->GetGeneration(), Receipt->Visit};
-    bPassageColdWitness = true;
-    ExpeditionWorld = &World;
-    Phase = EPhase::LaunchPending;
-    return true;
-}
-#endif

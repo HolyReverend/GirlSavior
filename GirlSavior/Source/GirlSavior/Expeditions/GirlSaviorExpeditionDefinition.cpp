@@ -163,6 +163,11 @@ bool GirlSavior::ExpeditionValidation::ValidateRoomRules(EGirlSaviorExpeditionMo
     return true;
 }
 
+FSoftObjectPath FGirlSaviorExpeditionLaunchPolicySpec::GetCatalogSaveKey() const
+{
+    return GirlSavior::ExpeditionAssembly::GetCatalogSaveKey(Generation.Get());
+}
+
 bool GirlSavior::ExpeditionValidation::ValidateSavedWorldReference(const UObject& Owner, const FString& Field,
     const TSoftObjectPtr<UWorld>& Map, FText& OutError)
 {
@@ -335,7 +340,7 @@ bool FGirlSaviorExpeditionSpec::ValidateLaunchPolicy(FText& OutError) const
     }
     if ((LaunchPolicy.Policy != EPolicy::Generated && LaunchPolicy.Policy != EPolicy::AuthoredTeachingThenGenerated)
         || (LaunchPolicy.Policy == EPolicy::AuthoredTeachingThenGenerated && Mode != EGirlSaviorExpeditionMode::HeroineRescue)
-        || !GirlSavior::ExpeditionAssembly::IsSupportedGeneratedCatalogPath(*this, LaunchPolicy.AssemblyCatalog.ToSoftObjectPath()))
+        || !GirlSavior::ExpeditionAssembly::IsSupportedGeneratedCatalogPath(*this, LaunchPolicy.GetCatalogSaveKey()))
     {
         OutError = LOCTEXT("InvalidLaunchPolicy", "Для этой вылазки не настроен подбор маршрута.");
         return false;
@@ -595,7 +600,7 @@ EDataValidationResult UGirlSaviorExpeditionDefinition::IsDataValid(FDataValidati
     }
     if (LaunchPolicy.Policy != EGirlSaviorExpeditionLaunchPolicy::Authored)
     {
-        const auto* Catalog = LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+        const auto* Catalog = LaunchPolicy.Generation.Get();
         const auto ExpectedProfile = UGirlSaviorExpeditionCatalog::GetExpeditionType(Mode);
         if (!IsValid(Catalog) || !ExpectedProfile.IsSet() || Catalog->Profile != *ExpectedProfile
             || Catalog->MissionId != MissionId

@@ -467,7 +467,7 @@ private:
         }
         const auto& Assembly = Route.Assembly;
         if (!Admitted || !IsValid(Admitted->AssemblyCatalog)
-            || Assembly.Catalog != FSoftObjectPath(Admitted->AssemblyCatalog)
+            || Assembly.Catalog != GirlSavior::ExpeditionAssembly::GetCatalogSaveKey(Admitted->AssemblyCatalog)
             || Assembly.Profile != EGirlSaviorExpeditionSelectionProfile::ResourceGathering || Assembly.bAuthoredFallback
             || !Route.IsRuntimeGenerated() || !Assembly.ShapeId.IsNone() || Assembly.GridStepCm <= 0.0 || Route.Rooms.Num() != Layout.Rooms.Num()
             || Route.Connections.Num() != Layout.Connections.Num())

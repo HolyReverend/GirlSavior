@@ -1025,7 +1025,7 @@ bool FGirlSaviorReconnaissanceLaunchAccessTest::RunTest(const FString& Parameter
     {
         Receiver.SetNextDispatchForTest(CaptureDispatch);
         Error = FText::GetEmpty();
-        return Receiver.RequestLaunch(*Camp, *CampDefinition, [&](FGirlSaviorExpeditionSelection& Selected, FText&)
+        return Receiver.RequestIsolatedMapLaunch(*Camp, *CampDefinition, [&](FGirlSaviorExpeditionSelection& Selected, FText&)
         {
             Selected = Offered;
             return true;
@@ -1163,7 +1163,7 @@ bool FGirlSaviorReconnaissanceLaunchAccessTest::RunTest(const FString& Parameter
         Draft.SelectMission(OpenSearch->MissionId, *CampDefinition, Error));
     StaleSession->SetNextDispatchForTest(CaptureDispatch);
     TestFalse(TEXT("A campaign replaced during selection cannot launch the stale starting-region card"),
-        StaleSession->RequestLaunch(*Camp, *CampDefinition, RotateCampaign, Error));
+        StaleSession->RequestIsolatedMapLaunch(*Camp, *CampDefinition, RotateCampaign, Error));
     TestTrue(TEXT("The callback verified a different campaign and did not dispatch"),
         Profile->GetCampaignId().IsValid() && Profile->GetCampaignId() != CampaignId && DispatchCount == 1);
     StaleSession->SetNextDispatchForTest(CaptureDispatch);

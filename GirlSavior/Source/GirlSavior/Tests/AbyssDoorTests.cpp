@@ -19,7 +19,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorAbyssDoorTest, "GirlSavior.Expeditio
 bool FGirlSaviorAbyssDoorTest::RunTest(const FString& Parameters)
 {
     const auto* Catalog = LoadObject<UGirlSaviorExpeditionAssemblyCatalog>(nullptr,
-        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraEncounterRebalancePacing.DA_ExpeditionAssembly_RescueLioraEncounterRebalancePacing"));
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_Expedition_RescueLiora.DA_Expedition_RescueLiora:Generation"));
     const auto* Standard = Catalog ? Catalog->Standard.Get() : nullptr;
     const auto* Defaults = GetDefault<AGirlSaviorExpeditionRoomModule>();
     auto* Material = Cast<UMaterialInstanceConstant>(Defaults->GateMaterial);

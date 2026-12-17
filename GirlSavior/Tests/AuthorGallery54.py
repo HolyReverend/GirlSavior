@@ -20,22 +20,22 @@ snapshot = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_saved_di
 
 
 def run():
-    cards = {key: assets.load_asset(tables.CATALOG_ROOT + key) for key in tables.CARDS}
+    missions = tables.load_generated_missions()
     baseline = {}
-    for key, card in cards.items():
-        assert card, key
-        original = [row for row in card.variants if str(row.variant_id) not in added_ids]
-        baseline[key] = [len(original), tables.row_digest(original), tables.row_digest(card.templates), card.revision]
+    for key, (_, recipe) in missions.items():
+        original = [row for row in recipe.variants if str(row.variant_id) not in added_ids]
+        baseline[key] = [len(original), tables.row_digest(original), tables.row_digest(recipe.templates), recipe.revision]
 
     if snapshot.exists():
-        assert baseline == json.loads(snapshot.read_text(encoding="utf-8")), "Existing catalog rows changed"
+        saved = tables.mission_snapshot_keys(json.loads(snapshot.read_text(encoding="utf-8")))
+        assert baseline == saved, "Existing catalog rows changed"
     else:
         assert write, "Run the write commandlet before readback"
-        assert not any(str(row.variant_id) in added_ids for card in cards.values() for row in card.variants)
+        assert not any(str(row.variant_id) in added_ids for _, recipe in missions.values() for row in recipe.variants)
 
     pending = []
-    for key, card in cards.items():
-        rows = list(card.variants)
+    for key, (owner, recipe) in missions.items():
+        rows = list(recipe.variants)
         original = [row for row in rows if str(row.variant_id) not in added_ids]
         expected = []
         for base in mirror_bases:
@@ -48,20 +48,21 @@ def run():
                 expected.append(variant)
         desired = original + expected
         if write and tables.row_digest(rows) != tables.row_digest(desired):
-            card.modify()
-            card.set_editor_property("variants", desired)
-            pending.append(card)
-        assert tables.row_digest(card.variants) == tables.row_digest(desired), key
-        errors = list(card.get_assembly_validation_errors())
+            owner.modify()
+            recipe.modify()
+            recipe.set_editor_property("variants", desired)
+            pending.append(owner)
+        assert tables.row_digest(recipe.variants) == tables.row_digest(desired), key
+        errors = list(recipe.get_assembly_validation_errors())
         assert not errors, (key, errors)
         ue.log(f"GS54_CATALOG {key} gallery=I,II,III spur=3 transit=3 preserved_rows={len(original)}")
 
     if write and not snapshot.exists():
         snapshot.parent.mkdir(parents=True, exist_ok=True)
         snapshot.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
-    for card in pending:
-        assert assets.save_loaded_asset(card, False), card.get_path_name()
-    ue.log(f"GS54_ASSETS_OK catalogs={len(cards)} saved={len(pending)}")
+    for owner in pending:
+        assert assets.save_loaded_asset(owner, False), owner.get_path_name()
+    ue.log(f"GS54_ASSETS_OK catalogs={len(missions)} saved={len(pending)}")
 
 
 run()

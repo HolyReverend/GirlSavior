@@ -62,7 +62,7 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
+#include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"

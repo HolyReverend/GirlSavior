@@ -14,12 +14,7 @@ import AuthorSmallExpeditionRoomModules34 as rooms
 
 MODE = os.environ.get("GS_RETURN_MODE", "Verify")
 OUTPUT = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_saved_dir())) / "RuntimeExpeditionReturns"
-CATALOG_ROOT = "/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_"
-CARDS = (
-    "RescueLioraEncounterRebalancePacing", "ReconnaissanceBorderlandEncounterRebalance",
-    "ResourceGatheringEncounterRebalancePacing", "ResourceGatheringBorderlandEncounterRebalance",
-    "SupplyVaultEncounterRebalance", "AbandonedGuardroomEncounterRebalance", "HuntStonebreakerEncounterRebalance",
-)
+EXPEDITION_CATALOG = "/Game/Data/DataAssets/Expeditions/DA_ExpeditionCatalog"
 VARIANTS = {
     "Runtime.Return.Early": ("EarlyExit", ("SmallStraight", "SmallTurn")),
     "Runtime.Return.Final": ("FinalExit", ("SmallEnd",)),
@@ -27,6 +22,41 @@ VARIANTS = {
 }
 METRIC = rooms.ROOM_ROOT + "Metric"
 ASSETS = ue.EditorAssetLibrary
+
+
+def generation_recipe(card):
+    assert card, "Missing expedition card"
+    recipe = card.get_editor_property("launch_policy").generation
+    assert recipe and recipe.get_outer() == card, card.get_path_name()
+    return recipe
+
+
+def load_generated_missions():
+    roster = ASSETS.load_asset(EXPEDITION_CATALOG)
+    assert roster, EXPEDITION_CATALOG
+    missions = {}
+    for card in roster.get_editor_property("expeditions"):
+        mission_id = str(card.get_editor_property("mission_id"))
+        assert mission_id not in missions, mission_id
+        missions[mission_id] = (card, generation_recipe(card))
+    assert len(missions) == 7, list(missions)
+    return missions
+
+
+# Existing readback reports were keyed by the old recipe asset suffix.
+LEGACY_SNAPSHOT_KEYS = {
+    "RescueLioraEncounterRebalancePacing": "Rescue.Liora",
+    "ReconnaissanceBorderlandEncounterRebalance": "Reconnaissance.Borderland",
+    "ResourceGatheringEncounterRebalancePacing": "ResourceGathering.Weapon",
+    "ResourceGatheringBorderlandEncounterRebalance": "ResourceGathering.Borderland",
+    "SupplyVaultEncounterRebalance": "WeaponSearch.Shotgun",
+    "AbandonedGuardroomEncounterRebalance": "WeaponSearch.AssaultRifle",
+    "HuntStonebreakerEncounterRebalance": "Hunt.Stonebreaker",
+}
+
+
+def mission_snapshot_keys(snapshot):
+    return {LEGACY_SNAPSHOT_KEYS.get(key, key): rows for key, rows in snapshot.items()}
 
 
 def verify_end(standard):
@@ -72,9 +102,8 @@ def append_missing(rows, key, expected, added):
         assert matches[0].export_text() == expected.export_text(), (matches[0].export_text(), expected.export_text())
 
 
-def prepare_catalog(card, standard):
-    catalog = ASSETS.load_asset(CATALOG_ROOT + card)
-    assert catalog and catalog.standard == standard, card
+def prepare_catalog(mission_id, card, catalog, standard):
+    assert catalog.standard == standard, mission_id
     templates, variants = list(catalog.templates), list(catalog.variants)
     added = []
     for variant_id, (role, names) in VARIANTS.items():
@@ -101,15 +130,16 @@ def prepare_catalog(card, standard):
         rows = list(getattr(catalog, key))
         old_rows[key] = (len(rows), row_digest(rows))
     if added:
+        card.modify()
         catalog.modify()
         catalog.set_editor_property("templates", templates)
         catalog.set_editor_property("variants", variants)
     errors = list(catalog.get_assembly_validation_errors())
-    assert not errors, (card, errors)
+    assert not errors, (mission_id, errors)
     for key, (count, digest) in old_rows.items():
-        assert row_digest(list(getattr(catalog, key))[:count]) == digest, (card, key)
-    return catalog, dict(added=added, revision=catalog.revision, original_rows=old_rows,
-                         templates=[str(row.template_id) for row in templates], variants=len(variants))
+        assert row_digest(list(getattr(catalog, key))[:count]) == digest, (mission_id, key)
+    return dict(added=added, revision=catalog.revision, original_rows=old_rows,
+                templates=[str(row.template_id) for row in templates], variants=len(variants))
 
 
 def run():
@@ -119,22 +149,23 @@ def run():
     evidence = dict(end=verify_end(standard), variants=VARIANTS, catalogs={})
     if MODE == "VerifySaved":
         saved = json.loads((OUTPUT / "Save.json").read_text(encoding="utf-8"))
+        saved_catalogs = mission_snapshot_keys(saved["catalogs"])
         assert saved["end"] == json.loads(json.dumps(evidence["end"]))
     pending = []
-    for card in CARDS:
-        catalog, report = prepare_catalog(card, standard)
+    for mission_id, (card, catalog) in load_generated_missions().items():
+        report = prepare_catalog(mission_id, card, catalog, standard)
         if MODE == "VerifySaved":
-            baseline = saved["catalogs"][card]
+            baseline = saved_catalogs[mission_id]
             assert catalog.revision == baseline["revision"]
             for key in ("templates", "variants"):
                 count, digest = baseline["original_rows"][key]
-                assert row_digest(list(getattr(catalog, key))[:count]) == digest, (card, key)
+                assert row_digest(list(getattr(catalog, key))[:count]) == digest, (mission_id, key)
             report["preserved_original_rows"] = True
-        evidence["catalogs"][card] = report
+        evidence["catalogs"][mission_id] = report
         if report["added"]:
-            pending.append(catalog)
-    for catalog in pending:
-        assert ASSETS.save_loaded_asset(catalog, False)
+            pending.append(card)
+    for card in pending:
+        assert ASSETS.save_loaded_asset(card, False), card.get_path_name()
     OUTPUT.mkdir(parents=True, exist_ok=True)
     (OUTPUT / (MODE + ".json")).write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     ue.log(f"GS_RUNTIME_RETURNS_{MODE.upper()}_OK saved_catalogs={len(pending)}")

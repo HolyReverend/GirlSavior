@@ -1,0 +1,5 @@
+# Standalone assembly catalogs
+
+The seven original binaries in DataAssets came from `GirlSavior/Content/Data/DataAssets/Expeditions/`. Each mission now contains its own generation recipe at `LaunchPolicy.Generation`. The [mission index](../../../../Docs/Technical/Architecture/EntryPoints.md#table-catalogs) identifies the seven owners. The old object paths still identify E1 records. Do not recreate or edit the standalone assets in Content.
+
+The migration used the pre-change roster to inventory every template, variant, policy, standard, destination and identity field, copied all 13 recipe properties to an instanced object named Generation under its mission, then rebound both worlds to that mission. The [disk readback](../../../../GirlSavior/Tests/CheckMissionGeneration.py) compares against the original snapshot when available. The [catalog tests](../../../../GirlSavior/Source/GirlSavior/Tests/ExpeditionCatalogTests.cpp) also verify all seven historical keys independently of that snapshot.

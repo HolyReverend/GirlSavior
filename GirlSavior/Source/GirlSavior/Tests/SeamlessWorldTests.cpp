@@ -49,22 +49,22 @@ bool FSeamlessAdmission::RunTest(const FString& Parameters)
         Wrong.TransitionId = FGuid::NewGuid();
         TestFalse(TEXT("Different transition"), Session.Accepts(Wrong, *World, View.CampaignId, 0));
         TestTrue(TEXT("Matching response"), Session.Accepts(Current, *World, View.CampaignId, 0));
-        TestFalse(TEXT("No direct combat"), Session.Advance(EPhase::Active));
+        TestFalse(TEXT("No direct combat"), Session.Advance(GirlSavior::Passage::EPhase::Active));
         if (Cycle % 3 == 2)
         {
-            TestTrue(TEXT("Isolate"), Session.Advance(EPhase::IsolatedEntry));
-            TestTrue(TEXT("Mock arrival"), Session.Advance(EPhase::Active));
-            TestTrue(TEXT("Return"), Session.Advance(EPhase::IsolatedReturn));
+            TestTrue(TEXT("Isolate"), Session.Advance(GirlSavior::Passage::EPhase::IsolatedEntry));
+            TestTrue(TEXT("Mock arrival"), Session.Advance(GirlSavior::Passage::EPhase::Active));
+            TestTrue(TEXT("Return"), Session.Advance(GirlSavior::Passage::EPhase::IsolatedReturn));
         }
         if (Cycle % 3 != 0)
         {
-            TestTrue(TEXT("Cancel or return"), Session.Advance(EPhase::Inbound));
+            TestTrue(TEXT("Cancel or return"), Session.Advance(GirlSavior::Passage::EPhase::Inbound));
             TestFalse(TEXT("Cancelled callback"), Session.Accepts(Current, *World, View.CampaignId, 0));
             TestFalse(TEXT("Inbound locked"), Session.Begin(*World, View, Door));
         }
         Last = Current;
         Session.Invalidate(*World);
-        TestTrue(TEXT("No pending ticket"), Session.Phase() == EPhase::Camp && !Session.Ticket().TransitionId.IsValid());
+        TestTrue(TEXT("No pending ticket"), Session.Phase() == GirlSavior::Passage::EPhase::Camp && !Session.Ticket().TransitionId.IsValid());
     }
     return true;
 }
@@ -85,7 +85,7 @@ bool FSeamlessThresholds::RunTest(const FString& Parameters)
         const FVector Join = First.TransformPosition({2400,0,0});
         TestTrue(TEXT("Shared midpoint"), Join.Equals(Second.GetLocation()));
         TestTrue(TEXT("Attachment direction"), Second.GetUnitAxis(EAxis::X).Equals(bTurn ? FVector::RightVector : FVector::ForwardVector));
-        const auto Floor = [&](FTransform Frame)
+        const auto CheckFloor = [&](FTransform Frame)
         {
             AActor* Owner = World->SpawnActor<AActor>();
             auto* Slab = NewObject<UBoxComponent>(Owner);
@@ -95,8 +95,8 @@ bool FSeamlessThresholds::RunTest(const FString& Parameters)
             Slab->SetWorldLocationAndRotation(Frame.TransformPosition({1200,0,-20}), Frame.GetRotation());
             Slab->RegisterComponent();
         };
-        Floor(First);
-        Floor(Second);
+        CheckFloor(First);
+        CheckFloor(Second);
         auto* Gate = World->SpawnActor<AGirlSaviorCombatDoor>(Join + FVector(0,0,150), First.Rotator());
         Gate->SetOpen(false);
         FVector A = Join + FVector(-200,0,92);

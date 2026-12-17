@@ -145,12 +145,12 @@ def bind_modules(material):
              if path.startswith(rooms.rooms.ROOM_ROOT)]
     assert len(paths) == 16, paths
     checked = set()
-    for suffix in rooms.CARDS:
-        catalog = ASSETS.load_asset(rooms.CATALOG_ROOT + suffix)
-        assert catalog and not catalog.get_assembly_validation_errors(), suffix
+    missions = rooms.load_generated_missions()
+    for mission_id, (_, catalog) in missions.items():
+        assert not catalog.get_assembly_validation_errors(), mission_id
         for row in catalog.templates:
             module = row.module_class
-            assert module and module.get_path_name().split(".")[0] in paths, (suffix, module)
+            assert module and module.get_path_name().split(".")[0] in paths, (mission_id, module)
             checked.add(module.get_path_name().split(".")[0])
     for path in sorted(paths):
         blueprint = ASSETS.load_asset(path)
@@ -178,7 +178,7 @@ def bind_modules(material):
             assert ASSETS.save_loaded_asset(blueprint, False)
         assert floor.get_material(0) == material, path
         ue.log("Floor43 slot verified " + path)
-    ue.log(f"Floor43 verified {len(rooms.CARDS)} catalogs, {len(checked)} referenced classes, {len(paths)} modules")
+    ue.log(f"Floor43 verified {len(missions)} catalogs, {len(checked)} referenced classes, {len(paths)} modules")
 
 
 assert MODE in ("Material", "Bind", "Verify")

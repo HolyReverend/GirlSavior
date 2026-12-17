@@ -1,5 +1,5 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.h"
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
+#include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 #include "Save/GirlSaviorRuntimeExpeditionCheckpoint.h"
 
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
@@ -160,8 +160,8 @@ bool MatchesGeneratedCatalog(const UGirlSaviorExpeditionAssemblyCatalog& Catalog
     return Catalog.MissionId == Spec.MissionId
         && Catalog.ObjectiveId == GetGeneratedExpeditionObjectiveId(Spec)
         && (Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue || Spec.RegionId.IsNone() || Catalog.RegionId == Spec.RegionId)
-        && IsSupportedGeneratedCatalogPath(Spec, FSoftObjectPath(&Catalog))
-        && IsSupportedRuntimeTableCatalog(Catalog, Spec.Mode);
+        && IsSupportedGeneratedCatalogPath(Spec, GirlSavior::ExpeditionAssembly::GetCatalogSaveKey(&Catalog))
+        && IsSupportedMissionGeneration(Catalog, Spec.Mode);
 }
 
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
@@ -1006,7 +1006,7 @@ FGirlSaviorExpeditionLayoutRecord ReadCheckpointRecord(const FGirlSaviorExpediti
 
 bool IsSupportedGeneratedCatalogPath(const FGirlSaviorExpeditionSpec& Spec, const FSoftObjectPath& Path)
 {
-    return !Path.IsNull() && Path == GetRuntimeTableCatalogPath(Spec.MissionId)
+    return !Path.IsNull() && Path == GetMissionCatalogSaveKey(Spec.MissionId)
         && (IsSupportedReconnaissanceSpec(Spec) || IsSupportedHuntSpec(Spec)
             || IsSupportedGatheringSpec(Spec) || FindWeaponRegistration(Spec) || IsSupportedLioraSpec(Spec));
 }
@@ -1050,7 +1050,7 @@ bool TryCaptureGeneratedCheckpointLayout(const FGirlSaviorExpeditionLaunch& Laun
         || Record->Layout.Request.ObjectiveId != GetGeneratedExpeditionObjectiveId(Launch.MissionSpec)
         || !MatchesCheckpointObjective(Launch, Checkpoint)
         || Record->Destination != Checkpoint.DestinationMap || !IsValid(Launch.AssemblyCatalog)
-        || Record->Catalog != FSoftObjectPath(Launch.AssemblyCatalog) || !MatchesCanonicalEntry(*Record) || !HasRecordedLayoutSources(*Record))
+        || Record->Catalog != GirlSavior::ExpeditionAssembly::GetCatalogSaveKey(Launch.AssemblyCatalog) || !MatchesCanonicalEntry(*Record) || !HasRecordedLayoutSources(*Record))
     {
         OutReason = TEXT("The ready assembly record does not match the checkpoint run, destination or admitted sources.");
         return false;
@@ -1155,7 +1155,7 @@ bool TryPrepareGeneratedCheckpointLaunch(const FGirlSaviorExpeditionCheckpoint& 
     {
         return Reject(TEXT("The assembly catalog is not registered for this mission."));
     }
-    auto* Catalog = Cast<UGirlSaviorExpeditionAssemblyCatalog>(Record.Catalog.TryLoad());
+    auto* Catalog = LoadSavedGeneration(Record.Catalog);
     if (Checkpoint.Route.IsRuntimeGenerated())
     {
         if (!Catalog || !MatchesGeneratedCatalog(*Catalog, Launch.MissionSpec)
@@ -1244,7 +1244,7 @@ bool TryRecordFixedPuzzleWitness(const UGirlSaviorExpeditionDefinition& Definiti
     FGirlSaviorExpeditionLaunch& Launch, FText& OutError)
 {
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
-    auto* Catalog = Launch.MissionSpec.LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+    auto* Catalog = Launch.MissionSpec.LaunchPolicy.Generation.Get();
     if (!Catalog)
     {
         OutError = LOCTEXT("WitnessCatalog", "Каталог раскладок загадок недоступен.");
@@ -1255,7 +1255,7 @@ bool TryRecordFixedPuzzleWitness(const UGirlSaviorExpeditionDefinition& Definiti
         { return Row.PuzzleId == Launch.MissionSpec.FixedPuzzleId && Row.Tier == Tier; });
     auto Record = MakeShared<FGirlSaviorExpeditionLayoutRecord>();
     Record->RunId = Launch.RunId;
-    Record->Catalog = FSoftObjectPath(Catalog);
+    Record->Catalog = GirlSavior::ExpeditionAssembly::GetCatalogSaveKey(Catalog);
     Record->FixtureReason = FixedWitnessReason;
     FGirlSaviorExpeditionAssemblyRequest Request;
     Request.MissionId = Launch.MissionId;
@@ -1471,17 +1471,17 @@ bool TryCaptureGeneratedLayoutSources(const AGirlSaviorExpeditionRoute& Route, c
     return true;
 }
 
-bool TryPrepareRuntimeTableDeparture(const UGirlSaviorExpeditionCatalog* Table,
+bool TryPrepareGeneratedExpeditionLaunch(const UGirlSaviorExpeditionCatalog* Table,
     const FGirlSaviorCampaignState& VerifiedCampaignState, int32 Seed, FGirlSaviorExpeditionLaunch& Launch, FText& OutError
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     , EGirlSaviorGeneratedLaunchFault Fault
 #endif
-    , FTablePlanningPoll* Poll
+    , FExpeditionPlanningPoll* Poll
 )
 {
     if (Poll) Poll->bPending = false;
     const double StartedAt = FPlatformTime::Seconds();
-    auto* Modules = Launch.MissionSpec.LaunchPolicy.AssemblyCatalog.LoadSynchronous();
+    auto* Modules = Launch.MissionSpec.LaunchPolicy.Generation.Get();
     FGirlSaviorExpeditionAssemblyRequest Request;
     FGirlSaviorExpeditionProgressInputs Progress;
     if (!Table || !Modules || Launch.MissionSpec.MissionId != Launch.MissionId || !MatchesGeneratedCatalog(*Modules, Launch.MissionSpec)
@@ -1503,12 +1503,11 @@ bool TryPrepareRuntimeTableDeparture(const UGirlSaviorExpeditionCatalog* Table,
         Request.Eligibility.KnownThreatIds = { TEXT("Pursuer"), TEXT("Shooter"), TEXT("Charger") };
     }
     const auto* Previous = VerifiedCampaignState.FindLatestGeneratedDeparture(Launch.MissionId, Modules->RegionId);
-    auto Plan = MakeShared<FGirlSaviorRuntimeExpeditionPlan>();
-    auto Content = MakeShared<FGirlSaviorRuntimeExpeditionContent>();
+    FGirlSaviorRuntimeExpeditionPlan BuiltPlan;
+    FGirlSaviorRuntimeExpeditionContent BuiltContent;
     TOptional<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
     FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
     auto Candidate = Launch;
-    auto Record = MakeShared<FGirlSaviorExpeditionLayoutRecord>();
     const auto Reject = [&](const FString& Reason)
     {
         UE_LOG(LogGirlSaviorGeneratedExpedition, Warning,
@@ -1526,33 +1525,35 @@ bool TryPrepareRuntimeTableDeparture(const UGirlSaviorExpeditionCatalog* Table,
 #endif
     if (Poll)
     {
-        const auto Status = PollTableExpedition(Poll->Job, *Modules, *Table, Request,
+        const auto Status = PollMissionRoute(Poll->Job, *Modules, *Table, Request,
             Launch.PermanentBuild.ExperienceRules.MaximumLevel, Launch.bReplayForResources,
-            Previous ? &Previous->Geometry : nullptr, *Plan, *Content, Puzzle, Diagnostics);
-        Poll->bPending = Status == EAsyncTableExpeditionStatus::Pending;
+            Previous ? &Previous->Geometry : nullptr, BuiltPlan, BuiltContent, Puzzle, Diagnostics);
+        Poll->bPending = Status == EExpeditionPlanningStatus::Pending;
         if (Poll->bPending) return false;
-        if (Status != EAsyncTableExpeditionStatus::Ready) return Reject(Diagnostics.Reason);
+        if (Status != EExpeditionPlanningStatus::Ready) return Reject(Diagnostics.Reason);
     }
-    else if (!TryBuildTableExpedition(*Modules, *Table, Request, Launch.PermanentBuild.ExperienceRules.MaximumLevel,
-        Launch.bReplayForResources, Previous ? &Previous->Geometry : nullptr, *Plan, *Content, Puzzle, Diagnostics))
+    else if (!TryBuildMissionRoute(*Modules, *Table, Request, Launch.PermanentBuild.ExperienceRules.MaximumLevel,
+        Launch.bReplayForResources, Previous ? &Previous->Geometry : nullptr, BuiltPlan, BuiltContent, Puzzle, Diagnostics))
     {
         return Reject(Diagnostics.Reason);
     }
-    Record->RunId = Launch.RunId;
-    Record->Catalog = Plan->Catalog;
-    Record->Destination = Modules->DestinationMap.ToSoftObjectPath();
-    Record->RequestedPathLength = Plan->PrimaryPath.Num();
-    Record->Layout = Plan->Layout;
-    Record->Layout.Puzzle = MoveTemp(Puzzle);
-    if (!ReadEntry(Record->Layout, *Record) || !PreparePuzzleSpec(Record->Layout, Candidate, EPuzzleAssignment::NewTableRun)
-        || !PrepareGeneratedSpec(*Modules, Record->Layout, Candidate, Plan.Get()))
+    FGirlSaviorExpeditionLayoutRecord Record;
+    Record.RunId = Launch.RunId;
+    Record.Catalog = BuiltPlan.Catalog;
+    Record.Destination = Modules->DestinationMap.ToSoftObjectPath();
+    Record.RequestedPathLength = BuiltPlan.PrimaryPath.Num();
+    Record.Layout = BuiltPlan.Layout;
+    Record.Layout.Puzzle = MoveTemp(Puzzle);
+    if (!ReadEntry(Record.Layout, Record) || !PreparePuzzleSpec(Record.Layout, Candidate, EPuzzleAssignment::NewTableRun)
+        || !PrepareGeneratedSpec(*Modules, Record.Layout, Candidate, BuiltPlan))
     {
         return Reject(TEXT("Entry, puzzle or mission payload failed admission."));
     }
-    Record->RuntimePlan = Plan;
-    Record->RuntimeContent = Content;
+    const auto Plan = MakeShared<FGirlSaviorRuntimeExpeditionPlan>(MoveTemp(BuiltPlan));
+    Record.RuntimePlan = Plan;
+    Record.RuntimeContent = MakeShared<FGirlSaviorRuntimeExpeditionContent>(MoveTemp(BuiltContent));
     Candidate.AssemblyCatalog = Modules;
-    Candidate.AssemblyRecord = Record;
+    Candidate.AssemblyRecord = MakeShared<FGirlSaviorExpeditionLayoutRecord>(MoveTemp(Record));
     Candidate.bRememberGeneratedDeparture = true;
     Launch = MoveTemp(Candidate);
     const auto& Load = Plan->Load;

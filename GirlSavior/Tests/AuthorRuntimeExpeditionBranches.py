@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import AuthorRuntimeExpeditionReturns as returns
 
 
-def ensure_settings(catalog):
+def ensure_settings(owner, catalog):
     # Seed new profiles once. Retain the designer's edits on subsequent catalog runs.
     defaults = {
         "Rescue.Liora": (16, 50, 12, 33, 2, 55, 1),
@@ -35,6 +35,7 @@ def ensure_settings(catalog):
                 row.set_editor_property(key, value)
             row.set_editor_property("allow_floor", True)
             row.set_editor_property("allow_transit_puzzle", True)
+            owner.modify()
             catalog.modify()
             catalog.set_editor_property(name, row)
             changed = True
@@ -43,7 +44,7 @@ def ensure_settings(catalog):
     return changed
 
 
-def prepare(catalog, rescue):
+def prepare(owner, catalog, rescue):
     variants = list(catalog.variants)
     original_count = len(variants)
     original_digest = returns.row_digest(variants)
@@ -107,6 +108,7 @@ def prepare(catalog, rescue):
     end.region_id = catalog.region_id
     returns.append_missing(templates, "template_id", end, added)
     if added:
+        owner.modify()
         catalog.modify()
         catalog.set_editor_property("templates", templates)
     for tier in ("I", "III"):
@@ -116,13 +118,14 @@ def prepare(catalog, rescue):
         returns.append_missing(variants, "variant_id", row, [])
     changed = bool(added) or returns.row_digest(variants) != original_digest
     if changed:
-        assert returns.MODE == "Save", catalog.get_name()
+        assert returns.MODE == "Save", owner.get_name()
+        owner.modify()
         catalog.modify()
         catalog.set_editor_property("variants", variants)
     errors = list(catalog.get_assembly_validation_errors())
     assert not errors, (catalog.get_name(), errors)
     assert returns.row_digest(list(catalog.variants)[:original_count]) == original_digest
-    return ensure_settings(catalog) or changed
+    return ensure_settings(owner, catalog) or changed
 
 
 def ensure_navigation(card):
@@ -147,13 +150,14 @@ def ensure_navigation(card):
 
 def run():
     assert returns.MODE in ("Save", "Verify")
-    cards = [returns.ASSETS.load_asset(returns.CATALOG_ROOT + name) for name in returns.CARDS]
-    pending = [card for card in cards if prepare(card, cards[0])]
-    for card in pending:
-        assert returns.ASSETS.save_loaded_asset(card, False)
-    for card in cards:
-        ensure_navigation(card)
-    ue.log(f"MAZE_{returns.MODE}_OK catalogs={len(cards)} saved={len(pending)}")
+    missions = returns.load_generated_missions()
+    _, rescue = missions["Rescue.Liora"]
+    pending = [owner for owner, recipe in missions.values() if prepare(owner, recipe, rescue)]
+    for owner in pending:
+        assert returns.ASSETS.save_loaded_asset(owner, False), owner.get_path_name()
+    for _, recipe in missions.values():
+        ensure_navigation(recipe)
+    ue.log(f"MAZE_{returns.MODE}_OK catalogs={len(missions)} saved={len(pending)}")
 
 
 if __name__ == "__main__":

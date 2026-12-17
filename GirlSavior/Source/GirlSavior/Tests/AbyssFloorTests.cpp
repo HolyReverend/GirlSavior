@@ -13,7 +13,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorAbyssFloorTest, "GirlSavior.Expediti
 bool FGirlSaviorAbyssFloorTest::RunTest(const FString& Parameters)
 {
     const auto* Catalog = LoadObject<UGirlSaviorExpeditionAssemblyCatalog>(nullptr,
-        TEXT("/Game/Data/DataAssets/Expeditions/DA_ExpeditionAssembly_RescueLioraEncounterRebalancePacing.DA_ExpeditionAssembly_RescueLioraEncounterRebalancePacing"));
+        TEXT("/Game/Data/DataAssets/Expeditions/DA_Expedition_RescueLiora.DA_Expedition_RescueLiora:Generation"));
     const auto* Standard = Catalog ? Catalog->Standard.Get() : nullptr;
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
     if (!TestNotNull(TEXT("Floor test world"), World)) { return false; }

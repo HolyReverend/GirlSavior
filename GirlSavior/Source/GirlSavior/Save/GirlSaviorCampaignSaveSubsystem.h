@@ -122,7 +122,7 @@ public:
         const UGirlSaviorProgressionRules& Rules, const FGirlSaviorProgressionPurchaseRequest& Request, FText& OutError);
     bool UsesIsolatedCampaignStorage() const;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
-    bool PreparePassage57Fixture(const UGirlSaviorCampDefinition& Camp, bool bRescue, FText& Error);
+    bool PrepareMaximumLevelFixture(const UGirlSaviorCampDefinition& Camp, bool bRescue, FText& Error);
     bool PrepareRosterFixture(const UGirlSaviorCampDefinition& Camp, FName MissionId, bool bReplay, FText& Error);
 #endif
     FGirlSaviorDoorProjection ProjectVisitDoor(const UGirlSaviorCampDefinition& Camp, FName MissionId,

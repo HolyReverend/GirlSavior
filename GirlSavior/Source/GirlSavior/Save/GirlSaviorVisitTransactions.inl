@@ -354,7 +354,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitVisitTransition(const UGir
         {
             if (Saved || !Point || !Content || Visit.Number != 1 || Book.HasRun(Visit.RunId)
                 || Book.Suspended.Num() >= FGirlSaviorCampaignVisits::MaxDoors
-                || Content->Catalog != Spec.LaunchPolicy.AssemblyCatalog.ToSoftObjectPath()
+                || Content->Catalog != Spec.LaunchPolicy.GetCatalogSaveKey()
                 || Point->Route.Assembly.Catalog != Content->Catalog
                 || (Spec.Mode == EMode::WeaponSearch && Point->Launch.RewardWeaponId != Spec.RewardWeaponId)
                 || (Spec.Mode == EMode::ResourceGathering && Point->Objective.ObjectiveId != Spec.ResourceGathering.ObjectiveId)
@@ -381,7 +381,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitVisitTransition(const UGir
                     UE_LOG(LogTemp, Warning, TEXT("Visit rejected mission=%s expected=%s match=%d objective=%s rescue=%s catalog=%s spec=%s saved=%s xp=%lld/%lld loadout=%d"),
                         *Point->MissionId.ToString(), *Expected.MissionId.ToString(), Expected.Matches(*Point),
                         *Point->Objective.ObjectiveId.ToString(), *Spec.RescuedHeroineId.ToString(), *Content->Catalog.ToString(),
-                        *Spec.LaunchPolicy.AssemblyCatalog.ToString(), *Point->Route.Assembly.Catalog.ToString(),
+                        *Spec.LaunchPolicy.GetCatalogSaveKey().ToString(), *Point->Route.Assembly.Catalog.ToString(),
                         Point->Experience.StartingExperience, State->Progression.BankedExperience, ValidEquipment(*State, *Point));
                 }
                 return FCommitResult::Rejected;
@@ -410,7 +410,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitVisitTransition(const UGir
             Row.RouteDigest = RouteDigest(Saved->Checkpoint);
             if (bResume)
             {
-                if (!Loadout || !Content || Content->Catalog != Spec.LaunchPolicy.AssemblyCatalog.ToSoftObjectPath()
+                if (!Loadout || !Content || Content->Catalog != Spec.LaunchPolicy.GetCatalogSaveKey()
                     || !RestoreAgainstContent(Saved->Checkpoint, *Content, Error)) { return FCommitResult::Rejected; }
                 if (!PreviewVisitResume(Camp, Intent, *Loadout, Next.ActiveExpeditionCheckpoint, Error))
                 {

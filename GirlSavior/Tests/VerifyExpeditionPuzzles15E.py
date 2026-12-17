@@ -1,9 +1,15 @@
 """Reopen the saved puzzle witnesses and verify their collision, routes and catalogs."""
 
+from pathlib import Path
+import sys
 import time
 import traceback
 
 import unreal
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import AuthorRuntimeExpeditionReturns as tables
 
 
 MAPS = "/Game/Maps/TestMaps"
@@ -131,8 +137,9 @@ def run():
 
     load_map("RescueLioraGenerated")
     route = one(unreal.GirlSaviorExpeditionRoute)
-    catalog = route.get_editor_property("generated_assembly_catalog")
-    assert catalog and str(catalog.mission_id) == "Rescue.Liora"
+    card = route.get_editor_property("generated_mission")
+    assert card and str(card.get_editor_property("mission_id")) == "Rescue.Liora"
+    catalog = tables.generation_recipe(card)
     assert not list(catalog.get_assembly_validation_errors())
     assert {"Rescue.Liora.MusicalPlates", "Rescue.Liora.CapriciousDoor.Vase.I"} <= {
         str(variant.puzzle_id) for variant in catalog.variants}

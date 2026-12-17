@@ -45,12 +45,12 @@ def definition():
 
 
 def run():
-    cards = {key: assets.load_asset(tables.CATALOG_ROOT + key) for key in tables.CARDS}
+    missions = tables.load_generated_missions()
     baseline = {}
-    for key, card in cards.items():
-        rows = [v for v in card.variants if str(v.variant_id) not in pocket_ids.values()]
-        baseline[key] = [len(rows), tables.row_digest(rows), tables.row_digest(card.templates), card.revision]
-        if inspect and key == tables.CARDS[0]:
+    for key, (_, recipe) in missions.items():
+        rows = [v for v in recipe.variants if str(v.variant_id) not in pocket_ids.values()]
+        baseline[key] = [len(rows), tables.row_digest(rows), tables.row_digest(recipe.templates), recipe.revision]
+        if inspect and key == "Rescue.Liora":
             for row in rows:
                 if "MusicalPlates" in str(row.variant_id):
                     ue.log("GS52_LAYOUT " + row.export_text())
@@ -59,11 +59,12 @@ def run():
     if write:
         snapshot.write_text(json.dumps(baseline, indent=2), encoding="utf-8")
     elif snapshot.exists():
-        assert baseline == json.loads(snapshot.read_text(encoding="utf-8")), "Existing catalog rows changed"
+        saved = tables.mission_snapshot_keys(json.loads(snapshot.read_text(encoding="utf-8")))
+        assert baseline == saved, "Existing catalog rows changed"
     middle = definition()
     pending = []
-    for key, card in cards.items():
-        rows = list(card.variants)
+    for key, (owner, recipe) in missions.items():
+        rows = list(recipe.variants)
         source, = [v for v in rows if str(v.variant_id) == "Runtime.Compact.MusicalPlatesI"]
         original_count = baseline[key][0]
         expected_rows = []
@@ -87,17 +88,18 @@ def run():
             expected_rows.append(expected)
         assert tables.row_digest(rows[:original_count]) == baseline[key][1], key
         if write and tables.row_digest(rows[original_count:]) != tables.row_digest(expected_rows):
-            card.modify()
-            card.set_editor_property("variants", rows[:original_count] + expected_rows)
-            pending.append(card)
-        assert tables.row_digest(list(card.variants)[original_count:]) == tables.row_digest(expected_rows), key
-        assert tables.row_digest(list(card.variants)[:original_count]) == baseline[key][1], key
-        errors = list(card.get_assembly_validation_errors())
+            owner.modify()
+            recipe.modify()
+            recipe.set_editor_property("variants", rows[:original_count] + expected_rows)
+            pending.append(owner)
+        assert tables.row_digest(list(recipe.variants)[original_count:]) == tables.row_digest(expected_rows), key
+        assert tables.row_digest(list(recipe.variants)[:original_count]) == baseline[key][1], key
+        errors = list(recipe.get_assembly_validation_errors())
         assert not errors, (key, errors)
         ue.log(f"GS52_CATALOG {key} choir_tiers=1,2,3 old_rows={original_count}")
-    for card in pending:
-        assert assets.save_loaded_asset(card, False)
-    ue.log(f"GS52_ASSETS_OK catalogs={len(cards)} saved={len(pending)}")
+    for owner in pending:
+        assert assets.save_loaded_asset(owner, False)
+    ue.log(f"GS52_ASSETS_OK catalogs={len(missions)} saved={len(pending)}")
 
 
 run()

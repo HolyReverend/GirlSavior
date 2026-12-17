@@ -13,7 +13,7 @@
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionAdmission.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionStandard.h"
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
+#include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionCardSettings.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionPlanner.h"
 #include "Misc/AutomationTest.h"
@@ -44,7 +44,7 @@ struct FTableLaunchFixture
         Table = Camp ? Camp->ExpeditionCatalog.Get() : nullptr;
         Card = Table ? Table->FindUniqueExpedition(MissionId, Error) : nullptr;
         if (!Test.TestTrue(TEXT("The saved Table card and its generated catalog are available"),
-            Card && Camp->ProgressionRules && Card->LaunchPolicy.AssemblyCatalog.LoadSynchronous()))
+            Card && Camp->ProgressionRules && Card->LaunchPolicy.Generation.Get()))
         {
             return false;
         }
@@ -116,15 +116,15 @@ bool FGirlSaviorTableSizeSettingsTest::RunTest(const FString&)
     FText Error;
     auto Launch = Fixture.Launch;
     TestTrue(TEXT("Edited Table size reaches real departure without changing the saved asset"),
-        TryPrepareRuntimeTableDeparture(Table, Fixture.Campaign, 0, Launch, Error)
+        TryPrepareGeneratedExpeditionLaunch(Table, Fixture.Campaign, 0, Launch, Error)
         && Launch.AssemblyRecord && Launch.AssemblyRecord->Layout.Rooms.Num() == 18);
     Table->RouteSize.SharedRoomLimit = Table->RouteSize.StartingRoomCount = 1;
     TestEqual(TEXT("Numerically valid settings can leave no playable size"),
-        Fixture.Card->LaunchPolicy.AssemblyCatalog.Get()->TableSettings.ResolveRoomCount(
+        Fixture.Card->LaunchPolicy.Generation.Get()->TableSettings.ResolveRoomCount(
             Table->RouteSize, Fixture.Card->Mode, false, 1, 1), 0);
     Table->RouteSize.StartingRoomCount = 19;
     TestFalse(TEXT("An inverted size range refuses departure"),
-        TryPrepareRuntimeTableDeparture(Table, Fixture.Campaign, 0, Fixture.Launch, Error));
+        TryPrepareGeneratedExpeditionLaunch(Table, Fixture.Campaign, 0, Fixture.Launch, Error));
     TestFalse(TEXT("Invalid settings leave the draft unbound"), Fixture.Launch.AssemblyRecord.IsValid());
     return true;
 }
@@ -149,7 +149,7 @@ bool FGirlSaviorReplayWeightsTest::RunTest(const FString&)
             auto Launch = Fixture.Launch;
             Launch.bReplayForResources = true;
             FText Error;
-            if (!TryPrepareRuntimeTableDeparture(Table, Fixture.Campaign, Seed, Launch, Error)) return false;
+            if (!TryPrepareGeneratedExpeditionLaunch(Table, Fixture.Campaign, Seed, Launch, Error)) return false;
             bSawSupplies |= Launch.AssemblyRecord->Layout.Rooms.ContainsByPredicate(
                 [](const auto& Room) { return Room.RoleId == TEXT("Supplies"); });
         }
@@ -227,7 +227,7 @@ bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
         Bank.State.Progression.BankedExperience = int64(Rules.MaximumLevel - 1) * Rules.ExperiencePerLevel;
         FText Error;
         if (!TestTrue(TEXT("Unrescued Liora reaches III through the Table"),
-            TryPrepareRuntimeTableDeparture(Fresh.Table, Bank.State, 1, Fresh.Launch, Error)
+            TryPrepareGeneratedExpeditionLaunch(Fresh.Table, Bank.State, 1, Fresh.Launch, Error)
             && Fresh.Launch.AssemblyRecord.IsValid() && Fresh.Launch.AssemblyRecord->Layout.Puzzle.IsSet()
             && Fresh.Launch.AssemblyRecord->Layout.Puzzle->VariantId == TEXT("Runtime.Compact.ChoirIII"))
             || !TestTrue(TEXT("Camp round trip"), EncodeCampaignBank(Bank)
@@ -247,7 +247,7 @@ bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
         {
             auto Launch = Fixture.Launch;
             FText Error;
-            if (!TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
+            if (!TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
                 || !Launch.AssemblyRecord.IsValid() || !Launch.AssemblyRecord->Layout.Puzzle.IsSet())
             {
                 AddError(FString::Printf(TEXT("Tier %d seed %d: %s"), Tier, Seed, *Error.ToString()));
@@ -272,7 +272,7 @@ bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
             {
                 if (Tier == 2)
                 {
-                    auto* Partial = DuplicateObject(Fixture.Card->LaunchPolicy.AssemblyCatalog.Get(), GetTransientPackage());
+                    auto* Partial = DuplicateObject(Fixture.Card->LaunchPolicy.Generation.Get(), GetTransientPackage());
                     Partial->Variants.RemoveAll([](const auto& Row) { return Row.VariantId == TEXT("Runtime.Compact.MusicalPlatesII"); });
                     const auto Lower = BuildMusicalPocketForTest(*Partial, Layout.Request);
                     TestTrue(TEXT("Missing II leaves only I in both the module and the payload pool"),
@@ -284,7 +284,7 @@ bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
                 }
                 auto Repeat = Fixture.Launch;
                 TestTrue(TEXT("Same seed keeps tier, orientation and awards"),
-                    TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Repeat, Error)
+                    TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, Repeat, Error)
                     && Repeat.AssemblyRecord.IsValid() && Repeat.AssemblyRecord->Layout.Puzzle.IsSet()
                     && Repeat.AssemblyRecord->Layout.Puzzle->VariantId == Puzzle.VariantId
                     && Repeat.AssemblyRecord->Layout.Puzzle->Awards == Puzzle.Awards
@@ -307,14 +307,14 @@ bool FGirlSaviorHuntBlockingPuzzleGenerationTest::RunTest(const FString&)
     if (!Fixture.Load(TEXT("Hunt.Stonebreaker"), *this)) { return false; }
 
     const auto& Rules = Fixture.Launch.PermanentBuild.ExperienceRules;
-    const auto* Catalog = Fixture.Card->LaunchPolicy.AssemblyCatalog.Get();
+    const auto* Catalog = Fixture.Card->LaunchPolicy.Generation.Get();
     const FName KeyVariant(TEXT("Hunt.Stonebreaker.Variant.RunawayKeyI"));
     const FName VaseVariant(TEXT("Hunt.Stonebreaker.Variant.CapriciousDoorI"));
     {
         auto Launch = Fixture.Launch;
         FText Error;
         TestTrue(TEXT("A low-budget Hunt keeps its ordinary side puzzle route"),
-            TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, 0, Launch, Error)
+            TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, 0, Launch, Error)
             && Launch.AssemblyRecord.IsValid() && Launch.AssemblyRecord->RuntimePlan.IsValid()
             && Launch.AssemblyRecord->RuntimePlan->PuzzleGateIds.IsEmpty()
             && Launch.AssemblyRecord->Layout.Puzzle.IsSet()
@@ -333,7 +333,7 @@ bool FGirlSaviorHuntBlockingPuzzleGenerationTest::RunTest(const FString&)
     {
         auto Launch = Fixture.Launch;
         FText Error;
-        if (!TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
+        if (!TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
             || !Launch.AssemblyRecord.IsValid() || !Launch.AssemblyRecord->RuntimePlan.IsValid())
         {
             AddError(FString::Printf(TEXT("Hunt seed %d did not prepare: %s"), Seed, *Error.ToString()));
@@ -470,7 +470,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
         Fixture.Campaign.UnlockedWeaponIds.AddUnique(Fixture.Launch.MissionSpec.RewardWeaponId);
     }
 
-    const auto* Catalog = Fixture.Card->LaunchPolicy.AssemblyCatalog.Get();
+    const auto* Catalog = Fixture.Card->LaunchPolicy.Generation.Get();
     TMap<int32, TSet<int32>> SmallRoomCountsByMapSize;
     int32 BentSpurs = 0;
     int32 StraightSpurs = 0;
@@ -575,7 +575,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
         auto Launch = Fixture.Launch;
         FText Error;
         if (!TestTrue(FString::Printf(TEXT("Table prepares a native runtime route for seed %d"), Seed),
-            TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
+            TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
             && Launch.AssemblyRecord.IsValid() && Launch.AssemblyRecord->RuntimePlan.IsValid() && Launch.ValidateMission(Error)))
         {
             AddInfo(Error.ToString());
@@ -661,7 +661,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
 
     auto Rejected = Fixture.Launch;
     FText Error;
-    const bool bAdmitted = TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, 0,
+    const bool bAdmitted = TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, 0,
         Rejected, Error, EGirlSaviorGeneratedLaunchFault::ImpossibleGeometry);
     TestTrue(TEXT("Failed native placement does not replace the card with a historical shape or authored fallback"),
         !bAdmitted && !Error.IsEmpty() && !Rejected.AssemblyRecord.IsValid() && Rejected.ExpeditionMap == Fixture.Launch.ExpeditionMap);
@@ -684,11 +684,11 @@ bool FPassageProjectionTest::RunTest(const FString& Parameters)
         auto Baseline = Fixture.Launch;
         auto AsyncLaunch = Fixture.Launch;
         FText Error;
-        if (!TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Baseline, Error)) return false;
-        FTablePlanningPoll Poll;
+        if (!TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, Baseline, Error)) return false;
+        FExpeditionPlanningPoll Poll;
         const auto Plan = [&]()
         {
-            return TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, AsyncLaunch, Error,
+            return TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, AsyncLaunch, Error,
                 EGirlSaviorGeneratedLaunchFault::None, &Poll);
         };
         TestTrue(TEXT("One nonblocking placement request"), !Plan() && Poll.bPending && !AsyncLaunch.AssemblyRecord);

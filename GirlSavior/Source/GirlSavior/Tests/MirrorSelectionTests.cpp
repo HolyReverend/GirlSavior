@@ -8,7 +8,7 @@
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchAssembly.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
+#include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 #include "Misc/AutomationTest.h"
 #include "Save/GirlSaviorCampaignSaveGame.h"
 #include "Save/GirlSaviorCampaignSaveCodec.h"
@@ -43,7 +43,7 @@ struct FMirrorTableLaunchFixture
         Table = Camp ? Camp->ExpeditionCatalog.Get() : nullptr;
         Card = Table ? Table->FindUniqueExpedition(MissionId, Error) : nullptr;
         if (!Test.TestTrue(TEXT("The saved Table card and its generated catalog are available"),
-            Card && Camp->ProgressionRules && Card->LaunchPolicy.AssemblyCatalog.LoadSynchronous()))
+            Card && Camp->ProgressionRules && Card->LaunchPolicy.Generation.Get()))
         {
             return false;
         }
@@ -94,7 +94,7 @@ bool FGirlSaviorMirrorSelectionTest::RunTest(const FString&)
         {
             auto Launch = Fixture.Launch;
             FText Error;
-            if (!TryPrepareRuntimeTableDeparture(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
+            if (!TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
                 || !Launch.AssemblyRecord.IsValid() || !Launch.AssemblyRecord->RuntimePlan.IsValid())
             {
                 AddError(FString::Printf(TEXT("Table tier=%d seed=%d: %s"), Tier, Seed, *Error.ToString()));
@@ -106,7 +106,7 @@ bool FGirlSaviorMirrorSelectionTest::RunTest(const FString&)
             if (Seed == 1)
             {
                 TestEqual(TEXT("Fixture supplies requested tier"), ResolveExpeditionContentTier(Request.Budget, false), Tier);
-                auto* Partial = DuplicateObject(Fixture.Card->LaunchPolicy.AssemblyCatalog.Get(), GetTransientPackage());
+                auto* Partial = DuplicateObject(Fixture.Card->LaunchPolicy.Generation.Get(), GetTransientPackage());
                 Partial->Variants.RemoveAll([Tier](const auto& Row)
                     { return GirlSavior::Mirrors::TierForVariant(Row.VariantId) == Tier; });
                 const auto CheckSlots = [this, &Request](const UGirlSaviorExpeditionAssemblyCatalog& Catalog, int32 ExpectedTier)
@@ -127,7 +127,7 @@ bool FGirlSaviorMirrorSelectionTest::RunTest(const FString&)
                                 { return Module.Payload.VariantId != Content.CompatiblePayloads[0].VariantId; }));
                     }
                 };
-                CheckSlots(*Fixture.Card->LaunchPolicy.AssemblyCatalog.Get(), Tier);
+                CheckSlots(*Fixture.Card->LaunchPolicy.Generation.Get(), Tier);
                 CheckSlots(*Partial, Tier - 1);
             }
 

@@ -72,8 +72,6 @@ public:
     virtual void Deinitialize() override;
     bool Bootstrap(const TSoftObjectPtr<UWorld>& CampLevel);
     bool IsCampReady() const { return bCampReady; }
-    bool IsMockReady() const { return bMockReady; }
-    bool IsLiveReady() const { return bLiveReady; }
     bool IsLiveActive() const { return bLiveActive; }
     bool IsExchangingGateway() const { return bExchanging; }
     const GirlSavior::Passage::FPath& GetPassagePath() const { return PassagePath; }
@@ -114,7 +112,7 @@ private:
     void RestoreVisibleSources();
     bool bMountRequiresRetreat = false;
     TSet<TWeakObjectPtr<AActor>> ConcealedActors;
-    TArray<TWeakObjectPtr<class UAudioComponent>> PausedSources;
+    TSet<TWeakObjectPtr<class UAudioComponent>> PausedSources;
     TWeakObjectPtr<APlayerController> MaskOwner;
     bool bControlLane = false;
     bool bLateNavigation = false;
@@ -149,16 +147,16 @@ private:
     FGuid ProjectedCampaign;
     void UpdateDestination(GirlSavior::Passage::FSession& Session);
     void ReleaseDestination();
-    void UpdateLiveDestination(bool bCold);
+    void UpdateLiveDestination();
     void ActivateArrival(AGirlSaviorCampPlayerController& Controller, AGirlSaviorCharacter& Hero);
     void FailPassage(const TCHAR* Stage, const FText& Reason);
     bool bLiveReady = false;
     bool bLiveActive = false;
     bool bCommitHeld = false;
-    bool bUseMock = false;
-    bool bRescue = false;
-    bool bColdRead = false;
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     bool bFixtureReady = false;
+    bool PreparePassageFixture(AGirlSaviorCharacter& Hero);
+#endif
     bool bActivationAttempted = false;
     bool bPreparedLaunch = false;
     FString InjectedFault;
@@ -220,9 +218,11 @@ private:
     TWeakObjectPtr<class UDirectionalLightComponent> Daylight;
     float CampLux = 0.f;
     float TorchLumens = 0.f;
-    FText DoorSummary;
-    int64 SummaryGeneration = INDEX_NONE;
-    FGuid SummaryCampaign;
+    FGirlSaviorDoorProjection SelectedProjection;
+    TOptional<FText> EntrancePrompt;
+    bool bPromptAllowsEntry = false;
+    FText BuildEntrancePrompt(const AGirlSaviorCampPlayerController& Controller,
+        const FGirlSaviorDoorProjection& View, bool bCanDepart) const;
     TWeakObjectPtr<ULevelStreamingDynamic> Camp;
     TWeakObjectPtr<ULevelStreamingDynamic> Destination;
     TSoftObjectPtr<UWorld> CampSource;
@@ -233,13 +233,7 @@ private:
     double CampRequestedAt = 0.;
     double DirectionPivotCm = 0.;
     bool bRetryingCamp = false;
-#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
-    bool bInjectFaults = false;
-    bool bRemountFaultUsed = false;
-    GirlSavior::Passage::FTicket StaleResponse;
-#endif
     bool bCampReady = false;
-    bool bMockReady = false;
     bool bStreamingFailed = false;
     bool bReturning = false;
     bool bBound = false;

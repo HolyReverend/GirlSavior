@@ -8,7 +8,7 @@
 #include "Camp/GirlSaviorCampDefinition.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionSelection.h"
-#include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.h"
+#include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 #include "Progression/GirlSaviorProgressionRules.h"
 #endif
 
@@ -150,7 +150,7 @@ bool FGirlSaviorPassageTerminalFitDistribution::RunTest(const FString& Parameter
     const auto* SavedTable = Camp ? Camp->ExpeditionCatalog.Get() : nullptr;
     FText Error;
     const auto* Card = SavedTable ? SavedTable->FindUniqueExpedition(TEXT("Rescue.Liora"), Error) : nullptr;
-    const auto* Modules = Card ? Card->LaunchPolicy.AssemblyCatalog.LoadSynchronous() : nullptr;
+    const auto* Modules = Card ? Card->LaunchPolicy.Generation.Get() : nullptr;
     FGirlSaviorExpeditionTypeSnapshot Type;
     if (!TestTrue(TEXT("Saved Liora catalog and departure type resolve"), Modules
         && SavedTable->TryResolveDepartureType(Card->Mode, Type, Error) && Type.IsValid()))
@@ -197,7 +197,7 @@ bool FGirlSaviorPassageTerminalFitDistribution::RunTest(const FString& Parameter
             FGirlSaviorRuntimeExpeditionContent Content;
             FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
             TOptional<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
-            const bool bBuilt = TryBuildTableExpedition(*Modules, *Table, Request, MaximumLevel, false,
+            const bool bBuilt = TryBuildMissionRoute(*Modules, *Table, Request, MaximumLevel, false,
                 nullptr, Plan, Content, Puzzle, Diagnostics,
                 [&](const FGirlSaviorRuntimeExpeditionProfile& Profile, bool bFitted, bool bReserve)
                 {

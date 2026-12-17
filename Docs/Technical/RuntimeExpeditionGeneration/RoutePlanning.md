@@ -10,7 +10,7 @@ The planner uses `FGirlSaviorRuntimeExpeditionRequest`, `FGirlSaviorRuntimeExped
 
 ## Source responsibilities
 
-The [Table profile](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorRuntimeExpeditionTableGenerator.cpp) owns the seven registered catalogs, role assignment and generation settings. It builds the route requirements and passes them to the fitter. [Slot payload API](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h) · [Active catalogs](../Architecture/EntryPoints.md#table-catalogs)
+The [Table profile](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorMissionRouteGenerator.cpp) owns the seven registered catalogs, role assignment and generation settings. It builds the route requirements and passes them to the fitter. [Slot payload API](../../../GirlSavior/Source/GirlSavior/Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h) · [Active catalogs](../Architecture/EntryPoints.md#table-catalogs)
 
 | File in `Expeditions/Rooms/` | Responsibility |
 | --- | --- |
