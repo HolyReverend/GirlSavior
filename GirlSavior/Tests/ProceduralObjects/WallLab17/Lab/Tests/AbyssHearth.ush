@@ -1,0 +1,51 @@
+// Centimetre coordinates follow the surface. The wood grain runs along U.
+struct FHearthFinish
+{
+    float Hash(float2 p)
+    {
+        float3 v = frac(p.xyx * float3(.1031,.11369,.13787));
+        v += dot(v,v.yzx + 19.19);
+        return frac((v.x+v.y)*v.z);
+    }
+    float Noise(float2 p)
+    {
+        float2 i = floor(p), f = frac(p);
+        f = f*f*(3-2*f);
+        return lerp(lerp(Hash(i),Hash(i+float2(1,0)),f.x),
+                    lerp(Hash(i+float2(0,1)),Hash(i+1),f.x),f.y);
+    }
+};
+FHearthFinish brush;
+float2 p = FaceCm + float2(fmod(Seed,263), fmod(Seed*7,347));
+float detail = 1-smoothstep(.6,3.8,max(length(ddx(FaceCm)),length(ddy(FaceCm))));
+float bronze = step(.15,Kind)*(1-step(.35,Kind));
+float bark = step(.35,Kind)*(1-step(.50,Kind));
+float endGrain = step(.50,Kind)*(1-step(.625,Kind));
+float coal = step(.625,Kind)*(1-step(.78,Kind));
+float relief = step(.90,Kind);
+float wash = brush.Noise(p*.041);
+float streak = brush.Noise(p*lerp(float2(.21,.17),float2(.048,.71),bark));
+float scuff = smoothstep(.60,.83,wash*.30+streak*.32+.38*brush.Noise(p*float2(.45,.083)));
+float dirt = smoothstep(.51,.84,.68*wash+.32*streak);
+float2 cell = p/10;
+float2 hole = frac(cell)-.25-.5*float2(brush.Hash(floor(cell)+7),brush.Hash(floor(cell)-3));
+float pit = (1-smoothstep(.045,.19,length(hole*float2(.95,1.3))))*step(.69,brush.Hash(floor(cell)))*detail;
+float2 tile = abs(frac(FaceCm/float2(17,12)+.5)-.5);
+float groove = fmod(Seed,3) < 1 ? tile.x+tile.y-.38 :
+    (fmod(Seed,3) < 2 ? abs(tile.x-tile.y)-.12 : tile.x-.7*tile.y-.10);
+float tooling = (bronze+.4*relief)*detail*(1-smoothstep(.023,.078,abs(groove)))*smoothstep(.15,.55,wash);
+float rings = endGrain*sin(3.1*length(FaceCm)+streak*2)*detail;
+float tone = 1+.34*(wash-.5)+(.28+bark*.56)*(streak-.5)*detail+.30*scuff-.63*pit-.43*tooling+.17*rings;
+float3 base = Palette*lerp(float3(1,1,1),float3(.54,.44,.40),dirt*.75);
+float charred = smoothstep(.24,.83,streak*.5+wash*.5);
+base *= 1-.70*Heat*(bark+endGrain)*charred;
+// The cap and lip sit directly under the Torch at interaction distance.
+float pigment = lerp(.063,.093,bronze);
+pigment = lerp(pigment,.039,bark+endGrain);
+pigment = lerp(pigment,.023,coal);
+HearthRoughness = clamp(.92-.32*bronze-.14*scuff+.14*dirt+.12*pit,.45,.98);
+HearthMetallic = bronze*.48*(1-dirt*.55);
+float cracks = smoothstep(.53,.87,streak*.7+wash*.3);
+float3 bounce = Palette*float3(.36,.22,.15)*tone*(.68+relief+.55*bronze);
+HearthGlow = Heat*(float3(1,.17,.012)*(coal*(.45+3.3*cracks)+bark*.38*cracks)+bounce);
+return saturate(base*tone*pigment);

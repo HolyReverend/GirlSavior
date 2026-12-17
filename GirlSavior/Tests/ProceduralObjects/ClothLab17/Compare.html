@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сравнение тканей · GirlSavior</title>
+<style>
+:root {color-scheme:dark; --bg:#110f14; --panel:#201c23; --stroke:#343d49; --muted:#aab8c6; --left:#a5dcf5; --right:#f6cb90}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {margin:0; background:radial-gradient(ellipse at 75% 0%,#442332,var(--bg) 42rem); color:#edf3f9; font:1rem/1.5 system-ui,sans-serif}
+main {width:min(1360px,100%); margin:auto; padding:clamp(12px,2vw,24px)}
+h1 {margin:.2em 0 .55em; font-size:clamp(1.5rem,3vw,2rem); line-height:1.1; letter-spacing:-.03em}
+h2 {margin:0; font-size:1.25rem}
+p {margin:.4rem 0}
+.eyebrow {color:var(--muted); font-size:.8rem; letter-spacing:.14em}
+.left {color:var(--left)} .right {color:var(--right)}
+button,select,.button {font:inherit; color:inherit; border:1px solid var(--stroke); border-radius:8px; background:var(--panel); padding:.48rem .7rem; min-height:42px}
+button,.button,summary {cursor:pointer}
+button[aria-pressed=true] {background:#d7e5ef; color:#15202a}
+:focus-visible {outline:2px solid #fff; outline-offset:3px}
+.controls,.captions {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:.8rem 0}
+.captions {grid-template-columns:repeat(2,minmax(0,1fr))}
+label {display:grid; gap:4px; font-size:.88rem; font-weight:650}
+select {width:100%; min-width:0}
+.bar {display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:.65rem 0}
+.bar label {display:flex; align-items:center; gap:8px}
+.bar select {width:auto; max-width:100%}
+.preview {max-width:106vh; margin:auto}
+.frame {position:relative; aspect-ratio:16/9; overflow:hidden; background:#0b0e12; border:1px solid var(--stroke); border-radius:12px}
+.frame.wipe {touch-action:none; cursor:ew-resize}
+.layer,.layer img,.missing {position:absolute; inset:0; width:100%; height:100%}
+.layer img {object-fit:contain; transform:scale(var(--zoom,1)); transform-origin:var(--origin,50% 50%); pointer-events:none; user-select:none}
+.layer.right.clipped {clip-path:inset(0 0 0 var(--split,50%))}
+.missing {display:grid; place-items:center; background:#151b23; color:var(--muted)}
+.divider {position:absolute; inset:0 auto 0 var(--split,50%); width:2px; background:#fff; pointer-events:none; transform:translateX(-1px)}
+.divider::after {content:'↔'; display:grid; place-items:center; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); border-radius:50%; background:#edf3f9; color:#15202a; width:32px; height:32px}
+input[type=range] {flex:1; min-width:80px; min-height:32px; accent-color:var(--left)}
+.bar output {min-width:6.5em; text-align:right; font-variant-numeric:tabular-nums}
+.button {display:inline-flex; align-items:center; text-decoration:none}
+.card {background:var(--panel); border:1px solid var(--stroke); border-radius:10px; padding:14px}
+.quiet,summary {color:var(--muted)}
+.results {margin-top:24px}
+.table-wrap {overflow:auto}
+table {border-collapse:collapse; width:100%; font-size:.88rem; font-variant-numeric:tabular-nums}
+th,td {padding:.58rem; border-bottom:1px solid var(--stroke); text-align:right; white-space:nowrap}
+th:first-child {text-align:left; position:sticky; left:0; background:var(--panel)}
+thead th,.delta th {color:var(--muted)}
+.left-row th {color:var(--left)} .right-row th {color:var(--right)}
+details {margin-top:.75rem}
+dt {font-weight:650} dd {margin:0 0 .5rem; color:var(--muted)}
+@media(max-width:620px) {.controls {grid-template-columns:repeat(2,minmax(0,1fr))} .controls label:first-child {grid-column:1/-1} .captions {grid-template-columns:1fr}}
+@media(max-width:620px){th:first-child{max-width:126px;white-space:normal} .bar label{min-width:0} .bar select{min-width:0;max-width:62vw}}
+.frame.pair{aspect-ratio:32/9}.frame.pair .layer{width:50%}.frame.pair .right{left:50%}.preview:has(.pair){max-width:100%} @media(max-width:720px){.frame.pair{aspect-ratio:8/9}.frame.pair .layer{width:100%;height:50%}.frame.pair .right{top:50%;left:0}}
+</style>
+</head>
+<body>
+<main>
+<header><p class="eyebrow">GIRLSAVIOR · ЛАБОРАТОРИЯ ТКАНЕЙ</p><h1>Сравнение тканей</h1></header>
+<p id="status" role="status"></p>
+<noscript>Для сравнения вариантов включите JavaScript.</noscript>
+<section id="lab" hidden aria-label="Сравнение вариантов">
+  <div class="bar" role="group" aria-label="Тип вариантов">
+    <button id="motion" aria-pressed="true">Движение</button>
+    <button id="materials" aria-pressed="false">Материал</button>
+  </div>
+  <div class="controls">
+    <label>Объект<select id="object"></select></label>
+    <label class="left">Левый вариант<select id="left"></select></label>
+    <label class="right">Правый вариант<select id="right"></select></label>
+  </div>
+  <div class="preview">
+    <div class="bar">
+      <label>Просмотр<select id="view"><option value="0">Основной свет</option><option value="1">Контровой свет</option><option value="clip">Анимация</option></select></label>
+      <button id="pair" aria-pressed="false">Рядом</button>
+      <button id="wipe" aria-pressed="true" title="Оба варианта на одном кадре">Разделитель</button>
+      <button id="flip" title="Попеременный просмотр в том же масштабе">Показать правый</button>
+      <button id="zoom" aria-pressed="false" title="Увеличение под указателем. На сенсорном экране коснитесь снимка.">Лупа ×2,5</button>
+    </div>
+    <div id="frame" class="frame wipe">
+      <div id="leftLayer" class="layer left"></div>
+      <div id="rightLayer" class="layer right clipped"></div>
+      <div id="divider" class="divider"></div>
+    </div>
+    <div class="bar" id="splitBar"><label for="split">Граница</label><input id="split" type="range" min="0" max="100" value="50"></div>
+    <div class="bar" id="transport" hidden>
+      <button id="play">Воспроизвести</button>
+      <select id="speed" aria-label="Скорость воспроизведения"><option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select><label for="time">Кадр</label><input id="time" type="range" min="0" value="0"><output id="counter" for="time"></output>
+    </div>
+    <div class="bar">
+      <a id="openLeft" class="button left" target="_blank" rel="noopener">Левый кадр ↗</a>
+      <a id="openRight" class="button right" target="_blank" rel="noopener">Правый кадр ↗</a>
+    </div>
+    <div class="captions">
+      <article class="card"><strong id="leftTitle" class="left"></strong><p id="leftDescription" class="quiet"></p></article>
+      <article class="card"><strong id="rightTitle" class="right"></strong><p id="rightDescription" class="quiet"></p></article>
+    </div>
+  </div>
+  <section class="card results" aria-labelledby="resultsTitle">
+    <h2 id="resultsTitle">Замеры</h2>
+    <p class="quiet">Разница считается как правый вариант минус левый. Прочерк означает отсутствие замера. <a class="left" href="Measurements.csv" download>Скачать CSV</a></p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Таблица замеров вариантов"><table><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
+    <p id="note" class="quiet"></p>
+    <p><a class="button" download href="Measurements.csv">Сводка CSV</a> <a class="button" download href="Samples.csv">Все кадры CSV</a></p><details id="legend"><summary>Что означают метрики</summary><dl></dl></details>
+  </section>
+</section>
+</main>
+<script src="data.js"></script>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const number = new Intl.NumberFormat('ru', { maximumFractionDigits: 5 });
+const signed = new Intl.NumberFormat('ru', { maximumFractionDigits: 5, signDisplay: 'exceptZero' });
+const metricDefinitions = [
+  ['ms', 'Кадр, мс', 'Общее время кадра.'],
+  ['gpu', 'GPU, мс', 'Время кадра на графическом процессоре.'],
+  ['cpu', 'Ткань CPU, мс', 'Время одного обновления ткани на CPU.'],
+  ['p95', 'P95 кадра, мс', '95% замеренных кадров укладываются в это время.'],
+  ['tri', 'Треугольники', 'Число треугольников ткани.'],
+  ['vertices', 'Вершины', 'Число вершин ткани.'],
+  ['bytes', 'Сетка CPU, байт', 'Размер буфера сетки в памяти CPU.'],
+  ['gen', 'Подготовка, мс', 'Подготовка ткани без загрузки материала. G включает расчёт и запись цикла на CPU.'],
+  ['instructions', 'Инструкции PS', 'Оценка числа инструкций пиксельного шейдера.'],
+  ['ram', 'RAM, МиБ', 'Память всего процесса в начале замера, включая ранее загруженные ресурсы.'],
+  ['vat', 'VAT, байт', 'Размер данных двух текстур движения без выравнивания и служебной памяти.'],
+  ['vs', 'Инструкции VS', 'Оценка числа инструкций вершинного шейдера.']
+];
+const titleFor = variant => variant.name ? variant.id + ' · ' + variant.name : variant.id;
+
+function start(data) {
+  const availableModes = ['motion','materials'].filter(mode => data[mode]?.length);
+  let mode = availableModes[0];
+  const objectSelect = byId('object');
+  const leftSelect = byId('left');
+  const rightSelect = byId('right');
+  const view = byId('view');
+  const frame = byId('frame');
+  const split = byId('split');
+  const time = byId('time');
+  const frameCount = Number.isInteger(data.frames) && data.frames > 0 ? data.frames : 72;
+  const selections = new Map();
+  let timeIndex = 0, nextTime = 0, revision = 0, timer = null, playing = false;
+  let pair = false, wipe = true, showRight = false, zoom = false, zoomOrigin = '50% 50%';
+
+  function variants() { return data[mode]; }
+  function animated() { return view.value === 'clip'; }
+  function pathFor(id, index) {
+    const prefix = objectSelect.value + '-' + id + '-';
+    return animated() ? 'Motion/' + prefix + String(index).padStart(2, '0') + '.jpg'
+      : 'Images/' + prefix + view.value + '.png';
+  }
+
+  function loadImage(path, label) {
+    const image = new Image();
+    image.alt = label;
+    image.draggable = false;
+    return new Promise(resolve => {
+      image.onload = () => resolve(image);
+      image.onerror = () => {
+        const missing = document.createElement('div');
+        missing.className = 'missing';
+        missing.textContent = 'Кадр недоступен · ' + label;
+        resolve(missing);
+      };
+      image.src = path;
+    });
+  }
+
+  async function showFrame(index) {
+    const request = ++revision;
+    const paths = [pathFor(leftSelect.value, index), pathFor(rightSelect.value, index)];
+    const images = await Promise.all([
+      loadImage(paths[0], leftSelect.selectedOptions[0].text),
+      loadImage(paths[1], rightSelect.selectedOptions[0].text)
+    ]);
+    if (request !== revision) return;
+    ['Left','Right'].forEach((side, i) => {
+      byId(side.toLowerCase() + 'Layer').replaceChildren(images[i]);
+      const link = byId('open' + side);
+      link.href = paths[i];
+      link.hidden = images[i].tagName !== 'IMG';
+    });
+    timeIndex = index;
+    time.value = index;
+    byId('counter').textContent = (index + 1) + ' / ' + frameCount;
+  }
+
+  function stop() {
+    clearTimeout(timer);
+    playing = false;
+    byId('play').textContent = 'Воспроизвести';
+  }
+
+  function queuePlayback() {
+    timer = setTimeout(async () => {
+      nextTime += 1000 / (24 * Number(byId('speed').value));
+      nextTime = Math.max(performance.now(),nextTime);
+      const request = showFrame((timeIndex + 1) % frameCount);
+      const pendingRevision = revision;
+      await request;
+      if (playing && revision === pendingRevision) queuePlayback();
+    }, Math.max(0,nextTime-performance.now()));
+  }
+
+  function updateView() {
+    const still = !animated();
+    byId('pair').setAttribute('aria-pressed',pair);
+    frame.classList.toggle('pair',pair);
+    byId('transport').hidden = still;
+    byId('splitBar').hidden = !wipe;
+    byId('divider').hidden = !wipe;
+    byId('flip').textContent = !wipe && showRight ? 'Показать левый' : 'Показать правый';
+    byId('wipe').setAttribute('aria-pressed', wipe);
+    byId('zoom').hidden = !still;
+    byId('zoom').setAttribute('aria-pressed', still && zoom);
+    byId('leftLayer').hidden = !pair && !wipe && showRight;
+    byId('rightLayer').hidden = !pair && !wipe && !showRight;
+    byId('rightLayer').classList.toggle('clipped', wipe);
+    frame.classList.toggle('wipe', wipe);
+    frame.style.setProperty('--zoom', still && zoom ? '2.5' : '1');
+    frame.style.setProperty('--origin', zoomOrigin);
+    frame.style.setProperty('--split', split.value + '%');
+  }
+
+  function result(id) {
+    return data.results?.[objectSelect.value + '-' + id] || {};
+  }
+
+  function renderResults() {
+    const active = metricDefinitions.filter(([key]) => variants().some(variant => Number.isFinite(result(variant.id)[key])));
+    const table = document.querySelector('table');
+    const legend = byId('legend').querySelector('dl');
+    [table.tHead, table.tBodies[0], table.tFoot, legend].forEach(element => element.replaceChildren());
+    const header = table.tHead.insertRow();
+    function heading(row, text, scope, help) {
+      const cell = document.createElement('th');
+      cell.scope = scope;
+      cell.textContent = text;
+      if (help) cell.title = help;
+      row.append(cell);
+    }
+    heading(header, 'Вариант', 'col');
+    for (const [,name,help] of active) {
+      heading(header, name, 'col', help);
+      const term = document.createElement('dt');
+      const definition = document.createElement('dd');
+      term.textContent = name;
+      definition.textContent = help;
+      legend.append(term, definition);
+    }
+    for (const variant of variants()) {
+      const row = table.tBodies[0].insertRow();
+      const left = variant.id === leftSelect.value;
+      const right = variant.id === rightSelect.value;
+      row.classList.toggle('left-row', left);
+      row.classList.toggle('right-row', right);
+      const selection = left && right ? ' · оба' : left ? ' · левый' : right ? ' · правый' : '';
+      heading(row, titleFor(variant) + selection, 'row');
+      const values = result(variant.id);
+      for (const [key] of active) row.insertCell().textContent = Number.isFinite(values[key]) ? number.format(values[key]) : '—';
+    }
+    const delta = table.tFoot.insertRow();
+    delta.className = 'delta';
+    heading(delta, 'Δ ' + rightSelect.value + ' − ' + leftSelect.value, 'row');
+    for (const [key] of active) {
+      const left = result(leftSelect.value)[key];
+      const right = result(rightSelect.value)[key];
+      delta.insertCell().textContent = Number.isFinite(left) && Number.isFinite(right)
+        ? signed.format(Number((right - left).toFixed(5))) : '—';
+    }
+    byId('legend').hidden = !active.length;
+    return active.length;
+  }
+
+  function refreshSelection() {
+    stop();
+    for (const select of [leftSelect,rightSelect]) {
+      const variant = variants().find(item => item.id === select.value);
+      byId(select.id + 'Title').textContent = titleFor(variant);
+      byId(select.id + 'Description').textContent = variant.description || '';
+    }
+    const hasReadings = renderResults();
+    byId('note').textContent = [hasReadings ? '' : 'Для выбранного объекта и режима пока нет замеров.', data.note].filter(Boolean).join(' ');
+    updateView();
+    showFrame(timeIndex);
+  }
+
+  function selectMode(nextMode) {
+    if (leftSelect.options.length) selections.set(mode, [leftSelect.value,rightSelect.value]);
+    mode = nextMode;
+    for (const id of availableModes) byId(id).setAttribute('aria-pressed', id === mode);
+    const ids = variants().map(variant => variant.id);
+    const defaults = mode === 'motion' ? ['A','F'] : ['M0','M1'];
+    [leftSelect,rightSelect].forEach((select,index) => {
+      select.replaceChildren(...variants().map(variant => new Option(titleFor(variant), variant.id)));
+      const preferred = selections.get(mode)?.[index] || defaults[index];
+      select.value = ids.includes(preferred) ? preferred : ids[index] || ids[0];
+    });
+    refreshSelection();
+  }
+
+  data.objects.forEach((name,index) => objectSelect.add(new Option(name,index)));
+  time.max = frameCount - 1;
+  byId('play').disabled = frameCount < 2;
+  for (const id of ['motion','materials']) {
+    byId(id).hidden = !availableModes.includes(id);
+    byId(id).onclick = () => selectMode(id);
+  }
+  for (const select of [objectSelect,leftSelect,rightSelect]) select.onchange = refreshSelection;
+  view.onchange = () => { stop(); updateView(); showFrame(timeIndex); };
+  time.oninput = () => { stop(); showFrame(Number(time.value)); };
+  byId('play').onclick = () => {
+    if (playing) { stop(); return; }
+    nextTime = performance.now() + 1000/24; playing = true;
+    byId('play').textContent = 'Пауза';
+    queuePlayback();
+  };
+  byId('pair').onclick = () => { pair = true; wipe = false; showRight = false; updateView(); };
+  byId('wipe').onclick = () => { pair = false; wipe = true; updateView(); };
+  byId('flip').onclick = () => { pair = false; showRight = wipe || !showRight; wipe = false; updateView(); };
+  byId('zoom').onclick = () => { zoom = !zoom; zoomOrigin = '50% 50%'; updateView(); };
+  split.oninput = updateView;
+  function movePointer(event) {
+    const bounds = frame.getBoundingClientRect();
+    const percent = (coordinate, start, size) => Math.min(100, Math.max(0, (coordinate - start) / size * 100));
+    const x = percent(event.clientX,bounds.left,bounds.width);
+    const y = percent(event.clientY,bounds.top,bounds.height);
+    if (wipe && frame.hasPointerCapture(event.pointerId)) split.value = Math.round(x);
+    else if (zoom) {
+      const stacked = pair && window.matchMedia('(max-width:720px)').matches;
+      zoomOrigin = (pair && !stacked ? (2*x)%100 : x) + '% ' + (stacked ? (2*y)%100 : y) + '%';
+    }
+    updateView();
+  }
+  frame.onpointerdown = event => {
+    if (wipe) frame.setPointerCapture(event.pointerId);
+    movePointer(event);
+  };
+  frame.onpointermove = movePointer;
+  byId('lab').hidden = false;
+  selectMode(mode);
+}
+
+const data = window.LAB;
+if (data?.objects?.length && (data.motion?.length || data.materials?.length)) start(data);
+else byId('status').textContent = 'Данные недоступны. Откройте страницу из папки с файлом data.js и папками Images и Motion.';
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+// Project the viewing ray onto the cross-section before measuring the soft edge.
+// The two orthogonal room axes share one material, including the reversed misses.
+float axial = lerp(ViewDir.x, ViewDir.y, AlongY);
+float facing = saturate(dot(normalize(Radial), ViewDir) * rsqrt(max(.01, 1-axial*axial)));
+float acrossSq = saturate(1-facing*facing);
+float t = saturate(BeamUV.x);
+float core = exp2(-9*acrossSq);
+float haze = pow(saturate(1-acrossSq), 1.65);
+float transmission = lerp(1, 1-smoothstep(.08,.98,t), Miss);
+float aperture = 1+.43*exp2(-t*14);
+float3 gold = float3(1,.57,.23) * haze * .39;
+float3 warmWhite = float3(1,.82,.52) * core * .86;
+return (gold + warmWhite) * aperture * transmission;

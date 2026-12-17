@@ -1,0 +1,50 @@
+// UVs are projected in centimetres in the part's local space, including on moving pieces.
+struct FStoneFinish
+{
+    float Hash(float2 p)
+    {
+        float3 v = frac(p.xyx * float3(.1031, .11369, .13787));
+        v += dot(v, v.yzx + 19.19);
+        return frac((v.x + v.y) * v.z);
+    }
+
+    float Noise(float2 p)
+    {
+        float2 i = floor(p);
+        float2 t = frac(p);
+        t = t*t*(3-2*t);
+        return lerp(lerp(Hash(i), Hash(i+float2(1,0)), t.x),
+                    lerp(Hash(i+float2(0,1)), Hash(i+1), t.x), t.y);
+    }
+};
+FStoneFinish finish;
+float2 p = FaceCm + float2(fmod(Seed,271), fmod(Seed*7,359));
+float footprint = max(length(ddx(FaceCm)),length(ddy(FaceCm)));
+float detail = 1-smoothstep(.6, 3.2, footprint);
+// Vertex alpha selects stone, clay, wood, worked metal, glass or protected inlay.
+float metal = step(.49,Kind)*(1-step(.72,Kind));
+float glass = step(.72,Kind)*(1-step(.90,Kind));
+float inlay = step(.90,Kind);
+float wood = step(.29,Kind)*(1-step(.49,Kind));
+float patch = finish.Noise(p/24);
+float grain = finish.Noise(p / lerp(float2(4,4),float2(14,1.4),wood));
+float dirt = smoothstep(.47,.86, .73*patch+.27*grain);
+float rub = smoothstep(.58,.85, .55*grain+.45*finish.Noise(p*float2(.37,.042)));
+float2 cell = p/12;
+float2 center = .25+.50*float2(finish.Hash(floor(cell)+7),finish.Hash(floor(cell)-3));
+float pit = (1-smoothstep(.04,.18,length((frac(cell)-center)*float2(.9,1.35))))
+             *step(.72,finish.Hash(floor(cell))) * detail;
+float2 tile = abs(frac(p/float2(16,12)+.5)-.5);
+float variant = fmod(Seed,3);
+float groove = variant < 1 ? tile.x+tile.y-.38 : variant < 2 ? max(tile.x,tile.y)-.32 : tile.x-.7*tile.y-.10;
+float tooling = metal * detail * (1-smoothstep(.025,.075,abs(groove))) * smoothstep(.25,.55,patch);
+float strength = lerp(1,.15,saturate(glass+inlay));
+float tone = 1+strength*(.30*(patch-.5)+.19*(grain-.5)*detail+.24*rub-.50*pit-.32*tooling);
+float3 base = lerp(Palette, Palette*float3(.56,.48,.43)+float3(.010,.008,.006), dirt*.61*strength);
+PuzzleRoughness = clamp(.83-.38*metal-.55*glass-.16*rub*strength+.14*dirt*strength,.24,.97);
+PuzzleMetallic = metal*.55*(1-dirt*.5);
+// Keep the polished glass distinct from a dark socket when the Torch is behind the mirror.
+float glint = FaceCm.x + .6*(FaceCm.y-100);
+float silver = .11 + .16*(1-smoothstep(3,10,abs(glint+16))) + .09*(1-smoothstep(1,4,abs(glint+29)));
+PuzzleGlow = Palette * (step(.995, Kind) * 2.4 + glass * silver);
+return saturate(base*tone);

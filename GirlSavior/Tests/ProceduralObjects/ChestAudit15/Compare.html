@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сундуки Бездны · до и после</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:2vh 3vw;background:#131116;color:#f6efe6;max-width:1750px;font:15px/1.5 system-ui,sans-serif}
+header,nav,footer,.labels,.controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}header,footer,.labels,.controls{justify-content:space-between}
+h1{font:normal clamp(26px,3vw,40px) Georgia,serif;margin:0}small,p{color:#c8bec0}nav{margin:14px 0 10px}
+button,a{color:inherit;font:inherit;font-size:14px}button{border:1px solid #554b48;padding:6px 12px;border-radius:20px;background:#201c21;cursor:pointer}
+button[aria-pressed=true]{background:#e2c197;border-color:#e2c197;color:#241a16}button:hover{border-color:#e2c197}a{color:#e2c197;text-underline-offset:3px}
+#stage{position:relative;overflow:hidden;background:black;aspect-ratio:16/9;max-width:min(100%,117vh);margin:auto;--x:50%}
+img{position:absolute;width:100%;height:100%;inset:0}#old{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+#divider{position:absolute;top:0;bottom:0;left:var(--x);width:2px;background:#ffe9c9;pointer-events:none;box-shadow:0 0 5px #201611}
+#divider:after{content:'↔';position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);background:#ffe9c9;color:#241a16;padding:4px 8px;border-radius:30px;font-size:20px}
+input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:ew-resize}#stage:focus-within{outline:2px solid #ffe9c9}
+.labels{pointer-events:none;position:absolute;inset:12px 14px auto}.labels span{font-size:13px;font-weight:600;letter-spacing:1px;background:#161419df;padding:4px 12px;border-radius:4px}
+p{margin:10px 0}footer{margin-top:9px}footer div,.tools{display:flex;gap:12px;flex-wrap:wrap}.controls{margin-bottom:10px}#light[hidden]{display:none}b{color:#e2c197}#numbers{font-variant-numeric:tabular-nums}
+</style>
+<header><h1>Сундуки Бездны</h1><small>Win64 Development · 2560 × 1440 · Студийный свет</small></header>
+<nav aria-label="Ракурс"></nav>
+<div class="controls"><div id="numbers"></div><div class="tools"><button id="light" hidden>Сменить свет</button><button id="left">До</button><button id="both">Сравнить</button><button id="right">После</button></div></div>
+<div id="stage"><img id="fresh" alt="Новый вариант"><img id="old" alt="Исходный вариант"><div class="labels"><span>ДО</span><span>ПОСЛЕ</span></div><div id="divider"></div>
+<input type="range" min="0" max="100" step=".5" value="50" aria-label="Доля исходного кадра"></div>
+<p id="note" aria-live="polite"></p>
+<footer><small>Перетащите разделитель или используйте стрелки. В крупных планах доступны два направления света.</small><div><a id="openOld">Оригинал до</a><a id="openNew">Оригинал после</a><a href="QA/NewGathering/Play/Captures/Chest46SharedClosed.png">В игре под Факелом</a></div></footer>
+<script>
+const views=[
+[0,'Все шесть','Сверху — припасы, экспедиционный и финальный сундуки. Снизу — печать, головоломка и испытание.'],
+[1,'Открытие','Контрольная поза крышек на 52,5°. Сравните скругление петель, замки и нижнюю сторону крышек.'],
+[2,'Пустые','Крышки подняты на 105°. Видны петли и тёмные внутренние стенки.'],
+[3,'Другой узор','Та же расстановка с другим числом генерации. Крупные знаки на крышках сохранились.'],
+[4,'Припасы','Один шеврон. Сравните блик на дугах, фактуру дерева и цилиндр над защёлкой.',1686,1710,3602,3398],
+[6,'Экспедиционный','Два шеврона. Смените свет, чтобы рассмотреть изогнутую ручку слева и гравировку обручей.',2062,2382,4406,4182],
+[8,'Финальный','Вложенные арки на торцах и плавные блики на обручах. Гребень и центральный ромб сохранили острые грани.',2314,2154,4870,4034],
+[10,'С печатью','Плавный обод печати и скруглённые заклёпки на диагональных полосах.',1602,1682,3476,3424],
+[12,'Головоломка','Чёткая квадратная спираль на крышке, поверхностная гравировка и скруглённая петля замка.',1700,1724,3616,3548],
+[14,'Испытание','Две охристые полосы и зубчатые обручи. Проверка образца в студии.',1934,1958,4054,3766]];
+const el=id=>document.getElementById(id),bar=document.querySelector('input'),nav=document.querySelector('nav');
+let active=0,light=0;
+function slide(x){if(typeof x==='number')bar.value=x;el('stage').style.setProperty('--x',bar.value+'%')}
+function select(index){
+ if(index!==active){light=0;slide(50)}
+ active=index;
+ const [pose,label,note,t0,t1,v0,v1]=views[index],id=pose+light;
+ el('old').src=el('openOld').href='BeforeWarmPhoto/User/Saved/Pose'+id+'.png';
+ el('fresh').src=el('openNew').href='AfterWarmPhoto/User/Saved/Pose'+id+'.png';
+ el('light').hidden=pose<4;el('light').textContent=light?'Свет 2 → 1':'Свет 1 → 2';
+ el('numbers').textContent='Треугольники '+(t0??11298)+' → '+(t1??11610)+'  ·  Вершины '+(v0??24024)+' → '+(v1??22352);
+ el('note').textContent=note;
+ Array.from(nav.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+}
+views.forEach((v,i)=>{const b=document.createElement('button');b.textContent=v[1];b.onclick=()=>select(i);nav.append(b)});
+el('light').onclick=()=>{light=1-light;select(active)};
+el('left').onclick=()=>slide(100);el('right').onclick=()=>slide(0);el('both').onclick=()=>slide(50);
+bar.oninput=slide;select(0);
+</script></html>

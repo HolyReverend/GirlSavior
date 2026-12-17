@@ -25,6 +25,12 @@ Follow [project routing](../../../AGENTS.md#procedural-objects-in-unreal). For U
 - Check the [presentation lessons](../../../Docs/Technical/Lessons/PresentationAndSelection.md#procedural-stone-bevels), [asset budget](../../../Docs/GameDesign/ArtAndPerformance/AssetBudget.md) and existing recipes for the same object family. For interactive props follow the [object pipeline](../../../Docs/Pipelines/InteractiveObjects.md). Reuse proven parts and shaders while checking each new binding against the rules below.
 - Decide whether the user wants a disposable trial, an editor generator producing reusable assets, or a runtime object. Keep experiments opt-in and reversible. Isolate captures and saves, preserve existing maps and state, and document any necessary shared build edits. Never make normal launch depend on temporary files.
 
+## Store experiments and clean up after measurements
+
+1. Keep experiment and benchmark code, instrumentation, analysis scripts and viewer templates in `GirlSavior/Tests/ProceduralObjects/<study>/`. Follow the [study layout and staging guide](../../../GirlSavior/Tests/ProceduralObjects/README.md). Use a dedicated `GirlSavior/Saved/<study>/` workspace for disposable runs. Bring any source fixes made there back to the study folder.
+2. Before cleanup, preserve measurements, captures, populated viewers with their dependencies, required diagnostics and reusable fixtures in `GirlSavior/Tests/ProceduralObjects/Results/<study>/` (local, Git-ignored). Update links and verify the retained results work independently of the temporary workspace.
+3. At task completion, stop the study processes and remove the study's temporary files from `Saved`, including superseded builds, cook and staging outputs, intermediate files and disposable profiles. Verify resolved paths belong to this study before deletion. Protect saves, shared caches and unrelated work. Confirm cleanup and report any retained temporary files and why.
+
 ## Match the concept at play distance
 
 Open the actual object images, including alternative poses and outcomes. For the Abyss start from [Deep Masonry](../../../Arts/Visions/Abyss/Walls/01-DeepMasonry-v1.png) and the [Torch-only hall](../../../Arts/Visions/Abyss/FirstEncounter/AbyssHallFirstEncounter-Chibi-TorchOnly-v1.png). Compare the relevant [puzzle views](../../../Arts/Visions/Abyss/Puzzles/README.md) or prop sheet against that base. A brighter illustration may explain construction. Keep the room lighting and Torch range governed by gameplay.

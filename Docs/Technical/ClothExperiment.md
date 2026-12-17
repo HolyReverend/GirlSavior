@@ -4,7 +4,7 @@ Compare seven motion paths and six surface treatments on a curtain, sail shelter
 
 ## Evidence and scope
 
-Open the [local comparison](../../GirlSavior/Saved/ClothLab17/Compare.html) or extract the [offline package](../../GirlSavior/Saved/ClothLab17/ClothLab.zip) before opening Compare.html. These files live under Saved and do not travel with a Git checkout. Preserve them before cleaning the lab. [Summary](../../GirlSavior/Saved/ClothLab17/Measurements.csv) · [Frame samples](../../GirlSavior/Saved/ClothLab17/Samples.csv).
+Open the [local comparison](../../GirlSavior/Tests/ProceduralObjects/Results/ClothLab17/Compare.html) or extract the [offline package](../../GirlSavior/Tests/ProceduralObjects/Results/ClothLab17/ClothLab.zip) before opening Compare.html. Local results live in the ignored Results folder. The source and staging instructions are in [ProceduralObjects](../../GirlSavior/Tests/ProceduralObjects/README.md). Preserve them before cleaning the lab. [Summary](../../GirlSavior/Tests/ProceduralObjects/Results/ClothLab17/Measurements.csv) · [Frame samples](../../GirlSavior/Tests/ProceduralObjects/Results/ClothLab17/Samples.csv).
 
 The studio isolates a single procedural panel assembly with rigid supports, three lights, locked exposure and a fixed camera per object. A and M0 adapt the [gallery curtain](../../GirlSavior/Source/GirlSavior/Expeditions/Puzzles/Presentation/GalleryCurtain.cpp) and [velvet formula](../../GirlSavior/Tests/GalleryVelvet.ush) to a common mesh and trim. They do not measure the production gallery. The cape uses a stationary mannequin. No collision against a moving body, room interactions or full cloth physics are modeled.
 

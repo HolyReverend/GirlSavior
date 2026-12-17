@@ -1,0 +1,16 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class LabTarget : TargetRules
+{
+	public LabTarget(TargetInfo Target) : base(Target)
+	{
+		Type = TargetType.Game;
+		// Match the installed UnrealGame target's rules for compiling the Tests folder.
+		DefaultBuildSettings = BuildSettingsVersion.V8;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
+		ExtraModuleNames.Add("Lab");
+	}
+}
+

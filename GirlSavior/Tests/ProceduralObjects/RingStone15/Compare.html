@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Бездна · Кольца и кладка</title>
+<style>
+*{box-sizing:border-box}body{background:#121116;color:#f5eadd;max-width:1450px;margin:auto;padding:3vh 4vw;font:16px/1.45 system-ui,sans-serif}
+header,nav,footer,.labels{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header,footer,.labels{justify-content:space-between}
+h1{font:normal clamp(27px,3vw,42px) Georgia,serif;margin:0}small,p{color:#c8bec0}nav{margin:18px 0 12px}
+button,a{color:inherit;font:inherit;font-size:14px}button{border:1px solid #554b48;padding:7px 14px;border-radius:20px;background:#201c21;cursor:pointer}
+button[aria-pressed=true]{background:#e2c197;border-color:#e2c197;color:#241a16}button:hover{border-color:#e2c197}a{color:#e2c197;text-underline-offset:3px}
+#stage{position:relative;overflow:hidden;background:black;aspect-ratio:1060/598;max-width:min(100%,122vh);margin:auto;--x:50%}
+figure{margin:0;position:absolute;inset:0;overflow:hidden}img{position:absolute;width:193.20755%;height:184.61538%;left:-45.66038%;top:-21.57191%}
+#before{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+#divider{position:absolute;top:0;bottom:0;left:var(--x);width:2px;background:#ffe9c9;pointer-events:none;box-shadow:0 0 5px #201611}
+#divider:after{content:'↔';position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);background:#ffe9c9;color:#241a16;padding:4px 8px;border-radius:30px;font-size:20px}
+input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:ew-resize}#stage:focus-within{outline:2px solid #ffe9c9}
+.labels{pointer-events:none;position:absolute;inset:auto 12px 12px}.labels span{font-size:13px;font-weight:600;letter-spacing:1px;background:#161419df;padding:4px 12px;border-radius:4px}p{margin:14px 0 8px}footer{margin-top:10px}footer div{display:flex;gap:16px}
+</style>
+<header><h1>Бездна · Кольца и кладка</h1><small>Unreal Engine 5.9 · Базовый Факел · Спасение Лиоры</small></header>
+<nav aria-label="Ракурс"></nav>
+<div id="stage"><figure><img id="fresh" alt="Новый вариант"></figure><figure id="before"><img id="old" alt="Исходный вариант"></figure><div id="divider"></div>
+<div class="labels"><span>ДО</span><span>ПОСЛЕ</span></div>
+<input type="range" min="0" max="100" step="0.5" value="50" aria-label="Доля исходного кадра"></div>
+<p id="note" aria-live="polite"></p>
+<footer><small>Перетащите разделитель или используйте стрелки на клавиатуре. Крупные планы сняты тестовой камерой.</small><div><a id="openOld">Оригинал до</a><a id="openNew">Оригинал после</a></div></footer>
+<script>
+const views=[
+['Rings','Кольца',50,'Проведите разделителем по правому кольцу. Светлая полоса теперь огибает пруток плавно.'],
+['RakingLight','Кольца · другой свет',50,'При смещении Факела блик переходит на другую сторону. У ромбов сохранены чёткие грани.'],
+['WallDetail','Камень',52,'Сравните белёсые потёртости на верхнем ряду блоков. Рисунок стал мельче, а выбоины разошлись по поверхности.'],
+['WallRake','Камень · боковой свет',52,'В боковом свете видны зерно камня и неровный край потёртостей.'],
+['WallPlay','Стена в игре',55,'Штатная камера. В мелком рисунке меньше контраста на расстоянии.'],
+['BackRoomIsometricClosed340','Дверь в игре',64,'Штатная камера со стороны дальней комнаты. Положение героя выставлено для сравнения.'],
+['NearStagedClosed','Створки',50,'На плоских накладках часть двойных фасок заменена одиночным скосом.']];
+const byId=id=>document.getElementById(id),bar=document.querySelector('input'),nav=document.querySelector('nav');
+function slide(){byId('stage').style.setProperty('--x',bar.value+'%')}
+function select(index){
+ const [pose,label,position,note]=views[index];
+ byId('old').src=byId('openOld').href='PIE/Before/'+pose+'.png';
+ byId('fresh').src=byId('openNew').href='PIE/Matched/'+pose+'.png';
+ bar.value=position;slide();byId('note').textContent=note;
+ Array.from(nav.children).forEach((el,i)=>el.setAttribute('aria-pressed',String(i===index)));
+}
+views.forEach((v,i)=>{const b=document.createElement('button');b.textContent=v[1];b.onclick=()=>select(i);nav.append(b)});
+bar.oninput=slide;select(0);
+</script></html>
