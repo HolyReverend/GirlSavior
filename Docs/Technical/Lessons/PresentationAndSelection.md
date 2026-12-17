@@ -10,6 +10,10 @@ When measuring a short transition, interpolate the start plane from pawn samples
 
 ## Procedural stone bevels
 
+For a breakable floor, derive the warning from the complete opening, including any covered ramp. Give each exposed surface a single owner. Coplanar cap faces and overlapping side blocks can alternate visibility as the camera moves. Match the top and incline on a shared edge, keep trim below the deck, and check adjoining blocks for end overlap. Compare a resized rotated opening and several moving views after the fall. [Floor opening](../BetrayingFloor/Execution.md#pit-chest-and-opening-contour)
+
+When a hidden surface replaces part of an ordinary floor, preserve the owning material’s coordinate frame as well as its reference and per-room parameters. M_AbyssFloor uses the component bounds centre. Check offset and rotated covers under the Torch before activation, then compare restored and collapsed frames. [Concealed floor](../BetrayingFloor/Execution.md#concealed-floor-revision--17-december)
+
 A generic triangle winding test cannot detect unwanted flat shading. On the [musical pipes](../MusicalPlates/ProceduralAudit.md#construction-and-surface-checks) the eight-sided walls passed because their corner normals exactly matched their own facets. For a turned part, test the expected radial or profile normal on both walls of every diameter, count shared seam vertices and check the lip separately. Inspect two close Torch angles and the same part in the room. Include sibling cylinders such as footings, push buttons and studs when auditing the recipe.
 
 For turned pottery or swept handles, use the profile derivative and shared ring normals on curved surfaces. The original flat triangle normals made a round vase look angular under a moving Torch. Keep a normal split at deliberate hard lips and chips. Verify that every interpolated corner normal points outward, include a check for actual variation from flat face normals, and compare the silhouette and moving highlight in play. [Vase recipe](../../../GirlSavior/Source/GirlSavior/Expeditions/Puzzles/Presentation/GirlSaviorPuzzlePropRecipes.cpp)
@@ -29,6 +33,12 @@ When adding a solid recess to a previously freestanding reward, recheck every ol
 A lid can clear the case throughout its sweep while appearing detached when open. The first chest barrels sat below the rotation axis. Center the knuckles on the actual pivot and check that both moving leaves reach their barrel volumes. Compare both endpoints from the same angle after the material is ready. A fixed delay on a cold editor cache let the first studio frame show the default grid. Wait for shader completion in the capture tool only. [Chest comparison](../AbyssChests/Execution.md#first-implementation)
 
 ## Instanced visuals and state replacement
+
+- When a deforming surface looks flat in play, inspect the moving highlights under the normal Torch. Measuring vertex height alone misses washed-out slopes. Keep the contact boundary fixed, refresh normals and use bounded crest and trough contrast on the same live mesh. Compare the same seed at entry, mid-step and after recovery. Confirm a real enemy drives its own deformation, since a speed test alone cannot verify visual contact. [Sticky Slime motion](../StickySlime/Execution.md#liquid-revision)
+
+- For a solid procedural obstacle, stage a stopped pawn flush against each camera-facing obstruction, including a dash impact. A clear path through the centre can miss complete occlusion at the side. Separate the obstructing visual from its blocker and the floor cues. When retracting it, test against the original bounds throughout the motion so the object cannot immediately reappear. [Slime column and matched camera check](../StickySlime/Execution.md#column-visibility)
+
+- When concealing a generated reward, check the admission validator before disabling its actor. The route requires a query-enabled interaction volume even while the chest is hidden. Keep the nonblocking anchor valid and gate availability and claim separately. Verify a fresh physical departure, a refused early claim, revelation and cold Continue. [Sticky Slime](../StickySlime/Execution.md#integrated-runs)
 
 When changing an interactive prop's parent material, test the loaded map before BeginPlay as well as a spawned runtime actor. A serialized MID can still have the former base as its parent. Reconcile only the generator-owned slots during construction and rebind. Compare the parent chain and parameter response on the actual component. The [musical display readback](../MusicalPlates/Execution.md#keyboard-interaction-and-held-colours) caught 16 stale assignments after the live view had already passed.
 
@@ -72,6 +82,8 @@ When opening a screen in `FInputModeUIOnly`, build its action state before suppl
 Test an accepted request alongside the same expedition without its search selected and alongside an unrelated story milestone. A successful main objective can unlock a relationship scene while a request still needs its item. Expose whether the search is selected before launch, switch its dedicated HUD status after verified pickup, and give the terminal report and handover the corresponding next action. Log the frozen request ID with the managed launch so a later report with an empty bag can be diagnosed. Check the finding in the open bag and confirm a deferred handover leaves the original banks byte-identical. [Step 23 player report](../PersonalRequests/Verification.md#request-feedback-follow-up)
 
 ## Discrete thresholds and room eligibility
+
+Before keeping only the highest tier, intersect its geometry with the directions the planner has already reserved. A turn-only trap displaced every straight candidate on guided lanes. Count a mixed trap once in challenge spacing and keep its enemy workload in the route cost. Check a full mission and seed matrix, including the combat-only reserve, and verify that each tier actually appears. [Floor generation regressions](../BetrayingFloor/Execution.md#route-generation)
 
 The Step 14A review found that two sets of purchases with the same mathematical progression produced different wave group limits. Rounding during the weighted sum and the budget calculation put their scores on opposite sides of the half-difficulty threshold. The same issue changed a rounded target at quarter difficulty. Use bounded integer units when the inputs and weights are rational, and divide only when producing each value. Verify discrete outcomes from several actual integer input combinations that land on the same boundary.
 

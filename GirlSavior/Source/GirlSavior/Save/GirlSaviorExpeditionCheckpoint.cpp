@@ -917,7 +917,17 @@ bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
         return !Checkpoint.Objective.bCompleted;
     case EGirlSaviorExpeditionCheckpointTrigger::SideChallengeUpdated:
         return Checkpoint.Route.IsRuntimeGenerated() && Checkpoint.Route.Runtime.ProfileRevision == 4
-            && (Checkpoint.Route.Runtime.Spurs.ContainsByPredicate([&Marker](const auto& Spur)
+            && ((Checkpoint.Route.Runtime.PrimaryPath.Contains(Marker.RoomId)
+                && Checkpoint.Route.Runtime.SideContent.ContainsByPredicate([&Marker](const auto& Side)
+                {
+                    return Side.RoomId == Marker.RoomId
+                        && (Side.FamilyId == TEXT("BetrayingFloor") || Side.FamilyId == TEXT("StickySlime"))
+                        && Side.Kind == EGirlSaviorRuntimeCheckpointSideContentKind::Trap
+                        && Side.VariantId.ToString().EndsWith(TEXT(".Trial"))
+                        && (Side.bRewardClaimed || (Side.FamilyId == TEXT("StickySlime")
+                            && Side.Phase == EGirlSaviorRuntimeCheckpointSideContentPhase::Resolved));
+                }))
+                || Checkpoint.Route.Runtime.Spurs.ContainsByPredicate([&Marker](const auto& Spur)
                 { return !Spur.RoomIds.IsEmpty() && Spur.RoomIds.Last() == Marker.RoomId; })
                 || (Checkpoint.Route.Runtime.PrimaryPath.Contains(Marker.RoomId)
                     && Checkpoint.Route.Runtime.Puzzles.ContainsByPredicate([&Marker](const auto& Puzzle)

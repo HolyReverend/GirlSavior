@@ -1,17 +1,6 @@
 # Playable baseline
 
-Steps 1–53 and [Magic Shooting Gallery, now 63](#step-63) were accepted before the seamless transition. Historical Table launch, save compatibility and travel checks describe that baseline only. [Next work, step 64](FurtherMechanics.md#step-64) · [Roadmap](../DevelopmentRoadmap.md)
-
-## Seamless expeditions
-
-| Step | Work | Acceptance |
-| --- | --- | --- |
-| <a id="step-54"></a>54 | Reversible passage proof, test inventory and one-time save reset | Accepted 16 December 2026 after manual verification. [Execution and cleanup](../SeamlessExpeditions/Execution.md#player-acceptance-and-cleanup) |
-| <a id="step-55"></a>55 | Campaign, visits and suspended runs | Accepted with Step 56 after manual review on 16 December 2026. [Evidence](../SeamlessExpeditions/Execution55.md) |
-| <a id="step-56"></a>56 | Camp and reversible Gathering passage | Accepted 16 December 2026. [Evidence and cleanup](../SeamlessExpeditions/Execution56.md#joint-player-review) |
-| <a id="step-57"></a>57 | Live procedural Gathering admission | Accepted after manual entry on 16 December 2026. [Review and cleanup](../SeamlessExpeditions/Execution57.md#reproduction-and-review) |
-| <a id="step-58"></a>58 | Early return and same-room re-entry | Accepted on 16 December after the Camp door and orientation corrections. [Player review and cleanup](../SeamlessExpeditions/Execution58.md#player-acceptance) |
-| <a id="step-59"></a>59 | Final return, defeat and Continue | Accepted after manual verification on 16 December. [Review and cleanup](../SeamlessExpeditions/Execution59.md#player-acceptance) |
+Steps 1–65 are accepted. [Next step, Slippery Floor](FurtherMechanics.md#step-66) · [Roadmap](../DevelopmentRoadmap.md)
 
 ## Starting point
 
@@ -113,16 +102,36 @@ Use the [Step 15 plan](../ExpeditionPuzzles/ImplementationPlan.md) for guidance,
 | <a id="step-51"></a>51 | **Three Chests I accepted on 2026-12-14.** Preserve all six orders, matching seal and plaque, independent boot and mimic reactions, immediate retries and the separate sliding reward. Restore checked choices and credit the reward once. | [Plan](../ThreeChests/ImplementationPlan.md) · [Player acceptance](../ThreeChests/Execution.md#player-acceptance-and-cleanup) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) |
 | <a id="step-52"></a>52 | **Musical Plates I–III accepted on 2026-12-15.** Start and replay at the keyboard. Hold correct plates gold, allow a two-second recovery after a miss and preserve all four green plates after solving, including on return and Continue. The camera returns over one second. | [Plan](../MusicalPlates/ImplementationPlan.md) · [Player acceptance](../MusicalPlates/Execution.md#player-acceptance-and-cleanup) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) |
 | <a id="step-53"></a>53 | **Magic Mirrors I–III accepted on 2026-12-15.** Keep the stepped turns, reset, signed beams and matching sockets. Reject swapped signs on III. Preserve poses and the single chest reward across Continue, including legacy tier I routes. | [Plan](../MagicMirrors/ImplementationPlan.md) · [Player acceptance](../MagicMirrors/Execution.md#player-acceptance-and-cleanup) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) |
+
+## Seamless expeditions
+
+Steps 54–62 were accepted on 16–17 December 2026. Preserve physical entry, suspension and re-entry in subsequent Camp, rescue, lighting, UI, camera, audio and interior changes. Earlier Table launch, save compatibility and travel checks describe the pre-transition baseline. [Player flow](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) · [Implementation plan](../SeamlessExpeditions/ImplementationPlan.md) · [Integrated acceptance](../SeamlessExpeditions/Execution62.md#player-acceptance)
+
+| Step | Work | Acceptance |
+| --- | --- | --- |
+| <a id="step-54"></a>54 | Reversible passage proof, test inventory and one-time save reset | Accepted 16 December 2026 after manual verification. [Execution and cleanup](../SeamlessExpeditions/Execution.md#player-acceptance-and-cleanup) |
+| <a id="step-55"></a>55 | Campaign, visits and suspended runs | Accepted with Step 56 after manual review on 16 December 2026. [Evidence](../SeamlessExpeditions/Execution55.md) |
+| <a id="step-56"></a>56 | Camp and reversible Gathering passage | Accepted 16 December 2026. [Evidence and cleanup](../SeamlessExpeditions/Execution56.md#joint-player-review) |
+| <a id="step-57"></a>57 | Live procedural Gathering admission | Accepted after manual entry on 16 December 2026. [Review and cleanup](../SeamlessExpeditions/Execution57.md#reproduction-and-review) |
+| <a id="step-58"></a>58 | Early return and same-room re-entry | Accepted on 16 December after the Camp door and orientation corrections. [Player review and cleanup](../SeamlessExpeditions/Execution58.md#player-acceptance) |
+| <a id="step-59"></a>59 | Final return, defeat and Continue | Accepted after manual verification on 16 December. [Review and cleanup](../SeamlessExpeditions/Execution59.md#player-acceptance) |
 | <a id="step-60"></a>60 | All seven entrances and both owned-weapon replays | Accepted after manual verification on 17 December. [Review and cleanup](../SeamlessExpeditions/Execution60.md#player-acceptance) |
 | <a id="step-61"></a>61 | Passage presentation, clearance and timing | Accepted after manual verification on 17 December. [Results and remaining hardware checks](../SeamlessExpeditions/Execution61.md#player-acceptance) |
 | <a id="step-62"></a>62 | Integrated expedition acceptance and retirement | Accepted after manual verification on 17 December. [Checks and cleanup](../SeamlessExpeditions/Execution62.md#player-acceptance) |
+
+## Puzzles and traps
+
+| Step | Delivered scope | Evidence |
+| --- | --- | --- |
 | <a id="step-63"></a>63 | **Magic Shooting Gallery I–III accepted on 2026-12-15 under the original number 54.** Preserve the velvet curtain, full live windows after the signal, concealed pair changes, retry during haze, victory fireworks and single chest reward across Continue. | [Plan](../MagicShootingGallery/ImplementationPlan.md) · [Player acceptance](../MagicShootingGallery/Execution.md#player-acceptance-and-cleanup) · [Playtest](../../OpenItems/GS-037-ExpeditionPuzzlesPlaytest.md) |
+| <a id="step-64"></a>64 | **[Betraying Floor I–III](../../GameDesign/Mechanics/Expeditions/Traps/BetrayingFloor.md) accepted on 2026-12-17.** Preserve concealed masonry on straight, turning and mixed routes, the full opening warning, walkable ramp and one-time pit chest after impact on reward variants. | [Player acceptance and cleanup](../BetrayingFloor/Execution.md#player-acceptance-and-cleanup) · [Plan](../BetrayingFloor/ImplementationPlan.md) · [Broader playtest](../../OpenItems/GS-041-ExpeditionTrapsPlaytest.md) |
+| <a id="step-65"></a>65 | **[Sticky Slime I–III](../../GameDesign/Mechanics/Expeditions/Traps/StickySlime.md) accepted on 2026-12-17.** Preserve the doubled footprint, animated surface and bubbles, 65% walking speed for the hero and Pursuers, immediate dry recovery, two-way bypass and ordered trial with one persistent reward. | [Player acceptance and cleanup](../StickySlime/Execution.md#player-acceptance-and-cleanup) · [Plan](../StickySlime/ImplementationPlan.md) · [Broader playtest](../../OpenItems/GS-041-ExpeditionTrapsPlaytest.md) |
 
 **Remaining pacing check.** On one new profile, follow Liora's rescue, repeatable Resource Gathering, the first purchase and Reconnaissance after Table II. Observe the first attempt without coaching and compare a familiar repeat. Record time, decisions, warehouse income, the next affordable purchase and recovery after an early return or defeat. Use step 18 as the reward and replay reference. [First playable loop](../../GameDesign/FirstSession.md) · [Loot comparisons](../../GameDesign/Mechanics/Progression/UpgradeLootBalance.md#как-сравнить-темп-и-доступные-покупки) · [Expedition pacing](../../OpenItems/GS-006-ExpeditionPacing.md) · [Camp economy](../../OpenItems/GS-007-ShelterEconomy.md)
 
 Keep XP earned during an active run through resume without crediting it twice. The six scripted outings that funded both first ranks supply a pacing reference. [Clean campaign evidence](../HeroWeaponProgression/Acceptance.md#earning-both-purchases-from-a-clean-campaign) · [Checkpoint acceptance](../ExpeditionCheckpoints/Acceptance.md)
 
-The checkpoint scope for traps and heroine liberation follows step 41 and [steps 78–81](HeroineRescue.md). The [interior pilot](../ExpeditionInteriors/RuntimeIntegration.md) covers the restoration of selected decor. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md)
+The checkpoint scope for traps and heroine liberation follows step 41 and [steps 79–82](HeroineRescue.md). The [interior pilot](../ExpeditionInteriors/RuntimeIntegration.md) covers the restoration of selected decor. [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md)
 
 <a id="step-33-original-scope"></a>
 

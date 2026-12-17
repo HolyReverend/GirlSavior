@@ -263,6 +263,12 @@ public:
     TArray<FGirlSaviorSideChallenge> SideChallenges;
     FName PendingSideCheckpointRoom;
     TWeakObjectPtr<class AGirlSaviorBetrayingFloor> RuntimeFloor;
+    TWeakObjectPtr<class AGirlSaviorStickySlime> RuntimeSlime;
+    TWeakObjectPtr<AGirlSaviorLootCache> FloorTrialReward;
+    bool IsTrapTrialRewardAvailable() const;
+    bool TryStageFloorTrialReward(const AGirlSaviorCharacter& Hero, const AGirlSaviorLootCache& Cache,
+        FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const;
+    bool TryApplyVerifiedFloorTrialReward(const FGirlSaviorExpeditionCheckpoint& Checkpoint);
     void ClearGeneratedGatheringBinding();
 
     UPROPERTY(EditInstanceOnly, Category = "Expedition|Navigation")

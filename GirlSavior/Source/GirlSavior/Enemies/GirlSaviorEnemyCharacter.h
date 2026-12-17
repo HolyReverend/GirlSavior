@@ -21,7 +21,7 @@ class GIRLSAVIOR_API AGirlSaviorEnemyCharacter : public ACharacter
     GENERATED_BODY()
 
 public:
-    AGirlSaviorEnemyCharacter();
+    explicit AGirlSaviorEnemyCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Combat")
     TObjectPtr<AGirlSaviorCombatEncounter> Encounter;

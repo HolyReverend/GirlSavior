@@ -1,6 +1,7 @@
 #include "Characters/GirlSaviorCharacterMovementComponent.h"
 
 #include "GameFramework/Character.h"
+#include "Expeditions/Traps/GirlSaviorStickySlime.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGirlSaviorMovement, Log, All);
 
@@ -11,7 +12,8 @@ UGirlSaviorCharacterMovementComponent::UGirlSaviorCharacterMovementComponent()
 
 float UGirlSaviorCharacterMovementComponent::GetMaxSpeed() const
 {
-    return MovementMode == MOVE_Walking && !IsCrouching() ? GetExpeditionWalkSpeed() : Super::GetMaxSpeed();
+    return MovementMode == MOVE_Walking && !IsCrouching()
+        ? GetExpeditionWalkSpeed() * UGirlSaviorSlimeSurfaces::WalkingFactor(CharacterOwner) : Super::GetMaxSpeed();
 }
 
 void UGirlSaviorCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
@@ -28,6 +30,10 @@ void UGirlSaviorCharacterMovementComponent::CalcVelocity(float DeltaTime, float 
     }
 
     const float WalkSpeed = GetMaxSpeed();
+    if (WalkSpeed < GetExpeditionWalkSpeed() && WalkSpeed > 0)
+    {
+        Velocity = Velocity.GetClampedToMaxSize2D(WalkSpeed);
+    }
     const float AccelerationScale = GetMaxAcceleration();
     if (!FMath::IsFinite(WalkSpeed) || WalkSpeed <= 0.0f
         || !FMath::IsFinite(AccelerationScale) || AccelerationScale <= 0.0f

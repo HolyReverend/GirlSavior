@@ -169,7 +169,7 @@
 - [Художественное оформление комнат Бездны](Mechanics/Expeditions/AbyssRoomDesign.md) · [Процедурный интерьер](Mechanics/Expeditions/Interiors/README.md)
 - [Генерация маршрута из модулей при отправлении](Mechanics/Expeditions/ExpeditionProceduralGeneration.md)
 
-Принятый генератор шагов 38–42 даёт исходную основу маршрутов. Двери и отложенные походы требуют [отдельной проверки](../Technical/Roadmap/SeamlessExpeditions.md).
+В шагах 38–42 принят генератор маршрутов. В шагах 54–62 приняты бесшовные переходы через двери Лагеря, приостановка вылазок и возвращение в них. [Результаты приёмки](../Technical/Roadmap/PlayableBaseline.md#seamless-expeditions)
 
 ### Ловушки
 

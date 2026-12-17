@@ -16,6 +16,7 @@
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
+#include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
@@ -1387,6 +1388,11 @@ bool TryCaptureGeneratedLayoutSources(const AGirlSaviorExpeditionRoute& Route, c
     if (const auto* Floor = Route.RuntimeFloor.Get())
     {
         const auto State = Floor->Capture();
+        Sources.Add({State.RoomId, TEXT("Trap"), State.SourceId});
+    }
+    if (const auto* Slime = Route.RuntimeSlime.Get())
+    {
+        const auto State = Slime->Capture();
         Sources.Add({State.RoomId, TEXT("Trap"), State.SourceId});
     }
     for (const auto& Challenge : Route.SideChallenges)

@@ -243,7 +243,7 @@ bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
         if (!Fixture.Load(Tier == 1 ? TEXT("ResourceGathering.Weapon") : TEXT("Rescue.Liora"), *this)) { return false; }
         if (Tier == 3) { Fixture.SetHighProgression(); }
         TSet<int32> Turns;
-        for (int32 Seed = 1; Seed <= 24 && Turns.Num() < 4; ++Seed)
+        for (int32 Seed = 1; Seed <= 256 && Turns.Num() < 4; ++Seed)
         {
             auto Launch = Fixture.Launch;
             FText Error;
@@ -560,6 +560,8 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
     int32 Supplies = 0;
     int32 Puzzles = 0;
     int32 Floors = 0;
+    TSet<FName> FloorVariants;
+    TSet<FName> SlimeVariants;
     constexpr int32 SeedsPerProgression = 64;
     const auto& Rules = Fixture.Launch.PermanentBuild.ExperienceRules;
     int32 LastSize = 0;
@@ -588,6 +590,8 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
         const auto& Plan = *Record.RuntimePlan;
         TestTrue(TEXT("Both paths respect the card limits"), Settings.AllowsPaths(Plan.PrimaryPath.Num(), Plan.AlternatePath.Num()));
         int32 SupplyRooms = 0;
+        int32 TrapTrials = 0;
+        TSet<FName> SelectedTraps;
         for (const auto& Room : Record.Layout.Rooms)
         {
             if (MissionName == TEXT("Rescue.Liora"))
@@ -597,7 +601,28 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
                     && Room.GridCenter.X - Module->FootprintInGridSteps[Room.YawQuarterTurns % 2] / 2 >= -90);
             }
             if (Room.RoleId == TEXT("Supplies")) { ++SupplyRooms; }
-            if (Room.RoleId == TEXT("BetrayingFloor")) { ++Floors; }
+            if (Room.RoleId == TEXT("BetrayingFloor"))
+            {
+                ++Floors;
+                if (!FloorVariants.Contains(Room.VariantId))
+                {
+                    AddInfo(FString::Printf(TEXT("Floor64 %s level=%d seed=%d variant=%s"), *MissionName, Level, Seed, *Room.VariantId.ToString()));
+                    FloorVariants.Add(Room.VariantId);
+                }
+                TestTrue(TEXT("A trial has no sealed elite competing for its reward"), !Room.VariantId.ToString().EndsWith(TEXT(".Trial"))
+                    || !Record.Layout.Rooms.ContainsByPredicate([](const auto& Other) { return Other.RoleId == TEXT("SpurElite"); }));
+            }
+            if (Room.RoleId == TEXT("StickySlime") && !SlimeVariants.Contains(Room.VariantId))
+            {
+                AddInfo(FString::Printf(TEXT("Slime65 %s level=%d seed=%d variant=%s"), *Parameters, Level, Seed, *Room.VariantId.ToString()));
+                SlimeVariants.Add(Room.VariantId);
+            }
+            if (Room.RoleId == TEXT("BetrayingFloor") || Room.RoleId == TEXT("StickySlime"))
+            {
+                TestFalse(TEXT("Unique trap family"), SelectedTraps.Contains(Room.RoleId));
+                SelectedTraps.Add(Room.RoleId);
+                TrapTrials += int32(Room.VariantId.ToString().EndsWith(TEXT(".Trial")));
+            }
             if (Room.RoleId == TEXT("SpurHost") && Room.bRiskBranch) { ++RiskHosts; }
             if (Room.VariantId.ToString().StartsWith(TEXT("Runtime.Transit.")) && Room.RoleId != TEXT("Supplies"))
             {
@@ -605,6 +630,10 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
                 TestTrue(TEXT("A transit puzzle stays passable"), Room.ActiveOpeningIds.Num() == 2 && Plan.PrimaryPath.Contains(Room.SlotId));
             }
         }
+        TestTrue(TEXT("At most one trap trial"), TrapTrials <= 1);
+        TestTrue(TEXT("Physical room quota"), SelectedTraps.Num() <= FMath::Clamp((Record.Layout.Rooms.Num()+7)/15,1,3));
+        TestTrue(TEXT("A trial and a sealed elite do not share the route"), TrapTrials == 0
+            || !Record.Layout.Rooms.ContainsByPredicate([](const auto& Room) { return Room.RoleId == TEXT("SpurElite"); }));
         Supplies += SupplyRooms;
         TestTrue(TEXT("Supplies use the configured card cap"), SupplyRooms <= Settings.SupplyLimit);
         if (Level == Rules.MaximumLevel && !Plan.AlternatePath.IsEmpty())
@@ -643,6 +672,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
     AddInfo(FString::Printf(TEXT("Detour geometry bent=%d straight=%d"), BentSpurs, StraightSpurs));
     TestTrue(TEXT("Every card supports bends and straight detours"), BentSpurs > 0 && StraightSpurs > 0);
     TestTrue(TEXT("Current card draws supplies and floor trials"), Supplies > 0 && Floors > 0);
+    TestFalse(TEXT("Every departure mode can generate slime"), SlimeVariants.IsEmpty());
     if (Settings.RiskSpurPercent > 0)
     {
         TestTrue(TEXT("Card varies the fork and supports a risk detour"), RiskHosts > 0 && ForkLengths.Num() > 1);

@@ -6,6 +6,7 @@
 #include "Expeditions/Puzzles/MagicShootingGallery.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
+#include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Misc/PackageName.h"
 #include "Misc/SecureHash.h"
 #include "Serialization/MemoryWriter.h"
@@ -422,6 +423,7 @@ bool HasValidRuntimeContentState(const FGirlSaviorExpeditionCheckpoint& Checkpoi
     }
 
     TSet<FName> TrapFamilies;
+    bool bHasTrapTrial = false;
     TSet<FName> EncounterRooms;
     for (const auto& Side : Runtime.SideContent)
     {
@@ -438,12 +440,15 @@ bool HasValidRuntimeContentState(const FGirlSaviorExpeditionCheckpoint& Checkpoi
         if (bTrap)
         {
             if (ChallengeRooms.Contains(Side.RoomId) || EncounterRooms.Contains(Side.RoomId) || TrapFamilies.Contains(Side.FamilyId)
-                || (Side.FamilyId == TEXT("BetrayingFloor") && !AGirlSaviorBetrayingFloor::IsValidRecordedState(Side)))
+                || (Side.FamilyId == TEXT("BetrayingFloor") && !AGirlSaviorBetrayingFloor::IsValidRecordedState(Side))
+                || (Side.FamilyId == TEXT("StickySlime") && !AGirlSaviorStickySlime::IsValidRecordedState(Side))
+                || (bHasTrapTrial && !Side.RewardCacheId.IsNone()))
             {
                 return false;
             }
             ChallengeRooms.Add(Side.RoomId);
             TrapFamilies.Add(Side.FamilyId);
+            bHasTrapTrial |= !Side.RewardCacheId.IsNone();
         }
         else
         {
@@ -650,7 +655,7 @@ bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionP
         Runtime.SideContent.Reset();
         for (const auto& Room : Plan.Layout.Rooms)
         {
-            const bool bTrap = Room.RoleId == TEXT("BetrayingFloor");
+            const bool bTrap = Room.RoleId == TEXT("BetrayingFloor") || Room.RoleId == TEXT("StickySlime");
             if (!bTrap && !FGirlSaviorSideChallenge::IsChallenge(Room.RoleId)) { continue; }
             const auto SetIdentity = [&](auto& Row)
             {
@@ -664,7 +669,14 @@ bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionP
                 auto& Side = Runtime.SideContent.AddDefaulted_GetRef();
                 SetIdentity(Side);
                 Side.SourceId = FGirlSaviorSideChallenge::Source(Room.SlotId);
-                if (bTrap) { continue; }
+                if (bTrap)
+                {
+                    if (Room.VariantId.ToString().EndsWith(TEXT(".Trial")))
+                    {
+                        Side.RewardCacheId = FGirlSaviorSideChallenge::Cache(Room.SlotId);
+                    }
+                    continue;
+                }
                 Side.Kind = Room.RoleId == TEXT("SpurElite") ? ESideKind::Elite : ESideKind::MiniBoss;
                 Side.RewardCacheId = FGirlSaviorSideChallenge::Cache(Room.SlotId);
             }

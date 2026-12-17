@@ -75,7 +75,7 @@ Use the [Step 40 delivery plan](Step40.md) for compact pilot authoring, launch/r
 Use the [Step 41 delivery plan](Step41.md) for composition, content qualification, physical validation and the Step 42 handoff.
 
 - [ ] Apply the scalable size, mixed-size fitting, variable fork legs and 1–4 returnable dead ends. Build small and 44–50-room witnesses and verify the accepted thresholds.
-- [ ] Resolve mutually compatible side roles before drawing. Support campfire arrays, multiple puzzle instances, a first playable trap slice, and a distinct eligible elite and mini-boss recipe. Prove withdrawal, exact victory state and one-time rewards. Complete the first trap in Step 64 and the remaining families in Steps 65–68.
+- [ ] Resolve mutually compatible side roles before drawing. Support campfire arrays, multiple puzzle instances, a first playable trap slice, and a distinct eligible elite and mini-boss recipe. Prove withdrawal, exact victory state and one-time rewards. Steps 64 and 65 delivered the first two traps. Three families remain in steps 66–68.
 - [ ] Qualify the 50-room shell envelope and cooked dependencies. Compare generation cost, spawn cost, navigation readiness, playability and save cost separately.
 
 **Gate** — A 50-room candidate is playable with the minimum approved content library, including both campfires and representative live puzzle, trap, elite and mini-boss states. A data-only candidate may use additional fixture families to exercise limits. The compact pilot retained its earlier default sizes before the Table-policy rollout. Read [Content profiles](ContentProfiles.md), [Route planning and admission](RoutePlanning.md) and [Verification](Verification.md#long-route-matrix).

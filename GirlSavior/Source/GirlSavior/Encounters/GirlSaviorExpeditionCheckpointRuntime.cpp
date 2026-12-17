@@ -90,6 +90,33 @@ bool AGirlSaviorCombatEncounter::QueueCheckpointRescueActivation(AGirlSaviorChar
     return true;
 }
 
+bool AGirlSaviorCombatEncounter::TryCommitFloorTrialReward(AGirlSaviorCharacter& Pawn,
+    AGirlSaviorLootCache& Cache, FText& OutError)
+{
+    auto* Route = GetBoundExpeditionRoute();
+    if (!bLiveCheckpoints || bCheckpointCombatHeld || !Route || Hero.Get() != &Pawn
+        || RunState != EGirlSaviorRunState::Active || PendingCheckpointTrigger
+        || PendingCheckpointCandidate || GetWorld()->IsPaused())
+    {
+        OutError = LOCTEXT("FloorTrialCheckpointUnavailable", "Не удалось подготовить контрольную точку.");
+        return false;
+    }
+
+    FGirlSaviorRunLootSnapshot StagedLoot;
+    if (!Route->TryStageFloorTrialReward(Pawn, Cache, StagedLoot, OutError))
+    {
+        return false;
+    }
+    Route->PendingSideCheckpointRoom = Cache.RequiredRoomId;
+    PendingCheckpointTrigger = ETrigger::SideChallengeUpdated;
+    if (!TryPublishCheckpoint(OutError, &StagedLoot))
+    {
+        PresentCheckpointWriteFailure(OutError);
+        return false;
+    }
+    return true;
+}
+
 bool AGirlSaviorCombatEncounter::QueueCheckpointResourceGatheringClaim(AGirlSaviorCharacter& Pawn, AGirlSaviorLootCache& Cache)
 {
     if (!bLiveCheckpoints || PendingCheckpointTrigger || QueuedResourceGatheringClaim || QueuedPersonalRequestPickup.IsValid() || bCheckpointObjectiveCommitted
@@ -325,6 +352,12 @@ bool AGirlSaviorCombatEncounter::TryPublishCheckpoint(FText& OutError, const FGi
             *CampRunId.ToString(), int32(Trigger), (FPlatformTime::Seconds() - PublishStartSeconds) * 1000.0);
     }
 #endif
+    if (Trigger == ETrigger::SideChallengeUpdated && !Route->TryApplyVerifiedFloorTrialReward(*Published))
+    {
+        OutError = LOCTEXT("FloorTrialProjectionUnavailable", "Не удалось восстановить награду за испытание.");
+        EnterCampRecovery(Hero->GetController(), OutError);
+        return false;
+    }
     if (bCommitsRescue && !ApplyVerifiedRescueReceipt(VerifiedRescue, OutError))
     {
         EnterCampRecovery(Hero->GetController(), OutError);

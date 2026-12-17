@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
 #include "Enemies/GirlSaviorEnemyAIController.h"
+#include "Enemies/GirlSaviorEnemyMovementComponent.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyDefinition.h"
 #include "Engine/StaticMesh.h"
@@ -32,7 +33,8 @@ bool DoesArenaFitUprightCapsule(const FTransform& ArenaTransform, const FVector&
 }
 }
 
-AGirlSaviorEnemyCharacter::AGirlSaviorEnemyCharacter()
+AGirlSaviorEnemyCharacter::AGirlSaviorEnemyCharacter(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer.SetDefaultSubobjectClass<UGirlSaviorEnemyMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
     AIControllerClass = AGirlSaviorEnemyAIController::StaticClass();
     AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;

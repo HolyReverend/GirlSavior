@@ -1,4 +1,5 @@
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
+#include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
 
 #include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
 #include "Expeditions/Puzzles/MagicMirrors.h"
@@ -41,7 +42,7 @@ FName FGirlSaviorSideChallenge::Cache(FName Room)
 
 FSoftObjectPath FGirlSaviorSideChallenge::Definition(FName RoleId)
 {
-    if (RoleId == TEXT("BetrayingFloor")) { return FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")); }
+    if (GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(RoleId)) { return FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")); }
     return FSoftObjectPath(IsBattle(RoleId)
         ? TEXT("/Game/Data/DataAssets/Combat/DA_EnemyStonebreaker.DA_EnemyStonebreaker")
         : TEXT("/Game/Blueprints/Expeditions/Loot/BP_ExpeditionLootCache.BP_ExpeditionLootCache_C"));

@@ -207,6 +207,7 @@ public:
     bool RestoreCampfireProtection(AGirlSaviorSafeArea& Boundary);
     bool UsesLiveExpeditionCheckpoints() const { return bLiveCheckpoints; }
     bool QueueCheckpointRescueActivation(AGirlSaviorCharacter& Pawn);
+    bool TryCommitFloorTrialReward(AGirlSaviorCharacter& Pawn, AGirlSaviorLootCache& Cache, FText& OutError);
     bool QueueCheckpointResourceGatheringClaim(AGirlSaviorCharacter& Pawn, AGirlSaviorLootCache& Cache);
     bool QueueCheckpointPersonalRequestItem(AGirlSaviorCharacter& Pawn);
     bool QueueCheckpointReconnaissanceLandmark(AGirlSaviorCharacter& Pawn, AGirlSaviorExpeditionInteractionPoint& Point);

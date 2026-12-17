@@ -70,7 +70,9 @@ An owned weapon uses the same location's replay settings. [Migration and verific
 
 ### Generated stone floors
 
-The Floor components on the 16 `BP_RescueRoom*` modules reference `/Game/Art/Materials/Expeditions/MI_AbyssFloor`, a [constant instance](../AbyssFloor/Stone.md#making-variants) of `M_AbyssFloor`. The current seven catalogs select ten of those classes. After spawning each module, the layout materializer passes its rotated dimensions, active sides, opening width and layout seed to `TryConfigureStoneFloor`. The material reads the [component data](../AbyssFloor/Assembly.md) without a dynamic instance or extra geometry. The collapsing trap hides the original slab and keeps its own tiles. [Graph source and authoring](../AbyssFloor/Stone.md)
+The Floor components on the 16 `BP_RescueRoom*` modules reference `/Game/Art/Materials/Expeditions/MI_AbyssFloor`, a [constant instance](../AbyssFloor/Stone.md#making-variants) of `M_AbyssFloor`. The current seven catalogs select ten of those classes. After spawning each module, the layout materializer passes its rotated dimensions, active sides, opening width and layout seed to `TryConfigureStoneFloor`. The material reads the [component data](../AbyssFloor/Assembly.md) without a dynamic instance or extra geometry. The [collapsing floor](../BetrayingFloor/ImplementationPlan.md) replaces the slab with simple supports and a concealed surface using the same room material and placement data. Legacy records retain their 18 m module frame. New 24 m variants follow directed connections. A turn offsets the opening to the shortcut midpoint. [Graph source and authoring](../AbyssFloor/Stone.md)
+
+[Sticky Slime](../StickySlime/Routes.md) leaves that floor intact. The seven catalogs include I and II with and without a trial and III with a finite Pursuer group. The generated overlay reads `/Game/Art/Materials/Expeditions/Puzzles/MI_StickySlime` under the existing puzzle cook directory. [Catalog authoring](../../../GirlSavior/Tests/AuthorStickySlime.py) · [Material authoring](../../../GirlSavior/Tests/AuthorSlimeMaterial.py)
 
 ### Procedural puzzle props
 

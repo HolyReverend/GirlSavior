@@ -4,6 +4,8 @@
 #include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
 #include "Expeditions/Puzzles/GirlSaviorMirrorBoard.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleRewards.h"
+#include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
+#include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDefinition.h"
@@ -1230,6 +1232,19 @@ bool AGirlSaviorExpeditionRoute::ValidateLootPoints(const FGirlSaviorExpeditionS
 void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Init) const
 {
     Init.Reconnaissance = Reconnaissance;
+    if (const auto* Cache = FloorTrialReward.Get())
+    {
+        const auto* Floor = RuntimeFloor.Get();
+        const auto* Slime = RuntimeSlime.Get();
+        const int32 TrialTier = Slime && Slime->Capture().RewardCacheId == Cache->CacheId ? Slime->GetTrialTier()
+            : Floor && Floor->Capture().RewardCacheId == Cache->CacheId ? Floor->GetTrialTier() : 0;
+        if (TrialTier > 0)
+        {
+            Init.FloorTrialCacheId = Cache->CacheId;
+            Init.RuntimePuzzleCacheAwards.Add(Init.FloorTrialCacheId,
+                GirlSavior::Puzzles::TieredSideAwards(FixedPuzzleAwards, IsValid(FixedPuzzle), TrialTier));
+        }
+    }
     const bool bHasWeaponFind = !WeaponPickupSourceId.IsNone() && !bResourceReplay;
     Init.WeaponPickupSourceId = bHasWeaponFind ? WeaponPickupSourceId : NAME_None;
     Init.RewardWeaponId = bResourceReplay ? NAME_None : RewardWeaponId;
@@ -1507,6 +1522,7 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
         const auto* BoundLoot = Loot.Get();
         const auto* Challenge = SideChallenges.FindByPredicate([Cache](const auto& Entry) { return Entry.Reward.Get() == Cache; });
         return BoundLoot && BoundLoot->HasActiveRun() && !BoundLoot->IsCacheOpened(Cache->CacheId)
+            && (Cache != FloorTrialReward.Get() || IsTrapTrialRewardAvailable())
             && (Cache != ResourceGatheringSharedCache.Get() || GetResourceGatheringTargetCount() == 1)
             && (!Challenge || !Challenge->TieredRewardLevel() || (Challenge->IsRewardReady() && !Cache->IsHidden()))
             && (!Challenge || Challenge->Role != TEXT("ThreeChests") || !Cache->IsHidden())
@@ -1696,7 +1712,12 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
     const AGirlSaviorExpeditionInteractionPoint* Point = FindNearestAvailablePoint(Hero);
     if (Point)
     {
-        if (Point == GetNextReconnaissanceLandmark())
+        if (Point == FloorTrialReward.Get())
+        {
+            // The chest pose carries this interaction in the room.
+            View.Prompt = FText::GetEmpty();
+        }
+        else if (Point == GetNextReconnaissanceLandmark())
         {
             View.Prompt = LOCTEXT("ActivateLandmark", "Активировать ориентир");
         }
@@ -2009,6 +2030,10 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
     }
     else if (auto* Cache = Cast<AGirlSaviorLootCache>(Point))
     {
+        if (Cache == FloorTrialReward.Get())
+        {
+            return Encounter->TryCommitFloorTrialReward(Hero, *Cache, OutError);
+        }
         if (Cache == ResourceGatheringSharedCache.Get())
         {
             if (!Encounter->QueueCheckpointResourceGatheringClaim(Hero, *Cache))
@@ -2040,6 +2065,70 @@ bool AGirlSaviorExpeditionRoute::TryInteract(AGirlSaviorCharacter& Hero, FText& 
         if (Encounter->IsPassageEncounter() && Point != EarlyExtraction && Point != FinalExtraction) return false;
         ExtractionRequest = FExtractionRequest{&Hero, Point, Encounter->GetCampRunId(), GFrameCounter};
     }
+    return true;
+}
+
+bool AGirlSaviorExpeditionRoute::IsTrapTrialRewardAvailable() const
+{
+    const auto* Cache = FloorTrialReward.Get();
+    const auto* Slime = RuntimeSlime.Get();
+    const auto* Floor = RuntimeFloor.Get();
+    return Cache && ((Slime && !Cache->IsHidden() && Slime->IsTrialRewardAvailable()
+            && Slime->Capture().RewardCacheId == Cache->CacheId)
+        || (Floor && Floor->IsTrialRewardAvailable() && Floor->Capture().RewardCacheId == Cache->CacheId));
+}
+
+bool AGirlSaviorExpeditionRoute::TryStageFloorTrialReward(const AGirlSaviorCharacter& Hero,
+    const AGirlSaviorLootCache& Cache, FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const
+{
+    const auto* BoundLoot = Loot.Get();
+    if (!CanHeroInteract(Hero) || ExtractionRequest.IsSet() || &Cache != FloorTrialReward.Get()
+        || !Cache.IsPawnInReach(Hero) || !IsTrapTrialRewardAvailable()
+        || !BoundLoot || !BoundLoot->TryStageFloorTrialCacheClaim(Cache.CacheId, OutSnapshot))
+    {
+        OutError = LOCTEXT("FloorTrialRewardUnavailable", "Не удалось забрать содержимое сундука.");
+        return false;
+    }
+    OutError = FText::GetEmpty();
+    return true;
+}
+
+bool AGirlSaviorExpeditionRoute::TryApplyVerifiedFloorTrialReward(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
+{
+    auto* Cache = FloorTrialReward.Get();
+    auto* BoundLoot = Loot.Get();
+    if (!Cache || !BoundLoot || BoundLoot->IsCacheOpened(Cache->CacheId))
+    {
+        return true;
+    }
+
+    const auto* PublishedCache = Checkpoint.Loot.Caches.Find(Cache->CacheId);
+    if (!PublishedCache || !PublishedCache->bOpened)
+    {
+        return true;
+    }
+    const auto ApplyVerifiedClaim = [&](auto* Trap)
+    {
+        FGirlSaviorRuntimeCheckpointSideContent Expected;
+        if (!Trap || !Trap->TryStageRewardClaim(Expected) || Expected.RewardCacheId != Cache->CacheId)
+        {
+            return false;
+        }
+        const auto* PublishedTrap = Checkpoint.Route.Runtime.SideContent.FindByPredicate([&Expected](const auto& Row)
+            { return Row.RoomId == Expected.RoomId && Row.FamilyId == Expected.FamilyId; });
+        return PublishedTrap
+            && FGirlSaviorRuntimeCheckpointSideContent::StaticStruct()->CompareScriptStruct(&Expected, PublishedTrap, 0)
+            && BoundLoot->TryApplyVerifiedFloorTrialCacheClaim(Checkpoint.MakeLiveLootSnapshot())
+            && Trap->TryRestore(*PublishedTrap);
+    };
+    auto* Slime = RuntimeSlime.Get();
+    const bool bSlimeClaim = Slime && Slime->Capture().RewardCacheId == Cache->CacheId;
+    if (!(bSlimeClaim ? ApplyVerifiedClaim(Slime) : ApplyVerifiedClaim(RuntimeFloor.Get())))
+    {
+        return false;
+    }
+    Cache->ApplyOpenedVisual(true, true);
+    BoundLoot->PublishVerifiedFloorTrialCacheAward();
     return true;
 }
 

@@ -1,4 +1,5 @@
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h"
+#include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
 #include "Encounters/GirlSaviorWavePolicy.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlate.h"
 #include "Expeditions/Puzzles/RunawayKeyLayout.h"
@@ -56,6 +57,8 @@ bool TryResolveFiniteEncounter(const FGirlSaviorExpeditionAssemblyRequest& Reque
         return false;
     }
     auto Wave = ResolveFiniteEncounterWaveSettings(Request.Budget, Slot.bRiskBranch, Slot.bReinforcedEncounter, Profile->Interval);
+    const bool bTrap = GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(Slot.RoleId);
+    if (bTrap) { Wave.TargetCount = FMath::Clamp(Wave.TargetCount, 3, 4); }
     Wave.MaximumGroupSize = FMath::Min3(Wave.TargetCount, Variant.RoomCapacity, Variant.ApproachCapacity);
     if (Wave.MaximumGroupSize <= 0)
     {
@@ -74,6 +77,7 @@ bool TryResolveFiniteEncounter(const FGirlSaviorExpeditionAssemblyRequest& Reque
         const auto& Roles = Entry.Roles;
         const int32 Shooters = Algo::Count(Roles, ERole::Shooter);
         const int32 Chargers = Algo::Count(Roles, ERole::Charger);
+        if (bTrap && Algo::Count(Roles, ERole::Pursuer) != Roles.Num()) { continue; }
         if (Roles.Num() == Wave.TargetCount && Roles.Contains(ERole::Pursuer) && Tuning.AllowsWaveRecipe(Roles)
             && Shooters <= 2 && Chargers <= 1 && (Shooters == 0 || bShooterKnown) && (Chargers == 0 || bChargerKnown)
             && (!bRepeatShooter || (Shooters > 0 && Chargers == 0))
@@ -406,7 +410,7 @@ bool TryResolveRuntimeSlotPayload(const FGirlSaviorExpeditionAssemblyRequest& Re
     Eligibility.MaximumTier = ResolveExpeditionContentTier(Request.Budget, Slot.bRiskBranch);
     const auto& Tuning = Request.Budget.GetTypeTuning();
     Eligibility.ContentCaps = {Tuning.ExtraEliteCap, Tuning.PuzzleCap, Tuning.TrapCap, Tuning.MixedCap};
-    if (Slot.RoleId == TEXT("BetrayingFloor")) { Eligibility.ContentCaps.Traps = 1; }
+    if (GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(Slot.RoleId)) { Eligibility.ContentCaps.Traps = 1; }
     Eligibility.bAllowsHeavyContent = Slot.bAllowsHeavyContent;
     Eligibility.bAllowsBlockingPuzzle = Slot.bAllowsBlockingPuzzle;
     Eligibility.bAllowsSidePuzzle = Slot.bAllowsSidePuzzle;

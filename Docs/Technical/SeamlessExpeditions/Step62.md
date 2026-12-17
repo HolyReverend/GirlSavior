@@ -44,7 +44,7 @@ For a changed seed revision record the actual route digest and an equivalent 50-
 
 ## Exit
 
-Record technical pass, open measurements and player verdict independently. Save failure, duplication, lost progress, unsafe movement, stale dispatch and broken recovery block release. Return issues to the owning step, replay the failing case plus adjacent transitions and rerun the affected matrices on a matching cook. Publish dated results with links to retained evidence. Update architecture from observed behavior, move accepted roadmap rows once and apply [cleanup after acceptance](../ImplementationRules.md#test-build-cleanup-after-roadmap-acceptance). Keep the original Step 63 verdict. The next unimplemented feature is [Betraying Floor](../Roadmap/FurtherMechanics.md#step-64).
+Record technical pass, open measurements and player verdict independently. Save failure, duplication, lost progress, unsafe movement, stale dispatch and broken recovery block release. Return issues to the owning step, replay the failing case plus adjacent transitions and rerun the affected matrices on a matching cook. Publish dated results with links to retained evidence. Update architecture from observed behavior, move accepted roadmap rows once and apply [cleanup after acceptance](../ImplementationRules.md#test-build-cleanup-after-roadmap-acceptance). Keep the original Step 63 verdict. [Betraying Floor](../Roadmap/PlayableBaseline.md#step-64) was subsequently accepted.
 
 ## Required skills
 

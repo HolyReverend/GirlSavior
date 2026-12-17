@@ -432,10 +432,10 @@ bool CheckCookedBetrayingFloor(UWorld& World)
             FCollisionObjectQueryParams(ECC_WorldStatic)) && Hit.GetActor() == Floor
             && FMath::IsNearlyEqual(Hit.ImpactPoint.Z, Base.Z + ExpectedHeight, 0.1);
     };
-    const bool bReady = Floor->TryInitialize(State, FVector2D(1200.0, 1200.0)) && HasSupportAt(0, 0) && HasSupportAt(-180, 0);
+    const bool bReady = Floor->TryInitialize(State, FVector2D(1200.0, 1200.0)) && HasSupportAt(0, 0) && HasSupportAt(-260, 0);
     State.Phase = EGirlSaviorRuntimeCheckpointSideContentPhase::Resolved;
     State.MechanismStateId = TEXT("Collapsed");
-    const bool bCollapsed = bReady && Floor->TryRestore(State) && HasSupportAt(0, -60) && HasSupportAt(-180, 0);
+    const bool bCollapsed = bReady && Floor->TryRestore(State) && HasSupportAt(0, -90) && HasSupportAt(-260, 0);
     Floor->Destroy();
     return bCollapsed;
 }

@@ -4,11 +4,15 @@
 
 ## Long same-world visits
 
+When a dynamic obstacle invalidates the hero’s current navigation polygon, avoid treating a failed path to that target as evidence that a nearby enemy is stranded. Keep connected pursuers during the temporary loss of support. Recheck on solid ground. Log the original group’s identities through the transition because an aggregate enemy count can include other rooms. [Betraying Floor](../BetrayingFloor/Execution.md#candidate-e)
+
 When the same pawn returns via different exits, the next Camp may be well outside its initial coordinates. Check every projected footprint against the registered navigation bounds before committing. Reposition the persistent volume without changing the saved route or moving the player, keep the same dimensions, and wait for actual paths. Measure the first fast unbroken departure immediately after the shift. A reversal can give thousands of empty tiles enough time to finish and conceal a timeout. UE 5.9 initializes the tile generator with a worker-count cap that its runtime setter bypasses. Restore the original effective limit when the update drains. [Repeated visits and forced shift](../SeamlessExpeditions/Execution62.md#navigation-regression)
 
 A staged character can fall while waiting for procedural floors. When placing a group, keep the companions' authored translation and use the exact capsule centre checked against the supported floor for the character. Verify its live position inside the intended room at registration. Repeat with a fixed simulation step and an ordinary rendered launch to expose initialization order issues. [Hunt evidence](../SeamlessExpeditions/Execution62.md#admission-regression)
 
 ## Choosing fixtures and reading test results
+
+- For a directed crossing, check the swept segment at the marker before cancelling on the far boundary. A fast step can cross both in one frame. Test a dash that ends beyond the entire sign, reversal from exactly its centre and a short teleport across the same line. Exclude discontinuities explicitly. [Slime trial](../StickySlime/Contact.md#optional-crossing)
 
 - For a persistent pawn, query passage sweeps with its collision object channel and current response container. Binding combat can change a named preset to `Custom`, which cannot be looked up as a preset during the next registration. In [Step 57](../SeamlessExpeditions/Execution57.md) only the same-process retry after an unsuccessful write exposed an apparently nonblocking final gate. Recheck a closed gate in both directions after leaving combat bindings and remounting a fresh shell.
 

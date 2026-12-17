@@ -1,5 +1,6 @@
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
+#include "Expeditions/Traps/GirlSaviorStickySlime.h"
 
 #include "Algo/Accumulate.h"
 #include "Characters/GirlSaviorCharacter.h"
@@ -946,6 +947,12 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     const bool bStageFirstLandmark = bReconnaissance && Trigger == ETrigger::ReconnaissanceLandmarkActivated;
     const bool bStageSecondLandmark = bReconnaissance && Trigger == ETrigger::ObjectiveCompleted;
     const bool bStageRequest = bGathering && Trigger == ETrigger::PersonalRequestItemCollected;
+    FGirlSaviorRunLootSnapshot ExpectedTrialLoot;
+    const auto* TrialCache = FloorTrialReward.Get();
+    const bool bStageTrapClaim = Trigger == ETrigger::SideChallengeUpdated && StagedObjectiveLoot && BoundLoot
+        && TrialCache && PendingSideCheckpointRoom == TrialCache->RequiredRoomId && IsTrapTrialRewardAvailable()
+        && BoundLoot->TryStageFloorTrialCacheClaim(TrialCache->CacheId, ExpectedTrialLoot)
+        && FGirlSaviorRunLootSnapshot::StaticStruct()->CompareScriptStruct(&ExpectedTrialLoot, StagedObjectiveLoot, 0);
     const bool bStageGathering = bGathering && StagedObjectiveLoot && Trigger == ETrigger::ObjectiveCompleted;
     const bool bFreezingCharge = Trigger == ETrigger::InitialLaunch && RescuePhase == EGirlSaviorRescuePhase::Charging
         && Encounter.IsValid() && Encounter->IsPassageEncounter();
@@ -953,7 +960,7 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
         && Trigger == ETrigger::ObjectiveCompleted;
     if (!CheckpointBindings || !BoundLoot || !BoundLoot->HasActiveRun() || bOutcomeFinalized
         || (Trigger == ETrigger::PersonalRequestItemCollected && (!bStageRequest || !StagedObjectiveLoot))
-        || (StagedObjectiveLoot && ((!bStageGathering && !bStageSecondLandmark && !bStageRequest)
+        || (StagedObjectiveLoot && ((!bStageGathering && !bStageSecondLandmark && !bStageRequest && !bStageTrapClaim)
             || StagedObjectiveLoot->RunId != CheckpointBindings->RunId || StagedObjectiveLoot->MissionId != MissionId
             || (bStageGathering && StagedObjectiveLoot->AppliedResourceGatheringObjectiveId != ResourceGathering.ObjectiveId)))
         || (Trigger == ETrigger::ReconnaissanceLandmarkActivated && (!bStageFirstLandmark || SurveyedLandmarkCount != 0))
@@ -1121,15 +1128,22 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
             Route.ConsumedSources.Add(Enemy.Identity);
         }
     }
-    if (const auto* Floor = RuntimeFloor.Get())
+    const auto CaptureTrap = [&](const auto* Trap)
     {
-        const auto State = Floor->Capture();
-        auto* Saved = Route.Runtime.SideContent.FindByPredicate([&State](const auto& Row) { return Row.RoomId == State.RoomId; });
+        if (!Trap) { return true; }
+        const auto State = Trap->Capture();
+        auto* Saved = Route.Runtime.SideContent.FindByPredicate([&State](const auto& Row)
+            { return Row.RoomId == State.RoomId && Row.FamilyId == State.FamilyId; });
         if (!Saved) { return false; }
         *Saved = State;
-    }
+        if (State.RewardCacheId.IsNone()) { return true; }
+        const auto* Cache = Candidate.Loot.Caches.Find(State.RewardCacheId);
+        return Cache && (Cache->bOpened == State.bRewardClaimed
+            || (Cache->bOpened && bStageTrapClaim && Trap->TryStageRewardClaim(*Saved)));
+    };
+    if (!CaptureTrap(RuntimeFloor.Get()) || !CaptureTrap(RuntimeSlime.Get())) { return false; }
     if (Route.IsRuntimeGenerated() && (Route.Runtime.Puzzles.Num() + Route.Runtime.SideContent.Num()
-        != int32(FixedPuzzle || FixedSidePuzzle) + SideChallenges.Num() + int32(RuntimeFloor.IsValid())
+        != int32(FixedPuzzle || FixedSidePuzzle) + SideChallenges.Num() + int32(RuntimeFloor.IsValid()) + int32(RuntimeSlime.IsValid())
         || SideChallenges.ContainsByPredicate([&](const auto& Row) { return !Row.Capture(Route, Candidate.Loot); })))
     {
         OutError = LOCTEXT("CheckpointPuzzleBindingChanged", "Сохранённая загадка не совпадает с маршрутом.");
@@ -1311,12 +1325,15 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
 
     {
         TGuardValue<bool> ApplyGuard(bApplyingRouteCheckpoint, true);
-        if (auto* Floor = RuntimeFloor.Get())
+        const auto RestoreTrap = [&](auto* Trap)
         {
-            const auto* Saved = SavedRoute.Runtime.SideContent.FindByPredicate([](const auto& Row)
-                { return Row.Kind == EGirlSaviorRuntimeCheckpointSideContentKind::Trap; });
-            if (!Saved || !Floor->TryRestore(*Saved)) { return false; }
-        }
+            if (!Trap) { return true; }
+            const auto State = Trap->Capture();
+            const auto* Saved = SavedRoute.Runtime.SideContent.FindByPredicate([&State](const auto& Row)
+                { return Row.RoomId == State.RoomId && Row.FamilyId == State.FamilyId; });
+            return Saved && Trap->TryRestore(*Saved);
+        };
+        if (!RestoreTrap(RuntimeFloor.Get()) || !RestoreTrap(RuntimeSlime.Get())) { return false; }
         auto RestoredInit = LootInit;
         RestoredInit.PreviouslyDepositedMaterials = Checkpoint.DepositedMaterials;
         auto RestoredChallenges = SideChallenges;

@@ -66,10 +66,16 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    friend class AGirlSaviorExpeditionRoute;
+    bool TryStageFloorTrialCacheClaim(FName CacheId, FGirlSaviorRunLootSnapshot& OutSnapshot) const;
+    bool TryApplyVerifiedFloorTrialCacheClaim(const FGirlSaviorRunLootSnapshot& Snapshot);
+    void PublishVerifiedFloorTrialCacheAward();
+    FName FloorTrialCacheId;
     void AdoptRun(const FGirlSaviorRunLootInit& Init, FGirlSaviorRunLootSnapshot Snapshot,
         TArray<FGirlSaviorMaterialAward> HuntAwardTotal);
     EGirlSaviorRescueAwardResult TryAddRescueAwardsToSnapshot(const FGirlSaviorRescueObjectiveReceipt& Receipt,
         FGirlSaviorRunLootSnapshot& Snapshot) const;
+    TConstArrayView<FGirlSaviorMaterialAward> GetReservedObjectiveMaterialAwards() const;
     bool TryAddRunMaterialAwards(TConstArrayView<FGirlSaviorMaterialAward> Awards);
     void PublishLoot(FGirlSaviorLootCommit Commit) const;
 

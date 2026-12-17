@@ -33,6 +33,9 @@ Each plan links to its implementation details and checks. Use dated execution re
 | Finite encounter groups and comparable route workload | [Step 37 implementation plan](ExpeditionEncounterRebalance/ImplementationPlan.md) |
 | Abyss doors and gates | [Step 45 plan](AbyssDoors/ImplementationPlan.md) · [Verification record](AbyssDoors/Execution.md) |
 | Procedural Abyss chests | [Step 46 plan](AbyssChests/ImplementationPlan.md) · [Verification record](AbyssChests/Execution.md) |
+| Shared expedition puzzle placement | [Step 69 plan](ExpeditionPuzzlePlacement/ImplementationPlan.md) |
+| Betraying Floor, tiers I–III | [Step 64 plan](BetrayingFloor/ImplementationPlan.md) · [Execution](BetrayingFloor/Execution.md) |
+| Sticky Slime, tiers I–III | [Step 65 plan](StickySlime/ImplementationPlan.md) · [Execution](StickySlime/Execution.md) |
 | Magic Shooting Gallery, tiers I–III | [Step 63 plan](MagicShootingGallery/ImplementationPlan.md) · [Execution](MagicShootingGallery/Execution.md) |
 | Procedural cloth | [Motion, shading and Win64 comparison](ClothExperiment.md) |
 | Magic Mirrors, tiers I–III | [Step 53 plan](MagicMirrors/ImplementationPlan.md) · [Execution](MagicMirrors/Execution.md) |

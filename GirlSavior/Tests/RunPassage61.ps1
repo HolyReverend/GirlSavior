@@ -23,6 +23,10 @@ param(
     [switch]$Edge,
     [switch]$FromMenu,
     [switch]$Gallery,
+    [switch]$Floor64,
+    [switch]$Slime65,
+    [ValidateSet('Ready','Closed','Opened','Preview','Dash','Motion')][string]$SlimeState = 'Opened',
+    [int]$FloorLevel = 0,
     [switch]$Maximum,
     [switch]$FixedStep,
     [ValidateRange(0,25)][int]$SoakGroups = 0,
@@ -65,7 +69,7 @@ if (($FromMenu -or $SoakGroups -or $Gallery -or $Maximum -or $FixedStep) -and !$
 if ($FromMenu -and (!$PackagedExe -or $PIE -or $SoakGroups)) { throw 'Menu checks require a packaged player path.' }
 if ($FixedStep -and ($Measure -or $PIE)) { throw 'Fixed-step state runs cannot supply real-time measurements.' }
 if ($SoakGroups -and ($Case -ne 'VaultReplay' -or $SourceLabel -or $Fast -or $Measure -or $Capture)) { throw 'Use a fresh VaultReplay profile for the soak.' }
-$step = if ($Step62) { '62' } else { '61' }
+$step = if ($Slime65) { '65' } elseif ($Floor64) { '64' } elseif ($Step62) { '62' } else { '61' }
 $user = "$root/Saved/Seamless$step/$Label"
 $evidence = "$root/Saved/Step${step}Evidence/$Label"
 if ((Test-Path -LiteralPath $user) -or (Test-Path -LiteralPath $evidence)) { throw 'Use a fresh label.' }
@@ -166,6 +170,13 @@ if ($Edge) { $arguments += '-Passage62Edge' }
 if ($Step62 -and $LongRescue) { $arguments += '-Passage62Long' }
 if ($FromMenu) { $arguments = @($arguments | Select-Object -Skip 1) + @('-Passage62Menu') }
 if ($Gallery) { $arguments += '-Passage62Gallery' }
+if ($Slime65) {
+    $arguments += @('-Passage65Slime', "-Slime65State=$SlimeState", "-Passage64Level=$FloorLevel")
+}
+if ($Floor64) {
+    $arguments += '-Passage64Floor'
+    if ($FloorLevel) { $arguments += "-Passage64Level=$FloorLevel" }
+}
 if ($Maximum) { $arguments += '-Passage57Max' }
 if ($SoakGroups) { $arguments += "-Passage62Groups=$SoakGroups" }
 if ($FixedStep) { $arguments += @('-benchmark', '-fps=30', '-NoVSync', '-ini:Engine:[/Script/Engine.Engine]:bSmoothFrameRate=False') }
@@ -241,7 +252,7 @@ if ($SoakGroups -and !(Select-String -Quiet -LiteralPath $log -SimpleMatch "PASS
     throw 'Soak did not report all physical returns.'
 }
 if (!$NullRHI -and !$Measure -and !$Control -and !$Reject -and !$SoakGroups) {
-    $expectedViews = if ($Locked -or $Spur) { 3 } elseif ($StopDefense -or $Prepare -or $Claim) { 4 } else { 6 }
+    $expectedViews = if (($Slime65 -or $Floor64) -and $SourceLabel) { 2 } elseif ($Locked -or $Spur) { 3 } elseif ($StopDefense -or $Prepare -or $Claim) { 4 } else { 6 }
     if (@(Get-ChildItem -LiteralPath "$evidence/Captures" -Filter '*.png' -File).Count -lt $expectedViews) {
         throw 'Rendered proof is missing captures.'
     }

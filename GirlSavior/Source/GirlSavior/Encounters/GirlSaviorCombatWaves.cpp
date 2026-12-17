@@ -12,6 +12,7 @@
 #include "Enemies/GirlSaviorEnemyAIController.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
+#include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -532,6 +533,10 @@ void AGirlSaviorCombatEncounter::UpdateEnemyRoomsAndRetire()
 {
     const auto* Ward = GetActiveCampfireBoundary();
     const bool bHeroUsingCampfire = Ward && Hero.IsValid() && Ward->IntersectsCapsule(*Hero.Get());
+    const auto* Route = GetBoundExpeditionRoute();
+    const auto* Floor = Route ? Route->RuntimeFloor.Get() : nullptr;
+    const bool bChangingSupport = Floor && LastOutsideApproach.IsSet()
+        && Floor->IsPursuitTargetOnUnstableFloor(*LastOutsideApproach);
     TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>> Retirements;
     for (auto It = LiveEnemies.CreateIterator(); It; ++It)
     {
@@ -561,6 +566,13 @@ void AGirlSaviorCombatEncounter::UpdateEnemyRoomsAndRetire()
         if (!bNearby)
         {
             Retirements.Add(Enemy);
+            continue;
+        }
+        // A warning deliberately excludes the target polygon. A failed projection here
+        // says nothing about whether this nearby enemy can pursue after the hero exits.
+        if (bChangingSupport && IsRoomReachable(Room, HeroRoom))
+        {
+            Record.ConsecutivePathFailures = 0;
             continue;
         }
         TArray<FVector> Path;

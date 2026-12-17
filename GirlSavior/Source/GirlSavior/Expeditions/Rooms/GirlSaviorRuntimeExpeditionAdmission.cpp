@@ -1,4 +1,6 @@
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionAdmission.h"
+#include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
+#include "Expeditions/Rooms/GirlSaviorFloorLayout.h"
 
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionChallengeRules.h"
 #include "Expeditions/Rooms/GirlSaviorSideChallenge.h"
@@ -181,6 +183,8 @@ bool ValidateTableRooms(const FGirlSaviorRuntimeExpeditionPlan& Plan, const TMap
     int32 Connectors = 0;
     int32 Plates = 0;
     int32 TerminalPuzzles = 0;
+    int32 TrapTrials = 0;
+    bool bHasSealedElite = false;
     for (const auto& Link : Plan.Layout.Connections)
     {
         const auto From = Link.First.RoomInstanceId;
@@ -223,8 +227,29 @@ bool ValidateTableRooms(const FGirlSaviorRuntimeExpeditionPlan& Plan, const TMap
             }
             ++Hearths;
         }
+        const bool bTrap = GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(Room.RoleId);
+        TrapTrials += int32(bTrap && Room.VariantId.ToString().EndsWith(TEXT(".Trial")));
+        bHasSealedElite |= Room.RoleId == TEXT("SpurElite");
         if (Room.RoleId == TEXT("BetrayingFloor"))
         {
+            FGirlSaviorFloorLayout Frame;
+            const auto Size = Rooms.FindChecked(Id).WorldFootprint;
+            if (Size.X != Size.Y || !GirlSavior::ExpeditionAssembly::TryResolveFloorLayout(
+                Plan.Layout, Room, Size.X * Plan.Layout.GridStepCm, true, Frame))
+            {
+                return Reject(Id, TEXT("Incompatible trap approach or pursuit roster"));
+            }
+            Challenges.Add({Id, Room.RoleId, EGirlSaviorRuntimeExpeditionChallengeKind::Trap, false});
+        }
+        if (Room.RoleId == TEXT("StickySlime"))
+        {
+            FGirlSaviorSlimeLayout Frame;
+            const auto Size = Rooms.FindChecked(Id).WorldFootprint;
+            if (Size.X != Size.Y || !GirlSavior::ExpeditionAssembly::TryResolveSlimeLayout(
+                Plan.Layout, Room, Size.X * Plan.Layout.GridStepCm, Frame))
+            {
+                return Reject(Id, TEXT("Incompatible slime approach or pursuit roster"));
+            }
             Challenges.Add({Id, Room.RoleId, EGirlSaviorRuntimeExpeditionChallengeKind::Trap, false});
         }
         if (bOptionalPuzzle || bBlocking)
@@ -232,7 +257,7 @@ bool ValidateTableRooms(const FGirlSaviorRuntimeExpeditionPlan& Plan, const TMap
             Challenges.Add({Id, bBlocking ? Room.VariantId : Room.RoleId, EGirlSaviorRuntimeExpeditionChallengeKind::Puzzle,
                 bBlocking || Terminals.Contains(Id)});
         }
-        if (!Room.FiniteEncounterRoles.IsEmpty() || Room.RoleId == TEXT("RequiredEncounter")
+        if ((!Room.FiniteEncounterRoles.IsEmpty() && !GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(Room.RoleId)) || Room.RoleId == TEXT("RequiredEncounter")
             || Room.RoleId.ToString().StartsWith(TEXT("Teach"))) { Combat.Add(Id); }
     }
     const bool bHasRequiredPuzzle = BlockingRooms.IsEmpty()
@@ -241,6 +266,10 @@ bool ValidateTableRooms(const FGirlSaviorRuntimeExpeditionPlan& Plan, const TMap
         || (Count <= 20 && (Connectors < 1 || Connectors > 2)))
     {
         return Reject(Plan.ProfileId, TEXT("Invalid campfire, puzzle or short transition count"));
+    }
+    if (TrapTrials > 1 || (TrapTrials && bHasSealedElite))
+    {
+        return Reject(Plan.ProfileId, TEXT("Competing trap trial rewards"));
     }
     FString Reason;
     return ValidateRuntimeExpeditionChallengePacing(Ids, Links, Plan.PrimaryPath, Plan.AlternatePath, Challenges, Combat, Reason)

@@ -1422,6 +1422,15 @@ bool UGirlSaviorCampaignSaveSubsystem::PrepareRosterFixture(const UGirlSaviorCam
     auto& Prepared = Candidate.State;
     bool bChanged = false;
     const FName StarterWeaponId = GirlSavior::Weapons::GetStarterWeaponId();
+    int32 FloorLevel = 0;
+    if ((FParse::Param(CommandLine, TEXT("Passage64Floor")) || FParse::Param(CommandLine, TEXT("Passage65Slime")))
+        && Camp.ProgressionRules
+        && FParse::Value(CommandLine, TEXT("Passage64Level="), FloorLevel)
+        && FloorLevel > 0 && FloorLevel <= Camp.ProgressionRules->ExperienceRules.MaximumLevel)
+    {
+        Prepared.Progression.BankedExperience = int64(FloorLevel - 1) * Camp.ProgressionRules->ExperienceRules.ExperiencePerLevel;
+        bChanged = true;
+    }
     const bool bHunt = Spec.Mode == EGirlSaviorExpeditionMode::Hunt;
     const bool bRecon = Spec.Mode == EGirlSaviorExpeditionMode::Reconnaissance;
     const bool bTaught = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue

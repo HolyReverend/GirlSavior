@@ -109,6 +109,7 @@ struct FGirlSaviorRunLootInit
     TArray<FGirlSaviorMaterialAward> HuntObjectiveAwards;
     FName PuzzleCacheId;
     TArray<FGirlSaviorMaterialAward> PuzzleCacheAwards;
+    FName FloorTrialCacheId;
     TMap<FName, TArray<FGirlSaviorMaterialAward>> RuntimePuzzleCacheAwards;
     TSet<FName> RestoredUnlockedPuzzleCacheIds;
     TMap<FName, TArray<FGirlSaviorMaterialAward>> RestoredRuntimeEncounterAwards;

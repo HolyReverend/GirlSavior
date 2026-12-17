@@ -30,6 +30,9 @@
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
+#include "Expeditions/Rooms/GirlSaviorFloorLayout.h"
+#include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
+#include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Passages/GirlSaviorPassageMarker.h"
@@ -298,7 +301,10 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
     for (const auto& Row : Layout.Rooms)
     {
         const bool bSupplies = Row.RoleId == TEXT("Supplies");
-        if (!bSupplies && !FGirlSaviorSideChallenge::IsChallenge(Row.RoleId)) { continue; }
+        const bool bFloorTrial = Row.RoleId == TEXT("BetrayingFloor") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
+        const bool bSlimeTrial = Row.RoleId == TEXT("StickySlime") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
+        if (!bFloorTrial && !bSlimeTrial && !bSupplies && !FGirlSaviorSideChallenge::IsChallenge(Row.RoleId)) { continue; }
+        if ((bFloorTrial || bSlimeTrial) && Route.FloorTrialReward.IsValid()) { return false; }
         const FVector LocalCenter = ToWorld(Row.GridCenter, Layout.GridStepCm);
         const FVector Center = RouteToWorld.TransformPosition(LocalCenter);
         const FQuat Rotation = RouteToWorld.GetRotation();
@@ -311,8 +317,20 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
         auto* Definition = LoadObject<UGirlSaviorLootCacheDefinition>(nullptr, bSupplies
             ? TEXT("/Game/Data/DataAssets/Expeditions/Loot/DA_LootCache_Construction.DA_LootCache_Construction")
             : TEXT("/Game/Data/DataAssets/Expeditions/Puzzles/DA_LootCache_MusicalPlates.DA_LootCache_MusicalPlates"));
+        const auto* Floor = bFloorTrial ? Route.RuntimeFloor.Get() : nullptr;
+        if (bFloorTrial && (!Floor || Floor->Capture().RewardCacheId != FGirlSaviorSideChallenge::Cache(Row.SlotId)))
+        {
+            return false;
+        }
+        auto* Slime = bSlimeTrial ? Route.RuntimeSlime.Get() : nullptr;
+        if (bSlimeTrial && (!Slime || Slime->Capture().RewardCacheId != FGirlSaviorSideChallenge::Cache(Row.SlotId)))
+        {
+            return false;
+        }
+        const FTransform RewardTransform = Slime ? Slime->GetRewardChestTransform()
+            : Floor ? Floor->GetRewardChestTransform() : InRoom(FVector(530, 570, 0));
         auto* Reward = CacheClass ? SpawnOwned<AGirlSaviorLootCache>(World, Level, Owned,
-            InRoom(FVector(530, 570, 0)), CacheClass) : nullptr;
+            RewardTransform, CacheClass) : nullptr;
         if (!Reward || !Definition) { return false; }
         Reward->CacheId = Reward->SourceId = FGirlSaviorSideChallenge::Cache(Row.SlotId);
         Reward->RequiredRoomId = Row.SlotId;
@@ -320,6 +338,12 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
         Reward->CacheDefinition = Definition;
         Route.LootCaches.Add(Reward);
         if (bSupplies) { continue; }
+        if (bFloorTrial || bSlimeTrial)
+        {
+            Route.FloorTrialReward = Reward;
+            if (Slime) { Slime->BindReward(*Reward, Route); }
+            continue;
+        }
         auto& Challenge = Route.SideChallenges.AddDefaulted_GetRef();
         Challenge.RoomId = Row.SlotId;
         Challenge.Role = Row.RoleId;
@@ -1250,22 +1274,66 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
             if (Route.RuntimeFloor.IsValid()) { return Fail(OutError, TEXT("Duplicate trap floor.")); }
             (*Slab)->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             (*Slab)->SetVisibility(false);
-            auto* Floor = SpawnOwned<AGirlSaviorBetrayingFloor>(*World, *Level, SpawnedActors, ModuleTransform);
+            FGirlSaviorFloorLayout FloorLayout;
+            if (RoomHalfExtent.X != RoomHalfExtent.Y || !GirlSavior::ExpeditionAssembly::TryResolveFloorLayout(
+                Layout, Placement, RoomHalfExtent.X * 2, true, FloorLayout))
+            {
+                return Fail(OutError, TEXT("Unqualified floor openings or roster."));
+            }
+            const auto Frame = FloorLayout.FloorToRoom * RoomTransform;
+            auto* Floor = SpawnOwned<AGirlSaviorBetrayingFloor>(*World, *Level, SpawnedActors, Frame);
             FGirlSaviorRuntimeCheckpointSideContent State;
             State.RoomId = Placement.SlotId;
             State.SourceId = FGirlSaviorSideChallenge::Source(State.RoomId);
             State.FamilyId = Placement.RoleId;
             State.VariantId = Placement.VariantId;
             State.Definition = FGirlSaviorSideChallenge::Definition(State.FamilyId);
-            if (!Floor || !Floor->TryInitialize(State, FVector2D(1800, 1800)))
+            if (Placement.VariantId.ToString().EndsWith(TEXT(".Trial")))
+            {
+                State.RewardCacheId = FGirlSaviorSideChallenge::Cache(State.RoomId);
+            }
+            const int32 Seed = HashCombineFast(Layout.Request.Seed, FCrc::StrCrc32(*State.RoomId.ToString()));
+            const FVector LocalCenter = Frame.InverseTransformPosition(RoomTransform.GetLocation());
+            if (!Floor || !Floor->TryInitialize(State, RoomHalfExtent * 2, Seed, FVector2D(LocalCenter)))
             {
                 return Fail(OutError, TEXT("Unable to install the collapsible floor."));
             }
+            if (!Module->TryConfigureStoneFloor(**Slab, Placement, Standard, Layout.Request.Seed))
+            {
+                return Fail(OutError, TEXT("Missing room floor shader inputs."));
+            }
+            Floor->BindRoomFloor(**Slab);
             Route.RuntimeFloor = Floor;
         }
         else if (!Module->TryConfigureStoneFloor(**Slab, Placement, Standard, Layout.Request.Seed))
         {
             return Fail(OutError, FString::Printf(TEXT("Cannot resolve floor openings in %s."), *Placement.SlotId.ToString()));
+        }
+        if (Placement.RoleId == TEXT("StickySlime"))
+        {
+            FGirlSaviorSlimeLayout Fit;
+            if (Route.RuntimeSlime.IsValid() || RoomHalfExtent.X != RoomHalfExtent.Y
+                || !GirlSavior::ExpeditionAssembly::TryResolveSlimeLayout(Layout, Placement, RoomHalfExtent.X * 2, Fit))
+            {
+                return Fail(OutError, TEXT("Unqualified slime openings or roster."));
+            }
+            auto* Slime = SpawnOwned<AGirlSaviorStickySlime>(*World, *Level, SpawnedActors, Fit.SlimeToRoom * RoomTransform);
+            FGirlSaviorRuntimeCheckpointSideContent State;
+            State.RoomId = Placement.SlotId;
+            State.SourceId = FGirlSaviorSideChallenge::Source(State.RoomId);
+            State.FamilyId = Placement.RoleId;
+            State.VariantId = Placement.VariantId;
+            State.Definition = FGirlSaviorSideChallenge::Definition(State.FamilyId);
+            if (Placement.VariantId.ToString().EndsWith(TEXT(".Trial")))
+            {
+                State.RewardCacheId = FGirlSaviorSideChallenge::Cache(State.RoomId);
+            }
+            const int32 Seed = HashCombineFast(Layout.Request.Seed, FCrc::StrCrc32(*State.RoomId.ToString()));
+            if (!Slime || !Slime->TryInitialize(State, Seed))
+            {
+                return Fail(OutError, TEXT("Cannot install sticky slime."));
+            }
+            Route.RuntimeSlime = Slime;
         }
         const bool bOpenPassage = PassageSocket.IsSet() && Placement.RoleId == StartRole;
         if (!Module->TryInstallStoneWalls(**Slab, Placement, Standard, Layout, bOpenPassage))
@@ -3178,7 +3246,9 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
             Route->SidePuzzleEntrancePreview = nullptr;
         }
         Route->PendingSideCheckpointRoom = NAME_None;
+        Route->FloorTrialReward.Reset();
         Route->RuntimeFloor.Reset();
+        Route->RuntimeSlime.Reset();
         Route->SideChallenges.Reset();
         Route->ClearRuntimeCampfireBindings();
         Route->GeneratedPuzzleGate = nullptr;

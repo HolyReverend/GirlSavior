@@ -16,7 +16,7 @@ This plan records the current menu implementation. The [seamless transition plan
 
 - Use the accepted step 23 runtime in the current checkout, including its uncommitted changes. Preserve existing Camp results, story request state, support ranks, expedition launch and recovery.
 - Start New Game in the saved Camp level. The presentation of events before Camp remains with [GS-044](../../OpenItems/GS-044-OpeningSequence.md).
-- Provide working settings and four initial Unreal quality levels. Steps 98–99 own preset tuning and performance verification. Steps 108–109 own music integration and full mix verification. Steps 100–101 own the reusable UI kit and final interface pass.
+- Provide working settings and four initial Unreal quality levels. Steps 99–100 own preset tuning and performance verification. Steps 109–110 own music integration and full mix verification. Steps 101–102 own the reusable UI kit and final interface pass.
 - Use a dedicated cooked Main Menu world and keep Demo as the editor startup map. Use the existing saved Camp definition for its maps and catalogs.
 - Use isolated user directories and save namespaces for tests. Manual acceptance and test build cleanup follow the project implementation rules.
 

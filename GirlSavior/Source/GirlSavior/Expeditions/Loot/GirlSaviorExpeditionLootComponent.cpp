@@ -155,6 +155,11 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
             return false;
         }
     }
+    if (!Init.FloorTrialCacheId.IsNone() && !Init.RuntimePuzzleCacheAwards.Contains(Init.FloorTrialCacheId))
+    {
+        OutError = LOCTEXT("InvalidFloorTrialCache", "Проверьте сундук испытания и состав его награды.");
+        return false;
+    }
     for (const FName CacheId : Init.RestoredUnlockedPuzzleCacheIds)
     {
         if (!Init.RuntimePuzzleCacheAwards.Contains(CacheId))
@@ -402,7 +407,8 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
             || (Cache.bOpened && Init.HuntGatedCacheIds.Contains(Entry.Key) && !bHuntAwardsApplied)
             || (Cache.bOpened && Entry.Key == Init.ResourceGatheringFinalCacheId && !bGatheringAwardApplied)
             || (Cache.bOpened && Entry.Key == Init.PuzzleCacheId && Snapshot.UnlockedPuzzleCacheId != Entry.Key)
-            || (Cache.bOpened && Init.RuntimePuzzleCacheAwards.Contains(Entry.Key) && !Init.RestoredUnlockedPuzzleCacheIds.Contains(Entry.Key))
+            || (Cache.bOpened && Entry.Key != Init.FloorTrialCacheId && Init.RuntimePuzzleCacheAwards.Contains(Entry.Key)
+                && !Init.RestoredUnlockedPuzzleCacheIds.Contains(Entry.Key))
             || (Cache.bOpened && !TryAddMaterialAwards(ExpectedMaterialCounts, Cache.ResolvedAwards)))
         {
             return false;
@@ -580,6 +586,7 @@ void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& 
     {
         RuntimePuzzleCacheIds.Add(Entry.Key);
     }
+    FloorTrialCacheId = Init.FloorTrialCacheId;
     UnlockedRuntimePuzzleCacheIds = Init.RestoredUnlockedPuzzleCacheIds;
     ResourceGathering = Init.ResourceGathering;
     ResourceGatheringFinalCacheId = Init.ResourceGatheringFinalCacheId;
@@ -590,11 +597,18 @@ void UGirlSaviorExpeditionLootComponent::AdoptRun(const FGirlSaviorRunLootInit& 
 
 bool UGirlSaviorExpeditionLootComponent::TryAddRunMaterialAwards(TConstArrayView<FGirlSaviorMaterialAward> Awards)
 {
-    using FMaterialAwardView = TConstArrayView<FGirlSaviorMaterialAward>;
-    const FMaterialAwardView ReservedAwards = HuntTargetInstanceId.IsNone()
-        ? (State.AppliedRescueObjectiveId.IsNone() ? FMaterialAwardView(RescueObjectiveAwards) : FMaterialAwardView{})
-        : (State.AppliedHuntObjectiveId.IsNone() ? FMaterialAwardView(HuntAwardTotal) : FMaterialAwardView{});
-    return TryAddMaterialAwards(State.Bag.MaterialCounts, Awards, ReservedAwards);
+    return TryAddMaterialAwards(State.Bag.MaterialCounts, Awards, GetReservedObjectiveMaterialAwards());
+}
+
+TConstArrayView<FGirlSaviorMaterialAward> UGirlSaviorExpeditionLootComponent::GetReservedObjectiveMaterialAwards() const
+{
+    if (!HuntTargetInstanceId.IsNone())
+    {
+        return State.AppliedHuntObjectiveId.IsNone() ? TConstArrayView<FGirlSaviorMaterialAward>(HuntAwardTotal)
+            : TConstArrayView<FGirlSaviorMaterialAward>();
+    }
+    return State.AppliedRescueObjectiveId.IsNone() ? TConstArrayView<FGirlSaviorMaterialAward>(RescueObjectiveAwards)
+        : TConstArrayView<FGirlSaviorMaterialAward>();
 }
 
 bool UGirlSaviorExpeditionLootComponent::RecordCreditedOrdinaryKill(FName RoomId, EGirlSaviorEnemyRole EnemyRole)
@@ -637,7 +651,7 @@ bool UGirlSaviorExpeditionLootComponent::RecordCreditedOrdinaryKill(FName RoomId
 
 bool UGirlSaviorExpeditionLootComponent::TryUnlockPuzzleCache(FName CacheId)
 {
-    if (HasActiveRun() && RuntimePuzzleCacheIds.Contains(CacheId))
+    if (HasActiveRun() && CacheId != FloorTrialCacheId && RuntimePuzzleCacheIds.Contains(CacheId))
     {
         bool bWasUnlocked = false;
         UnlockedRuntimePuzzleCacheIds.Add(CacheId, &bWasUnlocked);
@@ -660,7 +674,7 @@ bool UGirlSaviorExpeditionLootComponent::IsPuzzleCacheUnlocked(FName CacheId) co
 bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutError)
 {
     auto* Cache = HasActiveRun() ? State.Caches.Find(CacheId) : nullptr;
-    if (!Cache || Cache->bOpened
+    if (!Cache || Cache->bOpened || CacheId == FloorTrialCacheId
         || (WeaponGatedCacheIds.Contains(CacheId) && GetCollectedWeaponId(WeaponPickupSourceId).IsNone())
         || (RescueGatedCacheIds.Contains(CacheId) && State.AppliedRescueObjectiveId != RescueObjectiveId)
         || (HuntGatedCacheIds.Contains(CacheId) && State.AppliedHuntObjectiveId != HuntTargetInstanceId)
@@ -679,6 +693,49 @@ bool UGirlSaviorExpeditionLootComponent::TryOpenCache(FName CacheId, FText& OutE
     OutError = FText::GetEmpty();
     PublishLoot(MoveTemp(Commit));
     return true;
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryStageFloorTrialCacheClaim(
+    FName CacheId, FGirlSaviorRunLootSnapshot& OutSnapshot) const
+{
+    const auto* Cache = HasActiveRun() && CacheId == FloorTrialCacheId ? State.Caches.Find(CacheId) : nullptr;
+    if (!Cache || Cache->bOpened)
+    {
+        return false;
+    }
+
+    auto Candidate = State;
+    if (!TryAddMaterialAwards(Candidate.Bag.MaterialCounts, Cache->ResolvedAwards, GetReservedObjectiveMaterialAwards()))
+    {
+        return false;
+    }
+    Candidate.Caches.FindChecked(CacheId).bOpened = true;
+    OutSnapshot = MoveTemp(Candidate);
+    return true;
+}
+
+bool UGirlSaviorExpeditionLootComponent::TryApplyVerifiedFloorTrialCacheClaim(const FGirlSaviorRunLootSnapshot& Snapshot)
+{
+    FGirlSaviorRunLootSnapshot Expected;
+    if (!TryStageFloorTrialCacheClaim(FloorTrialCacheId, Expected)
+        || !FGirlSaviorRunLootSnapshot::StaticStruct()->CompareScriptStruct(&Expected, &Snapshot, 0))
+    {
+        return false;
+    }
+    State = Snapshot;
+    return true;
+}
+
+void UGirlSaviorExpeditionLootComponent::PublishVerifiedFloorTrialCacheAward()
+{
+    const auto* Cache = State.Caches.Find(FloorTrialCacheId);
+    if (HasActiveRun() && Cache && Cache->bOpened)
+    {
+        FGirlSaviorLootCommit Commit;
+        Commit.SourceKind = EGirlSaviorLootSourceKind::Cache;
+        Commit.MaterialAwards = Cache->ResolvedAwards;
+        PublishLoot(MoveTemp(Commit));
+    }
 }
 
 bool UGirlSaviorExpeditionLootComponent::TryStageResourceGatheringCompletion(FName SharedCacheId,
@@ -1022,6 +1079,7 @@ void UGirlSaviorExpeditionLootComponent::ResetRun()
     HuntObjectiveAwards.Reset();
     HuntAwardTotal.Reset();
     PuzzleCacheId = NAME_None;
+    FloorTrialCacheId = NAME_None;
     RuntimePuzzleCacheIds.Reset();
     UnlockedRuntimePuzzleCacheIds.Reset();
     ResourceGathering = {};

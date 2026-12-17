@@ -16,6 +16,9 @@
 #include "Core/GirlSaviorPlayerController.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
+#include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
+#include "Expeditions/Traps/GirlSaviorStickySlime.h"
+#include "Expeditions/Traps/GirlSaviorSlimeVisuals.h"
 #include "Expeditions/Puzzles/MagicShootingGallery.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Passages/GirlSaviorPassageProbeInput.h"
@@ -123,6 +126,8 @@ public:
     double SoakSettleAt = 0.;
     uint64 CollectAfterFrame = 0;
     const bool bMenuStart = FParse::Param(FCommandLine::Get(), TEXT("Passage62Menu"));
+    bool bPreviewMenuSeen = false;
+    bool bSimulatedEarlyContinue = false;
     const bool bGalleryCheck = FParse::Param(FCommandLine::Get(), TEXT("Passage62Gallery"));
 
     static void StartSoakLeg(const TSharedPtr<FPassageSoak>& Session)
@@ -177,6 +182,27 @@ public:
             if (World && World->IsGameWorld() && World->GetName().EndsWith(TEXT("MainMenu")) && !World->bIsTearingDown)
             {
                 if (!bMenuStart) return Finish(false, TEXT("unexpected recovery"));
+                int32 Tier = 0;
+                if (FParse::Param(FCommandLine::Get(), TEXT("Passage65Slime"))
+                    && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))
+                    && FParse::Param(FCommandLine::Get(), TEXT("Slime65Manual")))
+                {
+                    bPreviewMenuSeen = true;
+                }
+                if (FParse::Param(FCommandLine::Get(), TEXT("Passage64Floor"))
+                    && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))
+                    && FParse::Value(FCommandLine::Get(), TEXT("Floor64Preview="), Tier)
+                    && Tier >= 1 && Tier <= 3)
+                {
+                    bPreviewMenuSeen = true;
+                    if (!bSimulatedEarlyContinue && World->GetTimeSeconds() > .5
+                        && FParse::Param(FCommandLine::Get(), TEXT("Floor64EarlyContinue")))
+                    {
+                        bSimulatedEarlyContinue = true;
+                        PressRosterConfirm();
+                        continue;
+                    }
+                }
                 if (!bMenuPressed && World->GetTimeSeconds() > 1. && Observe(*World, TEXT("00MainMenu")))
                 {
                     UE_LOG(LogPassage60, Display, TEXT("PASSAGE62 MainMenu confirm"));
@@ -194,7 +220,13 @@ public:
             auto* Pawn = Controller ? Cast<AGirlSaviorCharacter>(Controller->GetPawn()) : nullptr;
             if (Save && Save->UsesIsolatedCampaignStorage() && Transition && Pawn)
             {
-                if (bMenuStart && !bMenuPressed) return Finish(false, TEXT("bypassed MainMenu"));
+                // Manual preview can leave the menu before the automated Enter fires.
+                if (bMenuStart && !bMenuPressed && !bPreviewMenuSeen) return Finish(false, TEXT("bypassed MainMenu"));
+                if (bPreviewMenuSeen && !bMenuPressed)
+                {
+                    UE_LOG(LogPassage60, Display, TEXT("Trap preview accepted early menu Continue"));
+                    bMenuPressed = true;
+                }
                 RunningTransition = Transition;
                 return Advance(*World, *Save, *Transition, *Controller, *Pawn);
             }
@@ -455,6 +487,9 @@ private:
         TriggeredSources.Add(Source);
         return true;
     }
+#include "Floor64Witness.inl"
+#include "Slime65Witness.inl"
+
     bool Advance(UWorld& World, UGirlSaviorCampaignSaveSubsystem& Save,
         UGirlSaviorExpeditionTransitionSubsystem& Transition, AGirlSaviorCampPlayerController& Controller,
         AGirlSaviorCharacter& Pawn)
@@ -484,6 +519,97 @@ private:
             return true;
         }
         const auto* Point = State->GetActiveExpeditionCheckpoint();
+        if (FParse::Param(FCommandLine::Get(), TEXT("Passage65Slime"))
+            && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source")))
+        {
+            if (!Point) return true;
+            for (TActorIterator<AGirlSaviorExpeditionRoute> It(&World); It; ++It)
+            {
+                auto* Encounter = It->GetBoundEncounter();
+                if (!It->RuntimeSlime.IsValid() || !Encounter) continue;
+                if (World.IsPaused()) { Encounter->ContinueCheckpointPause(); return true; }
+                if (Encounter->GetRunState() == EGirlSaviorRunState::Waiting)
+                {
+                    const auto& Corridor = Transition.GetPassagePath();
+                    const FVector Position = Pawn.GetActorLocation();
+                    return MoveAlong(Controller, Position, Corridor.FloorAt(Corridor.Station(Position) + 115.));
+                }
+                if (Encounter->GetRunState() == EGirlSaviorRunState::Active)
+                    return CheckSlime(World, Controller, Pawn, **It, Point);
+            }
+            return true;
+        }
+        if (FParse::Param(FCommandLine::Get(), TEXT("Passage64Floor"))
+            && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source")))
+        {
+            if (!Point) return true;
+            for (TActorIterator<AGirlSaviorExpeditionRoute> It(&World); It; ++It)
+            {
+                auto* Encounter = It->GetBoundEncounter();
+                auto* Floor = It->RuntimeFloor.Get();
+                if (!Floor || !Encounter) continue;
+                if (World.IsPaused())
+                {
+                    Encounter->ContinueCheckpointPause();
+                    return true;
+                }
+                int32 PreviewTier = 0;
+                const bool bPreview = FParse::Value(FCommandLine::Get(), TEXT("Floor64Preview="), PreviewTier);
+                if (bPreview && Encounter->GetRunState() == EGirlSaviorRunState::Waiting)
+                {
+                    // The initial bank predates the first room crossing. Let the encounter
+                    // enable input and waves through its ordinary entry check.
+                    const auto& Corridor = Transition.GetPassagePath();
+                    const FVector Position = Pawn.GetActorLocation();
+                    return MoveAlong(Controller, Position, Corridor.FloorAt(Corridor.Station(Position) + 115.))
+                        || Finish(false, TEXT("preview entry movement"));
+                }
+                if (Encounter->GetRunState() != EGirlSaviorRunState::Active) continue;
+                if (bPreview)
+                {
+                    const auto Snapshot = Floor->Capture();
+                    const FName Variants[] = { TEXT("Runtime.BetrayingFloor.I.Trial"),
+                        TEXT("Runtime.BetrayingFloor.II.Trial"), TEXT("Runtime.BetrayingFloor.III") };
+                    if (PreviewTier < 1 || PreviewTier > 3 || Snapshot.VariantId != Variants[PreviewTier - 1]
+                        || Snapshot.Phase != EGirlSaviorRuntimeCheckpointSideContentPhase::Ready)
+                        return Finish(false, TEXT("unexpected floor preview fixture"));
+                    if (!FloorStep)
+                    {
+                        const FVector Start = Floor->GetActorTransform().TransformPosition(
+                            FVector(-330, 0, Pawn.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2));
+                        Pawn.GetCharacterMovement()->StopMovementImmediately();
+                        if (!Pawn.SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics))
+                            return Finish(false, TEXT("floor preview placement failed"));
+                        It->ResetCheckpointArrival(Start);
+                        ++FloorStep;
+                        if (FParse::Param(FCommandLine::Get(), TEXT("Floor64Smoke"))) return true;
+                        UE_LOG(LogPassage60, Display, TEXT("Floor64 manual control tier=%d"), PreviewTier);
+                        return false; // Remove the fixture ticker and leave the game running.
+                    }
+                    if (!Observe(World, TEXT("64Preview"))) return true;
+                    return Finish(Controller.CanUseGameplayInput() && Pawn.GetCharacterMovement()->IsMovingOnGround()
+                        && FVector::Dist2D(Pawn.GetActorLocation(), Floor->GetActorTransform().TransformPosition(FVector(-330,0,0))) < 20,
+                        TEXT("floor preview ready for manual play"));
+                }
+                if (FloorStep == 0)
+                {
+                    if (!It->FloorTrialReward.IsValid() || !StageAt(Pawn, **It, *It->FloorTrialReward->InteractionVolume))
+                        return Finish(false, TEXT("restored chest unavailable"));
+                    ++FloorStep;
+                    return true;
+                }
+                if (!Observe(World, TEXT("64Restored"))) return true;
+                const auto Restored = Floor->Capture();
+                const auto SavedLoot = Point->MakeLiveLootSnapshot();
+                const auto LiveLoot = Encounter->GetExpeditionLoot().CaptureRunLoot();
+                FGirlSaviorRuntimeCheckpointSideContent Duplicate;
+                return Finish(Restored.bRewardClaimed && Floor->IsTrialComplete() && !Floor->TryStageRewardClaim(Duplicate)
+                    && Encounter->GetExpeditionLoot().IsCacheOpened(Restored.RewardCacheId)
+                    && FGirlSaviorRunLootSnapshot::StaticStruct()->CompareScriptStruct(&SavedLoot, &LiveLoot, 0)
+                    && !It->FloorTrialReward->IsHidden(), TEXT("restored open floor chest with exact bag"));
+            }
+            return true;
+        }
         const auto& Path = Transition.GetPassagePath();
         const FVector Position = Pawn.GetActorLocation();
         const double Station = Path.Station(Position);
@@ -784,6 +910,14 @@ private:
                         Controller, RunId, Source, Offer->CardIds[0], Error))
                         return Finish(false, TEXT("could not choose the offered upgrade in the fixture"));
                     return true;
+                }
+                if (FParse::Param(FCommandLine::Get(), TEXT("Passage65Slime")))
+                {
+                    return CheckSlime(World, Controller, Pawn, **It, nullptr);
+                }
+                if (FParse::Param(FCommandLine::Get(), TEXT("Passage64Floor")))
+                {
+                    return CheckFloor(World, Controller, Pawn, **It);
                 }
                 if (bGalleryCheck)
                 {
