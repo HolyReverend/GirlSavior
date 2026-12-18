@@ -1,0 +1,52 @@
+// Local cm are fixed to the runway. Each slice starts its own rise when the stone passes.
+// R is a fixed seed, G selects ground scar, ground haze or rising plume, B staggers layers.
+struct FWakeNoise
+{
+    float Hash(float2 p)
+    {
+        float3 v = frac(p.xyx * float3(.1031,.11369,.13787));
+        v += dot(v,v.yzx + 19.19);
+        return frac((v.x+v.y)*v.z);
+    }
+    float Noise(float2 p)
+    {
+        float2 i = floor(p);
+        float2 f = frac(p);
+        f = f*f*(3-2*f);
+        return lerp(lerp(Hash(i),Hash(i+float2(1,0)),f.x),
+                    lerp(Hash(i+float2(0,1)),Hash(i+1),f.x),f.y);
+    }
+};
+FWakeNoise f;
+float t = Age - (UV.x+600.)/600.;
+float ends = smoothstep(-480.,-433.,UV.x)*(1.-smoothstep(421.,475.,UV.x));
+float2 seed = float2(113.*Tint.r,59.*Tint.b);
+if (Tint.g < .2)
+{
+    float y = UV.y + 4.*(f.Noise(seed+UV.x/21.)-.5);
+    float grain = f.Noise(seed+UV*float2(.048,.48));
+    float size = 14.+5.*f.Noise(seed+UV*.058)+grain*3.;
+    float d = abs(y)-size;
+    float lip = 1.-smoothstep(.2,4.6,abs(d));
+    float incised = 1.-smoothstep(-6.,1.,d);
+    float3 c = lerp(float3(.003,.0018,.0015),float3(.14,.079,.032),lip*step(.0,y));
+    float opacity = ends*smoothstep(-.012,.045,t)*(.43+.41*grain)*max(lip,incised);
+    return float4(c,opacity);
+}
+if (t < -.035 || t > 1.23) return float4(0,0,0,0);
+float a = max(t,0.);
+float rise = 1.-exp2(-4.3*a);
+float floorHaze = 1.-step(.7,Tint.g);
+float h = lerp(UV.y,abs(UV.y),floorHaze);
+float2 flow = float2(UV.x+28.*a,h-63.*rise);
+float2 p = seed+flow*float2(.021,.026);
+float n = f.Noise(p);
+p += float2(n-.5,f.Noise(p.yx+19.)-.5)*.84;
+float cloud = .49*f.Noise(p)+.31*f.Noise(p*2.13+a*.44)+.15*f.Noise(p*4.52-a*.53)+.05*f.Noise(p*8.15);
+float plume = (h-8.-46.*rise)/(15.+35.*rise);
+float billows = exp2(-1.48*plume*plume);
+float soft = lerp(billows,1.-smoothstep(15.,107.,h-16.*(cloud-.5)),floorHaze);
+float density = smoothstep(-.03,.095,t)*(1.-smoothstep(.26,1.22,a));
+float mass = smoothstep(.16,.76,cloud*soft+.21*soft);
+float3 clay = lerp(float3(.019,.009,.005),float3(.19,.109,.063),saturate(.91*cloud+.23*rise));
+return float4(clay,ends*density*mass*lerp(.69,.50,floorHaze));

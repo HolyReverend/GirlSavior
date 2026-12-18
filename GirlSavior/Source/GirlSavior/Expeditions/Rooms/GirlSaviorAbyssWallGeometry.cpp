@@ -348,7 +348,7 @@ bool TryBuildSide(double HalfSpanCm, ESideKind Kind, EMotif Motif, uint32 Seed, 
 {
     OutMesh = FMesh{};
     if ((HalfSpanCm != 600 && HalfSpanCm != 900 && HalfSpanCm != 1200)
-        || Kind > ESideKind::Gate || Motif > EMotif::InvertedBay)
+        || Kind > ESideKind::BoulderPocket || Motif > EMotif::InvertedBay)
     {
         return false;
     }
@@ -357,6 +357,31 @@ bool TryBuildSide(double HalfSpanCm, ESideKind Kind, EMotif Motif, uint32 Seed, 
     const double Right = HalfSpanCm - 40;
     const bool bOpen = Kind == ESideKind::Passage || Kind == ESideKind::Gate;
     FStoneWriter Writer{OutMesh, Seed};
+    if (Kind == ESideKind::BoulderPocket)
+    {
+        constexpr double HalfWidth = BoulderPocketHalfWidthCm;
+        constexpr double Top = BoulderPocketHeightCm;
+        constexpr double Back = BoulderPocketBackDepthCm;
+        constexpr double Lip = 40.;
+        Writer.Backing(Left, -HalfWidth, 0, HeightCm);
+        Writer.Backing(HalfWidth, Right, 0, HeightCm);
+        Writer.Field(Left, -HalfWidth, 0, HeightCm);
+        Writer.Field(HalfWidth, Right, 0, HeightCm);
+        Writer.BaseAndCoping(Left + 40, -HalfWidth, false);
+        Writer.BaseAndCoping(HalfWidth, Right, false);
+        Writer.Block(-HalfWidth, HalfWidth, Top, Top + 60., Lip, Trim, 2., Back);
+        Writer.Backing(-HalfWidth, HalfWidth, Top + 60., HeightCm);
+        Writer.Field(-HalfWidth, HalfWidth, Top + 60., HeightCm);
+        Writer.Quad({-HalfWidth, Back, 0}, {HalfWidth, Back, 0},
+            {HalfWidth, Back, Top}, {-HalfWidth, Back, Top}, 0, Mortar);
+        Writer.Quad({-HalfWidth, Back, 0}, {-HalfWidth, Back, Top},
+            {-HalfWidth, Lip, Top}, {-HalfWidth, Lip, 0}, 0, Trim);
+        Writer.Quad({HalfWidth, Lip, 0}, {HalfWidth, Lip, Top},
+            {HalfWidth, Back, Top}, {HalfWidth, Back, 0}, 0, Trim);
+        Writer.Block(Left, Left+40, 0, HeightCm, Lip, 0.65f, 0);
+        if (!Writer.bValid) { OutMesh = FMesh{}; }
+        return Writer.bValid;
+    }
     if (bOpen)
     {
         Writer.Backing(Left, -170, 0, HeightCm);

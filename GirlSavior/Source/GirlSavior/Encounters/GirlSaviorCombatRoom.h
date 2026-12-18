@@ -158,6 +158,9 @@ public:
 
     UPROPERTY(Transient)
     TArray<EGirlSaviorEnemyRole> FiniteEncounterRoles;
+
+    // Derived from the admitted room role, including on checkpoint restore.
+    bool bAllowsFinitePursuerPair = false;
     double GeneratedEnemyHealthScale = 1.0;
     double GeneratedEnemyDamageScale = 1.0;
 

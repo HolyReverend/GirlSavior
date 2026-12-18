@@ -19,7 +19,7 @@ namespace
 	bool IsDirectHit(EGirlSaviorDamageDelivery Delivery)
 	{
 		return Delivery == EGirlSaviorDamageDelivery::DirectProjectile || Delivery == EGirlSaviorDamageDelivery::DirectMelee
-			|| Delivery == EGirlSaviorDamageDelivery::DirectCharge;
+			|| Delivery == EGirlSaviorDamageDelivery::DirectCharge || Delivery == EGirlSaviorDamageDelivery::DirectBoulder;
 	}
 }
 

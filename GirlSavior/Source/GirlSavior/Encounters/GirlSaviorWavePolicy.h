@@ -24,7 +24,8 @@ bool TimingAllows(const UGirlSaviorWaveSettings& Settings, const UGirlSaviorWave
     const TOptional<double>& LastCommit, double Now, bool bEmptyWithNoImminentApproach);
 bool CanAddGroup(const UGirlSaviorWaveSettings& Settings, const UGirlSaviorWaveProfile& Profile,
     FGirlSaviorWavePopulation Live, TConstArrayView<EGirlSaviorEnemyRole> ReservedRoles);
-bool IsFiniteRecipeSupported(const UGirlSaviorWaveSettings& Settings, TConstArrayView<EGirlSaviorEnemyRole> Roles);
+bool IsFiniteRecipeSupported(const UGirlSaviorWaveSettings& Settings, TConstArrayView<EGirlSaviorEnemyRole> Roles,
+    bool bAllowsFinitePursuerPair = false);
 bool CanAddFiniteMember(const UGirlSaviorWaveSettings& Settings, const FGirlSaviorWavePopulation& Live,
     EGirlSaviorEnemyRole Role);
 int32 AssignLargestFiniteBatch(const UGirlSaviorWaveSettings& Settings, FGirlSaviorWavePopulation Live,

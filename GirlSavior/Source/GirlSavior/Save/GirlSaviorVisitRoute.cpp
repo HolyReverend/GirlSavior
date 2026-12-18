@@ -98,6 +98,7 @@ FString RouteDigest(const FGirlSaviorExpeditionCheckpoint& Point)
         Side.bRewardClaimed = false;
         Side.MechanismStateId = NAME_None;
         Side.PhaseRemainingSeconds = 0.0;
+        Side.BoulderContacts.Reset();
     }
 
     TArray<uint8> Bytes;

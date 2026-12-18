@@ -353,6 +353,17 @@ void AGirlSaviorPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutV
 	OutVT.POV.Location = Anchor - ViewOffset;
 	FollowAnchor = ConstrainAnchor(Anchor, BodyCenter, OutVT.POV);
 	OutVT.POV.Location = FollowAnchor - ViewOffset;
+    // Keep the follow anchor stable. Gameplay bypasses ordinary camera modifiers.
+    if (bSnap || bShowingPuzzle) ImpactSeconds = 0.f;
+    if (ImpactSeconds > 0.f)
+    {
+        ImpactSeconds = FMath::Max(0.f, ImpactSeconds-DeltaTime);
+        const float Time = .31f-ImpactSeconds;
+        const float Envelope = ImpactStrength * FMath::Square(ImpactSeconds/.31f);
+        const FRotationMatrix View(OutVT.POV.Rotation);
+        OutVT.POV.Location += Envelope * (View.GetUnitAxis(EAxis::Z)*(5.5f*FMath::Sin(87.f*Time))
+            + View.GetUnitAxis(EAxis::Y)*(2.4f*FMath::Sin(63.f*Time)));
+    }
 	FollowTarget = OutVT.Target;
 	bSnapRequested = false;
 	if (bSnap)
@@ -361,6 +372,15 @@ void AGirlSaviorPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutV
 		bCutEvaluated = true;
 		SetGameCameraCutThisFrame();
 	}
+}
+
+void AGirlSaviorPlayerCameraManager::PlayBoulderImpact(const FVector& ImpactPoint)
+{
+    const auto* Target = GetViewTarget();
+    if (!Target || !Target->IsA<AGirlSaviorCharacter>()) return;
+    const double Distance = FVector::Dist2D(Target->GetActorLocation(),ImpactPoint);
+    ImpactStrength = 1.f - FMath::SmoothStep(650.f,1850.f,float(Distance));
+    ImpactSeconds = .31f;
 }
 
 void AGirlSaviorPlayerCameraManager::ApplyCameraModifiers(float DeltaTime, FMinimalViewInfo& InOutPOV)

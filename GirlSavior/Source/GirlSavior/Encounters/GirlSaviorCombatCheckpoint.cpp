@@ -16,6 +16,7 @@
 #include "Expeditions/GirlSaviorExpeditionCampfire.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Traps/GirlSaviorDuckCurse.h"
+#include "Expeditions/Traps/GirlSaviorRollingBoulder.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeRun.h"
 #include "Feedback/GirlSaviorCombatFeedbackPresenter.h"
@@ -258,6 +259,7 @@ bool AGirlSaviorCombatEncounter::StageCombatCheckpoint(FGirlSaviorExpeditionChec
         }
     }
     if (HasDangerousAttack()
+        && (!Route->RuntimeRollingBoulder.IsValid() || DangerousAttackHolder.Get() != Route->RuntimeRollingBoulder.Get())
         && !Combat.Enemies.ContainsByPredicate([](const auto& Enemy) { return Enemy.Attack.bHoldsDangerousAttackSlot; })
         && !Combat.Projectiles.ContainsByPredicate([](const auto& Projectile) { return Projectile.bHoldsDangerousAttackSlot; }))
     {
@@ -523,6 +525,13 @@ bool AGirlSaviorCombatEncounter::ReleaseRestoredCombatCheckpoint(FText& OutError
         return false;
     }
     RunState = bRestoredCombatActive ? EGirlSaviorRunState::Active : EGirlSaviorRunState::Waiting;
+    const auto* Route = GetBoundExpeditionRoute();
+    auto* Boulder = Route ? Route->RuntimeRollingBoulder.Get() : nullptr;
+    if (Boulder && Boulder->IsAttackInProgress() && !Boulder->TryReserveAttack())
+    {
+        OutError = LOCTEXT("RestoreBoulderReleaseFailed", "Не удалось восстановить спуск валуна.");
+        return false;
+    }
     if (HasMandatoryExpeditionUpgradeChoice())
     {
         ObserveExpeditionUpgradeWorldTick();

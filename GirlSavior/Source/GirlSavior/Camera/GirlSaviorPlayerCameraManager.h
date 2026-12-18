@@ -23,6 +23,7 @@ public:
 	// Resolve destination and replace follow history at the next evaluation.
 	UFUNCTION(BlueprintCallable, Category = "Prototype|Camera")
 	void RequestFollowSnap();
+	void PlayBoulderImpact(const FVector& ImpactPoint);
 
 	void BeginPuzzleDemonstration(AActor& PuzzleOwner, APawn& Viewer, const FVector& FloorCentre, double DistanceScale = 1.);
 	void EndPuzzleDemonstration(const AActor& PuzzleOwner);
@@ -36,6 +37,8 @@ protected:
 	TObjectPtr<UGirlSaviorCameraSettings> CameraSettings;
 
 private:
+	float ImpactSeconds = 0.f;
+	float ImpactStrength = 0.f;
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FGirlSaviorCameraRoomLifetimeTest;
 #endif

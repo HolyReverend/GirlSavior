@@ -4,7 +4,15 @@
 
 namespace GirlSavior::AbyssWall
 {
-    enum class ESideKind : uint8 { Solid, Capped, Passage, Gate };
+    enum class ESideKind : uint8 { Solid, Capped, Passage, Gate, BoulderPocket };
+    inline constexpr double BoulderPocketHalfWidthCm = 210.;
+    inline constexpr double BoulderPocketHeightCm = 360.;
+    inline constexpr double BoulderPocketBackDepthCm = 1.;
+
+    constexpr bool CanRecessBoulderPocket(ESideKind Kind)
+    {
+        return Kind == ESideKind::Solid || Kind == ESideKind::Capped;
+    }
     enum class EMotif : uint8 { Plain, NestedArches, BentCourses, RisingBench, InvertedBay };
 
     struct FMesh

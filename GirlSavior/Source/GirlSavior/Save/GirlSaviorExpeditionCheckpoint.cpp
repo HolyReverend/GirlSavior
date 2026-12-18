@@ -1,6 +1,7 @@
 #include "Save/GirlSaviorExpeditionCheckpoint.h"
 
 #include "Containers/StringConv.h"
+#include "Expeditions/Traps/GirlSaviorRollingBoulder.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionRouteSize.h"
 #include "Expeditions/Upgrades/GirlSaviorExpeditionUpgradeCatalog.h"
 #include "Misc/PackageName.h"
@@ -550,6 +551,8 @@ void Transfer(FArchive& Ar, FGirlSaviorRuntimeCheckpointSideContent& Value)
     Transfer(Ar, Value.bRewardClaimed);
     Transfer(Ar, Value.MechanismStateId);
     Transfer(Ar, Value.PhaseRemainingSeconds);
+    // Keep the byte layout of previously shipped trap families unchanged.
+    if (Value.FamilyId == TEXT("RollingBoulder")) { Transfer(Ar, Value.BoulderContacts, 128); }
 }
 
 void Transfer(FArchive& Ar, FRuntimeRoute& Value)
@@ -922,10 +925,11 @@ bool HasValidTrigger(const FGirlSaviorExpeditionCheckpoint& Checkpoint)
                 {
                     return Side.RoomId == Marker.RoomId
                         && (Side.FamilyId == TEXT("BetrayingFloor") || Side.FamilyId == TEXT("StickySlime")
-                            || Side.FamilyId == TEXT("SlipperyFloor") || Side.FamilyId == TEXT("DuckCurse"))
+                            || Side.FamilyId == TEXT("SlipperyFloor") || Side.FamilyId == TEXT("DuckCurse") || Side.FamilyId == TEXT("RollingBoulder"))
                         && Side.Kind == EGirlSaviorRuntimeCheckpointSideContentKind::Trap
                         && Side.VariantId.ToString().EndsWith(TEXT(".Trial"))
-                        && (Side.bRewardClaimed || ((Side.FamilyId == TEXT("StickySlime") || Side.FamilyId == TEXT("SlipperyFloor") || Side.FamilyId == TEXT("DuckCurse"))
+                        && (Side.bRewardClaimed || AGirlSaviorRollingBoulder::HasEarnedMovingReward(Side)
+                            || ((Side.FamilyId == TEXT("StickySlime") || Side.FamilyId == TEXT("SlipperyFloor") || Side.FamilyId == TEXT("DuckCurse") || Side.FamilyId == TEXT("RollingBoulder"))
                             && Side.Phase == EGirlSaviorRuntimeCheckpointSideContentPhase::Resolved));
                 }))
                 || Checkpoint.Route.Runtime.Spurs.ContainsByPredicate([&Marker](const auto& Spur)
@@ -1520,7 +1524,7 @@ bool HasValidWave(const FGirlSaviorExpeditionCheckpointWave& Wave, const TSet<FN
     return true;
 }
 
-bool HasValidCombat(const FGirlSaviorExpeditionCheckpointCombat& Combat, const TSet<FName>& RoomIds, TSet<FName>& EnemyIds)
+bool HasValidCombat(const FGirlSaviorExpeditionCheckpointCombat& Combat, const TSet<FName>& RoomIds, TSet<FName>& EnemyIds, bool bBoulderActive)
 {
     if (Combat.Enemies.Num() > MaxEnemies || Combat.Projectiles.Num() > MaxProjectiles
         || !HasValidSources(Combat.DefeatedAuthoredSources, RoomIds) || !HasValidWave(Combat.Wave, RoomIds))
@@ -1532,7 +1536,7 @@ bool HasValidCombat(const FGirlSaviorExpeditionCheckpointCombat& Combat, const T
     TMap<int64, TSet<int32>> WaveMembersByGroup;
     TSet<int64> EnemyRegistrationOrders;
     TSet<int64> AttackIds;
-    int32 DangerousSlotHolders = 0;
+    int32 DangerousSlotHolders = int32(bBoulderActive);
     for (const auto& Source : Combat.DefeatedAuthoredSources)
     {
         AuthoredSourcesByRoom.FindOrAdd(Source.RoomId).Add(Source.SourceId);
@@ -1768,8 +1772,10 @@ bool FGirlSaviorExpeditionCheckpoint::HasValidFiniteEncounterState() const
     {
         const auto& Roles = Room.FiniteEncounterRoles;
         if (Roles.IsEmpty()) { continue; }
+        const bool bBoulderPair = Room.RoleId == TEXT("RollingBoulder") && Roles.Num() == 2
+            && Roles[0] == EGirlSaviorEnemyRole::Pursuer && Roles[1] == EGirlSaviorEnemyRole::Pursuer;
         if (RecordVersion < FiniteEncounterRecordVersion || Room.RoomId.IsNone() || RecipesByRoom.Contains(Room.RoomId)
-            || Roles.Num() < 3 || Roles.Num() > MaxFiniteEncounterMembers || !Roles.Contains(EGirlSaviorEnemyRole::Pursuer)
+            || (!bBoulderPair && Roles.Num() < 3) || Roles.Num() > MaxFiniteEncounterMembers || !Roles.Contains(EGirlSaviorEnemyRole::Pursuer)
             || Roles.ContainsByPredicate([](EGirlSaviorEnemyRole Role) { return Role > EGirlSaviorEnemyRole::Charger; }))
         {
             return false;
@@ -1966,7 +1972,10 @@ bool FGirlSaviorExpeditionCheckpoint::IsStructurallyValid() const
     TSet<FName> RoomIds;
     TSet<FName> EnemyIds;
     return HasValidRoute(*this, RoomIds) && HasValidReconnaissanceState(*this) && HasValidLoot(*this, RoomIds)
-        && HasValidCombat(Combat, RoomIds, EnemyIds) && HasValidFiniteEncounterState()
+        && HasValidCombat(Combat, RoomIds, EnemyIds, Route.Runtime.SideContent.ContainsByPredicate([](const auto& Side)
+        {
+            return Side.FamilyId == TEXT("RollingBoulder") && Side.Phase == EGirlSaviorRuntimeCheckpointSideContentPhase::Active;
+        })) && HasValidFiniteEncounterState()
         && HasValidSupport(SupportSlots, RoomIds, EnemyIds)
         && HasValidSupport(InactiveSupport, RoomIds, EnemyIds, true)
         && HasValidCampfires(Campfires, RoomIds, Route.IsRuntimeGenerated() ? MaxRuntimeRooms : MaxRooms)

@@ -35,6 +35,7 @@
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Expeditions/Traps/GirlSaviorDuckCurse.h"
+#include "Expeditions/Traps/GirlSaviorRollingBoulder.h"
 #include "Expeditions/Loot/GirlSaviorLootCache.h"
 #include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
 #include "Expeditions/Passages/GirlSaviorPassageMarker.h"
@@ -307,7 +308,8 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
         const bool bSlimeTrial = Row.RoleId == TEXT("StickySlime") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
         const bool bSlipperyFloorTrial = Row.RoleId == TEXT("SlipperyFloor") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
         const bool bDuckCurseTrial = Row.RoleId == TEXT("DuckCurse") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
-        const bool bTrapTrial = bFloorTrial || bSlimeTrial || bSlipperyFloorTrial || bDuckCurseTrial;
+        const bool bBoulderTrial = Row.RoleId == TEXT("RollingBoulder") && Row.VariantId.ToString().EndsWith(TEXT(".Trial"));
+        const bool bTrapTrial = bFloorTrial || bSlimeTrial || bSlipperyFloorTrial || bDuckCurseTrial || bBoulderTrial;
         if (!bTrapTrial && !bSupplies && !FGirlSaviorSideChallenge::IsChallenge(Row.RoleId)) { continue; }
         if (bTrapTrial && Route.FloorTrialReward.IsValid()) { return false; }
         const FVector LocalCenter = ToWorld(Row.GridCenter, Layout.GridStepCm);
@@ -342,7 +344,13 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
         {
             return false;
         }
-        const FTransform RewardTransform = DuckCurse ? DuckCurse->GetRewardChestTransform()
+        auto* Boulder = bBoulderTrial ? Route.RuntimeRollingBoulder.Get() : nullptr;
+        if (bBoulderTrial && (!Boulder || Boulder->Capture().RewardCacheId != FGirlSaviorSideChallenge::Cache(Row.SlotId)))
+        {
+            return false;
+        }
+        const FTransform RewardTransform = Boulder ? Boulder->GetRewardChestTransform()
+            : DuckCurse ? DuckCurse->GetRewardChestTransform()
             : SlipperyFloor ? SlipperyFloor->GetRewardChestTransform()
             : Slime ? Slime->GetRewardChestTransform()
             : Floor ? Floor->GetRewardChestTransform() : InRoom(FVector(530, 570, 0));
@@ -361,6 +369,7 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
             if (Slime) { Slime->BindReward(*Reward, Route); }
             if (SlipperyFloor) { SlipperyFloor->BindReward(*Reward, Route); }
             if (DuckCurse) { DuckCurse->BindReward(*Reward, Route); }
+            if (Boulder) { Boulder->BindReward(*Reward, Route); }
             continue;
         }
         auto& Challenge = Route.SideChallenges.AddDefaulted_GetRef();
@@ -1238,6 +1247,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
         Camera->MembershipBox->SetBoxExtent(FVector(RoomHalfExtent.X - 1.0, RoomHalfExtent.Y - 1.0, 360.0));
         Combat->bAllowsReinforcements = !Placement.WaveProfile.IsNull();
         Combat->FiniteEncounterRoles = Placement.FiniteEncounterRoles;
+        Combat->bAllowsFinitePursuerPair = Placement.RoleId == TEXT("RollingBoulder");
         if (!Combat->FiniteEncounterRoles.IsEmpty())
         {
             const auto* Variant = Catalog.Variants.FindByPredicate([&Placement](const auto& Row) { return Row.VariantId == Placement.VariantId; });
@@ -1256,6 +1266,11 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
             }
             auto* RuntimeProfile = DuplicateObject<UGirlSaviorWaveProfile>(Source, Combat);
             RuntimeProfile->SetFlags(RF_Transient);
+            if (Combat->bAllowsFinitePursuerPair && !Combat->FiniteEncounterRoles.IsEmpty())
+            {
+                RuntimeProfile->Recipes.Reset();
+                RuntimeProfile->Recipes.AddDefaulted_GetRef().Roles = Combat->FiniteEncounterRoles;
+            }
             const auto& Wave = Placement.WaveSettings;
             RuntimeProfile->TargetCount = Wave.TargetCount;
             RuntimeProfile->RefillThreshold = Wave.RefillThreshold;
@@ -1361,9 +1376,36 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
                 && !InstallSurfaceTrap(Route.RuntimeSlipperyFloor,
                     GirlSavior::ExpeditionAssembly::TryResolveSlipperyFloorLayout))
             || (Placement.RoleId == TEXT("DuckCurse")
-                && !InstallSurfaceTrap(Route.RuntimeDuckCurse, GirlSavior::ExpeditionAssembly::TryResolveDuckCurseLayout)))
+                && !InstallSurfaceTrap(Route.RuntimeDuckCurse, GirlSavior::ExpeditionAssembly::TryResolveDuckCurseLayout))
+            || (Placement.RoleId == TEXT("RollingBoulder")
+                && !InstallSurfaceTrap(Route.RuntimeRollingBoulder, GirlSavior::ExpeditionAssembly::TryResolveRollingBoulderLayout)))
         {
             return false;
+        }
+        if (Placement.RoleId == TEXT("RollingBoulder"))
+        {
+            auto* Boulder = Route.RuntimeRollingBoulder.Get();
+            Boulder->BindEncounter(Route);
+            if (!Combat->FiniteEncounterRoles.IsEmpty())
+            {
+                const FTransform TrapToRoom = Boulder->GetActorTransform().GetRelativeTransform(RoomTransform);
+                const double StartEnd = Placement.VariantId == TEXT("Runtime.RollingBoulder.II") ? -1.0 : 1.0;
+                const double BoulderSlotSpacingCm = FMath::Max(130.0, WidestWaveRadiusCm * 2.0 + 20.0);
+                Combat->Entrances.Reset();
+                for (int32 BankIndex = 0; BankIndex < 2; ++BankIndex)
+                {
+                    auto& Bank = Combat->Entrances.AddDefaulted_GetRef();
+                    Bank.EntranceId = BankIndex == 0 ? TEXT("BoulderLeftBank") : TEXT("BoulderRightBank");
+                    Bank.ApproachDirection = TrapToRoom.TransformVectorNoScale(FVector(-StartEnd, 0, 0));
+                    const double Side = BankIndex == 0 ? -1.0 : 1.0;
+                    for (int32 Slot = 0; Slot < 2; ++Slot)
+                    {
+                        const FVector LocalPosition(StartEnd * 740.0, Side * (460.0 + Slot * BoulderSlotSpacingCm),
+                            SpawnCenterHeightCm);
+                        Bank.Slots.Emplace(Bank.ApproachDirection.Rotation(), TrapToRoom.TransformPosition(LocalPosition));
+                    }
+                }
+            }
         }
         const bool bOpenPassage = PassageSocket.IsSet() && Placement.RoleId == StartRole;
         if (!Module->TryInstallStoneWalls(**Slab, Placement, Standard, Layout, bOpenPassage))
@@ -1371,6 +1413,10 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutRooms(const FGirlSavior
             if (bOpenPassage)
             {
                 return Fail(OutError, TEXT("Unable to clear the exterior passage opening."));
+            }
+            if (Placement.RoleId == TEXT("RollingBoulder"))
+            {
+                return Fail(OutError, TEXT("Unable to install the recessed wall for Rolling Boulder."));
             }
             UE_LOG(LogGirlSaviorLayoutMaterializer, Warning, TEXT("Keeping authored walls for %s (%s)."),
                 *Placement.SlotId.ToString(), *Module->TemplateId.ToString());
@@ -1568,9 +1614,9 @@ bool FGirlSaviorExpeditionLayoutMaterializer::SpawnLayoutSeamActors(const FGirlS
         }
         const bool bPassageOpening = PassageSocket && LiveRooms.Start && Cap.RoomInstanceId == LiveRooms.Start->RoomId
             && Threshold.Equals(PassageSocket->GetLocation(), 0.1);
-        if (bPassageOpening)
+        if (bPassageOpening || Module.OwnsBoulderPocketCapCollision(Cap.OpeningId))
         {
-            // Keep the canonical cap binding in the manifest while the passage owns this physical aperture.
+            // Preserve the canonical cap binding. The passage or recessed wall owns physical closure.
             Wall->SetActorEnableCollision(false);
             Wall->GetStaticMeshComponent()->SetCanEverAffectNavigation(false);
         }
@@ -3281,6 +3327,7 @@ void FGirlSaviorExpeditionLayoutMaterializer::Reset()
         Route->RuntimeSlime.Reset();
         Route->RuntimeSlipperyFloor.Reset();
         Route->RuntimeDuckCurse.Reset();
+        Route->RuntimeRollingBoulder.Reset();
         Route->SideChallenges.Reset();
         Route->ClearRuntimeCampfireBindings();
         Route->GeneratedPuzzleGate = nullptr;

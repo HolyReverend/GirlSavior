@@ -41,7 +41,7 @@ FVector FacingFromGridDelta(FIntPoint Delta)
 
 static bool TryResolveDirectedFloorLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
     const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm, int32 Tier,
-    FGirlSaviorSlimeLayout& OutLayout)
+    FGirlSaviorSlimeLayout& OutLayout, bool bRollingBoulder = false)
 {
     if (Tier == 0 || Room.SlotId.IsNone() || !FMath::IsNearlyEqual(RoomWidthCm, 2400.0))
     {
@@ -97,7 +97,18 @@ static bool TryResolveDirectedFloorLayout(const FGirlSaviorResolvedExpeditionLay
     }
 
     const bool bTurns = Forward != Onward;
-    if ((Result.Tier == 1 && bTurns)
+    if (bRollingBoulder)
+    {
+        if (bTurns || (Tier == 1 && !SlimeFit::HasQuietRoster(Room))
+            || (Tier > 1 && (Room.FiniteEncounterRoles.Num() != 2 || Room.WaveProfile.IsNull()
+                || !Room.ActiveRescueWaveProfile.IsNull()
+                || Room.FiniteEncounterRoles.ContainsByPredicate([](EGirlSaviorEnemyRole Role)
+                    { return Role != EGirlSaviorEnemyRole::Pursuer; }))))
+        {
+            return false;
+        }
+    }
+    else if ((Result.Tier == 1 && bTurns)
         || (Result.Tier == 2 && !bTurns)
         || (Result.Tier == 3 && (bTurns || !SlimeFit::HasQualifiedPursuerRoster(Room)))
         || (Result.Tier < 3 && !SlimeFit::HasQuietRoster(Room)))
@@ -109,8 +120,8 @@ static bool TryResolveDirectedFloorLayout(const FGirlSaviorResolvedExpeditionLay
     // Preserve the entry-to-exit heading while moving equally far from both walls.
     constexpr double TurnOffsetPerAxisCm = 280.;
     const FVector SpillCenterCm = (Onward - Forward) * TurnOffsetPerAxisCm;
-    const FVector TowardExit = Forward + Onward;
-    Result.SlimeToRoom = FTransform(TowardExit.Rotation(), SpillCenterCm);
+    const FVector LocalForward = bRollingBoulder ? FVector(Forward.Y, -Forward.X, 0) : Forward + Onward;
+    Result.SlimeToRoom = FTransform(LocalForward.Rotation(), SpillCenterCm);
     Result.IncomingOpeningId = Incoming->Second.OpeningId;
     Result.OutgoingOpeningId = Outgoing->First.OpeningId;
     OutLayout = Result;
@@ -140,6 +151,19 @@ bool TryResolveSlipperyFloorLayout(const FGirlSaviorResolvedExpeditionLayout& La
     else if (Room.VariantId == TEXT("Runtime.SlipperyFloor.III")) { Tier = 3; }
     return TryResolveDirectedFloorLayout(Layout, Room, RoomWidthCm, Tier, OutLayout);
 }
+bool TryResolveRollingBoulderLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm,
+    FGirlSaviorSlimeLayout& OutLayout)
+{
+    if (Room.RoleId != TEXT("RollingBoulder")) { return false; }
+    int32 Tier = 0;
+    if (Room.VariantId == TEXT("Runtime.RollingBoulder.I")
+        || Room.VariantId == TEXT("Runtime.RollingBoulder.I.Trial")) { Tier = 1; }
+    else if (Room.VariantId == TEXT("Runtime.RollingBoulder.II")) { Tier = 2; }
+    else if (Room.VariantId == TEXT("Runtime.RollingBoulder.III")) { Tier = 3; }
+    return TryResolveDirectedFloorLayout(Layout, Room, RoomWidthCm, Tier, OutLayout, true);
+}
+
 bool TryResolveDuckCurseLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
     const FGirlSaviorResolvedExpeditionRoom& Room, double RoomWidthCm,
     FGirlSaviorSlimeLayout& OutLayout)

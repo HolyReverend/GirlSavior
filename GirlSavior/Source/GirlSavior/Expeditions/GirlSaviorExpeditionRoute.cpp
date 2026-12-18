@@ -8,6 +8,7 @@
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Expeditions/Traps/GirlSaviorDuckCurse.h"
+#include "Expeditions/Traps/GirlSaviorRollingBoulder.h"
 #include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
 #include "Expeditions/Puzzles/GirlSaviorMusicalPlatesDefinition.h"
@@ -1239,7 +1240,8 @@ void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Ini
         const auto* Floor = RuntimeFloor.Get();
         const auto* Slime = RuntimeSlime.Get();
         const auto* SlipperyFloor = RuntimeSlipperyFloor.Get();
-        const int32 TrialTier = RuntimeDuckCurse.IsValid() && RuntimeDuckCurse->Capture().RewardCacheId == Cache->CacheId ? 1
+        const int32 TrialTier = RuntimeRollingBoulder.IsValid() && RuntimeRollingBoulder->Capture().RewardCacheId == Cache->CacheId ? 1
+            : RuntimeDuckCurse.IsValid() && RuntimeDuckCurse->Capture().RewardCacheId == Cache->CacheId ? 1
             : SlipperyFloor && SlipperyFloor->Capture().RewardCacheId == Cache->CacheId
             ? SlipperyFloor->GetTrialTier()
             : Slime && Slime->Capture().RewardCacheId == Cache->CacheId ? Slime->GetTrialTier()
@@ -2080,7 +2082,9 @@ bool AGirlSaviorExpeditionRoute::IsTrapTrialRewardAvailable() const
     const auto* Slime = RuntimeSlime.Get();
     const auto* Floor = RuntimeFloor.Get();
     const auto* SlipperyFloor = RuntimeSlipperyFloor.Get();
-    return Cache && ((RuntimeDuckCurse.IsValid() && !Cache->IsHidden() && RuntimeDuckCurse->IsTrialRewardAvailable()
+    return Cache && ((RuntimeRollingBoulder.IsValid() && !Cache->IsHidden() && RuntimeRollingBoulder->IsTrialRewardAvailable()
+            && RuntimeRollingBoulder->Capture().RewardCacheId == Cache->CacheId)
+        || (RuntimeDuckCurse.IsValid() && !Cache->IsHidden() && RuntimeDuckCurse->IsTrialRewardAvailable()
             && RuntimeDuckCurse->Capture().RewardCacheId == Cache->CacheId)
         || (SlipperyFloor && !Cache->IsHidden() && SlipperyFloor->IsTrialRewardAvailable()
             && SlipperyFloor->Capture().RewardCacheId == Cache->CacheId)
@@ -2137,7 +2141,9 @@ bool AGirlSaviorExpeditionRoute::TryApplyVerifiedFloorTrialReward(const FGirlSav
     auto* SlipperyFloor = RuntimeSlipperyFloor.Get();
     const bool bSlipperyFloorClaim = SlipperyFloor && SlipperyFloor->Capture().RewardCacheId == Cache->CacheId;
     const bool bDuckClaim = RuntimeDuckCurse.IsValid() && RuntimeDuckCurse->Capture().RewardCacheId == Cache->CacheId;
-    const bool bApplied = bDuckClaim ? ApplyVerifiedClaim(RuntimeDuckCurse.Get())
+    const bool bBoulderClaim = RuntimeRollingBoulder.IsValid() && RuntimeRollingBoulder->Capture().RewardCacheId == Cache->CacheId;
+    const bool bApplied = bBoulderClaim ? ApplyVerifiedClaim(RuntimeRollingBoulder.Get())
+        : bDuckClaim ? ApplyVerifiedClaim(RuntimeDuckCurse.Get())
         : bSlipperyFloorClaim ? ApplyVerifiedClaim(SlipperyFloor)
         : bSlimeClaim ? ApplyVerifiedClaim(Slime) : ApplyVerifiedClaim(RuntimeFloor.Get());
     if (!bApplied)

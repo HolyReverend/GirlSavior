@@ -7,6 +7,7 @@
 #include "Expeditions/Rooms/GirlSaviorAbyssWallGeometry.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionValidation.h"
 #include "Expeditions/Rooms/GirlSaviorRuntimeExpeditionSlotPayload.h"
+#include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 
@@ -122,6 +123,31 @@ bool AGirlSaviorExpeditionRoomModule::TryInstallStoneWalls(const UStaticMeshComp
     TArray<UStaticMeshComponent*> Authored;
     if (!CollectKitPieces(*this, HalfSpanCm, Kinds, Authored)) { return false; }
 
+    int32 PocketSide = INDEX_NONE;
+    FName PocketCapId;
+    if (Placement.RoleId == TEXT("RollingBoulder"))
+    {
+        FGirlSaviorSlimeLayout Frame;
+        if (!GirlSavior::ExpeditionAssembly::TryResolveRollingBoulderLayout(Layout, Placement, HalfSpanCm * 2, Frame))
+        {
+            return false;
+        }
+        const FVector OuterNormal = -Frame.SlimeToRoom.GetUnitAxis(EAxis::X);
+        const int32 RoomSide = FMath::RoundToInt(OuterNormal.Rotation().Yaw / 90.);
+        PocketSide = (RoomSide - Placement.YawQuarterTurns + 8) % 4;
+        if (!CanRecessBoulderPocket(Kinds[PocketSide])) { return false; }
+        if (Kinds[PocketSide] == ESideKind::Capped)
+        {
+            const auto* PocketOpening = Openings.FindByPredicate([PocketSide](const auto& Opening)
+            {
+                return static_cast<int32>(Opening.Side) == PocketSide;
+            });
+            if (!PocketOpening) { return false; }
+            PocketCapId = PocketOpening->OpeningId;
+        }
+        Kinds[PocketSide] = ESideKind::BoulderPocket;
+    }
+
     int32 ExteriorSide = INDEX_NONE;
     if (bOpenOppositeEntry)
     {
@@ -203,6 +229,33 @@ bool AGirlSaviorExpeditionRoomModule::TryInstallStoneWalls(const UStaticMeshComp
             }
             AddProbe(170, HalfSpanCm - 40, 0);
         }
+        else if (Kinds[Side] == ESideKind::BoulderPocket)
+        {
+            constexpr double HalfWidth = BoulderPocketHalfWidthCm;
+            constexpr double Top = BoulderPocketHeightCm;
+            constexpr double Back = BoulderPocketBackDepthCm;
+            const double End = HalfSpanCm - 40.;
+            AddProbe(-HalfSpanCm, -HalfWidth, 0);
+            AddProbe(HalfWidth, End, 0);
+            AddProbe(-HalfWidth, HalfWidth, Top);
+
+            const auto AddBlock = [&](FVector Min, FVector Max)
+            {
+                auto* Block = NewObject<UBoxComponent>(this, NAME_None, RF_Transient);
+                Pending.Add(Block);
+                Block->SetupAttachment(Surface);
+                Block->SetRelativeLocation((Min + Max) * .5);
+                Block->InitBoxExtent((Max - Min) * .5);
+                Block->SetCollisionProfileName(TEXT("BlockAll"));
+                Block->SetGenerateOverlapEvents(false);
+            };
+            // Restore the authored structural envelope except inside the visible pocket.
+            const double Start = -HalfSpanCm + 40.;
+            AddBlock({Start, 0, 0}, {-HalfWidth, 40, 520});
+            AddBlock({HalfWidth, 0, 0}, {End, 40, 520});
+            AddBlock({-HalfWidth, 0, Top}, {HalfWidth, 40, 520});
+            AddBlock({-HalfWidth, 0, 0}, {HalfWidth, Back, Top});
+        }
         else { AddProbe(-HalfSpanCm, HalfSpanCm - 40, 0); }
     }
 
@@ -235,12 +288,14 @@ bool AGirlSaviorExpeditionRoomModule::TryInstallStoneWalls(const UStaticMeshComp
     }
     ReleaseParts(StoneWallParts);
     StoneWallParts = MoveTemp(Pending);
+    BoulderPocketCapId = PocketCapId;
     for (auto* Mesh : Authored)
     {
-        if (ExteriorSide != INDEX_NONE)
+        const TCHAR* Names[] = { TEXT("EastWall"), TEXT("NorthWall"), TEXT("WestWall"), TEXT("SouthWall") };
+        if ((ExteriorSide != INDEX_NONE && Mesh->GetName().StartsWith(Names[ExteriorSide]))
+            || (PocketSide != INDEX_NONE && Mesh->GetName().StartsWith(Names[PocketSide])))
         {
-            const TCHAR* Names[] = { TEXT("EastWall"), TEXT("NorthWall"), TEXT("WestWall"), TEXT("SouthWall") };
-            if (Mesh->GetName().StartsWith(Names[ExteriorSide])) Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         }
         Mesh->SetVisibility(false);
         Mesh->SetCollisionResponseToChannel(GirlSaviorCamera::OcclusionChannel, ECR_Ignore);

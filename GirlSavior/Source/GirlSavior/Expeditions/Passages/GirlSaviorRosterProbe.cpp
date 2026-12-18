@@ -25,6 +25,9 @@
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorDuckCurse.h"
+#include "Expeditions/Loot/GirlSaviorLootDefinitions.h"
+#include "Expeditions/Traps/GirlSaviorRollingBoulder.h"
+#include "Expeditions/Traps/GirlSaviorBoulderDimensions.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Expeditions/Traps/GirlSaviorSlipDimensions.h"
 #include "Expeditions/Traps/GirlSaviorSlimeVisuals.h"
@@ -197,6 +200,12 @@ public:
             {
                 if (!bMenuStart) return Finish(false, TEXT("unexpected recovery"));
                 int32 Tier = 0;
+                if (FParse::Param(FCommandLine::Get(), TEXT("Passage68Boulder"))
+                    && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))
+                    && FParse::Param(FCommandLine::Get(), TEXT("Boulder68Manual")))
+                {
+                    bPreviewMenuSeen = true;
+                }
                 if (FParse::Param(FCommandLine::Get(), TEXT("Passage67Duck"))
                     && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))
                     && FParse::Param(FCommandLine::Get(), TEXT("Duck67Manual")))
@@ -517,6 +526,8 @@ private:
 #include "Slime65Witness.inl"
 #include "Slip66Witness.inl"
 #include "Duck67Witness.inl"
+#include "Boulder68Witness.inl"
+#include "Boulder68Kill.inl"
 
     bool Advance(UWorld& World, UGirlSaviorCampaignSaveSubsystem& Save,
         UGirlSaviorExpeditionTransitionSubsystem& Transition, AGirlSaviorCampPlayerController& Controller,
@@ -547,6 +558,36 @@ private:
             return true;
         }
         const auto* Point = State->GetActiveExpeditionCheckpoint();
+        if (FParse::Param(FCommandLine::Get(), TEXT("Passage68Boulder"))
+            && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source")))
+        {
+            if (!Point) return true;
+            for (TActorIterator<AGirlSaviorExpeditionRoute> It(&World); It; ++It)
+            {
+                auto* Encounter = It->GetBoundEncounter();
+                auto* Boulder = It->RuntimeRollingBoulder.Get();
+                if (!Boulder || !Encounter) continue;
+                if (World.IsPaused())
+                {
+                    const auto* Saved = Point->Route.Runtime.SideContent.FindByPredicate([](const auto& Row)
+                        { return Row.FamilyId == TEXT("RollingBoulder"); });
+                    const auto Current = Boulder->Capture();
+                    if (!Saved || !FGirlSaviorRuntimeCheckpointSideContent::StaticStruct()->CompareScriptStruct(
+                        Saved, &Current, 0)) return Finish(false, TEXT("Boulder state mismatch"));
+                    Encounter->ContinueCheckpointPause();
+                    return true;
+                }
+                if (Encounter->GetRunState() == EGirlSaviorRunState::Waiting)
+                {
+                    const auto& Corridor = Transition.GetPassagePath();
+                    const FVector Position = Pawn.GetActorLocation();
+                    return MoveAlong(Controller, Position, Corridor.FloorAt(Corridor.Station(Position) + 115.));
+                }
+                if (Encounter->GetRunState() == EGirlSaviorRunState::Active)
+                    return CheckBoulder(World, Controller, Pawn, **It, Point);
+            }
+            return true;
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("Passage67Duck"))
             && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source")))
         {
@@ -995,6 +1036,10 @@ private:
                         Controller, RunId, Source, Offer->CardIds[0], Error))
                         return Finish(false, TEXT("could not choose the offered upgrade in the fixture"));
                     return true;
+                }
+                if (FParse::Param(FCommandLine::Get(), TEXT("Passage68Boulder")))
+                {
+                    return CheckBoulder(World, Controller, Pawn, **It, nullptr);
                 }
                 if (FParse::Param(FCommandLine::Get(), TEXT("Passage67Duck")))
                 {

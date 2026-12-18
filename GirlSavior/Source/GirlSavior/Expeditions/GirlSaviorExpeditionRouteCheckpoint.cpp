@@ -3,6 +3,7 @@
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Expeditions/Traps/GirlSaviorDuckCurse.h"
+#include "Expeditions/Traps/GirlSaviorRollingBoulder.h"
 
 #include "Algo/Accumulate.h"
 #include "Characters/GirlSaviorCharacter.h"
@@ -1147,13 +1148,14 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
         return Cache && (Cache->bOpened == State.bRewardClaimed
             || (Cache->bOpened && bStageTrapClaim && Trap->TryStageRewardClaim(*Saved)));
     };
-    if (!CaptureTrap(RuntimeFloor.Get()) || !CaptureTrap(RuntimeSlime.Get()) || !CaptureTrap(RuntimeSlipperyFloor.Get()) || !CaptureTrap(RuntimeDuckCurse.Get()))
+    if (!CaptureTrap(RuntimeFloor.Get()) || !CaptureTrap(RuntimeSlime.Get()) || !CaptureTrap(RuntimeSlipperyFloor.Get()) || !CaptureTrap(RuntimeDuckCurse.Get())
+        || !CaptureTrap(RuntimeRollingBoulder.Get()))
     {
         return false;
     }
     if (Route.IsRuntimeGenerated() && (Route.Runtime.Puzzles.Num() + Route.Runtime.SideContent.Num()
         != int32(FixedPuzzle || FixedSidePuzzle) + SideChallenges.Num() + int32(RuntimeFloor.IsValid()) + int32(RuntimeSlime.IsValid())
-            + int32(RuntimeSlipperyFloor.IsValid()) + int32(RuntimeDuckCurse.IsValid())
+            + int32(RuntimeSlipperyFloor.IsValid()) + int32(RuntimeDuckCurse.IsValid()) + int32(RuntimeRollingBoulder.IsValid())
         || SideChallenges.ContainsByPredicate([&](const auto& Row) { return !Row.Capture(Route, Candidate.Loot); })))
     {
         OutError = LOCTEXT("CheckpointPuzzleBindingChanged", "Сохранённая загадка не совпадает с маршрутом.");
@@ -1343,7 +1345,8 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
                 { return Row.RoomId == State.RoomId && Row.FamilyId == State.FamilyId; });
             return Saved && Trap->TryRestore(*Saved);
         };
-        if (!RestoreTrap(RuntimeFloor.Get()) || !RestoreTrap(RuntimeSlime.Get()) || !RestoreTrap(RuntimeSlipperyFloor.Get()) || !RestoreTrap(RuntimeDuckCurse.Get()))
+        if (!RestoreTrap(RuntimeFloor.Get()) || !RestoreTrap(RuntimeSlime.Get()) || !RestoreTrap(RuntimeSlipperyFloor.Get()) || !RestoreTrap(RuntimeDuckCurse.Get())
+        || !RestoreTrap(RuntimeRollingBoulder.Get()))
         {
             return false;
         }

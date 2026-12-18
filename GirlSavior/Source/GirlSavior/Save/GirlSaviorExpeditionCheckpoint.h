@@ -324,6 +324,8 @@ struct FGirlSaviorRuntimeCheckpointSideContent
     UPROPERTY()
     FName MechanismStateId;
     UPROPERTY()
+    TArray<FName> BoulderContacts;
+    UPROPERTY()
     double PhaseRemainingSeconds = 0.0;
 };
 

@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
+#include "Expeditions/Traps/GirlSaviorRollingBoulder.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -193,7 +194,8 @@ bool AGirlSaviorCombatEncounter::IsWaveProfileCompatible(const UGirlSaviorWavePr
         return Profile.Recipes.ContainsByPredicate([Room](const auto& Recipe)
             { return Recipe.Roles == Room->FiniteEncounterRoles; })
             && AllowsWaveRecipe(Room->FiniteEncounterRoles)
-            && GirlSaviorWavePolicy::IsFiniteRecipeSupported(*WaveSettings, Room->FiniteEncounterRoles);
+            && GirlSaviorWavePolicy::IsFiniteRecipeSupported(*WaveSettings, Room->FiniteEncounterRoles,
+                Room->bAllowsFinitePursuerPair);
     }
     if (!RunWaveTuning.IsSet())
     {
@@ -507,6 +509,13 @@ void AGirlSaviorCombatEncounter::UpdateWaves(double Now)
     if (RunState != EGirlSaviorRunState::Active || IsHeroProtected())
     {
         return;
+    }
+    if (const auto* Route = GetBoundExpeditionRoute())
+    {
+        if (Route->RuntimeRollingBoulder.IsValid() && DangerousAttackHolder.Get() == Route->RuntimeRollingBoulder.Get())
+        {
+            return;
+        }
     }
     auto* Room = CurrentRoom.Get();
     const auto* Profile = Room ? ResolveWaveProfileForRoom(*Room) : nullptr;

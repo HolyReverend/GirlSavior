@@ -58,9 +58,11 @@ bool GirlSaviorWavePolicy::CanAddGroup(const UGirlSaviorWaveSettings& Settings, 
 }
 
 bool GirlSaviorWavePolicy::IsFiniteRecipeSupported(const UGirlSaviorWaveSettings& Settings,
-    TConstArrayView<EGirlSaviorEnemyRole> Roles)
+    TConstArrayView<EGirlSaviorEnemyRole> Roles, bool bAllowsFinitePursuerPair)
 {
-    if (Roles.Num() < MinFiniteGroupSize || Roles.Num() > MaxFiniteGroupSize
+    const bool bPursuerPair = bAllowsFinitePursuerPair && Roles.Num() == 2
+        && Roles[0] == EGirlSaviorEnemyRole::Pursuer && Roles[1] == EGirlSaviorEnemyRole::Pursuer;
+    if ((!bPursuerPair && Roles.Num() < MinFiniteGroupSize) || Roles.Num() > MaxFiniteGroupSize
         || !Roles.Contains(EGirlSaviorEnemyRole::Pursuer))
     {
         return false;

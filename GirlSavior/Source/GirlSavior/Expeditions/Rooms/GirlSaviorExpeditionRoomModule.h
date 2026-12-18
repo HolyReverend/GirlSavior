@@ -79,10 +79,15 @@ public:
         const UGirlSaviorRoomConnectionStandard& Standard, const FGirlSaviorResolvedExpeditionLayout& Layout,
         bool bOpenOppositeEntry = false);
     bool HasStoneWalls() const { return !StoneWallParts.IsEmpty(); }
+    bool OwnsBoulderPocketCapCollision(FName OpeningId) const
+    {
+        return !OpeningId.IsNone() && OpeningId == BoulderPocketCapId;
+    }
 
 private:
     UPROPERTY(Transient)
     TArray<TObjectPtr<UPrimitiveComponent>> StoneWallParts;
+    FName BoulderPocketCapId;
 
 public:
 

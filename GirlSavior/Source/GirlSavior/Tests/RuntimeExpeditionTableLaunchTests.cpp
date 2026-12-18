@@ -498,9 +498,13 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
             }
             if (!Room.FiniteEncounterRoles.IsEmpty())
             {
-                TestTrue(TEXT("Finite room has a complete recipe"), !Room.WaveProfile.IsNull()
-                    && Room.FiniteEncounterRoles.Num() >= 3 && Room.FiniteEncounterRoles.Num() <= 6
-                    && Room.FiniteEncounterRoles.Contains(EGirlSaviorEnemyRole::Pursuer));
+                const bool bBoulderPair = Room.RoleId == TEXT("RollingBoulder");
+                const bool bRosterValid = bBoulderPair
+                    ? Room.FiniteEncounterRoles.Num() == 2 && !Room.FiniteEncounterRoles.ContainsByPredicate(
+                        [](auto Role) { return Role != EGirlSaviorEnemyRole::Pursuer; })
+                    : Room.FiniteEncounterRoles.Num() >= 3 && Room.FiniteEncounterRoles.Num() <= 6
+                        && Room.FiniteEncounterRoles.Contains(EGirlSaviorEnemyRole::Pursuer);
+                TestTrue(TEXT("Finite room has a complete recipe"), !Room.WaveProfile.IsNull() && bRosterValid);
             }
             if (Room.RoleId == TEXT("EarlyExit") || Room.RoleId == TEXT("FinalExit"))
             {
@@ -565,6 +569,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
     TSet<FName> SlimeVariants;
     TSet<FName> SlipperyFloorVariants;
     TSet<FName> DuckCurseVariants;
+    TSet<FName> BoulderVariants;
     constexpr int32 SeedsPerProgression = 64;
     const auto& Rules = Fixture.Launch.PermanentBuild.ExperienceRules;
     int32 LastSize = 0;
@@ -630,6 +635,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
                 AddInfo(FString::Printf(TEXT("Duck67 %s level=%d seed=%d variant=%s"), *Parameters, Level, Seed, *Room.VariantId.ToString()));
                 DuckCurseVariants.Add(Room.VariantId);
             }
+            if (Room.RoleId == TEXT("RollingBoulder")) { BoulderVariants.Add(Room.VariantId); }
             if (IsRuntimeTrapRole(Room.RoleId))
             {
                 TestFalse(TEXT("Unique trap family"), SelectedTraps.Contains(Room.RoleId));
@@ -688,6 +694,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Every departure mode can generate slime"), SlimeVariants.IsEmpty());
     TestFalse(TEXT("Every departure mode can generate slippery floor"), SlipperyFloorVariants.IsEmpty());
     TestFalse(TEXT("Every departure mode can generate Duck Curse"), DuckCurseVariants.IsEmpty());
+    TestFalse(TEXT("Every departure mode can generate Rolling Boulder"), BoulderVariants.IsEmpty());
     if (Settings.RiskSpurPercent > 0)
     {
         TestTrue(TEXT("Card varies the fork and supports a risk detour"), RiskHosts > 0 && ForkLengths.Num() > 1);

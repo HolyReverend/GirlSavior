@@ -58,7 +58,13 @@ bool TryResolveFiniteEncounter(const FGirlSaviorExpeditionAssemblyRequest& Reque
     }
     auto Wave = ResolveFiniteEncounterWaveSettings(Request.Budget, Slot.bRiskBranch, Slot.bReinforcedEncounter, Profile->Interval);
     const bool bTrap = GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(Slot.RoleId);
-    if (bTrap) { Wave.TargetCount = FMath::Clamp(Wave.TargetCount, 3, 4); }
+    const bool bBoulderPair = Slot.RoleId == TEXT("RollingBoulder");
+    if (bBoulderPair)
+    {
+        Wave.TargetCount = 2;
+        Wave.RefillThreshold = FMath::Min(Wave.RefillThreshold, Wave.TargetCount - 1);
+    }
+    else if (bTrap) { Wave.TargetCount = FMath::Clamp(Wave.TargetCount, 3, 4); }
     Wave.MaximumGroupSize = FMath::Min3(Wave.TargetCount, Variant.RoomCapacity, Variant.ApproachCapacity);
     if (Wave.MaximumGroupSize <= 0)
     {
@@ -78,6 +84,12 @@ bool TryResolveFiniteEncounter(const FGirlSaviorExpeditionAssemblyRequest& Reque
         const int32 Shooters = Algo::Count(Roles, ERole::Shooter);
         const int32 Chargers = Algo::Count(Roles, ERole::Charger);
         if (bTrap && Algo::Count(Roles, ERole::Pursuer) != Roles.Num()) { continue; }
+        if (bBoulderPair && Roles.Num() >= Wave.TargetCount)
+        {
+            const TArray<ERole> Pair = {ERole::Pursuer, ERole::Pursuer};
+            if (Tuning.AllowsWaveRecipe(Pair)) { EligibleRecipes.AddUnique(Pair); }
+            continue;
+        }
         if (Roles.Num() == Wave.TargetCount && Roles.Contains(ERole::Pursuer) && Tuning.AllowsWaveRecipe(Roles)
             && Shooters <= 2 && Chargers <= 1 && (Shooters == 0 || bShooterKnown) && (Chargers == 0 || bChargerKnown)
             && (!bRepeatShooter || (Shooters > 0 && Chargers == 0))

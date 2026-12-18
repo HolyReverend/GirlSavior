@@ -266,6 +266,7 @@ public:
     TWeakObjectPtr<class AGirlSaviorStickySlime> RuntimeSlime;
     TWeakObjectPtr<class AGirlSaviorSlipperyFloor> RuntimeSlipperyFloor;
     TWeakObjectPtr<class AGirlSaviorDuckCurse> RuntimeDuckCurse;
+    TWeakObjectPtr<class AGirlSaviorRollingBoulder> RuntimeRollingBoulder;
     TWeakObjectPtr<AGirlSaviorLootCache> FloorTrialReward;
     bool IsTrapTrialRewardAvailable() const;
     bool TryStageFloorTrialReward(const AGirlSaviorCharacter& Hero, const AGirlSaviorLootCache& Cache,

@@ -10,6 +10,7 @@
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorSlipperyFloor.h"
 #include "Expeditions/Traps/GirlSaviorDuckCurse.h"
+#include "Expeditions/Traps/GirlSaviorRollingBoulder.h"
 #include "Misc/PackageName.h"
 #include "Misc/SecureHash.h"
 #include "Serialization/MemoryWriter.h"
@@ -434,7 +435,8 @@ bool HasValidRuntimeContentState(const FGirlSaviorExpeditionCheckpoint& Checkpoi
         if (Side.SourceId.IsNone() || Side.FamilyId.IsNone() || Side.VariantId.IsNone() || !IsPackageAsset(Side.Definition)
             || ChallengeSources.Contains(Side.SourceId) || Side.Kind > ESideKind::MiniBoss || Side.Phase > ESidePhase::Resolved
             || !FMath::IsFinite(Side.PhaseRemainingSeconds) || Side.PhaseRemainingSeconds < 0.0
-            || (Side.bRewardClaimed && Side.Phase != ESidePhase::Resolved)
+            || (Side.bRewardClaimed && Side.Phase != ESidePhase::Resolved
+                && !AGirlSaviorRollingBoulder::HasEarnedMovingReward(Side))
             || !HasSource(Route.Sources, Side.RoomId, bTrap ? FName(TEXT("Trap")) : FName(TEXT("OptionalEncounter")), Side.SourceId)
             || (!bTrap && (Side.SourceId == Runtime.ObjectiveSourceId || Side.SourceId == Checkpoint.Objective.ObjectiveId)))
         {
@@ -445,6 +447,7 @@ bool HasValidRuntimeContentState(const FGirlSaviorExpeditionCheckpoint& Checkpoi
             if (ChallengeRooms.Contains(Side.RoomId) || EncounterRooms.Contains(Side.RoomId) || TrapFamilies.Contains(Side.FamilyId)
                 || (Side.FamilyId == TEXT("BetrayingFloor") && !AGirlSaviorBetrayingFloor::IsValidRecordedState(Side))
                 || (Side.FamilyId == TEXT("StickySlime") && !AGirlSaviorStickySlime::IsValidRecordedState(Side))
+                || (Side.FamilyId == TEXT("RollingBoulder") && !AGirlSaviorRollingBoulder::IsValidRecordedState(Side))
                 || (Side.FamilyId == TEXT("DuckCurse") && !AGirlSaviorDuckCurse::IsValidRecordedState(Side))
                 || (Side.FamilyId == TEXT("SlipperyFloor") && !AGirlSaviorSlipperyFloor::IsValidRecordedState(Side))
                 || (bHasTrapTrial && !Side.RewardCacheId.IsNone()))
@@ -811,6 +814,7 @@ bool FGirlSaviorExpeditionCheckpointRoute::MatchesFrozenRuntimeRoute(const FGirl
             Side.bRewardClaimed = false;
             Side.MechanismStateId = NAME_None;
             Side.PhaseRemainingSeconds = 0.0;
+            Side.BoulderContacts.Reset();
         }
         return Frozen;
     };
@@ -859,6 +863,7 @@ bool FGirlSaviorExpeditionCheckpointRoute::PreservesRuntimeRouteProgressFrom(con
         const auto& Old = Previous.Runtime.SideContent[Index];
         const auto& New = Runtime.SideContent[Index];
         if ((Old.bRewardClaimed && !New.bRewardClaimed) || New.Phase < Old.Phase
+            || Old.BoulderContacts.ContainsByPredicate([&New](FName Id) { return !New.BoulderContacts.Contains(Id); })
             || (Old.Kind == EGirlSaviorRuntimeCheckpointSideContentKind::Trap
                 && ((Old.Phase == EGirlSaviorRuntimeCheckpointSideContentPhase::Active && New.Phase == Old.Phase
                         && New.PhaseRemainingSeconds > Old.PhaseRemainingSeconds)

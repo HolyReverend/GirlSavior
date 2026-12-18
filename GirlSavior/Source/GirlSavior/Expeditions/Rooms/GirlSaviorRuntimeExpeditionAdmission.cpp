@@ -242,14 +242,15 @@ bool ValidateTableRooms(const FGirlSaviorRuntimeExpeditionPlan& Plan, const TMap
             Challenges.Add({Id, Room.RoleId, EGirlSaviorRuntimeExpeditionChallengeKind::Trap, false});
         }
         if (Room.RoleId == TEXT("StickySlime") || Room.RoleId == TEXT("SlipperyFloor")
-            || Room.RoleId == TEXT("DuckCurse"))
+            || Room.RoleId == TEXT("DuckCurse") || Room.RoleId == TEXT("RollingBoulder"))
         {
             FGirlSaviorSlimeLayout Frame;
             const auto Size = Rooms.FindChecked(Id).WorldFootprint;
             const auto ResolveLayout = Room.RoleId == TEXT("StickySlime")
                 ? GirlSavior::ExpeditionAssembly::TryResolveSlimeLayout
                 : Room.RoleId == TEXT("SlipperyFloor") ? GirlSavior::ExpeditionAssembly::TryResolveSlipperyFloorLayout
-                : GirlSavior::ExpeditionAssembly::TryResolveDuckCurseLayout;
+                : Room.RoleId == TEXT("DuckCurse") ? GirlSavior::ExpeditionAssembly::TryResolveDuckCurseLayout
+                : GirlSavior::ExpeditionAssembly::TryResolveRollingBoulderLayout;
             if (Size.X != Size.Y || !ResolveLayout(Plan.Layout, Room, Size.X * Plan.Layout.GridStepCm, Frame))
             {
                 return Reject(Id, TEXT("Incompatible trap approach or pursuit roster"));

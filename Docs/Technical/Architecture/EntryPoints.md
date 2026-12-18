@@ -6,6 +6,8 @@ Saved maps, base classes and shared asset bindings. [Current project architectur
 
 ## Demo and shared Blueprints
 
+The [Rolling Boulder](../RollingBoulder/Execution.md) uses four straight-room variants in each generated mission. The [catalog script](../../../GirlSavior/Tests/AuthorRollingBoulder.py) installs the rows. [Material authoring](../../../GirlSavior/Tests/AuthorBoulderVisual68.py) embeds the [surface shader](../../../GirlSavior/Tests/RollingBoulder.ush) in `M_RollingBoulder`. The Traps cook directory supplies `MI_RollingBoulder` and [the wake material](../../../GirlSavior/Tests/AuthorBoulderWake68.py) `MI_BoulderWake`. The fitted route defines the cross-room axis. The wall installer cuts a backed aperture only on the start side and replaces the closed wall collision there. The encounter restores the active trap's attack slot before releasing combat.
+
 `Config/DefaultEngine.ini` opens `/Game/Maps/Demo` for the editor and `/Game/Maps/MainMenu` for play. The map overrides the GameMode.
 
 ```text

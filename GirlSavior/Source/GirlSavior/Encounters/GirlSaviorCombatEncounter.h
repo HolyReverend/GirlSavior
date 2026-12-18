@@ -252,6 +252,7 @@ public:
     bool IsStraightWarningVisible(const FVector& Start, const FVector& End, float StripeHalfWidth) const;
     int64 AllocateAttackId();
     bool HasDangerousAttack() const { return DangerousAttackId != 0; }
+    bool CanAdvanceRollingBoulder() const { return RunState == EGirlSaviorRunState::Active && !bCheckpointCombatHeld; }
     bool TryAcquireDangerousAttack(int64 AttackId, UObject& Holder);
     bool TransferDangerousAttack(int64 AttackId, const UObject& Holder, UObject& NewHolder);
     void ReleaseDangerousAttack(int64 AttackId, const UObject& Holder);
@@ -264,6 +265,8 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    friend class AGirlSaviorRollingBoulder;
+    friend class FBoulderTrialTest;
     friend class AGirlSaviorExpeditionRoute;
     friend class FGirlSaviorExpeditionLayoutMaterializer;
     friend class FGirlSaviorOffensiveSupportTest;
