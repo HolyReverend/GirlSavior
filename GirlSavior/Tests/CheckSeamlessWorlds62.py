@@ -119,7 +119,9 @@ def check():
             and settings.get_editor_property("auto_exposure_bias") < 0 and extent.x > 2000
             and center.x + extent.x + exposure.get_editor_property("blend_radius") < 2100,
             "Camp exposure must end inside the first gallery")
-    require(len(lights) == 11 and all(a.get_component_by_class(ue.PointLightComponent)
+    require({"Camp.ChestBounce", "Camp.BenchBounce", "Camp.SailBounce"}.issubset(
+        a.get_actor_label() for a in lights), "Missing Camp work area fills")
+    require(len(lights) == 14 and all(a.get_component_by_class(ue.PointLightComponent)
             .get_editor_property("intensity") > 0 for a in lights), "Missing local Camp lighting")
     hulls = [a for a in saved if a.get_actor_label().startswith("Camp.Hull.")]
     require(len(hulls) == 19, "Expected three floors and sixteen walls")
@@ -132,6 +134,12 @@ def check():
     require(mode is None, "Camp streaming level overrides game mode")
     require(not any(isinstance(a, ue.PlayerStart) for a in saved), "Camp has a second PlayerStart")
     table = only(saved, lambda a: a.get_actor_label() == "ExpeditionTable", "Camp expedition table")
+    landmarks = {a.get_actor_label() for a in saved if "CampObjectsV1" in
+                 [str(tag) for tag in a.get_editor_property("tags")]}
+    require(landmarks == {"ExpeditionTable", "LivingShelterSite", "Workshop Upgrade Station",
+                          "Campfire Upgrade Station", "Campfire_EmberLight"}, "Incorrect Camp recipe owners")
+    require(not any(isinstance(a, ue.StaticMeshActor) and a.get_actor_label().startswith(
+        ("Table_", "Campfire_", "Workshop_", "Shelter_")) for a in saved), "Stale Camp blockout")
     table_catalog = table.get_editor_property("catalog")
     require(table_catalog and table_catalog.get_editor_property("expedition_catalog") == catalog,
             "Camp table is bound to the wrong catalog")

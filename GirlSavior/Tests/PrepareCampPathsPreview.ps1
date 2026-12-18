@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$PackagedExe,
     [Parameter(Mandatory)][string]$PlayRoot,
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$EvidenceLabel,
-    [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$GatheringEvidenceLabel
+    [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$GatheringEvidenceLabel,
+    [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$ConstructionEvidenceLabel
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,6 +44,18 @@ if ($GatheringEvidenceLabel) {
     $case = Get-TestedPreviewBanks -Label $GatheringEvidenceLabel
     $case.Key = 'Gathering'
     $case.File = '03 — Сбор ресурсов — Продолжить'
+    $cases += $case
+}
+
+if ($ConstructionEvidenceLabel) {
+    $case = Get-TestedPreviewBanks -Label $ConstructionEvidenceLabel
+    if (!(Select-String -Quiet -LiteralPath "$root/Saved/CampPathsEvidence/$ConstructionEvidenceLabel/Developed/Walk.log" -SimpleMatch 'CAMP74 purchased')) {
+        throw 'Construction shortcut requires a tested supplies profile.'
+    }
+    $case.Key = 'Construction'
+    $case.File = '02 — Материалы для построек — Продолжить'
+    $cases[1].File = '03 — Развитый Лагерь — Продолжить'
+    if ($GatheringEvidenceLabel) { $cases[2].File = '04 — Сбор ресурсов — Продолжить' }
     $cases += $case
 }
 

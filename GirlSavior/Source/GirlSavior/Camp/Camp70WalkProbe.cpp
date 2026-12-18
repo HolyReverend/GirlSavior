@@ -2,6 +2,8 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Camp/GirlSaviorCampUpgradeStation.h"
+#include "Camp/CampObjects.h"
 #include "Camp/GirlSaviorCampPlatform.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Camp/GirlSaviorLivingShelterSite.h"
@@ -22,6 +24,7 @@
 #include "HAL/PlatformMisc.h"
 #include "InputKeyEventArgs.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
@@ -77,6 +80,8 @@ bool CreateDevelopedCamp(UWorld& World, UGirlSaviorCampaignSaveSubsystem& Save, 
     }
     if (Save.TryCommitLegacyExpeditionCredits(*Catalog->WeaponTable, Campaign, Supply, MaterialIds, Error) != ECommit::Applied)
         return FinishCampWalk(false, TEXT("fixture supplies: ") + Error.ToString());
+    if (FParse::Param(FCommandLine::Get(), TEXT("Camp74Supplies")))
+        return FinishCampWalk(true, TEXT("rescues and building supplies committed before construction"));
     for (const auto& Offer : Offers)
     {
         const FGirlSaviorCampConstructionPurchaseRequest Request{
@@ -93,6 +98,39 @@ bool CreateDevelopedCamp(UWorld& World, UGirlSaviorCampaignSaveSubsystem& Save, 
             return FinishCampWalk(false, TEXT("fixture weapon progress: ") + Error.ToString());
     }
     return FinishCampWalk(true, FString::Printf(TEXT("developed fixture committed generation=%lld"), Save.GetGeneration()));
+}
+
+bool VerifyCampModels(UWorld& World, bool bBuilt)
+{
+    const TActorIterator<AGirlSaviorExpeditionTable> Table(&World);
+    if (!Table || !Table->HasConstructionPresentation()) return false;
+    const auto* Shelter = Table->GetLivingShelterSite();
+    auto CheckGroup = [](const AActor& Owner, FName Group, bool bShow)
+    {
+        const auto Parts = Owner.GetComponentsByTag(UProceduralMeshComponent::StaticClass(), Group);
+        for (auto* Component : Parts)
+        {
+            const auto* Mesh = CastChecked<UProceduralMeshComponent>(Component);
+            const auto* Material = Mesh->GetMaterial(0);
+            if (const auto* Dynamic = Cast<UMaterialInstanceDynamic>(Material)) Material = Dynamic->Parent;
+            if ((Mesh->IsVisible() && !Mesh->bHiddenInGame) != bShow || Mesh->IsCollisionEnabled()
+                || !Material || !Material->GetName().StartsWith(TEXT("MI_"))) return false;
+        }
+        return !Parts.IsEmpty();
+    };
+    bool bFire = false, bBench = false;
+    for (TActorIterator<AGirlSaviorCampUpgradeStation> It(&World); It; ++It)
+    {
+        if (It->GetStation() == EGirlSaviorCampProgressionStation::Campfire)
+            bFire = CheckGroup(**It, TEXT("CampHearth.Stone"), true)
+                && It->GetComponentsByTag(UPrimitiveComponent::StaticClass(), TEXT("CampHearth.Flame")).Num() == 1;
+        else bBench = CampObjects::HasParts(**It, TEXT("CampFurnitureBase"), 2)
+            && CheckGroup(**It, TEXT("CampFurnitureBase"), true);
+    }
+    const auto* Blocker = Shelter->FindComponentByClass<UBoxComponent>();
+    return bFire && bBench && Blocker && Blocker->IsCollisionEnabled() == bBuilt
+        && CheckGroup(**Table, TEXT("CampFurnitureBase"), true) && CheckGroup(**Table, TEXT("CampSurvey"), bBuilt)
+        && CheckGroup(*Shelter, TEXT("CampBuilt"), bBuilt) && CheckGroup(*Shelter, TEXT("CampPlot"), !bBuilt);
 }
 
 struct FCampStop
@@ -123,6 +161,7 @@ private:
     enum class EPhase { Start, Visit, Outbound, Inbound };
     EPhase Phase = EPhase::Start;
     const bool bDeveloped = FParse::Param(FCommandLine::Get(), TEXT("Camp70Developed"));
+    const bool bBuy = FParse::Param(FCommandLine::Get(), TEXT("Camp74Buy"));
     const bool bExport = FParse::Param(FCommandLine::Get(), TEXT("Camp70ExportDeveloped"));
     const bool bAllWeapons = FParse::Param(FCommandLine::Get(), TEXT("CampPathsAllWeapons"));
     const bool bGateRegression = FParse::Param(FCommandLine::Get(), TEXT("CampPathsGateRegression"));
@@ -191,7 +230,11 @@ void FCampWalk::MakeStops(int32 Leg)
             {{205, -330}, TEXT("Saira"), Heroine},
         });
     }
-    Stops.Append({{{410, -190}}, {{740, -150}}, {{850, 0}}});
+    Stops.Append({{{410, -190}, NAME_None, EGirlSaviorCampPage::Walking,
+        Leg == 0 ? TEXT("Spawn-Plot") : TEXT("Returned-Plot")}, {{740, -150}}});
+    if (bDeveloped && !Leg)
+        Stops.Add({{704, -266}, NAME_None, EGirlSaviorCampPage::Walking, TEXT("Behind-Sail")});
+    Stops.Add({{850, 0}});
     if (Leg == 0)
     {
         Stops.Append({
@@ -398,8 +441,10 @@ bool FCampWalk::Advance(UWorld& World, AGirlSaviorCampPlayerController& Camp, AG
         const auto* Cap = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
         if (!Cap || Cap->GetInt() != 120) return FinishCampWalk(false, TEXT("120 FPS cap missing"));
         const auto& Levels = State.CampBuildings;
-        if (Levels.ExpeditionTableLevel != (bDeveloped ? 2 : 1) || Levels.LivingShelterLevel != (bDeveloped ? 1 : 0))
+        const bool bAlreadyBuilt = bDeveloped && !bBuy;
+        if (Levels.ExpeditionTableLevel != (bAlreadyBuilt ? 2 : 1) || Levels.LivingShelterLevel != (bAlreadyBuilt ? 1 : 0))
             return FinishCampWalk(false, TEXT("wrong fixture construction levels"));
+        if (bExport) UE_LOG(LogCamp70Walk, Display, TEXT("export capFPS=%d"), Cap->GetInt());
         if (bExport) return CreateDevelopedCamp(World, Save, bAllWeapons);
         if (State.UnlockedWeaponIds.Contains(TEXT("Shotgun")) != bAllWeapons
             || State.UnlockedWeaponIds.Contains(TEXT("AssaultRifle")) != bAllWeapons)
@@ -419,7 +464,7 @@ bool FCampWalk::Advance(UWorld& World, AGirlSaviorCampPlayerController& Camp, AG
                 return FinishCampWalk(false, FString::Printf(TEXT("target disabled: %s"), *Item.Target.ToString()));
             if (!Enabled.IsEmpty()) return FinishCampWalk(false, TEXT("unvisited enabled targets"));
         }
-        if (!Table || !Table->GetLivingShelterSite()
+        if (!Table || !VerifyCampModels(World, bAlreadyBuilt)
             || Table->GetPresentedTableLevel() != Levels.ExpeditionTableLevel
             || Table->GetLivingShelterSite()->GetPresentedShelterLevel() != Levels.LivingShelterLevel)
             return FinishCampWalk(false, TEXT("plot presentation disagrees with saved building levels"));
@@ -524,6 +569,33 @@ bool FCampWalk::Advance(UWorld& World, AGirlSaviorCampPlayerController& Camp, AG
                         return FinishCampWalk(false, FString::Printf(TEXT("Table is missing card %d for %s"),
                             Index + 1, *Expected[Index].ToString()));
                 }
+                if (bBuy && Pass == 0)
+                {
+                    Camp.OpenWeaponLoadout();
+                    if (Camp.GetCurrentPage() != EGirlSaviorCampPage::Weapons)
+                        return FinishCampWalk(false, TEXT("loadout did not open"));
+                    Camp.ConfirmWeapons();
+                    if (Camp.GetCurrentPage() != EGirlSaviorCampPage::Missions)
+                        return FinishCampWalk(false, TEXT("loadout did not confirm"));
+                    BaseGeneration = Save.GetGeneration();
+                    Camp.OpenBuildingsPage();
+                    for (const auto& Offer : GirlSavior::CampConstruction::GetCampConstructionOffers())
+                    {
+                        Camp.SelectCampBuilding(Offer.Building);
+                        Camp.ConfirmCampConstructionPurchase();
+                        const auto* Updated = Save.GetCommittedCampaignState();
+                        if (!Updated || Updated->CampBuildings.GetLevel(Offer.Building) != Offer.TargetLevel)
+                            return FinishCampWalk(false, TEXT("construction purchase failed"));
+                    }
+                    const TActorIterator<AGirlSaviorExpeditionTable> Site(&World);
+                    if (!Site || !VerifyCampModels(World, true) || Site->GetPresentedTableLevel() != 2
+                        || Site->GetLivingShelterSite()->GetPresentedShelterLevel() != 1
+                        || Save.GetGeneration() != BaseGeneration + 2)
+                        return FinishCampWalk(false, TEXT("purchase did not update both models"));
+                    BaseGeneration = Save.GetGeneration();
+                    Camp.OpenMissionsPage();
+                    UE_LOG(LogCamp70Walk, Display, TEXT("CAMP74 purchased Table II and Shelter I through panel"));
+                }
                 const auto* RegionButton = Widget->GetWidgetFromName(TEXT("MissionRegionButton"));
                 if (RegionButton && RegionButton->GetVisibility() != ESlateVisibility::Collapsed)
                     return FinishCampWalk(false, TEXT("Table still shows a region selector"));
@@ -565,7 +637,9 @@ bool FCampWalk::Advance(UWorld& World, AGirlSaviorCampPlayerController& Camp, AG
             if (Position.X < CampOrigin.X + 1015.) return Walk(Camp, Pawn, CampOrigin + FVector(1070., 2100., 0.));
             bCrossedThreshold = true;
         }
-        if (Station < 1950.) return Walk(Camp, Pawn, Path.FloorAt(Station + 115.));
+        if (Station < (bBuy ? 5200. : 1950.)) return Walk(Camp, Pawn, Path.FloorAt(Station + 115.));
+        if (bBuy && Transition.IsCampReady()) return FinishCampWalk(false, TEXT("Camp did not unload before reversal"));
+        UE_LOG(LogCamp70Walk, Display, TEXT("reversal station=%.1f campReady=%d"), Station, Transition.IsCampReady());
         Phase = EPhase::Inbound;
     }
     if (Transition.GetReturnCount() <= BaseReturns || !Transition.IsCampReady())
@@ -573,6 +647,8 @@ bool FCampWalk::Advance(UWorld& World, AGirlSaviorCampPlayerController& Camp, AG
     Phase = EPhase::Visit;
     StopIndex = 0;
     StuckSince = 0.;
+    if (!VerifyCampModels(World, bDeveloped))
+        return FinishCampWalk(false, TEXT("Camp models lost after physical return"));
     MakeStops(++Pass);
     return true;
 }

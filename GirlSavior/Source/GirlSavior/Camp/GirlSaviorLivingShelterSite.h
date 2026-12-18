@@ -19,6 +19,9 @@ public:
     uint8 GetPresentedShelterLevel() const { return PresentedShelterLevel; }
 
 protected:
+    virtual void PostInitializeComponents() override;
+    virtual void Tick(float DeltaSeconds) override;
+
     UPROPERTY(EditInstanceOnly, Category="Construction")
     TArray<TObjectPtr<AStaticMeshActor>> BuiltPieces;
 
@@ -26,5 +29,13 @@ protected:
     TObjectPtr<ATextRenderActor> SiteSign;
 
 private:
+    UPROPERTY()
+    TObjectPtr<class UMaterialInterface> SailMaterial;
+
+    UPROPERTY(Transient)
+    TObjectPtr<class UMaterialInstanceDynamic> Cutaway;
+
+    float CutawayAmount = 0.f;
+    TWeakObjectPtr<class UBoxComponent> ShelterFootprint;
     uint8 PresentedShelterLevel = 0;
 };

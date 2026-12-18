@@ -14,6 +14,8 @@ Keep the saved entry point `E → AGirlSaviorExpeditionTable::Interact → AGirl
 
 ## Saved map and assets
 
+The graybox bindings below describe Step 19 and the isolated CampPrototype fixture. [Steps 71–74](../Roadmap/CampObjects.md#implementation-and-review) replace them in the streamed Camp. The catalog, Table-to-site reference, transaction and UI paths remain shared.
+
 Paths are Unreal package paths or relative to `GirlSavior/Source/GirlSavior/`.
 
 | Target | Work |

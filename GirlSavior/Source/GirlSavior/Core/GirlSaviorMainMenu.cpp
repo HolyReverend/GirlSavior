@@ -308,7 +308,7 @@ void AGirlSaviorMainMenuPlayerController::StartCampaign()
     if (Result == EGirlSaviorCampaignCommitResult::Applied)
     {
         SetTravelPending(true);
-        UGameplayStatics::OpenLevel(this, Map);
+        UGameplayStatics::OpenLevel(this, Map, true, TEXT("CampIgnition"));
         return;
     }
     if (bRetryNewGame)

@@ -24,6 +24,8 @@ public:
     virtual void Interact(AGirlSaviorCampPlayerController& Controller) const override;
 
 protected:
+    virtual void PostInitializeComponents() override;
+
     virtual FText GetInteractionName() const override;
 
     UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Camp")

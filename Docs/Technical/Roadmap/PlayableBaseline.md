@@ -2,7 +2,7 @@
 
 > The entries preserve the milestones as accepted. The two-room Camp and its four paths were accepted in Step 70. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
 
-Steps 1–70 are accepted. [Step 70, Camp platform](CampPlatform70.md) · [Next step, Expedition Table](CampObjects.md) · [Roadmap](../DevelopmentRoadmap.md)
+Steps 1–74 are accepted. [Camp acceptance](#camp) · [Next step, Shieldbearer](EnemyMechanics.md#step-75) · [Roadmap](../DevelopmentRoadmap.md)
 
 ## Starting point
 
@@ -131,7 +131,19 @@ Steps 54–62 were accepted on 16–17 December 2026. Preserve physical entry, s
 | <a id="step-66"></a>66 | **[Slippery Floor I–III](../../GameDesign/Mechanics/Expeditions/Traps/SlipperyFloor.md) accepted on 2026-12-17.** Preserve the enlarged wet surface, one-second braking, lateral drift, dry bypass, contact spray and one persistent trial reward. Block dash starts on wet stone. | [Player acceptance and cleanup](../SlipperyFloor/Execution.md#player-acceptance-and-cleanup) · [Plan](../SlipperyFloor/ImplementationPlan.md) · [Broader playtest](../../OpenItems/GS-041-ExpeditionTrapsPlaytest.md) |
 | <a id="step-67"></a>67 | **[Duck Curse I](../../GameDesign/Mechanics/Expeditions/Traps/DuckCurse.md) accepted on 2026-12-17.** Preserve movement-facing form, hidden weapon, both transformation clouds, ×1.25 walking, 2.5 s firing lock, fresh press, room exit and saved remainder. | [Player acceptance and cleanup](../DuckCurse/Execution.md#player-acceptance-and-cleanup) · [Dry bypass and single trial reward](../DuckCurse/Execution.md#reproduction-and-checks) |
 | <a id="step-68"></a>68 | **[Rolling Boulder I–III](../RollingBoulder/Execution.md) accepted on 2026-12-18.** Preserve the mandatory U-shaped tiles, cross-room sweep, enemy activation, single contact and knockback, and immediate chest on a successful crossing with an approach or lane dash. Verify both chest states on mid-roll Continue. |
-| <a id="step-69"></a>69 | **[Shared expedition puzzle placement](../ExpeditionPuzzlePlacement/Execution.md) accepted on 2026-12-18.** Preserve an optional terminal puzzle on every map, one shared blocker from 30 rooms and independent puzzle rewards. Every new Betraying Floor includes a chest even alongside an elite detour. | [Further mechanics, accepted](FurtherMechanics.md#step-69) |
+| <a id="step-69"></a>69 | **[Shared expedition puzzle placement](../ExpeditionPuzzlePlacement/Execution.md) accepted on 2026-12-18.** Preserve an optional terminal puzzle on every map, one shared blocker from 30 rooms and independent puzzle rewards. Every new Betraying Floor includes a chest even alongside an elite detour. | [Execution](../ExpeditionPuzzlePlacement/Execution.md) |
+
+## Camp
+
+Steps 70–74 were accepted on 18 December 2026. Workshop II and Living Shelter II purchase and resident-specific checks remain conditional on their campaign features.
+
+| Step | Delivered scope | Evidence |
+| --- | --- | --- |
+| <a id="step-70"></a>70 | **Camp platform.** One enclosed large room and two adjoining medium rooms connect four expedition paths. | [Player acceptance](CampPlatform70.md#acceptance-and-cleanup--2026-12-18) |
+| <a id="step-71"></a>71 | **Expedition Table.** Field chest, map and Level II survey equipment integrated with the saved loadout and purchase flow. | [Player acceptance](CampObjects.md#implementation-and-review) |
+| <a id="step-72"></a>72 | **Campfire.** Procedural hearth and artifact with a shared fire and light ramp for first ignition. | [Player acceptance](CampObjects.md#implementation-and-review) |
+| <a id="step-73"></a>73 | **Workshop.** Procedural machine-frame workbench fitted to the existing station. | [Player acceptance](CampObjects.md#implementation-and-review) |
+| <a id="step-74"></a>74 | **Living Shelter.** Procedural sail and built sections restore from saved state with camera clearance. | [Player acceptance](CampObjects.md#implementation-and-review) |
 
 **Remaining pacing check.** On one new profile, follow Liora's rescue, repeatable Resource Gathering, the first purchase and Reconnaissance after Table II. Observe the first attempt without coaching and compare a familiar repeat. Record time, decisions, warehouse income, the next affordable purchase and recovery after an early return or defeat. Use step 18 as the reward and replay reference. [First playable loop](../../GameDesign/FirstSession.md) · [Loot comparisons](../../GameDesign/Mechanics/Progression/UpgradeLootBalance.md#как-сравнить-темп-и-доступные-покупки) · [Expedition pacing](../../OpenItems/GS-006-ExpeditionPacing.md) · [Camp economy](../../OpenItems/GS-007-ShelterEconomy.md)
 

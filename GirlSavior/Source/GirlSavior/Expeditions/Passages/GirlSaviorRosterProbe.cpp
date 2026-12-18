@@ -1352,8 +1352,11 @@ private:
         }
         if (Transition.IsCampReady() && Transition.GetReturnCount() > BaseReturns && !State->Visits.PendingTransfer())
         {
-            if (bCapture && !bMeasure && D > -1050.)
-                return Walk(Path.FloorAt(-100.));
+            // The nearest door may change at the annex centre. Keep the shot on the
+            // returning mission's axis even after the active passage switches doors.
+            const FVector ReturnView = Transition.GetCampOrigin() + Threshold - Axis * 1200.;
+            if (bCapture && !bMeasure && !Near(ReturnView, 50.))
+                return Walk(ReturnView);
             if (!CampReturnSettled(Now) || !Observe(World, TEXT("06Returned"))) return true;
             if (Point || !State->Visits.FindDoor(Visit.Door.DoorId)) return Finish(false, TEXT("suspension missing"));
             if (Soak)

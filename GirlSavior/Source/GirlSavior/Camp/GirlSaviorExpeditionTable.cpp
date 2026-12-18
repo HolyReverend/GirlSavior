@@ -9,8 +9,25 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/TextRenderActor.h"
 
+#include "Camp/CampObjects.h"
+#include "Camp/CampFurniture.h"
+
+void AGirlSaviorExpeditionTable::PostInitializeComponents()
+{
+    Super::PostInitializeComponents();
+    if (ActorHasTag(CampObjects::Version))
+    {
+        CampFurniture::BuildTable(*this, PresentedTableLevel == 2);
+        CampObjects::AddFootprint(*this, {65,65,-48}, {86,54,42}, 115);
+    }
+}
+
 bool AGirlSaviorExpeditionTable::HasTablePresentation() const
 {
+    if (ActorHasTag(CampObjects::Version))
+        return CampObjects::HasParts(*this, TEXT("CampFurnitureBase"), 2)
+            && CampObjects::HasParts(*this, TEXT("CampSurvey"), 1);
+    // Standalone CampPrototype retains its original attached actors.
     if (!IsValid(ConstructionSign) || ConstructionSign->GetWorld() != GetWorld() || SurveyDetails.IsEmpty())
     {
         return false;
@@ -35,6 +52,8 @@ void AGirlSaviorExpeditionTable::ApplyConstructionLevels(const FGirlSaviorCampBu
 {
     const bool bHasSurveyRail = Levels.ExpeditionTableLevel == 2 && HasTablePresentation();
     PresentedTableLevel = bHasSurveyRail ? 2 : 1;
+    if (ActorHasTag(CampObjects::Version))
+        CampObjects::ShowParts(*this, TEXT("CampSurvey"), bHasSurveyRail);
     for (AStaticMeshActor* Detail : SurveyDetails)
     {
         if (IsValid(Detail) && Detail->GetAttachParentActor() == this)

@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$PackagedExe,
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Label,
-    [ValidateSet('Fresh', 'Developed', 'Both', 'Export', 'Gathering', 'GateRegression')][string]$Mode = 'Both',
+    [ValidateSet('Fresh', 'Developed', 'Both', 'Export', 'Gathering', 'GateRegression', 'Construction', 'Reopen')][string]$Mode = 'Both',
     [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$SourceLabel
 )
 
@@ -41,6 +41,10 @@ function Invoke-CampWalkCase {
     )
     if ($Case -eq 'Export') { $arguments += '-Camp70ExportDeveloped' }
     if ($Case -eq 'Developed') { $arguments += '-Camp70Developed' }
+    if ($Mode -eq 'Construction') {
+        if ($Case -eq 'Export') { $arguments += '-Camp74Supplies' }
+        if ($Case -eq 'Developed') { $arguments += '-Camp74Buy' }
+    }
     if ($Mode -eq 'Gathering') { $arguments += '-CampPathsAllWeapons' }
     if ($Mode -eq 'GateRegression' -and $Case -ne 'Export') { $arguments += '-CampPathsGateRegression' }
     [ordered]@{
@@ -107,11 +111,24 @@ function Invoke-CampWalkCase {
 }
 
 $errors = [Collections.Generic.List[string]]::new()
-if ($Mode -in 'Export','Developed','Both','Gathering','GateRegression') {
+if ($Mode -in 'Export','Developed','Both','Gathering','GateRegression','Construction','Reopen') {
     $profile = [guid]::NewGuid().ToString('N')
     try {
         $export = Join-Path $evidence 'Export'
-        if ($SourceLabel) {
+        if ($Mode -eq 'Reopen') {
+            if (!$SourceLabel) { throw 'Reopen requires the Construction evidence label.' }
+            $source = Join-Path $project "Saved/CampPathsEvidence/$SourceLabel/Developed"
+            $log = Join-Path $source 'Walk.log'
+            if (!(Select-String -Quiet -LiteralPath $log -SimpleMatch 'CAMP74 purchased') -or
+                !(Select-String -Quiet -LiteralPath $log -SimpleMatch 'CAMP70 RESULT PASS')) {
+                throw 'No verified purchase and return in the source profile.'
+            }
+            $profile = (Get-Content -Raw -LiteralPath "$source/Launch.json" | ConvertFrom-Json).Profile
+            if ($profile -notmatch '^[0-9a-f]{32}$') { throw 'Invalid purchase profile.' }
+            New-Item -ItemType Directory -Force -Path "$export/User/Saved/SaveGames" | Out-Null
+            Get-ChildItem -LiteralPath "$source/User/Saved/SaveGames" -Filter "E1_CampaignTest_${profile}_?.sav" -File |
+                Copy-Item -Destination "$export/User/Saved/SaveGames"
+        } elseif ($SourceLabel) {
             $export = Join-Path $project "Saved/CampPathsEvidence/$SourceLabel/Export"
             $metadata = Get-Content -LiteralPath (Join-Path $export 'Launch.json') -Raw | ConvertFrom-Json
             $profile = $metadata.Profile

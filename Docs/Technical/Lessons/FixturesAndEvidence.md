@@ -12,6 +12,8 @@ A staged character can fall while waiting for procedural floors. When placing a 
 
 ## Choosing fixtures and reading test results
 
+- For a return capture near two selectable doors, use the returning mission's threshold and the current mounted Camp origin. In [Steps 71–74](../Roadmap/CampObjects.md#verification) the active doorway switched at the centre of the annex and the capture driver kept changing its destination. Check that the pawn settles at a fixed point after the return count advances. A shallow reversal tests retained actors. To check reconstruction, verify the unloaded state before turning back.
+
 - For a small heading offset on a path-following pawn, anchor it to the navigation request. The stock velocity may already include the previous offset. Test a straight RequestDirectMove for several steering cycles, bound lateral speed separately from total speed, then reverse, release and repeat on dry ground. After movement, read the last requested velocity when acceleration is zero before displaying braking cues. [Step 66 correction](../SlipperyFloor/Execution.md#pursuer-steering-correction)
 
 - In a transient walking test, check both IsLocallyControlled and IsPlayerControlled after possession. A controller without a non-bot PlayerState can send CalcVelocity down the stock fallback. Assert the control path before comparing the dry and modified stops. For dash crossings, budget configured travel over the elapsed interval and test retreat across the whole active lane, including the strip beyond the narrower success marker. [Step 66 fixtures](../SlipperyFloor/Execution.md#integration-and-first-checks)
