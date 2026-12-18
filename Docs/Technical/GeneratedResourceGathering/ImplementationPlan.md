@@ -1,5 +1,7 @@
 # Step 29 · Generated Resource Gathering
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 The ordinary Expedition Table launches generated routes for the starting-region and Borderland Gathering cards. Both marked caches, both return points, the optional final chest and Liora's selected request follow the existing Gathering rules. The player accepted the starting region before the Borderland card switched to its own catalog. [Roadmap](../Roadmap/PlayableBaseline.md#step-29) · [Gathering design and authoring contract](../ResourceGathering/RouteAndPresentation.md) · [Personal request contract](../PersonalRequests/ExpeditionAndCampaign.md)
 
 ## Architecture

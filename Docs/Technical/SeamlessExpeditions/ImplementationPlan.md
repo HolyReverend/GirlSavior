@@ -1,5 +1,7 @@
 # Seamless Camp and expeditions
 
+> This plan records the delivered seamless travel baseline. Its five halls and seven doors served as the integration layout. The current Camp design groups four paths in two rooms. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 [Step 54 execution and handoff](Execution.md) · Epoch 1 was introduced on 16 December. Future work must preserve existing E1 profiles. The reset instructions below describe the completed cutover and first boot of previously unopened stores.
 
 Planned for UE 5.9 Release. Reviewed on 2026-12-16 against the 2026-12-15 [passage design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md), [suspended runs](../../GameDesign/Mechanics/Expeditions/SuspendedExpeditions.md), [returns](../../GameDesign/Mechanics/Expeditions/ExpeditionReturn.md), [generation](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md), [preparation](../../GameDesign/Mechanics/Camp/ExpeditionBoard.md) and [save rules](../../GameDesign/Mechanics/Progression/SaveProgress.md). [Roadmap](../Roadmap/SeamlessExpeditions.md) · [Implementation rules](../ImplementationRules.md)
@@ -148,14 +150,14 @@ Each row names the first delivery and the later check that can expose a cross-sy
 
 | GDD requirement | First delivery | Integrated witness |
 | --- | --- | --- |
-| [Same pawn and protected exchange](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md#как-меняется-путь-за-спиной) | [54A](Step54.md) → [56](Step56.md) | [58](Step58.md) and [62](Step62.md), same early room, both original neighbors, reverse during preparation |
+| [Same pawn and protected exchange](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) | [54A](Step54.md) → [56](Step56.md) | [58](Step58.md) and [62](Step62.md), same early room, both original neighbors, reverse during preparation |
 | [Campaign and player settings](../../GameDesign/Mechanics/Progression/SaveProgress.md) | [54B](Step54.md) → [55](Step55.md) | [59](Step59.md), New Game, report and VN restart, cold activation with two other suspended entries |
 | [Camp navigation and preparation](../../GameDesign/Mechanics/Camp/CampInteraction.md) | [56](Step56.md) | [60](Step60.md) and [61](Step61.md), choose any door with saved kit, revisit after construction, no mandatory panel |
 | [Generation and challenge limits](../../GameDesign/Mechanics/Expeditions/ExpeditionProceduralGeneration.md#критерии-проверки) | [57](Step57.md#route-regression-before-activation) | [60](Step60.md) and [62](Step62.md), nine combinations, changed level cap, valid 50-room restore |
 | [Frozen expedition and current hero](../../GameDesign/Mechanics/Expeditions/SuspendedExpeditions.md) | [55](Step55.md) → [58](Step58.md) | [60](Step60.md), spend, change kit or support, other death, original objectives, frozen bonuses |
 | [Return and delivery](../../GameDesign/Mechanics/Expeditions/ExpeditionReturn.md) | [58](Step58.md) → [59](Step59.md) | [60](Step60.md) and [62](Step62.md), simultaneous defeat, charged portal, request, marked target, carried item and receipt replay |
 | [Doors, HUD and results](../../GameDesign/Mechanics/Interface/ExpeditionResults.md) | [59](Step59.md) → [61](Step61.md) | [62](Step62.md), first-time recognition and report totals with repeated visits |
-| [Two galleries and waiting](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md#две-секции-на-один-переход) | [56](Step56.md) → [61](Step61.md) | [62](Step62.md), test readiness and frame time independently, soak and compare actor ownership |
+| [Two galleries and waiting](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) | [56](Step56.md) → [61](Step61.md) | [62](Step62.md), test readiness and frame time independently, soak and compare actor ownership |
 
 ## Integrated acceptance
 

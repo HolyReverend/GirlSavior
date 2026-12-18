@@ -2,6 +2,8 @@
 
 #include "Expeditions/Rooms/GirlSaviorExpeditionAssemblyCatalog.h"
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Expeditions/Passages/GirlSaviorEntranceRoster.h"
+#include "Expeditions/Passages/GirlSaviorPassagePath.h"
 #include "Expeditions/Puzzles/CapriciousDoorLap.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionLaunch.h"
@@ -59,7 +61,11 @@ struct FTableLaunchFixture
         Launch.RunId = FGuid::NewGuid();
         Launch.MissionId = MissionId;
         Launch.MissionDefinition = FSoftObjectPath(Card);
-        Launch.MissionSpec = Card->MakeSpec();
+        if (!Camp->ResolveExpedition(MissionId, Launch.MissionSpec, Error))
+        {
+            Test.AddError(MissionId.ToString() + TEXT(" Camp resolution failed: ") + Error.ToString());
+            return false;
+        }
         Launch.ExpeditionMap = Card->DestinationMap;
         Launch.CampMap = Camp->CampMap;
         Launch.WeaponTable = Camp->WeaponTable;
@@ -103,6 +109,34 @@ bool CheckFrozenModuleBindings(const FGirlSaviorExpeditionLaunch& Launch)
             return !Binding || !ModuleClass || FSoftClassPath(ModuleClass) != Binding->ModuleClass;
         });
 }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCampRescueQueueGeneration, "GirlSavior.Camp.RescuePath.Generation",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCampRescueQueueGeneration::RunTest(const FString&)
+{
+    for (const FName Id : {FName(TEXT("Rescue.Ida")), FName(TEXT("Rescue.Saira"))})
+    {
+        FTableLaunchFixture Fixture;
+        if (!Fixture.Load(Id, *this)) return false;
+        Fixture.Campaign.CompletedExpeditionTeachingMissionIds.Add(TEXT("Rescue.Liora"));
+        Fixture.Campaign.RescuedHeroineIds.Add(TEXT("Liora"));
+        if (Id == TEXT("Rescue.Saira")) Fixture.Campaign.RescuedHeroineIds.Add(TEXT("Ida"));
+        FText Error;
+        for (int32 Seed : {0, 3, 12})
+        {
+            auto Launch = Fixture.Launch;
+            if (!TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
+                || !Launch.AssemblyRecord.IsValid() || !Launch.AssemblyRecord->RuntimePlan.IsValid()
+                || !Launch.ValidateMission(Error) || !CheckFrozenModuleBindings(Launch))
+            {
+                AddError(Id.ToString() + TEXT(" failed generation: ") + Error.ToString());
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorTableSizeSettingsTest,
@@ -227,10 +261,15 @@ bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
         const auto& Rules = Fresh.Launch.PermanentBuild.ExperienceRules;
         Bank.State.Progression.BankedExperience = int64(Rules.MaximumLevel - 1) * Rules.ExperiencePerLevel;
         FText Error;
-        if (!TestTrue(TEXT("Unrescued Liora reaches III through the Table"),
-            TryPrepareGeneratedExpeditionLaunch(Fresh.Table, Bank.State, 1, Fresh.Launch, Error)
-            && Fresh.Launch.AssemblyRecord.IsValid() && Fresh.Launch.AssemblyRecord->Layout.Puzzle.IsSet()
-            && Fresh.Launch.AssemblyRecord->Layout.Puzzle->VariantId == TEXT("Runtime.Compact.ChoirIII"))
+        bool bFoundChoir = false;
+        for (int32 Seed = 0; Seed < 64 && !bFoundChoir; ++Seed)
+        {
+            auto Launch = Fresh.Launch;
+            bFoundChoir = TryPrepareGeneratedExpeditionLaunch(Fresh.Table, Bank.State, Seed, Launch, Error)
+                && Launch.AssemblyRecord && Launch.AssemblyRecord->Layout.Puzzles.ContainsByPredicate(
+                    [](const auto& Row) { return Row.VariantId == TEXT("Runtime.Compact.ChoirIII"); });
+        }
+        if (!TestTrue(TEXT("Unrescued Liora reaches III through the Table"), bFoundChoir)
             || !TestTrue(TEXT("Camp round trip"), EncodeCampaignBank(Bank)
                 && DecodeCampaignBank({EGirlSaviorSlotReadStatus::Present, Bank.Bytes}).Status == EBankStatus::Valid))
         {
@@ -249,13 +288,15 @@ bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
             auto Launch = Fixture.Launch;
             FText Error;
             if (!TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
-                || !Launch.AssemblyRecord.IsValid() || !Launch.AssemblyRecord->Layout.Puzzle.IsSet())
+                || !Launch.AssemblyRecord.IsValid())
             {
                 AddError(FString::Printf(TEXT("Tier %d seed %d: %s"), Tier, Seed, *Error.ToString()));
                 return false;
             }
             const auto& Layout = Launch.AssemblyRecord->Layout;
-            const auto& Puzzle = Layout.Puzzle.GetValue();
+            const auto* Side = Layout.Puzzles.FindByPredicate([](const auto& Row) { return Row.Role == EGirlSaviorExpeditionPuzzleRole::Side; });
+            if (!Side) { continue; }
+            const auto& Puzzle = *Side;
             const auto* Room = Layout.Rooms.FindByPredicate([&Puzzle](const auto& Entry) { return Entry.SlotId == Puzzle.RoomId; });
             if (!TestTrue(TEXT("Highest legal musical tier at the ungated spur"), Room && Puzzle.Tier == Tier
                 && Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Side && Puzzle.GateConnectionId.IsNone()
@@ -269,7 +310,7 @@ bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
                     Layout.Request.Budget.Progress.HeroLevel, *Puzzle.VariantId.ToString()));
                 Turns.Add(Room->YawQuarterTurns);
             }
-            if (Seed == 1)
+            if (Turns.Num() == 1)
             {
                 if (Tier == 2)
                 {
@@ -286,9 +327,7 @@ bool FGirlSaviorTableMusicalPlatesTest::RunTest(const FString&)
                 auto Repeat = Fixture.Launch;
                 TestTrue(TEXT("Same seed keeps tier, orientation and awards"),
                     TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, Repeat, Error)
-                    && Repeat.AssemblyRecord.IsValid() && Repeat.AssemblyRecord->Layout.Puzzle.IsSet()
-                    && Repeat.AssemblyRecord->Layout.Puzzle->VariantId == Puzzle.VariantId
-                    && Repeat.AssemblyRecord->Layout.Puzzle->Awards == Puzzle.Awards
+                    && Repeat.AssemblyRecord.IsValid() && Repeat.AssemblyRecord->Layout.Puzzles == Layout.Puzzles
                     && Repeat.AssemblyRecord->Layout.Rooms.ContainsByPredicate([Room](const auto& Actual)
                         { return Actual.SlotId == Room->SlotId && Actual.YawQuarterTurns == Room->YawQuarterTurns; }));
             }
@@ -318,8 +357,7 @@ bool FGirlSaviorHuntBlockingPuzzleGenerationTest::RunTest(const FString&)
             TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, 0, Launch, Error)
             && Launch.AssemblyRecord.IsValid() && Launch.AssemblyRecord->RuntimePlan.IsValid()
             && Launch.AssemblyRecord->RuntimePlan->PuzzleGateIds.IsEmpty()
-            && Launch.AssemblyRecord->Layout.Puzzle.IsSet()
-            && Launch.AssemblyRecord->Layout.Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Side);
+            && !Launch.AssemblyRecord->RuntimePlan->Spurs.IsEmpty());
     }
     const int32 WitnessLevel = Rules.MaximumLevel - 2;
     const int32 TargetRooms = Catalog->TableSettings.ResolveRoomCount(Fixture.Table->RouteSize,
@@ -342,11 +380,10 @@ bool FGirlSaviorHuntBlockingPuzzleGenerationTest::RunTest(const FString&)
         }
         const auto& Record = *Launch.AssemblyRecord;
         const auto& Plan = *Record.RuntimePlan;
-        if (!Record.Layout.Puzzle.IsSet() || Record.Layout.Puzzle->Role != EGirlSaviorExpeditionPuzzleRole::Blocking)
-        {
-            continue;
-        }
-        const auto& Puzzle = *Record.Layout.Puzzle;
+        const auto* GatePuzzle = Record.Layout.Puzzles.FindByPredicate([](const auto& Row)
+            { return Row.Role == EGirlSaviorExpeditionPuzzleRole::Blocking; });
+        if (!TestNotNull(TEXT("Long Hunt requires a shared puzzle"), GatePuzzle)) { return false; }
+        const auto& Puzzle = *GatePuzzle;
         if (Puzzle.VariantId == VaseVariant && Puzzle.InputOrder.Num() == 2)
         {
             const FName Action = Puzzle.InputOrder[1];
@@ -409,7 +446,7 @@ bool FGirlSaviorHuntBlockingPuzzleGenerationTest::RunTest(const FString&)
         TestTrue(TEXT("A separate puzzle remains at a detour end"), Plan.Spurs.ContainsByPredicate([&Plan](const auto& Spur)
         {
             const auto* Terminal = Plan.Layout.Rooms.FindByPredicate([&Spur](const auto& Row) { return Row.SlotId == Spur.RoomIds.Last(); });
-            return Terminal && (Terminal->RoleId == TEXT("ThreeChests") || Terminal->RoleId == TEXT("MagicMirrors") || Terminal->RoleId == TEXT("MagicShootingGallery"));
+            return Terminal && (Terminal->RoleId == TEXT("SpurPuzzle") || Terminal->RoleId == TEXT("ThreeChests") || Terminal->RoleId == TEXT("MagicMirrors") || Terminal->RoleId == TEXT("MagicShootingGallery"));
         }));
         auto Invalid = Plan;
         const auto EarlyIndex = Invalid.PrimaryPath.IndexOfByKey(Plan.Milestones.EarlyExitSourceId);
@@ -435,6 +472,63 @@ bool FGirlSaviorHuntBlockingPuzzleGenerationTest::RunTest(const FString&)
         && Requests.Contains(TEXT("CapriciousDoor.Statue")));
     TestTrue(TEXT("Fresh Hunt generation produces the Runaway Key"), Blockers.Contains(KeyVariant));
     TestTrue(TEXT("Fresh Hunt generation also produces the Capricious Door"), Blockers.Contains(VaseVariant));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorSharedPuzzleFallbackTest,
+    "GirlSavior.ExpeditionRuntimeGeneration.SharedPuzzleFallback", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorSharedPuzzleFallbackTest::RunTest(const FString&)
+{
+    FTableLaunchFixture Fixture;
+    if (!Fixture.Load(TEXT("Hunt.Stonebreaker"), *this)) { return false; }
+    Fixture.SetHighProgression();
+    // Only the owning embedded object has the trusted save key. Restore its in-memory rows on every exit.
+    auto* Catalog = Fixture.Card->LaunchPolicy.Generation.Get();
+    const auto Original = Catalog->Variants;
+    TGuardValue Guard(Catalog->Variants, Original);
+    auto* Table = DuplicateObject<UGirlSaviorExpeditionCatalog>(Fixture.Table, GetTransientPackage());
+    FText Error;
+    for (const int32 Count : {29, 30, 40, 41})
+    {
+        Table->RouteSize.LengthRatioPercent = 100;
+        Table->RouteSize.StartingRoomCount = Table->RouteSize.SharedRoomLimit = Count;
+        auto Launch = Fixture.Launch;
+        if (!TestTrue(TEXT("Force the boundary through normal planning"),
+            TryPrepareGeneratedExpeditionLaunch(Table, Fixture.Campaign, 0, Launch, Error) && Launch.AssemblyRecord)) { return false; }
+        const auto& Layout = Launch.AssemblyRecord->Layout;
+        TestEqual(TEXT("Exact physical size"), Layout.Rooms.Num(), Count);
+        TestEqual(TEXT("Required shared gate"), Launch.AssemblyRecord->RuntimePlan->PuzzleGateIds.Num(), int32(Count >= 30));
+        if (Count != 30) { continue; }
+        const auto* First = Layout.Puzzles.FindByPredicate([](const auto& Row)
+            { return Row.Role == EGirlSaviorExpeditionPuzzleRole::Blocking; });
+        if (!TestNotNull(TEXT("Gate has an interaction"), First)) { return false; }
+        for (auto& Row : Catalog->Variants)
+        {
+            if (Row.VariantId == First->VariantId) { Row.PuzzleAnchors.PrimaryAction.SetLocation(FVector(9999, 0, 0)); }
+        }
+        auto Other = Fixture.Launch;
+        TestTrue(TEXT("A broken anchor retries the other blocker at the same size"),
+            TryPrepareGeneratedExpeditionLaunch(Table, Fixture.Campaign, 0, Other, Error) && Other.AssemblyRecord
+            && Other.AssemblyRecord->Layout.Rooms.Num() == Count
+            && Other.AssemblyRecord->Layout.Puzzles.ContainsByPredicate([First](const auto& Row)
+                { return Row.Role == EGirlSaviorExpeditionPuzzleRole::Blocking && Row.FamilyId != First->FamilyId; }));
+        Catalog->Variants.RemoveAll([](const auto& Row) { return Row.PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Blocking; });
+        auto Rejected = Fixture.Launch;
+        TestTrue(TEXT("Missing gates leave the draft unbound"),
+            !TryPrepareGeneratedExpeditionLaunch(Table, Fixture.Campaign, 0, Rejected, Error)
+            && !Error.IsEmpty() && !Rejected.AssemblyRecord);
+        Catalog->Variants = Original;
+        Catalog->Variants.RemoveAll([](const auto& Row)
+        {
+            return Row.PuzzleRole == EGirlSaviorExpeditionPuzzleRole::Side || Row.AllowedSlotRoles.Contains(TEXT("ThreeChests"))
+                || Row.AllowedSlotRoles.Contains(TEXT("MagicMirrors")) || Row.AllowedSlotRoles.Contains(TEXT("MagicShootingGallery"));
+        });
+        TestTrue(TEXT("Missing terminals cannot be replaced by a gate"),
+            !TryPrepareGeneratedExpeditionLaunch(Table, Fixture.Campaign, 0, Rejected, Error)
+            && !Error.IsEmpty() && !Rejected.AssemblyRecord);
+        Catalog->Variants = Original;
+    }
     return true;
 }
 
@@ -617,8 +711,7 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
                     AddInfo(FString::Printf(TEXT("Floor64 %s level=%d seed=%d variant=%s"), *MissionName, Level, Seed, *Room.VariantId.ToString()));
                     FloorVariants.Add(Room.VariantId);
                 }
-                TestTrue(TEXT("A trial has no sealed elite competing for its reward"), !Room.VariantId.ToString().EndsWith(TEXT(".Trial"))
-                    || !Record.Layout.Rooms.ContainsByPredicate([](const auto& Other) { return Other.RoleId == TEXT("SpurElite"); }));
+                TestTrue(TEXT("Every new pit has a chest"), Room.VariantId.ToString().EndsWith(TEXT(".Trial")));
             }
             if (Room.RoleId == TEXT("StickySlime") && !SlimeVariants.Contains(Room.VariantId))
             {
@@ -651,7 +744,8 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
         }
         TestTrue(TEXT("At most one trap trial"), TrapTrials <= 1);
         TestTrue(TEXT("Physical room quota"), SelectedTraps.Num() <= FMath::Clamp((Record.Layout.Rooms.Num()+7)/15,1,3));
-        TestTrue(TEXT("A trial and a sealed elite do not share the route"), TrapTrials == 0
+        TestTrue(TEXT("Only a pit reward may accompany a sealed elite"), TrapTrials == 0
+            || SelectedTraps.Contains(TEXT("BetrayingFloor"))
             || !Record.Layout.Rooms.ContainsByPredicate([](const auto& Room) { return Room.RoleId == TEXT("SpurElite"); }));
         Supplies += SupplyRooms;
         TestTrue(TEXT("Supplies use the configured card cap"), SupplyRooms <= Settings.SupplyLimit);
@@ -661,6 +755,26 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
             RiskDifferences.Add(Plan.AlternatePath.Num() - Plan.PrimaryPath.Num());
         }
         const int32 Count = Record.Layout.Rooms.Num();
+        FString Terminals, Gates, Traps;
+        for (const auto& Room : Record.Layout.Rooms)
+        {
+            const FString Entry = Room.SlotId.ToString() + TEXT("=") + Room.VariantId.ToString() + TEXT("|");
+            if (IsRuntimeTrapRole(Room.RoleId)) { Traps += Entry; }
+            if (Plan.Spurs.ContainsByPredicate([&](const auto& Spur) { return !Spur.RoomIds.IsEmpty() && Spur.RoomIds.Last() == Room.SlotId; }))
+            {
+                Terminals += Entry;
+            }
+            for (const auto& Link : Record.Layout.Connections)
+            {
+                if (Link.First.RoomInstanceId == Room.SlotId && Plan.PuzzleGateIds.Contains(Link.ConnectionId))
+                {
+                    Gates += Link.ConnectionId.ToString() + TEXT("/") + Entry;
+                }
+            }
+        }
+        UE_LOG(LogTemp, Display, TEXT("PuzzlePlacement,%s,%d,%d,%d,%d,%d,%d,%s,%s,%s,%d"),
+            *Parameters, Level, Seed, Count, Plan.AlternatePath.Num(), Plan.Spurs.Num(),
+            MeasureTableCombatDensity(Plan, *Catalog).CombatRooms, *Gates, *Terminals, *Traps, Plan.bUsedPlacementReserve);
         TestTrue(TEXT("Size is monotonic across levels and independent of seed"),
             Seed == 0 ? Count >= LastSize : Count == LastSize);
         LastSize = Count;
@@ -672,18 +786,16 @@ bool FGirlSaviorRuntimeTableReturnRoomsTest::RunTest(const FString& Parameters)
                 : Mode == EMode::WeaponSearch ? 42 : Mode == EMode::Reconnaissance ? 38 : 33;
             TestEqual(TEXT("Maximum-level Table route reaches its type cap"), Count, Cap);
         }
-        TestTrue(TEXT("Guaranteed side puzzle at a terminal"), Record.Layout.Puzzle.IsSet()
-            && Record.RuntimePlan->Spurs.ContainsByPredicate([&Record](const auto& Spur)
+        TestEqual(TEXT("One common gate from thirty physical rooms"), Plan.PuzzleGateIds.Num(), int32(Count >= 30));
+        TestTrue(TEXT("Guaranteed side puzzle at a terminal"), Plan.Spurs.ContainsByPredicate([&Record](const auto& Spur)
+        {
+            return !Spur.RoomIds.IsEmpty() && Record.Layout.Rooms.ContainsByPredicate([&](const auto& Room)
             {
-                if (Spur.RoomIds.IsEmpty()) { return false; }
-                const FName End = Spur.RoomIds.Last();
-                if (Record.Layout.Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Side)
-                {
-                    return End == Record.Layout.Puzzle->RoomId;
-                }
-                return Record.Layout.Rooms.ContainsByPredicate([End](const auto& Room)
-                    { return Room.SlotId == End && (Room.RoleId == TEXT("MagicMirrors") || Room.RoleId == TEXT("ThreeChests") || Room.RoleId == TEXT("MagicShootingGallery")); });
-            }));
+                return Room.SlotId == Spur.RoomIds.Last() && Room.ActiveOpeningIds.Num() == 1
+                    && (Room.RoleId == TEXT("SpurPuzzle") || Room.RoleId == TEXT("MagicMirrors")
+                        || Room.RoleId == TEXT("ThreeChests") || Room.RoleId == TEXT("MagicShootingGallery"));
+            });
+        }));
     }
 
     AddInfo(FString::Printf(TEXT("Table variety supplies=%d puzzles=%d floors=%d riskHosts=%d forkLengths=%d riskDeltas=%d"),
@@ -726,6 +838,34 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPassageProjectionTest, "GirlSavior.Seamless.Pr
 bool FPassageProjectionTest::RunTest(const FString& Parameters)
 {
     using namespace GirlSavior::ExpeditionAssembly;
+    // Exercise the real world-space offset, not just distant empty sockets. Seed zero
+    // previously placed the Hunt approach and Gathering exit inside the streamed Camp.
+    for (const auto& Entry : GirlSavior::Passage::EntranceRoster())
+    {
+        FTableLaunchFixture Fixture;
+        if (!Fixture.Load(Entry.Mission, *this)) return false;
+        if (Entry.SearchMode == GirlSavior::Passage::EMode::HeroineRescue && Entry.Mission != TEXT("Rescue.Liora"))
+        {
+            Fixture.Campaign.CompletedExpeditionTeachingMissionIds.Add(TEXT("Rescue.Liora"));
+            Fixture.Campaign.RescuedHeroineIds.Add(TEXT("Liora"));
+            if (Entry.Mission == TEXT("Rescue.Saira")) Fixture.Campaign.RescuedHeroineIds.Add(TEXT("Ida"));
+        }
+        const auto Path = GirlSavior::Passage::FPath::AtGateway(FTransform::Identity, Entry.FacesY());
+        const FVector Socket = FVector(7100.,245.,0.) + Entry.Offset() - Path.Camp.GetLocation();
+        for (int32 Seed : {0, 1, 7, 42})
+        {
+            auto Launch = Fixture.Launch;
+            FText Error;
+            FGirlSaviorExpeditionLayoutMaterializer Placement;
+            Placement.SetPassageSocket(FTransform(Socket), GirlSavior::Passage::OccupiedCamp(FVector2D::ZeroVector));
+            if (!TryPrepareGeneratedExpeditionLaunch(Fixture.Table, Fixture.Campaign, Seed, Launch, Error)
+                || !Launch.AssemblyRecord || !Placement.ResolvePassageProjection(*Launch.AssemblyRecord, *Launch.AssemblyCatalog, Error))
+            {
+                AddError(FString::Printf(TEXT("Camp projection %s seed %d: %s"), *Entry.Mission.ToString(), Seed, *Error.ToString()));
+                return false;
+            }
+        }
+    }
     for (const bool bRescue : {false, true})
     {
         FTableLaunchFixture Fixture;

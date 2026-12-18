@@ -73,7 +73,7 @@ struct FGirlSaviorResolvedExpeditionLayout
     TArray<FGirlSaviorResolvedExpeditionRoom> Rooms;
     TArray<FGirlSaviorResolvedExpeditionConnection> Connections;
     TArray<FGirlSaviorRoomOpeningRef> WallCaps;
-    TOptional<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
+    TArray<FGirlSaviorResolvedExpeditionPuzzle> Puzzles;
 };
 
 namespace GirlSavior::ExpeditionAssembly

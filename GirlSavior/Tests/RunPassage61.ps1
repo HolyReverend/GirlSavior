@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Label,
-    [Parameter(Mandatory)][ValidateSet('Gathering','Liora','Hunt','Recon','Borderland','Vault','Guardroom','VaultReplay','GuardroomReplay')][string]$Case,
+    [Parameter(Mandatory)][ValidateSet('Gathering','Liora','Ida','Saira','Hunt','Recon','Borderland','Vault','Guardroom','VaultReplay','GuardroomReplay')][string]$Case,
     [string]$PackagedExe,
     [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$SourceLabel,
     [switch]$PIE,
@@ -65,6 +65,9 @@ $width, $height = $Resolution -split 'x'
 if ($PIE -and $PackagedExe) { throw 'PIE requires the Editor executable.' }
 if ($Complete -and ($Locked -or $Death)) { throw 'Complete requires an admitted living run.' }
 if ($Final -and !$Complete) { throw 'Final requires Complete.' }
+if ($Case -in 'Ida','Saira' -and (!$SourceLabel -or !$Step62 -or !$FromMenu)) {
+    throw 'Later rescues use a preceding campaign through Main Menu. Pass -Step62 -FromMenu -SourceLabel.'
+}
 if ($Locked -and $Death) { throw 'Choose either the locked-door or defeat scenario.' }
 $root = Split-Path -Parent $PSScriptRoot
 $exe = if ($PackagedExe) { (Resolve-Path -LiteralPath $PackagedExe).Path }

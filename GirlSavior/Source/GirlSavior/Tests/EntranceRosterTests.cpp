@@ -1,5 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Camp/GirlSaviorCampPaths.h"
+#include "Save/GirlSaviorCampaignSaveGame.h"
+#include "Expeditions/Passages/GirlSaviorPassagePath.h"
 #include "Engine/World.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
@@ -19,8 +22,8 @@ bool FGirlSaviorEntranceRosterTest::RunTest(const FString&)
     TArray<FName> Missions;
     TArray<FText> Errors;
     Camp->ExpeditionCatalog->InspectMissionIds(Missions, Errors);
-    TestTrue(TEXT("All seven playable missions have one door"), Errors.IsEmpty()
-        && Missions.Num() == 7 && Missions.Num() == EntranceRoster().Num());
+    TestTrue(TEXT("Each mission has a passage binding"), Errors.IsEmpty()
+        && Missions.Num() == 9 && Missions.Num() == EntranceRoster().Num());
     TSet<FName> Doors;
     TSet<int32> Lanes;
     TSet<FString> Shells;
@@ -50,7 +53,34 @@ bool FGirlSaviorEntranceRosterTest::RunTest(const FString&)
         Door.RegionId = TEXT("WrongRegion");
         TestFalse(TEXT("Reject a stale region"), IsPlayableDoor(Door));
     }
-    TestEqual(TEXT("Seven missions and two alternate modes"), Combinations, 9);
+    TestEqual(TEXT("Nine missions and two legacy replay modes"), Combinations, 11);
+    FGirlSaviorCampaignState State;
+    const auto Current = [&]() { return GirlSavior::CampPaths::Missions(*Camp, &State); };
+    TestEqual(TEXT("Four visible doors"), Current().Num(), 4);
+    TestEqual(TEXT("First rescue"), Current()[0], FName(TEXT("Rescue.Liora")));
+    TestEqual(TEXT("Pistol leads to shotgun"), Current()[2], FName(TEXT("WeaponSearch.Shotgun")));
+    State.RescuedHeroineIds.Add(TEXT("Liora"));
+    State.UnlockedWeaponIds.Add(TEXT("Shotgun"));
+    TestEqual(TEXT("Second rescue"), Current()[0], FName(TEXT("Rescue.Ida")));
+    TestEqual(TEXT("Shotgun leads to rifle"), Current()[2], FName(TEXT("WeaponSearch.AssaultRifle")));
+    State.RescuedHeroineIds.Add(TEXT("Ida"));
+    State.UnlockedWeaponIds.Add(TEXT("AssaultRifle"));
+    TestEqual(TEXT("Third rescue"), Current()[0], FName(TEXT("Rescue.Saira")));
+    TestEqual(TEXT("Same door gathers supplies"), Current()[2], FName(TEXT("ResourceGathering.Weapon")));
+    for (const auto& Entry : EntranceRoster())
+    {
+        const auto* Anchor = FindEntrance(Entry.AnchorId());
+        TestTrue(TEXT("Alias shares the physical aperture"), Anchor && Anchor->Threshold() == Entry.Threshold());
+        for (int32 Turn = 0; Turn < 4; ++Turn)
+        {
+            const FTransform Frame(FRotator(0., Turn*90., 0.), FVector(123,456,0));
+            const FPath Path = FPath::AtGateway(Frame, Entry.FacesY());
+            TestTrue(TEXT("Camp orientation"), Path.Camp.GetRotation().GetForwardVector().Equals(
+                Entry.FacesY() ? FVector::RightVector : FVector::ForwardVector, .01));
+            for (double X = 1100.; X <= 7100.; X += 50.)
+                TestTrue(TEXT("Bend station round trip"), FMath::Abs(Path.Station(Path.FloorAt(X))-X) < .01);
+        }
+    }
     TestNull(TEXT("Development-only IDs have no door"), FindEntrance(TEXT("Test.Settlement")));
     return true;
 }

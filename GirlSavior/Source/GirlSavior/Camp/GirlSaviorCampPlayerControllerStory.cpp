@@ -204,7 +204,7 @@ void AGirlSaviorCampPlayerController::RefreshCampfireStoryOffer(FGirlSaviorCampU
         }
         else if (CanSearchForLioraCopperRing(*State))
         {
-            RequestStep = LOCTEXT("JournalSearch", "Из Лагеря: Стол экспедиций → Сбор ресурсов → Подготовка. Включите поиск медного кольца перед выходом.");
+            RequestStep = LOCTEXT("JournalSearch", "У Стола выберите «Поиск оружия» или «Сбор ресурсов». При подготовке включите поиск медного кольца.");
         }
         else if (State->Story.HasCompletedScene(LioraHandoverSceneId) && State->Progression.GetPurchasedSupportRankSum() == 0)
         {
@@ -367,7 +367,7 @@ void AGirlSaviorCampPlayerController::RefreshLioraTopics()
             if (CanStartLioraStoryScene(*State, LioraHandoverSceneId))
                 View.StoryStatus = LOCTEXT("RingInWarehouse", "На складе: Медное кольцо Лиоры ×1");
             else if (CanSearchForLioraCopperRing(*State))
-                View.StoryStatus = LOCTEXT("JournalSearch", "Из Лагеря: Стол экспедиций → Сбор ресурсов → Подготовка. Включите поиск медного кольца перед выходом.");
+                View.StoryStatus = LOCTEXT("JournalSearch", "У Стола выберите «Поиск оружия» или «Сбор ресурсов». При подготовке включите поиск медного кольца.");
             else if (State->Story.HasCompletedScene(LioraHandoverSceneId))
                 View.StoryStatus = LOCTEXT("RingHandedOver", "Кольцо передано. У костра доступны улучшения: Цепная молния и Статический след.");
             else if (Progress.bWaitingForExpeditionObjective)

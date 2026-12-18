@@ -144,7 +144,7 @@ struct GIRLSAVIOR_API FGirlSaviorReconnaissanceSpec
 {
     GENERATED_BODY()
 
-    // Регион, вылазки которого открываются при подтверждённом выносе этой карты.
+    // Регион из прежней схемы. Для разведки без награды оставляем пустым.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Reconnaissance")
     FName TargetRegionId;
 
@@ -156,11 +156,11 @@ struct GIRLSAVIOR_API FGirlSaviorReconnaissanceSpec
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Reconnaissance")
     FName FirstLandmarkId;
 
-    // Ключ второго ориентира. После его активации игрок получает карту.
+    // Ключ второго ориентира. Его активация завершает осмотр.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Reconnaissance")
     FName SecondLandmarkId;
 
-    // Ключ штучной находки, связывающий карту в сумке с результатом этой Разведки.
+    // Ключ карты из прежней схемы. Для разведки без награды оставляем пустым.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Expedition|Reconnaissance")
     FName MapFindInstanceId;
 
@@ -233,6 +233,13 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionSpec
 
     UPROPERTY()
     TArray<FGirlSaviorMaterialAward> FixedPuzzleAwards;
+
+    // Tier I reward for standard detours when neither Plates nor a gate supplies the material bracket.
+    UPROPERTY()
+    TArray<FGirlSaviorMaterialAward> TableSideRewardBasis;
+
+    UPROPERTY()
+    bool bHasGeneratedPuzzleGate = false;
 
     UPROPERTY()
     FGirlSaviorHuntSpec Hunt;

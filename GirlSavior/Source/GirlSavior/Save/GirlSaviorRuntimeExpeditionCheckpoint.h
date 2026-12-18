@@ -15,7 +15,8 @@ FGirlSaviorExpeditionCheckpointAssembly CaptureAssembly(const FGirlSaviorResolve
 // Builds the frozen binding before the destination has staged live loot and gate state.
 bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionPlan& Plan,
     const FGirlSaviorRuntimeExpeditionContent& Content, const FGirlSaviorExpeditionCheckpointMarker& EntryMarker,
-    FGirlSaviorExpeditionCheckpoint& InOutCheckpoint, FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics);
+    FGirlSaviorExpeditionCheckpoint& InOutCheckpoint, FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics,
+    const TArray<FGirlSaviorMaterialAward>& SideRewardBasis = {});
 
 // Copies immutable layout fields into a checkpoint staged by the gameplay owners.
 bool TryCaptureRuntimeExpeditionRoute(const FGirlSaviorRuntimeExpeditionPlan& Plan,

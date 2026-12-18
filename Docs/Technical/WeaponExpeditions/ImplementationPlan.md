@@ -1,5 +1,7 @@
 # Weapon expeditions implementation plan
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 **Goal** — From the Camp table, launch either of two three-room searches, pick up its weapon, and extract to unlock that weapon for the next loadout.
 
 **Architecture** — An expedition catalog lists individual definitions. Each definition orders authored rooms and references a map and a reward. The existing Camp, combat, travel and weapon systems retain their gameplay responsibilities. The route actor supplies room gating and run-local pickup state.

@@ -196,7 +196,7 @@ bool FGirlSaviorPassageTerminalFitDistribution::RunTest(const FString& Parameter
             FGirlSaviorRuntimeExpeditionPlan Plan;
             FGirlSaviorRuntimeExpeditionContent Content;
             FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
-            TOptional<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
+            TArray<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
             const bool bBuilt = TryBuildMissionRoute(*Modules, *Table, Request, MaximumLevel, false,
                 nullptr, Plan, Content, Puzzle, Diagnostics,
                 [&](const FGirlSaviorRuntimeExpeditionProfile& Profile, bool bFitted, bool bReserve)
@@ -256,7 +256,7 @@ bool FGirlSaviorPassageTerminalFitDistribution::RunTest(const FString& Parameter
         AddInfo(FString::Printf(TEXT("Liora rooms=%d level=%d cap=%d rejectedRecipes=%d/%d fittedReserve=%d/%d failedSeeds=%d/%d plannerAttempts=%d examinedPlacements=%d"),
             ExpectedRooms, Level, MaximumLevel, BeforeFit.Recipes - AfterFit.Recipes, BeforeFit.Recipes,
             FittedReserveRecipes, ReserveRecipes, FailedSeeds, SeedCount, PlannerAttempts, ExaminedPlacements));
-        TestTrue(TEXT("At least one researched seed produces a fitted Table route"), Selected.Recipes > 0);
+        TestEqual(TEXT("Every researched seed produces a fitted Table route"), Selected.Recipes, SeedCount);
         TestTrue(TEXT("Selected <= fitted <= submitted"), Selected.Recipes <= AfterFit.Recipes
             && AfterFit.Recipes <= BeforeFit.Recipes);
     };
@@ -269,7 +269,7 @@ bool FGirlSaviorPassageTerminalFitDistribution::RunTest(const FString& Parameter
     Measure(0, MidLevel, AuthoredMaximumLevel + 4, 24);
 
     // Keep the authored catalog intact. A transient Table forces exact room-count boundaries.
-    for (const int32 Rooms : {20, 21, 30, 31, 36, 37, 40, 41, 44, 50})
+    for (const int32 Rooms : {20, 21, 29, 30, 31, 32, 36, 37, 40, 41, 44, 50})
     {
         Table->RouteSize.StartingRoomCount = Table->RouteSize.SharedRoomLimit = Rooms;
         Measure(Rooms, AuthoredMaximumLevel, AuthoredMaximumLevel, 8);

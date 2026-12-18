@@ -22,6 +22,12 @@
 #include "Core/GirlSaviorPlayerController.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Expeditions/Puzzles/GirlSaviorShootingGallery.h"
+#include "Expeditions/Puzzles/GirlSaviorExpeditionPuzzle.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlates.h"
+#include "Expeditions/Puzzles/GirlSaviorMusicalPlate.h"
+#include "Expeditions/Puzzles/GirlSaviorPuzzleInteractionPoint.h"
+#include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
+
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
 #include "Expeditions/Traps/GirlSaviorDuckCurse.h"
@@ -34,6 +40,7 @@
 #include "Expeditions/Puzzles/MagicShootingGallery.h"
 #include "Expeditions/Loot/GirlSaviorExpeditionLootComponent.h"
 #include "Expeditions/Passages/GirlSaviorPassageProbeInput.h"
+#include "Expeditions/Passages/GirlSaviorEntranceRoster.h"
 #include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
 #include "Camp/GirlSaviorCampDefinition.h"
@@ -94,21 +101,32 @@ struct FRosterCase
 {
     const TCHAR* Name;
     const TCHAR* Mission;
-    int32 HallIndex;
     bool bReplay = false;
 };
 
 constexpr FRosterCase RosterCases[] = {
-    {TEXT("Gathering"), TEXT("ResourceGathering.Weapon"), 0},
-    {TEXT("Liora"), TEXT("Rescue.Liora"), -3},
-    {TEXT("Hunt"), TEXT("Hunt.Stonebreaker"), -2},
-    {TEXT("Recon"), TEXT("Reconnaissance.Borderland"), -1},
-    {TEXT("Borderland"), TEXT("ResourceGathering.Borderland"), 1},
-    {TEXT("Vault"), TEXT("WeaponSearch.Shotgun"), 2},
-    {TEXT("Guardroom"), TEXT("WeaponSearch.AssaultRifle"), 3},
-    {TEXT("VaultReplay"), TEXT("WeaponSearch.Shotgun"), 2, true},
-    {TEXT("GuardroomReplay"), TEXT("WeaponSearch.AssaultRifle"), 3, true},
+    {TEXT("Gathering"), TEXT("ResourceGathering.Weapon")},
+    {TEXT("Liora"), TEXT("Rescue.Liora")},
+    {TEXT("Hunt"), TEXT("Hunt.Stonebreaker")},
+    {TEXT("Recon"), TEXT("Reconnaissance.Borderland")},
+    {TEXT("Borderland"), TEXT("ResourceGathering.Borderland")},
+    {TEXT("Vault"), TEXT("WeaponSearch.Shotgun")},
+    {TEXT("Guardroom"), TEXT("WeaponSearch.AssaultRifle")},
+    {TEXT("VaultReplay"), TEXT("WeaponSearch.Shotgun"), true},
+    {TEXT("GuardroomReplay"), TEXT("WeaponSearch.AssaultRifle"), true},
+    {TEXT("Ida"), TEXT("Rescue.Ida")},
+    {TEXT("Saira"), TEXT("Rescue.Saira")},
 };
+
+bool IsRightAnnex(const FVector& Local)
+{
+    return Local.Y > 1200. && FMath::Abs(Local.X) < 900.;
+}
+
+bool IsLeftAnnex(const FVector& Local)
+{
+    return Local.X > 1200. && FMath::Abs(Local.Y) < 900.;
+}
 
 #include "GirlSaviorGalleryAcceptance.inl"
 #include "GirlSaviorSoakAcceptance.inl"
@@ -200,6 +218,7 @@ public:
             {
                 if (!bMenuStart) return Finish(false, TEXT("unexpected recovery"));
                 int32 Tier = 0;
+                if (FParse::Param(FCommandLine::Get(), TEXT("Puzzle69Manual"))) { bPreviewMenuSeen = true; }
                 if (FParse::Param(FCommandLine::Get(), TEXT("Passage68Boulder"))
                     && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))
                     && FParse::Param(FCommandLine::Get(), TEXT("Boulder68Manual")))
@@ -286,6 +305,9 @@ private:
     FString LastView;
     TSet<FString> Captured;
     FTransform CampFrame = FTransform::Identity;
+    TArray<FVector> AnnexWaypoints;
+    int32 NextAnnexWaypoint = 0;
+    double NextCampConfirmAt = 0.;
     FGuid CampaignId;
     FGirlSaviorVisitKey PriorVisit;
     FGirlSaviorVisitKey Visit;
@@ -522,6 +544,7 @@ private:
         TriggeredSources.Add(Source);
         return true;
     }
+#include "Puzzle69Witness.inl"
 #include "Floor64Witness.inl"
 #include "Slime65Witness.inl"
 #include "Slip66Witness.inl"
@@ -558,6 +581,63 @@ private:
             return true;
         }
         const auto* Point = State->GetActiveExpeditionCheckpoint();
+        if (FParse::Param(FCommandLine::Get(), TEXT("Passage69Puzzles")) && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source")))
+        {
+            if (!Point) { return true; }
+            for (TActorIterator<AGirlSaviorExpeditionRoute> It(&World); It; ++It)
+            {
+                auto* Encounter = It->GetBoundEncounter();
+                if (!Encounter || Encounter->GetCampRunId() != Point->RunId) { continue; }
+                if (World.IsPaused())
+                {
+                    if (Encounter->HasMandatoryExpeditionUpgradeChoice())
+                    {
+                        if (FParse::Param(FCommandLine::Get(), TEXT("Puzzle69Manual"))) { return false; }
+                        const auto* Run = Encounter->GetExpeditionUpgradeRun();
+                        const auto* Offer = Run ? Run->GetPendingOffer() : nullptr;
+                        FText Error;
+                        if (!Offer || Offer->CardIds.IsEmpty()) { return true; }
+                        if (!Encounter->TryConfirmExpeditionUpgrade(Controller, Offer->RunId, Offer->Source, Offer->CardIds[0], Error))
+                            return Finish(false, TEXT("Upgrade choice failed"));
+                    }
+                    else { Encounter->ContinueCheckpointPause(); }
+                    return true;
+                }
+                if (Encounter->GetRunState() == EGirlSaviorRunState::Waiting)
+                {
+                    const auto& Corridor = Transition.GetPassagePath();
+                    const FVector Position = Pawn.GetActorLocation();
+                    return MoveAlong(Controller, Position, Corridor.FloorAt(Corridor.Station(Position) + 115.));
+                }
+                if (Encounter->GetRunState() != EGirlSaviorRunState::Active) { continue; }
+                if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))) { Controller.SetAllowBackgroundViewportInputForTest(true); }
+                if (!Controller.CanUseGameplayInput())
+                {
+                    UWidgetBlueprintLibrary::SetFocusToGameViewport();
+                    return true;
+                }
+                const auto& Runtime = Point->Route.Runtime;
+                const auto& Loot = Encounter->GetExpeditionLoot();
+                if (!bPairStarted)
+                {
+                    for (const auto& Row : Runtime.Puzzles)
+                    {
+                        if (Loot.IsPuzzleCacheUnlocked(Row.CacheId) != Row.bSolved
+                            || Loot.IsCacheOpened(Row.CacheId) != Point->Loot.Caches.FindChecked(Row.CacheId).bOpened)
+                            return Finish(false, TEXT("Puzzle ledger changed during Continue"));
+                    }
+                }
+                if (FParse::Param(FCommandLine::Get(), TEXT("Puzzle69Pair")))
+                    return CheckPuzzle69Pair(World, Pawn, **It, *Point);
+                if (!Observe(World, TEXT("69Preview"))) { return true; }
+                UE_LOG(LogPassage60, Display, TEXT("Puzzle69 restored run=%s rooms=%d marker=%s puzzles=%d capFPS=%.0f"),
+                    *Point->RunId.ToString(), Point->Route.Rooms.Num(), *Point->Marker.RoomId.ToString(), Runtime.Puzzles.Num(),
+                    IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"))->GetFloat());
+                if (FParse::Param(FCommandLine::Get(), TEXT("Puzzle69Manual"))) { return false; }
+                return Finish(CheckVisitTopology(*Point), TEXT("Puzzle69 cold Continue"));
+            }
+            return true;
+        }
         if (FParse::Param(FCommandLine::Get(), TEXT("Passage68Boulder"))
             && FParse::Param(FCommandLine::Get(), TEXT("Passage60Source")))
         {
@@ -695,7 +775,7 @@ private:
                 {
                     const auto Snapshot = Floor->Capture();
                     const FName Variants[] = { TEXT("Runtime.BetrayingFloor.I.Trial"),
-                        TEXT("Runtime.BetrayingFloor.II.Trial"), TEXT("Runtime.BetrayingFloor.III") };
+                        TEXT("Runtime.BetrayingFloor.II.Trial"), TEXT("Runtime.BetrayingFloor.III.Trial") };
                     if (PreviewTier < 1 || PreviewTier > 3 || Snapshot.VariantId != Variants[PreviewTier - 1]
                         || Snapshot.Phase != EGirlSaviorRuntimeCheckpointSideContentPhase::Ready)
                         return Finish(false, TEXT("unexpected floor preview fixture"));
@@ -740,8 +820,12 @@ private:
         const FVector Position = Pawn.GetActorLocation();
         const double Station = Path.Station(Position);
         const double D = Station - 1100.;
-        const double DoorY = 245. + 1100. * Scenario.HallIndex;
-        const auto CampTarget = [&](double X, double Y) { return CampFrame.TransformPosition(FVector(X, Y, 0.)); };
+        const auto* Binding = GirlSavior::Passage::FindEntrance(FName(Scenario.Mission));
+        if (!Binding) return Finish(false, TEXT("mission has no physical entrance"));
+        const FVector Threshold = Binding->Threshold();
+        const FVector Axis = Binding->FacesY() ? FVector::RightVector : FVector::ForwardVector;
+        const bool bRightAnnex = IsRightAnnex(Threshold) || Threshold.Y > 1200.;
+        const auto ThresholdTarget = [&](double Offset) { return CampFrame.TransformPosition(Threshold + Offset * Axis); };
         const auto Walk = [&](const FVector& Target)
         {
             return MoveAlong(Controller, Position, Target) || Finish(false, TEXT("move binding"));
@@ -816,6 +900,16 @@ private:
         }
         if (Phase == EPhase::Camp)
         {
+            if (Transition.IsCampReady() && (Controller.GetCurrentPage() == EGirlSaviorCampPage::Results
+                    || Controller.GetCurrentPage() == EGirlSaviorCampPage::CampEntryStatus))
+            {
+                if (Now >= NextCampConfirmAt)
+                {
+                    PressRosterConfirm();
+                    NextCampConfirmAt = Now + .6;
+                }
+                return true;
+            }
             if (!Transition.IsCampReady() || Controller.GetCurrentPage() != EGirlSaviorCampPage::Walking
                 || !Observe(World, TEXT("01Camp"))) return true;
             if (Point || !Save.GetCampaignId().IsValid()) return Finish(false, TEXT("expected committed Camp start"));
@@ -842,6 +936,26 @@ private:
                 Navigation->OnNavigationBoundsUpdated(*Volume);
             }
             CampFrame = FTransform(Transition.GetCampOrigin());
+            const FVector Local = CampFrame.InverseTransformPosition(Position);
+            if (IsRightAnnex(Local))
+            {
+                AnnexWaypoints.Add(FVector(0, 2100, 0));
+                if (!bRightAnnex) AnnexWaypoints.Append({FVector(0, 650, 0), FVector(825, 650, 0), FVector(825, 0, 0)});
+            }
+            else if (IsLeftAnnex(Local))
+            {
+                AnnexWaypoints.Add(FVector(2100, 0, 0));
+                if (bRightAnnex) AnnexWaypoints.Append({FVector(825, 0, 0), FVector(825, 650, 0), FVector(0, 650, 0)});
+            }
+            else
+            {
+                // Walk across the unobstructed band behind the hearth and outside
+                // the workshop's collision, then turn toward the room opening.
+                AnnexWaypoints.Add(FVector(825, 245, 0));
+                if (bRightAnnex) AnnexWaypoints.Append({FVector(825, 650, 0), FVector(0, 650, 0)});
+                else AnnexWaypoints.Add(FVector(825, 0, 0));
+            }
+            AnnexWaypoints.Add(bRightAnnex ? FVector(0, 2100, 0) : FVector(2100, 0, 0));
             CampaignId = Save.GetCampaignId();
             BaseGeneration = Save.GetGeneration();
             BaseReturns = Transition.GetReturnCount();
@@ -868,24 +982,25 @@ private:
         }
         if (Phase == EPhase::Spine)
         {
-            // A cold Camp spawn can be at a different door. Retract toward the spine first.
-            const double CurrentY = CampFrame.InverseTransformPosition(Position).Y;
-            const FVector Target = CampTarget(1600., CurrentY);
-            if (!Near(Target)) return Walk(Target);
+            while (AnnexWaypoints.IsValidIndex(NextAnnexWaypoint))
+            {
+                const FVector Target = CampFrame.TransformPosition(AnnexWaypoints[NextAnnexWaypoint]);
+                if (!Near(Target, 35.)) return Walk(Target);
+                ++NextAnnexWaypoint;
+            }
             Phase = EPhase::Approach;
         }
         if (Phase == EPhase::Approach)
         {
-            const FVector Target = CampTarget(1600., DoorY);
-            if (!Near(Target)) return Walk(Target);
             if (!Observe(World, TEXT("02Approach"))) return true;
             Phase = EPhase::Cross;
         }
         if (Phase == EPhase::Cross)
         {
-            if (bCapture && CampFrame.InverseTransformPosition(Position).X >= 1700.)
+            if (bCapture)
                 RequestCapture(TEXT("61Outbound_01_D-1100"));
-            if (!Near(CampTarget(2570., DoorY), 85.)) return Walk(CampTarget(2570., DoorY));
+            const FVector Target = ThresholdTarget(-230.);
+            if (!Near(Target, 65.)) return Walk(Target);
             const FString DoorView = bLocked ? TEXT("03LockedDoor")
                 : PriorVisit.RunId.IsValid() ? TEXT("03SuspendedDoor") : TEXT("03Door");
             if (!Observe(World, DoorView)) return true;
@@ -924,13 +1039,13 @@ private:
                 if (Point || Save.GetGeneration() != BaseGeneration || !Transition.IsCampReady())
                     return Finish(false, TEXT("locked approach changed foreground"));
                 if (Now - AtThresholdSince > 3.)
-                    return Finish(Near(CampTarget(2800., DoorY), 240.), TEXT("locked threshold"));
-                return Walk(CampTarget(3060., DoorY));
+                    return Finish(Near(ThresholdTarget(0.), 240.), TEXT("locked threshold"));
+                return Walk(ThresholdTarget(260.));
             }
             if (!bCrossedCampPlane)
             {
-                const FVector BeyondDoor = CampTarget(2960., DoorY);
-                if (CampFrame.InverseTransformPosition(Position).X < 2915.) return Walk(BeyondDoor);
+                const double CrossedCm = FVector::DotProduct(CampFrame.InverseTransformPosition(Position) - Threshold, Axis);
+                if (CrossedCm < 115.) return Walk(ThresholdTarget(160.));
                 bCrossedCampPlane = true;
             }
             if (Soak && Soak->Leg >= 0 && Soak->Leg % 5 == 0)
@@ -1001,8 +1116,41 @@ private:
                 *PriorMaterial.ToString(), Point->Hero.ActiveWeaponSlot);
             if (Material.IsNone() || (PriorVisit.RunId.IsValid() && PriorMaterial != Material)
                 || (bEquip && Point->Hero.ActiveWeaponSlot != 1)) return Finish(false, TEXT("reward or equipment drift"));
-            if (FParse::Param(FCommandLine::Get(), TEXT("Passage62Check")) && !CheckVisitTopology(*Point))
+            if (FParse::Param(FCommandLine::Get(), TEXT("Passage62Check")) && !CheckVisitTopology(*Point, &State->Visits))
                 return Finish(false, TEXT("frozen route coverage mismatch"));
+            if (FParse::Param(FCommandLine::Get(), TEXT("Passage69Puzzles")))
+            {
+                const auto& Runtime = Point->Route.Runtime;
+                int32 Gates = 0;
+                int32 Terminals = 0;
+                for (const auto& Puzzle : Runtime.Puzzles)
+                {
+                    Gates += int32(Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Blocking);
+                    Terminals += int32(Runtime.Spurs.ContainsByPredicate([&](const auto& Spur)
+                        { return !Spur.RoomIds.IsEmpty() && Spur.RoomIds.Last() == Puzzle.RoomId; }));
+                    UE_LOG(LogPassage60, Display, TEXT("Puzzle69 room=%s variant=%s cache=%s"), *Puzzle.RoomId.ToString(),
+                        *Puzzle.VariantId.ToString(), *Puzzle.CacheId.ToString());
+                }
+                UE_LOG(LogPassage60, Display, TEXT("Puzzle69 rooms=%d gates=%d terminals=%d capFPS=%.0f"),
+                    Point->Route.Rooms.Num(), Gates, Terminals, IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"))->GetFloat());
+                if (Runtime.ProfileRevision != 5 || Gates != int32(Point->Route.Rooms.Num() >= 30) || Terminals < 1)
+                    return Finish(false, TEXT("Shared puzzle contract failed"));
+                FString Focus;
+                if (FParse::Value(FCommandLine::Get(), TEXT("Puzzle69Focus="), Focus))
+                {
+                    const auto* Destination = Runtime.Puzzles.FindByPredicate([&](const auto& Row)
+                    {
+                        if (Focus == TEXT("Gate")) { return Row.Role == EGirlSaviorExpeditionPuzzleRole::Blocking; }
+                        if (Focus == TEXT("Plates")) { return Row.VariantId.ToString().StartsWith(TEXT("Runtime.Compact.")); }
+                        return Runtime.Spurs.ContainsByPredicate([&](const auto& Spur)
+                            { return !Spur.RoomIds.IsEmpty() && Spur.RoomIds.Last() == Row.RoomId; });
+                    });
+                    if (!Destination) { return Finish(false, TEXT("Requested puzzle absent")); }
+                    Puzzle69Destination = Destination->RoomId;
+                }
+                if (FParse::Param(FCommandLine::Get(), TEXT("Puzzle69SaveStart")))
+                    return Finish(true, TEXT("New route ready for Continue"));
+            }
             if (FParse::Param(FCommandLine::Get(), TEXT("Passage62Spur")))
                 return Finish(PublishSpurCheckpoint(World, *Point), TEXT("validated terminal spur checkpoint"));
             Visit = Active;
@@ -1036,6 +1184,10 @@ private:
                         Controller, RunId, Source, Offer->CardIds[0], Error))
                         return Finish(false, TEXT("could not choose the offered upgrade in the fixture"));
                     return true;
+                }
+                if (!Puzzle69Destination.IsNone() && Point)
+                {
+                    return EnterPuzzle69(World, Pawn, **It, *Point);
                 }
                 if (FParse::Param(FCommandLine::Get(), TEXT("Passage68Boulder")))
                 {
@@ -1144,6 +1296,18 @@ private:
                     if (Transition.IsCampReady() && Controller.GetCurrentPage() == EGirlSaviorCampPage::Results)
                     {
                         if (!CampReturnSettled(Now) || !Observe(World, TEXT("06Result"))) return true;
+                        if (!Scenario.bReplay && Binding->SearchMode == EGirlSaviorExpeditionResultRunType::Weapon)
+                        {
+                            const FName Weapon = Binding->Mission == TEXT("WeaponSearch.Shotgun") ? TEXT("Shotgun") : TEXT("AssaultRifle");
+                            if (!State->UnlockedWeaponIds.Contains(Weapon)) return Finish(false, TEXT("extracted weapon was not unlocked"));
+                        }
+                        if (Binding->SearchMode == EGirlSaviorExpeditionResultRunType::Reconnaissance
+                            && (!Result->Report.NewlyUnlockedRegionId.IsNone() || Request.BagRows.ContainsByPredicate([](const auto& Row)
+                                { return Row.Find.FindKind == EGirlSaviorRunFindKind::RegionMap; })))
+                            return Finish(false, TEXT("survey still issues a regional reward"));
+                        if (Binding->SearchMode == EGirlSaviorExpeditionResultRunType::HeroineRescue
+                            && !State->RescuedHeroineIds.Contains(CompletedObjective))
+                            return Finish(false, TEXT("evacuated heroine was not registered in Camp"));
                         UE_LOG(LogPassage60, Display, TEXT("terminal success run=%s objective=%s visit=%d ending=%d"),
                             *Visit.RunId.ToString(), *CompletedObjective.ToString(), Visit.Number, int32(Request.Ending));
                         if (Soak)

@@ -101,6 +101,8 @@ struct FGirlSaviorRuntimeExpeditionContent
     FIntPoint MaximumGridCorner = FIntPoint(200, 200);
     FIntPoint EntryCenterInGridSteps = FIntPoint::ZeroValue;
     bool bRequireEastEntryPassage = false;
+    // Occupied rectangles relative to the generated entry socket. Empty for frozen routes.
+    TArray<FBox2D> CampReservationsCm;
     TMap<FName, TMap<FName, FIntPoint>> ReservedPassageDirections;
     FSoftClassPath ArchClass;
     FSoftClassPath GateClass;
@@ -135,6 +137,7 @@ struct FGirlSaviorRouteLoad
 struct FGirlSaviorRuntimeExpeditionPlan
 {
     FGirlSaviorRouteLoad Load;
+    bool bUsedPlacementReserve = false;
     static constexpr int32 CurrentAlgorithmRevision = 1;
 
     FName ProfileId;

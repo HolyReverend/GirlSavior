@@ -19,6 +19,19 @@ EGirlSaviorExpeditionCampaignAccess GetExpeditionCampaignAccess(const FGirlSavio
         return EAccess::Available;
     }
 #endif
+    if (Mission.Mode == EGirlSaviorExpeditionMode::HeroineRescue)
+    {
+        const bool bIda = Mission.MissionId == TEXT("Rescue.Ida");
+        const bool bSaira = Mission.MissionId == TEXT("Rescue.Saira");
+        if ((bIda || bSaira) && !CampaignState.RescuedHeroineIds.Contains(TEXT("Liora")))
+        {
+            return EAccess::RequiresLioraRescue;
+        }
+        if (bSaira && !CampaignState.RescuedHeroineIds.Contains(TEXT("Ida")))
+        {
+            return EAccess::RequiresIdaRescue;
+        }
+    }
     if (!Mission.RegionId.IsNone() && Mission.RegionId != UGirlSaviorExpeditionCatalog::GetStartingRegionId()
         && !CampaignState.UnlockedRegionIds.Contains(Mission.RegionId))
     {
@@ -49,6 +62,10 @@ FText GetAccessMessage(EGirlSaviorExpeditionCampaignAccess Access)
         return LOCTEXT("RequiresTableTwo", "Нужен Стол экспедиций II.");
     case EAccess::ReconnaissanceCompleted:
         return LOCTEXT("RegionAlreadyOpen", "Регион открыт.");
+    case EAccess::RequiresLioraRescue:
+        return LOCTEXT("RequiresLioraRescue", "Сначала спасите Лиору.");
+    case EAccess::RequiresIdaRescue:
+        return LOCTEXT("RequiresIdaRescue", "Сначала спасите Иду.");
     default:
         return FText::GetEmpty();
     }

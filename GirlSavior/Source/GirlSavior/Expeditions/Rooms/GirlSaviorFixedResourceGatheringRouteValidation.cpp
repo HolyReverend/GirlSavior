@@ -197,7 +197,8 @@ bool TryResolveFixedResourceGatheringRoute(const FGirlSaviorExpeditionSpec& Spec
     }
     AGirlSaviorCombatDoor* FinalGate = nullptr;
     if (!GirlSavior::RoomConnection::TryResolveClosedRoomConnectionGate(*Layout, ModulesById, Bindings.FinalGateConnectionId,
-        Bindings.SharedCacheRoomId, Bindings.FinalRoomId, NAME_None, FinalGate, OutError))
+        Bindings.SharedCacheRoomId, Bindings.FinalRoomId,
+        Itinerary && Itinerary->PuzzleGateIds.Num() == 1 ? *Itinerary->PuzzleGateIds.CreateConstIterator() : NAME_None, FinalGate, OutError))
     {
         return false;
     }

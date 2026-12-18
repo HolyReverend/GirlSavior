@@ -8,6 +8,8 @@ CAMP = MAPS + "SeamlessCamp"
 CATALOG = "/Game/Data/DataAssets/Expeditions/DA_ExpeditionCatalog"
 ENTRANCE = "/Game/Blueprints/Expeditions/Passages/BP_ExpeditionEntrance"
 ROSTER = (
+    ("Rescue.Ida", "HEROINE_RESCUE", "Ida"),
+    ("Rescue.Saira", "HEROINE_RESCUE", "Saira"),
     ("Rescue.Liora", "HEROINE_RESCUE", "Liora"),
     ("Hunt.Stonebreaker", "HUNT", "Hunt"),
     ("Reconnaissance.Borderland", "RECONNAISSANCE", "Recon"),
@@ -73,6 +75,8 @@ def check():
     require(menu_mode == ue.GirlSaviorMainMenuGameMode.static_class(), "Wrong MainMenu game mode")
 
     mode, saved = reopen(WORLD)
+    daylight = (ue.DirectionalLight, ue.SkyLight, ue.SkyAtmosphere)
+    require(not any(isinstance(a, daylight) for a in saved), "Daylight leaks into the persistent world")
     require(mode == ue.GirlSaviorSeamlessGameMode.static_class(), "Wrong SeamlessWorld game mode")
     spawn = only(saved, lambda a: isinstance(a, ue.PlayerStart), "SeamlessWorld PlayerStart")
     nav = only(saved, lambda a: isinstance(a, ue.NavMeshBoundsVolume), "Persistent navigation bounds")
@@ -89,6 +93,42 @@ def check():
     ue.log(f"GS62 NAV center={nav_center} extent={nav_extent}")
 
     mode, saved = reopen(CAMP)
+    require(not any(isinstance(a, daylight) for a in saved), "Unexpected daylight in Camp")
+    camera_rooms = [a for a in saved if isinstance(a, ue.GirlSaviorCameraRoomBounds)]
+    require(len(camera_rooms) == 3, "Unexpected Camp framing bounds")
+    for x, y, hx, hy in ((0, 0, 1200, 1200), (2095, 0, 905, 900), (0, 2095, 900, 905)):
+        camera = only(camera_rooms, lambda a: a.get_actor_location() == ue.Vector(x, y, 0), "Camp camera bounds")
+        require(camera.membership_box.get_scaled_box_extent() == ue.Vector(hx, hy, 300),
+                "Camera must use the full outer footprint of all three rooms")
+    platform = only(saved, lambda a: isinstance(a, ue.GirlSaviorCampPlatform), "Camp platform")
+    require(platform.get_actor_location().is_nearly_zero(), "Camp platform moved away from its collision")
+    parts = platform.get_components_by_class(ue.ProceduralMeshComponent)
+    require(len(parts) == 3 and sorted(p.get_num_sections() for p in parts) == [1, 3, 9] and all(p.get_material(i) for p in parts for i in range(p.get_num_sections())),
+            "Camp paving or masonry missing from saved platform")
+    for part in parts:
+        for index in range(1, min(5, part.get_num_sections())):
+            require(part.get_material(index).get_name() == "M_CampMasonry", "Missing Camp cutaway material")
+    lights = [a for a in saved if isinstance(a, ue.PointLight)]
+    hearth = only(lights, lambda a: a.get_actor_label() == "Campfire_EmberLight", "Campfire light")
+    color = hearth.get_component_by_class(ue.PointLightComponent).get_editor_property("light_color")
+    require(color.r > color.g > color.b, "Reversed Campfire light channels")
+    exposure = only(saved, lambda a: a.get_actor_label() == "Camp.HearthExposure", "Camp exposure")
+    center, extent = exposure.get_actor_bounds(False)
+    settings = exposure.get_editor_property("settings")
+    require(not exposure.get_editor_property("unbound") and settings.get_editor_property("override_auto_exposure_bias")
+            and settings.get_editor_property("auto_exposure_bias") < 0 and extent.x > 2000
+            and center.x + extent.x + exposure.get_editor_property("blend_radius") < 2100,
+            "Camp exposure must end inside the first gallery")
+    require(len(lights) == 11 and all(a.get_component_by_class(ue.PointLightComponent)
+            .get_editor_property("intensity") > 0 for a in lights), "Missing local Camp lighting")
+    hulls = [a for a in saved if a.get_actor_label().startswith("Camp.Hull.")]
+    require(len(hulls) == 19, "Expected three floors and sixteen walls")
+    for hull in hulls:
+        mesh = hull.static_mesh_component
+        require(not mesh.get_editor_property("visible") and not mesh.get_editor_property("cast_shadow")
+                and hull.get_actor_enable_collision() and mesh.is_query_collision_enabled()
+                and mesh.get_collision_response_to_channel(ue.CollisionChannel.ECC_PAWN) == ue.CollisionResponseType.ECR_BLOCK,
+                f"Incorrect collision hull {hull.get_actor_label()}")
     require(mode is None, "Camp streaming level overrides game mode")
     require(not any(isinstance(a, ue.PlayerStart) for a in saved), "Camp has a second PlayerStart")
     table = only(saved, lambda a: a.get_actor_label() == "ExpeditionTable", "Camp expedition table")
@@ -97,18 +137,19 @@ def check():
             "Camp table is bound to the wrong catalog")
     shelter = only(saved, lambda a: a.get_actor_label() == "LivingShelterSite", "Camp living shelter")
     require(table.get_editor_property("living_shelter_site") == shelter, "Camp table lost its shelter binding")
-    floor = only(saved, lambda a: a.get_actor_label() == "Halls.Floor", "Camp hall floor")
-    require(isinstance(floor, ue.StaticMeshActor) and
-            str(floor.static_mesh_component.get_collision_profile_name()) == "BlockAll",
-            "Camp hall floor must block collision")
     entrances = [a for a in saved if isinstance(a, ue.GirlSaviorExpeditionEntrance)]
-    require(len(entrances) == len(ROSTER), "Wrong number of Camp entrances")
-    for index, (mission, mode_name, shell) in enumerate(ROSTER):
+    positions = {"Rescue.Liora": (3000, 0, 0), "Hunt.Stonebreaker": (2100, 900, 90),
+                 "WeaponSearch.Shotgun": (900, 2100, 0), "Reconnaissance.Borderland": (0, 3000, 90)}
+    require(len(entrances) == len(positions), "Wrong number of Camp entrances")
+    for mission, mode_name, shell in ROSTER:
+        if mission not in positions:
+            continue
+        x, y, yaw = positions[mission]
         anchor = only(entrances, lambda a: str(a.get_editor_property("door_id")) == mission, mission)
         require(str(anchor.get_editor_property("mission_id")) == mission, f"{mission}: wrong anchor mission")
         require(anchor.get_editor_property("mode") == getattr(ue.GirlSaviorExpeditionResultRunType, mode_name),
                 f"{mission}: wrong anchor mode")
-        require(anchor.get_actor_location() == ue.Vector(2800, 245 + (index - 3) * 1100, 0) and
+        require(anchor.get_actor_location() == ue.Vector(x, y, 0) and abs(anchor.get_actor_rotation().yaw - yaw) < .01 and
                 inside_nav(anchor), f"{mission}: unexpected anchor location {anchor.get_actor_location()}")
         ue.log(f"GS62 ANCHOR {mission} {anchor.get_actor_location()}")
 
@@ -164,7 +205,7 @@ def check():
                 f"Missing saved dependency {package} referenced by {referencer}")
         pending.extend((str(dep), package) for dep in registry.get_dependencies(package, options) or []
                        if str(dep).startswith("/Game/"))
-    require(len(identities) == 7, f"Expected seven generated world identities, found {identities}")
+    require(len(identities) == 9, f"Expected nine generated world identities, found {identities}")
     ue.log(f"GS62 SAVED WORLDS PASS project_dependencies={len(seen)}")
 
 

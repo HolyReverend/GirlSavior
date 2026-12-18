@@ -1,12 +1,14 @@
 # Regions and Reconnaissance implementation plan
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 **Goal** — Implement [roadmap step 20](../Roadmap/PlayableBaseline.md#c-progress-between-expeditions). After buying Expedition Table II, the player can survey two landmarks, carry a map out of the expedition, and start a mission from the newly opened region after restarting the game.
 
 **Architecture** — The Table and travel session read region access and construction level from the verified campaign. The encounter stages landmark progress, gate state, and the map in the active expedition checkpoint. The existing terminal settlement commits delivery, region ownership, and the pending Camp result together.
 
 **Tech stack** — Unreal Engine 5.9 Preview, native GirlSavior C++, Data Assets, saved maps, UMG, and the existing dual-bank campaign save. [Architecture](../Architecture.md) · [Implementation rules](../ImplementationRules.md)
 
-**Design** — [Mission and region rules](../../GameDesign/Mechanics/Expeditions/Expeditions.md#типы-вылазок) · [Return and loss rules](../../GameDesign/Mechanics/Expeditions/ExpeditionReturn.md#что-переносится-в-убежище) · [Expedition Table](../../GameDesign/Mechanics/Camp/ExpeditionBoard.md) · [First session](../../GameDesign/FirstSession.md)
+**Design** — [Current expedition rules](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) · [Return and loss rules](../../GameDesign/Mechanics/Expeditions/ExpeditionReturn.md#что-переносится-в-убежище) · [Expedition Table](../../GameDesign/Mechanics/Camp/ExpeditionBoard.md) · [First session](../../GameDesign/FirstSession.md)
 
 [Execution record](Acceptance.md)
 

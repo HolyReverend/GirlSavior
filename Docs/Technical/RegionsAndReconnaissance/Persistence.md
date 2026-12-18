@@ -1,5 +1,7 @@
 # Landmark checkpoints and verified map delivery
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 [Step 20 plan](ImplementationPlan.md) · [Resource Gathering transaction precedent](../ResourceGathering/Persistence.md) · [Checkpoint contract](../ExpeditionCheckpoints/ImplementationPlan.md) · [Settlement contract](../ExpeditionSettlement/CampaignSettlement.md) · [Campaign storage lessons](../Lessons/CampaignStorage.md)
 
 ## Run state and map identity

@@ -41,7 +41,7 @@
 - [Прогулка и взаимодействие в лагере](Mechanics/Camp/CampInteraction.md)
 - [Бесшовный вход, сдача и возвращение к шлюзу](Mechanics/Expeditions/SeamlessTravel.md) · [План перехода](../Technical/SeamlessExpeditions/ImplementationPlan.md)
 - [Стол экспедиций и подготовка вылазки](Mechanics/Camp/ExpeditionBoard.md)
-- [Типы экспедиций, выбор маршрута и открытие регионов](Mechanics/Expeditions/Expeditions.md)
+- [Четыре пути из Лагеря и смена целей экспедиций](Mechanics/Expeditions/Expeditions.md)
 - [Возвращение из экспедиции с добычей и потери при гибели](Mechanics/Expeditions/ExpeditionReturn.md)
 - [Поддержка героинь и её улучшение](Mechanics/Heroines/HeroineSupport.md)
 - [Сочетания героинь поддержки](Mechanics/Heroines/Heroines.md)
@@ -114,7 +114,7 @@
 
 На шаге 19 приняты покупки Стола II и Навеса I после спасения Лиоры. Игрок проверил обе очередности покупок и сохранение результата после перезапуска. Темп накопления ресурсов и понятность первой покупки предстоит проверить в обычной игре. [Приёмка шага 19](../Technical/CampConstruction/Acceptance.md#player-acceptance) · [GS-007](../OpenItems/GS-007-ShelterEconomy.md)
 
-На шаге 20 принята «Разведка» после покупки Стола II. Два ориентира дают карту, а её вынос открывает «Сбор ресурсов» в Пограничье. Игрок назвал маршрут быстрым и понятным. [Приёмка шага 20](../Technical/RegionsAndReconnaissance/Acceptance.md#20d--win64-development-and-player-acceptance)
+В прежней схеме на шаге 20 была принята «Разведка» после покупки Стола II. Два ориентира дают карту, а её вынос открывает «Сбор ресурсов» в Пограничье. Игрок назвал маршрут быстрым и понятным. С 18 декабря действует [единая Бездна](Mechanics/Expeditions/Expeditions.md#четыре-направления). От прежней Разведки остаются Стол II и два ориентира. Награда пока открыта. [Приёмка шага 20](../Technical/RegionsAndReconnaissance/Acceptance.md#20d--win64-development-and-player-acceptance)
 
 ### Визуальная новелла и отношения
 

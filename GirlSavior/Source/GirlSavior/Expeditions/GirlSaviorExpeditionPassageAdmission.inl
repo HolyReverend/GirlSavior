@@ -62,7 +62,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::PreparePassageLaunch(UWorld& World, 
     {
         return Reject();
     }
-    const bool bGathering = Door.Door.Mode == EGirlSaviorExpeditionResultRunType::ResourceGathering;
+    const bool bCanCarryRequest = Door.Door.Mode == EGirlSaviorExpeditionResultRunType::ResourceGathering
+        || Door.Door.Mode == EGirlSaviorExpeditionResultRunType::Weapon;
     if (!GirlSavior::Passage::IsPlayableDoor(Door.Door)) return Reject();
     if (!bResume && Door.Door.Mode == EGirlSaviorExpeditionResultRunType::Hunt
         && !State->UnlockedWeaponIds.Contains(State->HuntTargetId)) return Reject();
@@ -81,7 +82,7 @@ bool UGirlSaviorExpeditionSessionSubsystem::PreparePassageLaunch(UWorld& World, 
         return true;
     }
     const TArray<FName> ConfirmedSupportIds = State->ConfirmedSupportIds;
-    const bool bSearchForRing = bGathering && State->bSearchForLioraRing
+    const bool bSearchForRing = bCanCarryRequest && State->bSearchForLioraRing
         && GirlSavior::Story::CanSearchForLioraCopperRing(*State)
         && !State->Visits.FindRequestReservation(GirlSavior::ExpeditionRequests::LioraCopperRingId,
             State->GetActiveExpeditionCheckpoint()).IsValid();

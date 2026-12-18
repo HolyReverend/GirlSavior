@@ -53,9 +53,7 @@ bool ValidateRunInit(const FGirlSaviorRunLootInit& Init, TMap<FName, FValidatedC
     }
     if (!Init.PersonalRequestId.IsNone()
         && (Init.PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
-            || (Init.MissionId != GirlSavior::ExpeditionRequests::GatheringMissionId
-                && Init.MissionId != FName(TEXT("ResourceGathering.Borderland")))
-            || Init.ResourceGathering.ObjectiveId.IsNone()))
+            || (Init.ResourceGathering.ObjectiveId.IsNone() && Init.RewardWeaponId.IsNone())))
     {
         OutError = LOCTEXT("InvalidRequestItem", "Данные личной просьбы не совпадают с вылазкой.");
         return false;
@@ -402,7 +400,9 @@ bool ValidateSnapshot(const FGirlSaviorRunLootInit& Init, const TMap<FName, FVal
         const auto* Definition = Caches.Find(Entry.Key);
         const auto& Cache = Entry.Value;
         if (!Definition || !MatchesCacheAwards(*Definition, Cache.ResolvedAwards)
-            || (Cache.bOpened && Init.WeaponGatedCacheIds.Contains(Entry.Key) && Snapshot.Bag.IndividualFinds.IsEmpty())
+            || (Cache.bOpened && Init.WeaponGatedCacheIds.Contains(Entry.Key)
+                && !Snapshot.Bag.IndividualFinds.ContainsByPredicate([&Init](const auto& Find)
+                    { return Find.FindKind == EGirlSaviorRunFindKind::Weapon && Find.SourceId == Init.WeaponPickupSourceId; }))
             || (Cache.bOpened && Init.RescueGatedCacheIds.Contains(Entry.Key) && Snapshot.AppliedRescueObjectiveId.IsNone())
             || (Cache.bOpened && Init.HuntGatedCacheIds.Contains(Entry.Key) && !bHuntAwardsApplied)
             || (Cache.bOpened && Entry.Key == Init.ResourceGatheringFinalCacheId && !bGatheringAwardApplied)
@@ -812,7 +812,7 @@ bool UGirlSaviorExpeditionLootComponent::HasPersonalRequestItem() const
 
 bool UGirlSaviorExpeditionLootComponent::TryStagePersonalRequestItem(FGirlSaviorRunLootSnapshot& OutSnapshot) const
 {
-    if (!HasActiveRun() || PersonalRequestId.IsNone() || !State.Bag.IndividualFinds.IsEmpty())
+    if (!HasActiveRun() || PersonalRequestId.IsNone() || HasPersonalRequestItem())
     {
         return false;
     }
@@ -839,14 +839,15 @@ bool UGirlSaviorExpeditionLootComponent::TryApplyVerifiedPersonalRequestItem(con
 
 bool UGirlSaviorExpeditionLootComponent::TryStageReconnaissanceMap(FGirlSaviorRunLootSnapshot& OutSnapshot, FText& OutError) const
 {
-    if (!HasActiveRun() || Reconnaissance.TargetRegionId.IsNone() || Reconnaissance.MapFindInstanceId.IsNone()
+    if (!HasActiveRun() || Reconnaissance.TargetRegionId.IsNone() != Reconnaissance.MapFindInstanceId.IsNone()
         || !State.Bag.IndividualFinds.IsEmpty())
     {
         OutError = LOCTEXT("RegionMapUnavailable", "Не удалось получить карту региона.");
         return false;
     }
     OutSnapshot = State;
-    OutSnapshot.Bag.IndividualFinds.Add(Reconnaissance.MakeRegionMapFind(State.RunId));
+    if (!Reconnaissance.TargetRegionId.IsNone())
+        OutSnapshot.Bag.IndividualFinds.Add(Reconnaissance.MakeRegionMapFind(State.RunId));
     OutError = FText::GetEmpty();
     return true;
 }
@@ -861,7 +862,7 @@ bool UGirlSaviorExpeditionLootComponent::TryApplyVerifiedReconnaissanceMap(const
         return false;
     }
     State = Snapshot;
-    bHasUnpublishedReconnaissanceMap = true;
+    bHasUnpublishedReconnaissanceMap = !Reconnaissance.TargetRegionId.IsNone();
     return true;
 }
 

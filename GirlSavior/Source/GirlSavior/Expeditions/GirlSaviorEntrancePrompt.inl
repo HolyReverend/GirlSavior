@@ -20,21 +20,24 @@ FText UGirlSaviorExpeditionTransitionSubsystem::BuildEntrancePrompt(
         {
             if (const auto* Heroine = Catalog->FindOffer(Id).Heroine) Names.Add(Heroine->DisplayName);
         }
-        if (View.Door.Mode == EGirlSaviorExpeditionResultRunType::ResourceGathering && State->bSearchForLioraRing
+        if ((View.Door.Mode == EMode::ResourceGathering || View.Door.Mode == EMode::Weapon) && State->bSearchForLioraRing
             && GirlSavior::Story::CanSearchForLioraCopperRing(*State)
             && !State->Visits.FindRequestReservation(GirlSavior::ExpeditionRequests::LioraCopperRingId, State->GetActiveExpeditionCheckpoint()).IsValid())
             Names.Add(LOCTEXT("Ring", "Кольцо Лиоры"));
         DoorSummary = FText::Join(LOCTEXT("Separator", " · "), Names);
     }
     FText Prompt;
-    const auto& Id = Entrance->MissionId;
+    const auto& Id = SelectedDoor;
     FGirlSaviorExpeditionSpec Spec;
     FText Error;
     if (Catalog->ResolveExpedition(Id, Spec, Error))
     {
         const bool bReplay = View.Door.Mode == EGirlSaviorExpeditionResultRunType::ResourceReplay;
-        const FText Name = bReplay ? FText::Format(LOCTEXT("Replay", "Сбор · {0}"), Spec.DisplayName) : Spec.DisplayName;
-        const FText Region = Entrance->RegionId == TEXT("Abyss.Start") ? LOCTEXT("Start", "Стартовый район") : LOCTEXT("Border", "Пограничье");
+        const FText Name = bReplay || Spec.Mode == EGirlSaviorExpeditionMode::ResourceGathering
+            ? LOCTEXT("GatherPath", "Сбор ресурсов") : Spec.Mode == EGirlSaviorExpeditionMode::Reconnaissance
+            ? LOCTEXT("ReconPath", "Разведка") : Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch
+            ? LOCTEXT("WeaponPath", "Поиск оружия") : Spec.DisplayName;
+        const FText Region = LOCTEXT("Abyss", "Бездна");
         if (bCanDepart)
         {
             FText Goal;
@@ -47,7 +50,7 @@ FText UGirlSaviorExpeditionTransitionSubsystem::BuildEntrancePrompt(
             case EMode::ResourceReplay: Goal = LOCTEXT("ClearLocation", "Зачистите зал и заберите припасы"); break;
             case EMode::HeroineRescue: Goal = LOCTEXT("Evacuate", "Защитите портал до эвакуации"); break;
             case EMode::Hunt: Goal = LOCTEXT("HuntGoal", "Победите отмеченную цель · Деталь оружия"); break;
-            case EMode::Reconnaissance: Goal = LOCTEXT("Survey", "Два ориентира · Вынесите карту"); break;
+            case EMode::Reconnaissance: Goal = LOCTEXT("Survey", "Активируйте два ориентира"); break;
             case EMode::ResourceGathering: Goal = LOCTEXT("GatherGoal", "Материалы · Откройте два тайника"); break;
             default: break;
             }
@@ -79,7 +82,6 @@ FText UGirlSaviorExpeditionTransitionSubsystem::BuildEntrancePrompt(
             {
                 if (Id == TEXT("Hunt.Stonebreaker")) Reason = LOCTEXT("HuntLock", "Сначала спасите Лиору");
                 else if (Id == TEXT("Reconnaissance.Borderland")) Reason = LOCTEXT("ReconLock", "Постройте Стол II");
-                else if (Id == TEXT("ResourceGathering.Borderland")) Reason = LOCTEXT("RegionLock", "Принесите карту Пограничья");
             }
             else if (Id == TEXT("Hunt.Stonebreaker") && State && State->HuntTargetId.IsNone())
                 Reason = FText::Format(LOCTEXT("HuntTarget", "[{0}] Выберите оружие для награды"), Controller.GetCampPreparationKeyText());

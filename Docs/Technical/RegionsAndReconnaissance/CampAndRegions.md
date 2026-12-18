@@ -1,6 +1,8 @@
 # Mission catalog, region access and Camp presentation
 
-[Step 20 plan](ImplementationPlan.md) · [Expedition Table design](../../GameDesign/Mechanics/Camp/ExpeditionBoard.md) · [Region rules](../../GameDesign/Mechanics/Expeditions/Expeditions.md#типы-вылазок)
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
+[Step 20 plan](ImplementationPlan.md) · [Expedition Table design](../../GameDesign/Mechanics/Camp/ExpeditionBoard.md) · [Current expedition rules](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md)
 
 ## 20A · Catalog and access
 

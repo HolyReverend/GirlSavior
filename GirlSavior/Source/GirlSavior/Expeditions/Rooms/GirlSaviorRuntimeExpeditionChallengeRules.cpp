@@ -246,6 +246,11 @@ TArray<FGirlSaviorRuntimeExpeditionSidePatternPair> EnumerateRuntimeExpeditionSi
     return Pairs;
 }
 
+int32 GetRequiredRuntimeExpeditionGateCount(int32 PhysicalRoomCount)
+{
+    return PhysicalRoomCount >= 30 ? 1 : 0;
+}
+
 FGirlSaviorRuntimeExpeditionChallengeQuotas GetRuntimeExpeditionChallengeQuotas(
     int32 PhysicalRoomCount, int32 MandatoryOrTerminalPuzzleCount)
 {

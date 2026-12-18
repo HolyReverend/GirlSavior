@@ -362,5 +362,6 @@ bool AGirlSaviorBetrayingFloor::IsTrialComplete() const
 
 int32 AGirlSaviorBetrayingFloor::GetTrialTier() const
 {
+    if (State.VariantId == TEXT("Runtime.BetrayingFloor.III.Trial")) { return 3; }
     return State.VariantId == TEXT("Runtime.BetrayingFloor.II.Trial") ? 2 : 1;
 }

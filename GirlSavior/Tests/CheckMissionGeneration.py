@@ -1,4 +1,4 @@
-"""Read the seven saved generation recipes in an isolated Unreal editor."""
+"""Read the saved generation recipes in an isolated Unreal editor."""
 import json
 from pathlib import Path
 import unreal as ue
@@ -7,7 +7,7 @@ ROOT = "/Game/Data/DataAssets/Expeditions/"
 FIELDS = ("table_settings", "replay_settings", "mission_id", "objective_id", "profile", "region_id",
           "required_weapon_encounter_ids", "revision", "use_finite_encounters", "standard",
           "destination_map", "templates", "variants")
-SHELLS = {"Rescue.Liora": "Liora", "Hunt.Stonebreaker": "Hunt", "Reconnaissance.Borderland": "Recon",
+SHELLS = {"Rescue.Ida": "Ida", "Rescue.Saira": "Saira", "Rescue.Liora": "Liora", "Hunt.Stonebreaker": "Hunt", "Reconnaissance.Borderland": "Recon",
           "ResourceGathering.Weapon": "Gathering", "ResourceGathering.Borderland": "Borderland",
           "WeaponSearch.Shotgun": "Vault", "WeaponSearch.AssaultRifle": "Guardroom"}
 evidence = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())) / "Saved/ExpeditionRefactorEvidence"
@@ -44,6 +44,9 @@ def snapshot():
         old = json.loads((evidence / "LegacyRecipes.json").read_text(encoding="utf-8"))
         for mission, row in result.items():
             assert row["asset"] == row["card"] + ":Generation", row["asset"]
+            if mission in ("Rescue.Ida", "Rescue.Saira"):
+                assert row["objective_id"] == mission.split(".")[1] and row["region_id"] == "Abyss.Start"
+                continue
             for field in FIELDS:
                 assert old[mission][field] == row[field], (mission, field)
     levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)

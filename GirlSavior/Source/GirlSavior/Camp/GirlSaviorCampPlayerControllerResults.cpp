@@ -309,7 +309,7 @@ bool AGirlSaviorCampPlayerController::PresentExpeditionResult(const FGirlSaviorE
     if (View.PersonalRequestResult.IsEmpty() && State && GirlSavior::Story::CanSearchForLioraCopperRing(*State)
         && Receipt.Report.Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering)
     {
-        View.PersonalRequestResult = LOCTEXT("RingStillNeeded", "Кольцо для Лиоры ещё нужно найти. У Стола экспедиций выберите «Сбор ресурсов» и включите поиск кольца при подготовке.");
+        View.PersonalRequestResult = LOCTEXT("RingStillNeeded", "Кольцо для Лиоры ещё нужно найти. Включите поиск кольца при подготовке похода за оружием или ресурсами.");
     }
     const auto TryPresent = [&](TSubclassOf<UGirlSaviorExpeditionResultsWidget> Class)
     {

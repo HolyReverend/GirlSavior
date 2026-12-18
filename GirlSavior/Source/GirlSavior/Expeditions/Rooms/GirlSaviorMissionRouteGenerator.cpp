@@ -1,3 +1,5 @@
+#include "Expeditions/Passages/GirlSaviorEntranceRoster.h"
+#include "Expeditions/Passages/GirlSaviorPassagePath.h"
 #include "Expeditions/Rooms/GirlSaviorMissionRouteGenerator.h"
 #include "Expeditions/Rooms/GirlSaviorSlimeLayout.h"
 #include "Expeditions/Traps/GirlSaviorStickySlime.h"
@@ -37,14 +39,13 @@ const FName LioraProfileId(TEXT("Runtime.Compact.Liora"));
 const FName ReconProfileId(TEXT("Runtime.Compact.BorderlandReconnaissance"));
 const TCHAR* ReconPrefix = TEXT("Reconnaissance.Borderland.Generated.");
 constexpr int32 CompactRevision = 3;
-constexpr int32 TableRevision = 4;
+constexpr int32 FirstTableRevision = 4;
+constexpr int32 TableRevision = 5;
 const FName QuietPassageRole(TEXT("QuietPassage"));
 const FName QuietPassageVariant(TEXT("Runtime.QuietPassage"));
 const FName HearthVariant(TEXT("Runtime.Compact.QuietPassage"));
 const FName EarlyReturnVariant(TEXT("Runtime.Return.Early"));
 const FName FinalReturnVariant(TEXT("Runtime.Return.Final"));
-const FName HuntVaseVariant(TEXT("Hunt.Stonebreaker.Variant.CapriciousDoorI"));
-const FName HuntRunawayKeyVariant(TEXT("Hunt.Stonebreaker.Variant.RunawayKeyI"));
 
 struct FRuntimeCardRegistration
 {
@@ -62,6 +63,11 @@ using ESelection = EGirlSaviorExpeditionSelectionProfile;
 const FRuntimeCardRegistration RuntimeCards[] = {
     {EMode::HeroineRescue, ESelection::Rescue, TEXT("Rescue.Liora"), TEXT("Abyss"), TEXT("Liora"),
         TEXT("RescueLioraEncounterRebalancePacing"), TEXT("/Game/Maps/TestMaps/RescueLioraGenerated"), TEXT("Rescue.Liora.")},
+    // The shared rescue kit uses the original room and intro milestone IDs. Run and objective IDs remain distinct.
+    {EMode::HeroineRescue, ESelection::Rescue, TEXT("Rescue.Ida"), TEXT("Abyss.Start"), TEXT("Ida"),
+        TEXT("RescueIda"), TEXT("/Game/Maps/TestMaps/RescueIdaGenerated"), TEXT("Rescue.Liora.")},
+    {EMode::HeroineRescue, ESelection::Rescue, TEXT("Rescue.Saira"), TEXT("Abyss.Start"), TEXT("Saira"),
+        TEXT("RescueSaira"), TEXT("/Game/Maps/TestMaps/RescueSairaGenerated"), TEXT("Rescue.Liora.")},
     {EMode::Reconnaissance, ESelection::Reconnaissance, TEXT("Reconnaissance.Borderland"), TEXT("Abyss.Start"),
         TEXT("Reconnaissance.Borderland.Survey"), TEXT("ReconnaissanceBorderlandEncounterRebalance"),
         TEXT("/Game/Maps/TestMaps/ReconnaissanceBorderlandGenerated"), ReconPrefix},
@@ -408,7 +414,8 @@ FTableRecipe MakeMissionRequirements(const FRuntimeCardRegistration& Card, int32
         for (FSection* Leg : {&Profile.QuietLeg, &Profile.RiskLeg})
         {
             const bool bRisk = Leg == &Profile.RiskLeg;
-            const bool bSingleRoomLeg = RoomCount < 18 || RoomCount == 21 || RoomCount == 22;
+            const bool bSingleRoomLeg = RoomCount < 18 || RoomCount == 21 || RoomCount == 22
+                || RoomCount == 31 || RoomCount == 32;
             if (!bSingleRoomLeg || !bRisk)
             {
                 auto& Shooter = AddSlot(Recipe, *Leg, Room(bRisk ? TEXT("RiskShooter") : TEXT("QuietShooter")),
@@ -425,7 +432,7 @@ FTableRecipe MakeMissionRequirements(const FRuntimeCardRegistration& Card, int32
         AddSlot(Recipe, End, Room(TEXT("Approach")), TEXT("QuietApproach"),
             TEXT("Rescue.Liora.Variant.WaveFreeQuietApproach")).TemplateIds = {TEXT("Rescue.Room.Junction")};
         AddSlot(Recipe, End, Mission.ObjectiveSourceId, TEXT("RescueArena"),
-            TEXT("Rescue.Liora.Variant.RescueArena"), TEXT("Liora"));
+            TEXT("Rescue.Liora.Variant.RescueArena"), Card.Objective);
     }
     AddSlot(Recipe, End, Mission.FinalExitSourceId, TEXT("FinalExit"), FinalReturnVariant);
 
@@ -441,7 +448,6 @@ struct FFreeRoomPool
     bool bSupplies = false;
     bool bRiskSupplies = false;
     bool bFloor = false;
-    bool bFloorTrial = false;
     bool bSlime = false;
     bool bSlimeTrial = false;
     bool bSlipperyFloor = false;
@@ -450,7 +456,7 @@ struct FFreeRoomPool
     bool bDuckCurseTrial = false;
     bool bRollingBoulder = false;
     bool bRollingBoulderTrial = false;
-    bool bGallerySpur = false;
+    TArray<FName> TerminalFamilies;
     TArray<FName> TransitPuzzles;
 };
 
@@ -468,6 +474,7 @@ FFreeRoomPool ResolveFreeRoomPool(const UGirlSaviorExpeditionAssemblyCatalog& Ca
         FSlot Slot;
         Slot.SlotId = Role;
         Slot.RoleId = Role;
+        Slot.bAllowsSidePuzzle = Role == TEXT("SpurPuzzle");
         Slot.RequiredVariantId = VariantId;
         Slot.bRiskBranch = bRisk;
         Slot.bFiniteEncounter = Role == Requirements.FightRole;
@@ -497,8 +504,7 @@ FFreeRoomPool ResolveFreeRoomPool(const UGirlSaviorExpeditionAssemblyCatalog& Ca
     Pool.bRiskCombat = Supports(Requirements.FightRole, Requirements.FightVariant, true);
     Pool.bSupplies = Supports(TEXT("Supplies"), TEXT("Runtime.Compact.Supplies"));
     Pool.bRiskSupplies = Supports(TEXT("Supplies"), TEXT("Runtime.Compact.Supplies"), true);
-    Pool.bFloor = Supports(TEXT("BetrayingFloor"), TEXT("Runtime.BetrayingFloor.I"));
-    Pool.bFloorTrial = Supports(TEXT("BetrayingFloor"), TEXT("Runtime.BetrayingFloor.I.Trial"));
+    Pool.bFloor = Supports(TEXT("BetrayingFloor"), TEXT("Runtime.BetrayingFloor.I.Trial"));
     Pool.bSlime = Supports(TEXT("StickySlime"), TEXT("Runtime.StickySlime.I"));
     Pool.bSlimeTrial = Supports(TEXT("StickySlime"), TEXT("Runtime.StickySlime.I.Trial"));
     Pool.bSlipperyFloor = Supports(TEXT("SlipperyFloor"), TEXT("Runtime.SlipperyFloor.I"));
@@ -507,10 +513,20 @@ FFreeRoomPool ResolveFreeRoomPool(const UGirlSaviorExpeditionAssemblyCatalog& Ca
     Pool.bDuckCurseTrial = Supports(TEXT("DuckCurse"), TEXT("Runtime.DuckCurse.I.Trial"));
     Pool.bRollingBoulder = Supports(TEXT("RollingBoulder"), TEXT("Runtime.RollingBoulder.I"));
     Pool.bRollingBoulderTrial = Supports(TEXT("RollingBoulder"), TEXT("Runtime.RollingBoulder.I.Trial"));
-    Pool.bGallerySpur = GetTieredSideVariantIds(TEXT("Runtime.MagicShootingGallery")).ContainsByPredicate(
-        [&](FName VariantId) { return Supports(TEXT("MagicShootingGallery"), VariantId, false, 1); });
+    FSlotRecipe Music;
+    ConfigureMusicalPocket(Music);
+    if (Music.VariantIds.ContainsByPredicate([&](FName Id) { return Supports(TEXT("SpurPuzzle"), Id, false, 1); }))
+    {
+        Pool.TerminalFamilies.Add(TEXT("MusicalPlates"));
+    }
     for (const TCHAR* Family : {TEXT("MagicMirrors"), TEXT("ThreeChests"), TEXT("MagicShootingGallery")})
     {
+        const FName Terminal = AppendName(TEXT("Runtime."), Family);
+        const auto TerminalIds = IsTieredSideFamily(Family) ? GetTieredSideVariantIds(Terminal) : TArray<FName>{Terminal};
+        if (TerminalIds.ContainsByPredicate([&](FName Id) { return Supports(Family, Id, false, 1); }))
+        {
+            Pool.TerminalFamilies.Add(Family);
+        }
         const FName TransitVariant = AppendName(TEXT("Runtime.Transit."), Family);
         const TArray<FName> VariantIds = IsTieredSideFamily(Family)
             ? GetTieredSideVariantIds(TransitVariant) : TArray<FName>{TransitVariant};
@@ -539,7 +555,8 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
     {
         const FName PuzzleRoomId = Room(TEXT("BlockingPuzzle"));
         AddSlot(Recipe, End, PuzzleRoomId, TEXT("Passage"), BlockingVariant).TemplateIds = {TEXT("Rescue.Room.MediumStraight")};
-        End.Insert(End.Pop(), 0);
+        // The merge needs three openings. Place the straight gate just beyond it.
+        End.Insert(End.Pop(), bSplit ? 1 : 0);
         auto& Slot = Recipe.Slots.Last().Slot;
         Slot.bAllowsBlockingPuzzle = Slot.bRequiresBlockingPuzzle = true;
         Slot.PuzzleGateConnectionId = Room(TEXT("Gate.Puzzle"));
@@ -584,9 +601,16 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
     }
     if (ResolveScalableExpeditionCampfireCount(RoomCount) == 2)
     {
-        const int32 BeforeGoal = bSplit ? 1 : 0;
+        const int32 BeforeGoal = int32(bSplit) + int32(bBlocking);
         AddSlot(Recipe, End, Room(TEXT("LateHearth")), QuietPassageRole, HearthVariant);
         End.Insert(End.Pop(), BeforeGoal);
+    }
+
+    else if (bBlocking && Recipe.bExtendedIntro)
+    {
+        // The rescue merge doubles as the old quiet approach. Keep a breather beyond the new gate.
+        AddSlot(Recipe, End, Room(TEXT("PostGateRest")), TEXT("Rest"), TEXT("Runtime.Rest"));
+        End.Insert(End.Pop(), 2);
     }
 
     // Reserve a distinct host and one intervening room before spending surplus rooms on depth.
@@ -642,16 +666,10 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
         const int32 Extra = Random.RandRange(0, FMath::Min(Surplus, Range.Y - Range.X));
         Depths.Add(Range.X + Extra);
         Surplus -= Extra;
-        auto& Endpoint = Endpoints.Add_GetRef({Room(*FString::Printf(TEXT("Detour.%d.End"), Index)),
-            {TEXT("ThreeChests"), TEXT("MagicMirrors")}, true, true});
-        if (Pool.bGallerySpur) { Endpoint.PuzzleFamilyIds.Add(TEXT("MagicShootingGallery")); }
-        if (!bBlocking) { Endpoint.PuzzleFamilyIds.Add(TEXT("MusicalPlates")); }
+        Endpoints.Add({Room(*FString::Printf(TEXT("Detour.%d.End"), Index)), Pool.TerminalFamilies, true, true});
     }
     TArray<FGirlSaviorRuntimeExpeditionSideAssignment> Assignments;
-    if (!TryAssignRuntimeExpeditionSideContent(Endpoints, Seed, [bBlocking](auto Rows)
-        {
-            return bBlocking || Rows.ContainsByPredicate([](const auto& Row) { return Row.PuzzleFamilyId == TEXT("MusicalPlates"); });
-        }, Assignments, Settings.MiniBossPercent))
+    if (!TryAssignRuntimeExpeditionSideContent(Endpoints, Seed, [](auto) { return true; }, Assignments, Settings.MiniBossPercent))
     {
         return {};
     }
@@ -679,7 +697,7 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
     }
     const auto Quotas = GetRuntimeExpeditionChallengeQuotas(RoomCount, PuzzleCount);
     const int32 PassageCount = Surplus + BranchCount - 1;
-    const int32 ConnectorIndex = !bReserve && RoomCount <= 20 && PassageCount && Random.RandHelper(2)
+    const int32 ConnectorIndex = !bReserve && Pool.bSupplies && RoomCount <= 20 && PassageCount && Random.RandHelper(2)
         ? Random.RandHelper(PassageCount) : INDEX_NONE;
     int32 Passage = 0;
     int32 LastChallenge = -3;
@@ -691,7 +709,10 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
     if (Settings.bAllowFloor && Pool.bDuckCurse) { TrapFamilies.Add(TEXT("DuckCurse")); }
     if (Settings.bAllowFloor && Pool.bRollingBoulder) { TrapFamilies.Add(TEXT("RollingBoulder")); }
     int32 TrapCount = 0;
-    bool bHasTrapTrial = false;
+    // Assign the single trap reward after the draw so a later pit always has priority.
+    int32 RewardSlot = INDEX_NONE;
+    const bool bAllowOptionalTrial = (uint32(Seed) & 1u) && !Assignments.ContainsByPredicate([](const auto& Assignment)
+        { return Assignment.Role == EGirlSaviorRuntimeExpeditionSideRole::Elite; });
     for (int32 Index = 0; Index <= BranchCount; ++Index)
     {
         for (int32 Gap = 0; Gap < Gaps[Index]; ++Gap)
@@ -728,28 +749,15 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
                 const int32 Pick = TrapFamilies.Num() == 1 ? 0 : Random.RandHelper(TrapFamilies.Num());
                 const FName Role = TrapFamilies[Pick];
                 TrapFamilies.RemoveAt(Pick);
-                const bool bFamilySupportsTrial = (Role == TEXT("BetrayingFloor") && Pool.bFloorTrial)
-                    || (Role == TEXT("StickySlime") && Pool.bSlimeTrial)
+                const bool bOptionalTrial = (Role == TEXT("StickySlime") && Pool.bSlimeTrial)
                     || (Role == TEXT("SlipperyFloor") && Pool.bSlipperyFloorTrial)
                     || (Role == TEXT("DuckCurse") && Pool.bDuckCurseTrial)
                     || (Role == TEXT("RollingBoulder") && Pool.bRollingBoulderTrial);
-                const bool bTrial = bFamilySupportsTrial && !bHasTrapTrial && !Assignments.ContainsByPredicate([](const auto& Assignment)
+                if (Role == TEXT("BetrayingFloor") || (bOptionalTrial && bAllowOptionalTrial && RewardSlot == INDEX_NONE))
                 {
-                    return Assignment.Role == EGirlSaviorRuntimeExpeditionSideRole::Elite;
-                }) && (uint32(Seed) & 1u);
-                bHasTrapTrial |= bTrial;
-                auto& Trap = AddSlot(Recipe, Main, Id, Role, NAME_None);
-                const FString Prefix = FString(TEXT("Runtime.")) + Role.ToString();
-                if (Role == TEXT("DuckCurse") || (Role == TEXT("RollingBoulder") && bTrial))
-                {
-                    Trap.VariantIds = {AppendName(*Prefix, bTrial ? TEXT(".I.Trial") : TEXT(".I"))};
+                    RewardSlot = Recipe.Slots.Num();
                 }
-                else
-                {
-                    Trap.VariantIds = bTrial
-                        ? TArray<FName>{AppendName(*Prefix, TEXT(".I.Trial")), AppendName(*Prefix, TEXT(".II.Trial"))}
-                        : TArray<FName>{AppendName(*Prefix, TEXT(".I")), AppendName(*Prefix, TEXT(".II")), AppendName(*Prefix, TEXT(".III"))};
-                }
+                AddSlot(Recipe, Main, Id, Role, NAME_None);
             }
             else if (Choice == ERoomType::Puzzle)
             {
@@ -821,6 +829,20 @@ FTableRecipe MakeTableRecipe(FTableRecipe Recipe, const TCHAR* RoomPrefix, int32
     {
         AddSlot(Recipe, Main, Room(TEXT("Fork")), TEXT("Fork"),
             Recipe.ForkVariant).TemplateIds = {TEXT("Rescue.Room.Junction")};
+    }
+    for (auto& Trap : Recipe.Slots)
+    {
+        const FName Role = Trap.Slot.RoleId;
+        if (!GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(Role)) { continue; }
+        const bool bTrial = RewardSlot != INDEX_NONE && &Trap == &Recipe.Slots[RewardSlot];
+        const FString Prefix = FString(TEXT("Runtime.")) + Role.ToString();
+        Trap.VariantIds = {AppendName(*Prefix, bTrial ? TEXT(".I.Trial") : TEXT(".I"))};
+        if (Role == TEXT("DuckCurse") || (Role == TEXT("RollingBoulder") && bTrial)) { continue; }
+        Trap.VariantIds.Add(AppendName(*Prefix, bTrial ? TEXT(".II.Trial") : TEXT(".II")));
+        if (!bTrial || Role == TEXT("BetrayingFloor"))
+        {
+            Trap.VariantIds.Add(AppendName(*Prefix, bTrial ? TEXT(".III.Trial") : TEXT(".III")));
+        }
     }
     Profile.PrimaryPathRoomCount = Main.Num() + Profile.QuietLeg.Num() + End.Num();
     Profile.AlternatePathRoomCount = bSplit ? Main.Num() + Profile.RiskLeg.Num() + End.Num() : 0;
@@ -1011,34 +1033,33 @@ bool HasSmallReturnModules(const FGirlSaviorRuntimeExpeditionPlan& Plan, const F
     return true;
 }
 
-TArray<FName> GetHuntBlockingVariantOrder(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+TArray<FName> GetBlockingVariantOrder(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 RoomCount)
 {
     TArray<FName> Order;
-    const int32 Detours = ResolveScalableExpeditionDeadEndCount(RoomCount);
-    // Two terminal families can support the complementary side/battle draws for up to three detours.
-    if (Catalog.MissionId != TEXT("Hunt.Stonebreaker") || Detours > 3
-        || GetRuntimeExpeditionChallengeQuotas(RoomCount, 0).Puzzles < 2)
-    {
-        return Order;
-    }
+    if (!GetRequiredRuntimeExpeditionGateCount(RoomCount)) { return {NAME_None}; }
 
     FSlot Slot;
     Slot.SlotId = Slot.RoleId = TEXT("Passage");
     Slot.bAllowsBlockingPuzzle = Slot.bRequiresBlockingPuzzle = true;
-    for (const FName VariantId : {HuntVaseVariant, HuntRunawayKeyVariant})
+    TSet<FName> Families;
+    for (const FVariant& Variant : Catalog.Variants)
     {
-        const auto* Variant = Catalog.Variants.FindByPredicate([VariantId](const FVariant& Row) { return Row.VariantId == VariantId; });
-        if (!Variant) { continue; }
-        Slot.RequiredVariantId = VariantId;
+        if (Variant.PuzzleRole != EPuzzle::Blocking || Variant.Tier != 1 || Families.Contains(Variant.FamilyId)
+            || !Variant.AllowedSlotRoles.Contains(Slot.RoleId) || !Variant.TemplateIds.Contains(TEXT("Rescue.Room.MediumStraight")))
+        {
+            continue;
+        }
+        Slot.RequiredVariantId = Variant.VariantId;
         if (Catalog.Templates.ContainsByPredicate([&](const auto& Module)
         {
             FGirlSaviorResolvedExpeditionRoom Payload;
-            return Module.RegionId == Catalog.RegionId && !Module.ModuleClass.IsNull()
-                && TryResolveRuntimeSlotPayload(Request, Slot, *Variant, Module, Payload);
+            return Module.TemplateId == TEXT("Rescue.Room.MediumStraight") && Module.RegionId == Catalog.RegionId
+                && !Module.ModuleClass.IsNull() && TryResolveRuntimeSlotPayload(Request, Slot, Variant, Module, Payload);
         }))
         {
-            Order.Add(VariantId);
+            Families.Add(Variant.FamilyId);
+            Order.Add(Variant.VariantId);
         }
     }
     FRandomStream FamilyDraw(Request.Seed);
@@ -1046,10 +1067,10 @@ TArray<FName> GetHuntBlockingVariantOrder(const UGirlSaviorExpeditionAssemblyCat
     return Order;
 }
 
-bool TryProjectPuzzle(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FTableRecipe& Recipe,
-    const FGirlSaviorRuntimeExpeditionPlan& Plan, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle)
+bool TryProjectPuzzles(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FTableRecipe& Recipe,
+    const FGirlSaviorRuntimeExpeditionPlan& Plan, TArray<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzles)
 {
-    OutPuzzle.Reset();
+    OutPuzzles.Reset();
     for (const auto& Room : Plan.Layout.Rooms)
     {
         const auto* Variant = Catalog.Variants.FindByPredicate([&Room](const auto& Entry) { return Entry.VariantId == Room.VariantId; });
@@ -1060,14 +1081,23 @@ bool TryProjectPuzzle(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const
         const auto* Row = Recipe.Slots.FindByPredicate([&Room](const auto& Entry) { return Entry.Slot.SlotId == Room.SlotId; });
         const auto* Module = Catalog.Templates.FindByPredicate([&Room](const auto& Entry) { return Entry.TemplateId == Room.TemplateId; });
         FGirlSaviorResolvedExpeditionPuzzle Puzzle;
-        if (OutPuzzle.IsSet() || !Row || !Module || !TryResolveRuntimeSlotPuzzle(
+        if (!Row || !Module || !TryResolveRuntimeSlotPuzzle(
             *Catalog.Standard, Row->Slot, *Variant, *Module, Room, Plan.Layout.Connections, Puzzle))
         {
             return false;
         }
-        OutPuzzle = MoveTemp(Puzzle);
+        const bool bBlocking = Puzzle.Role == EPuzzle::Blocking;
+        if (OutPuzzles.ContainsByPredicate([&](const auto& Other)
+            { return Other.Role == Puzzle.Role || Other.RoomId == Puzzle.RoomId || Other.PuzzleId == Puzzle.PuzzleId; })
+            || (bBlocking ? Puzzle.GateConnectionId != Recipe.Profile.PuzzleGateId
+                : !Plan.Spurs.ContainsByPredicate([&](const auto& Spur) { return Spur.RoomIds.Last() == Puzzle.RoomId; })))
+        {
+            return false;
+        }
+        OutPuzzles.Add(MoveTemp(Puzzle));
     }
-    return Recipe.Profile.PuzzleGateId.IsNone() || OutPuzzle.IsSet();
+    return Recipe.Profile.PuzzleGateId.IsNone() == !OutPuzzles.ContainsByPredicate(
+        [](const auto& Row) { return Row.Role == EPuzzle::Blocking; });
 }
 
 bool IsPuzzleGateRoom(const FGirlSaviorRuntimeExpeditionPlan& Plan, FName RoomId)
@@ -1362,20 +1392,19 @@ struct FExpeditionPlanningJob
     TOptional<FTableGenerationInputs> Inputs;
     int32 NextTrial = 0;
     int32 BestPenalty = MAX_int32;
-    bool bHasMajority = false;
     FGirlSaviorRuntimeExpeditionDiagnostics BestDiagnostics;
     FTableRecipe PendingRecipe;
     TFuture<FTablePlacementResult> PendingFit;
     FGirlSaviorRuntimeExpeditionPlan Plan;
     FContent Content;
-    TOptional<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
+    TArray<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
     FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
 };
 
 static bool AdvanceMissionPlanning(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
-    FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
+    FGirlSaviorRuntimeExpeditionContent& OutContent, TArray<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzles,
     FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics, FExpeditionPlanningJob& Progress, bool bAsync
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
     , TFunctionRef<void(const FGirlSaviorRuntimeExpeditionProfile&, bool, bool)> ObserveTerminalFit
@@ -1393,13 +1422,35 @@ static bool AdvanceMissionPlanning(const UGirlSaviorExpeditionAssemblyCatalog& C
         // RescueLioraGenerated has a 24 m holding room at (-108, -48) m, unlike
         // the other shells at (-180, 0). Keep the same six metre buffer on new fits.
         if (Card->Mode == EMode::HeroineRescue) { Inputs.BaseContent.MinimumGridCorner.X = -90; }
+        if (const auto* Entrance = GirlSavior::Passage::FindEntrance(Catalog.MissionId))
+        {
+            // Derive the projected socket from the same bend as FitSuspendedGallery.
+            // A side entrance turns after gallery A. Its home room can lie much closer to the socket.
+            const auto Canonical = GirlSavior::Passage::FPath::AtGateway(FTransform::Identity, Entrance->FacesY());
+            const FVector2D Origin(Canonical.Camp.GetLocation() - Entrance->Offset() - FVector(7100.,245.,0.));
+            Inputs.BaseContent.CampReservationsCm.Add(GirlSavior::Passage::OccupiedCamp(Origin));
+            if (Entrance->FacesY())
+            {
+                const FVector2D Door = Origin + FVector2D(Entrance->Threshold());
+                Inputs.BaseContent.CampReservationsCm.Emplace(Door - FVector2D(450.,0.), Door + FVector2D(450.,3250.));
+            }
+        }
         Inputs.Card = Card;
         Inputs.Settings = bReplayForResources ? Catalog.ReplaySettings : Catalog.TableSettings;
+        auto Size = Table.RouteSize;
         int32 LengthLevel = Request.Budget.Progress.HeroLevel;
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
         FString ProbeMode;
         FString IsolatedProfile;
         FString ManualMission;
+        // The standard progression jumps over 30. Exercise that boundary only in an isolated door fixture.
+        if (FParse::Param(FCommandLine::Get(), TEXT("Puzzle69Thirty")) && FParse::Param(FCommandLine::Get(), TEXT("Passage69Puzzles"))
+            && FParse::Param(FCommandLine::Get(), TEXT("Passage60Walk"))
+            && FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorWeaponTestProfile="), IsolatedProfile) && !IsolatedProfile.IsEmpty())
+        {
+            Size.LengthRatioPercent = 100;
+            Size.StartingRoomCount = Size.SharedRoomLimit = 30;
+        }
         if (((FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorGeneratedTableProbe="), ProbeMode) && ProbeMode == TEXT("Generated"))
             || (FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorManualTableMission="), ManualMission) && ManualMission == Card->Mission))
             && FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorWeaponTestProfile="), IsolatedProfile) && !IsolatedProfile.IsEmpty())
@@ -1407,7 +1458,7 @@ static bool AdvanceMissionPlanning(const UGirlSaviorExpeditionAssemblyCatalog& C
             FParse::Value(FCommandLine::Get(), TEXT("GirlSaviorRouteLengthTestLevel="), LengthLevel);
         }
 #endif
-        const int32 Target = Inputs.Settings.ResolveRoomCount(Table.RouteSize, Card->Mode, bReplayForResources, LengthLevel, MaximumLevel);
+        const int32 Target = Inputs.Settings.ResolveRoomCount(Size, Card->Mode, bReplayForResources, LengthLevel, MaximumLevel);
         if (Target == 0)
         {
             return RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("No supported physical budget"), Catalog.MissionId);
@@ -1440,8 +1491,12 @@ static bool AdvanceMissionPlanning(const UGirlSaviorExpeditionAssemblyCatalog& C
             ReplayBudget = GirlSavior::ExpeditionSelection::ResolveExpeditionLaunchBudget(Gathering, Request.Budget.Progress);
         }
         Inputs.SelectionBudget = bReplayForResources ? MoveTemp(ReplayBudget) : Request.Budget;
-        Inputs.BlockingVariantOrder = GetHuntBlockingVariantOrder(Catalog, Request, Target);
-        Inputs.BlockingVariantOrder.Add(NAME_None);
+        Inputs.BlockingVariantOrder = GetBlockingVariantOrder(Catalog, Request, Target);
+        if (Inputs.BlockingVariantOrder.IsEmpty() || Inputs.Pool.TerminalFamilies.IsEmpty())
+        {
+            return RejectRuntimeExpedition(OutDiagnostics, EFailure::Dependency, Inputs.BlockingVariantOrder.IsEmpty()
+                ? TEXT("No compatible shared puzzle gate") : TEXT("No compatible terminal puzzle"), Catalog.MissionId);
+        }
         Progress.Inputs.Emplace(MoveTemp(Inputs));
     }
     const auto& Inputs = Progress.Inputs.GetValue();
@@ -1456,15 +1511,14 @@ static bool AdvanceMissionPlanning(const UGirlSaviorExpeditionAssemblyCatalog& C
     const int32 NormalAttempts = ReserveStart + ReserveAttempts;
     // A compact fork can be harder to fit than the large reserve. Give sparse
     // maps another bounded pass before accepting the best playable fallback.
-    constexpr int32 DensityRetries = 16;
-    bool& bHasMajority = Progress.bHasMajority;
+    const int32 DensityRetries = Target <= 20 ? 40 : 16;
     const auto& BlockingVariantOrder = Inputs.BlockingVariantOrder;
     const int32 AttemptsPerVariant = NormalAttempts + DensityRetries;
     for (int32& Trial = Progress.NextTrial; Trial < BlockingVariantOrder.Num() * AttemptsPerVariant; ++Trial)
     {
         const int32 Attempt = Trial % AttemptsPerVariant;
         if (Attempt == 0 && BestPenalty != MAX_int32) { break; }
-        if (Attempt >= NormalAttempts && bHasMajority) { break; }
+        if (Attempt >= NormalAttempts && BestPenalty != MAX_int32) { break; }
         const FName BlockingVariant = BlockingVariantOrder[Trial / AttemptsPerVariant];
         const bool bBlocking = !BlockingVariant.IsNone();
         const bool bGuided = Attempt >= FreeAttempts && Attempt < NormalAttempts;
@@ -1492,8 +1546,22 @@ static bool AdvanceMissionPlanning(const UGirlSaviorExpeditionAssemblyCatalog& C
         else
         {
             FGirlSaviorRuntimeExpeditionRequest Planning;
+            const auto& Pool = bCombatReserve ? Inputs.CombatPool : Inputs.Pool;
+            // Small forks can afford only a compact terminal. Exhaust the eligible families
+            // once with combat approaches before rejecting the selected size.
+            FFreeRoomPool SingleTerminalPool;
+            const int32 Remaining = AttemptsPerVariant - Attempt;
+            const bool bSingleTerminalRetry = ResolveScalableExpeditionDeadEndCount(Target) == 1
+                && Attempt >= NormalAttempts + DensityRetries / 2;
+            if (bSingleTerminalRetry)
+            {
+                SingleTerminalPool = Pool;
+                const int32 Start = FRandomStream(Request.Seed).RandHelper(Pool.TerminalFamilies.Num());
+                SingleTerminalPool.TerminalFamilies = {Pool.TerminalFamilies[(Start + Remaining - 1) % Pool.TerminalFamilies.Num()]};
+            }
             Recipe = MakeTableRecipe(Inputs.Requirements, Inputs.Card->RoomPrefix, Target, int32(uint32(Request.Seed) + uint32(Attempt) * 0x9E3779B9u),
-                Settings, Inputs.SelectionBudget, bCombatReserve ? Inputs.CombatPool : Inputs.Pool, bFullSize, bGuided && Attempt >= ReserveStart, BlockingVariant);
+                Settings, Inputs.SelectionBudget, bSingleTerminalRetry ? SingleTerminalPool : Pool, bFullSize,
+                bGuided && Attempt >= ReserveStart, BlockingVariant);
             if (!Settings.AllowsPaths(Recipe.Profile.PrimaryPathRoomCount, Recipe.Profile.AlternatePathRoomCount))
             {
                 continue;
@@ -1562,35 +1630,37 @@ static bool AdvanceMissionPlanning(const UGirlSaviorExpeditionAssemblyCatalog& C
         // Prefer a new fit, but never lose a valid departure when the catalog is constrained.
         const auto Density = MeasureTableCombatDensity(Candidate, Catalog);
         const auto MeetsQuota = [](const FTableCombatDensity& Counts) { return Counts.OrdinaryRooms >= 2 * Counts.Challenges; };
-        if (!MeetsQuota(Density) || !MeetsQuota(MeasureTableCombatDensity(Candidate, Catalog, Candidate.PrimaryPath))
+        if (!Density.HasMajority() || !MeetsQuota(Density) || !MeetsQuota(MeasureTableCombatDensity(Candidate, Catalog, Candidate.PrimaryPath))
             || (!Candidate.AlternatePath.IsEmpty() && !MeetsQuota(MeasureTableCombatDensity(Candidate, Catalog, Candidate.AlternatePath))))
         {
             RejectRuntimeExpedition(OutDiagnostics, EFailure::Placement, TEXT("Insufficient ordinary fights for challenges"), Catalog.MissionId);
             continue;
         }
-        const int32 Penalty = 8 * FMath::Max(0, Density.LargeRooms + 1 - 2 * Density.CombatRooms)
-            + 2 * FMath::Max(0, Turns.LongestStraight - 4)
+        const int32 Penalty = 2 * FMath::Max(0, Turns.LongestStraight - 4)
             + FMath::Max(0, Turns.LongestRepeat - 2);
-        if (BestPenalty != MAX_int32 && (Density.HasMajority() == bHasMajority
-            ? Penalty >= BestPenalty : bHasMajority)) { continue; }
-        TOptional<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
-        if (!HasSmallReturnModules(Candidate, Content) || !TryProjectPuzzle(Catalog, Recipe, Candidate, Puzzle)
-            || !Puzzle.IsSet() || (bBlocking
-                ? Puzzle->Role != EPuzzle::Blocking || Puzzle->GateConnectionId != Recipe.Profile.PuzzleGateId
-                : !Candidate.Spurs.ContainsByPredicate([&](const auto& Spur) { return Spur.RoomIds.Last() == Puzzle->RoomId; })))
+        if (Penalty >= BestPenalty) { continue; }
+        TArray<FGirlSaviorResolvedExpeditionPuzzle> Puzzle;
+        if (!HasSmallReturnModules(Candidate, Content) || !TryProjectPuzzles(Catalog, Recipe, Candidate, Puzzle))
         {
-            if (bBlocking || BestPenalty != MAX_int32) { continue; }
-            return RejectRuntimeExpedition(OutDiagnostics, EFailure::Dependency, TEXT("Missing returns or endpoint puzzle"), Catalog.MissionId);
+            RejectRuntimeExpedition(OutDiagnostics, EFailure::Dependency, TEXT("Missing returns or invalid puzzle anchors"), Catalog.MissionId);
+            continue;
         }
-        bHasMajority = Density.HasMajority();
         BestPenalty = Penalty;
+        Candidate.bUsedPlacementReserve = (bGuided && Attempt >= ReserveStart) || bCombatReserve;
         BestDiagnostics = OutDiagnostics;
-        OutPuzzle = MoveTemp(Puzzle);
+        OutPuzzles = MoveTemp(Puzzle);
         OutContent = MoveTemp(Content);
         OutPlan = MoveTemp(Candidate);
         if (Penalty == 0) { break; }
     }
-    if (BestPenalty == MAX_int32) { return false; }
+    if (BestPenalty == MAX_int32)
+    {
+        if (OutDiagnostics.Reason.IsEmpty())
+        {
+            RejectRuntimeExpedition(OutDiagnostics, EFailure::Profile, TEXT("Mandatory rooms exceed the selected route budget"), Catalog.MissionId);
+        }
+        return false;
+    }
     BestDiagnostics.Attempts = OutDiagnostics.Attempts;
     BestDiagnostics.ExaminedPlacements = OutDiagnostics.ExaminedPlacements;
     OutDiagnostics = MoveTemp(BestDiagnostics);
@@ -1601,7 +1671,7 @@ static bool AdvanceMissionPlanning(const UGirlSaviorExpeditionAssemblyCatalog& C
 bool TryBuildMissionRoute(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
-    FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
+    FGirlSaviorRuntimeExpeditionContent& OutContent, TArray<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzles,
     FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
     , TFunctionRef<void(const FGirlSaviorRuntimeExpeditionProfile&, bool, bool)> ObserveTerminalFit
@@ -1610,11 +1680,11 @@ bool TryBuildMissionRoute(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, c
 {
     OutPlan = {};
     OutContent = {};
-    OutPuzzle.Reset();
+    OutPuzzles.Reset();
     OutDiagnostics = {};
     FExpeditionPlanningJob Progress;
     return AdvanceMissionPlanning(Catalog, Table, Request, MaximumLevel, bReplayForResources, PreviousGeometry,
-        OutPlan, OutContent, OutPuzzle, OutDiagnostics, Progress, false
+        OutPlan, OutContent, OutPuzzles, OutDiagnostics, Progress, false
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
         , ObserveTerminalFit
 #endif
@@ -1625,7 +1695,7 @@ EExpeditionPlanningStatus PollMissionRoute(TSharedPtr<FExpeditionPlanningJob>& I
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
-    FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
+    FGirlSaviorRuntimeExpeditionContent& OutContent, TArray<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzles,
     FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics)
 {
     TRACE_CPUPROFILER_EVENT_SCOPE(GS61_PlanPoll);
@@ -1651,7 +1721,7 @@ EExpeditionPlanningStatus PollMissionRoute(TSharedPtr<FExpeditionPlanningJob>& I
     }
     OutPlan = MoveTemp(Job.Plan);
     OutContent = MoveTemp(Job.Content);
-    OutPuzzle = MoveTemp(Job.Puzzle);
+    OutPuzzles = MoveTemp(Job.Puzzle);
     OutDiagnostics = MoveTemp(Job.Diagnostics);
     InOutJob.Reset();
     return bBuilt ? EExpeditionPlanningStatus::Ready : EExpeditionPlanningStatus::Failed;
@@ -1670,9 +1740,10 @@ bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog&
     const bool bV1Profile = Runtime.ProfileId == LioraProfileId || Runtime.ProfileId == ReconProfileId;
     const FName RouteObjective = Runtime.Mode == EMode::WeaponSearch ? Checkpoint.Launch.RewardWeaponId : Checkpoint.Objective.ObjectiveId;
     FContent Content;
-    if (!Card || !Route.IsRuntimeGenerated() || Runtime.ProfileId != (Runtime.ProfileRevision == TableRevision ? AppendName(TEXT("Runtime.Table."), Card->Mission) : GetEarlierProceduralProfileId(*Card))
-        || (Runtime.ProfileRevision != TableRevision && Runtime.ProfileRevision != CompactRevision && Runtime.ProfileRevision != 2 && !(bV1Profile && Runtime.ProfileRevision == 1))
-        || Runtime.Mode != Card->Mode || (Runtime.ProfileRevision < TableRevision && !Runtime.SideContent.IsEmpty())
+    if (!Card || !Route.IsRuntimeGenerated() || Runtime.ProfileId != (Runtime.ProfileRevision >= FirstTableRevision ? AppendName(TEXT("Runtime.Table."), Card->Mission) : GetEarlierProceduralProfileId(*Card))
+        || (Runtime.ProfileRevision != TableRevision && Runtime.ProfileRevision != FirstTableRevision
+            && Runtime.ProfileRevision != CompactRevision && Runtime.ProfileRevision != 2 && !(bV1Profile && Runtime.ProfileRevision == 1))
+        || Runtime.Mode != Card->Mode || (Runtime.ProfileRevision < FirstTableRevision && !Runtime.SideContent.IsEmpty())
         || !TryInitializeContent(Catalog, *Card, Content) || Assembly.Catalog != Content.Catalog
         || Assembly.CatalogRevision != Content.Revision || Checkpoint.MissionId != Content.MissionId
         || RouteObjective != Content.ObjectiveId || Runtime.RegionId != Content.RegionId)
@@ -1711,7 +1782,7 @@ bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog&
 
         auto Room = RestoreRoomPlacement(Saved);
         const auto* SavedPuzzle = Runtime.Puzzles.FindByPredicate([&Saved](const auto& Entry) { return Entry.RoomId == Saved.RoomId; });
-        if (Runtime.ProfileRevision == TableRevision && GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(Saved.RoleId))
+        if (Runtime.ProfileRevision >= FirstTableRevision && GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(Saved.RoleId))
         {
             const FName ExpectedCache = Saved.VariantId.ToString().EndsWith(TEXT(".Trial"))
                 ? FGirlSaviorSideChallenge::Cache(Saved.RoomId) : NAME_None;
@@ -1729,7 +1800,7 @@ bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog&
             Content.CompatiblePayloads.Add({Saved.RoomId, FGirlSaviorSideChallenge::Source(Saved.RoomId), Saved.RoleId,
                 Saved.VariantId, FGirlSaviorSideChallenge::Definition(Saved.RoleId)});
         }
-        else if (Runtime.ProfileRevision == TableRevision && FGirlSaviorSideChallenge::IsChallenge(Saved.RoleId))
+        else if (Runtime.ProfileRevision >= FirstTableRevision && FGirlSaviorSideChallenge::IsChallenge(Saved.RoleId))
         {
             const bool bBattle = FGirlSaviorSideChallenge::IsBattle(Saved.RoleId);
             const auto* Side = Runtime.SideContent.FindByPredicate([&Saved](const auto& Entry) { return Entry.RoomId == Saved.RoomId; });

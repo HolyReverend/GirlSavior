@@ -2,7 +2,7 @@
 
 [Implementation record](Execution61.md) · GDD checked 2026-12-16. [Roadmap](../Roadmap/PlayableBaseline.md#step-61) · [Block](ImplementationPlan.md) · [Previous](Step60.md) · [Next](Step62.md)
 
-The player should find the intended mission, understand a delayed door and recognize the returning path with ordinary controls. Keep the delivery and health rules from Steps 58–60. This step qualifies the physical experience and its performance before the release run. [Visual rules](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md#свет-и-ракурсы-галерей) · [Timing](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md#две-секции-на-один-переход) · [GS-043](../../OpenItems/GS-043-GraphicsPerformanceBudget.md)
+The player should find the intended mission, understand a delayed door and recognize the returning path with ordinary controls. Keep the delivery and health rules from Steps 58–60. This step qualifies the physical experience and its performance before the release run. [Visual rules](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) · [Timing](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) · [GS-043](../../OpenItems/GS-043-GraphicsPerformanceBudget.md)
 
 ## 61A · Freeze comparable scenes
 

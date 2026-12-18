@@ -66,6 +66,39 @@ FGirlSaviorExpeditionCheckpoint MakeGatheringPersistenceCheckpoint()
 }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorSharedPathRequestCheckpointTest,
+    "GirlSavior.Expeditions.WeaponSearch.Persistence.PersonalRequest",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGirlSaviorSharedPathRequestCheckpointTest::RunTest(const FString& Parameters)
+{
+    using namespace GirlSavior::ExpeditionRequests;
+    auto Point = MakeGatheringPersistenceCheckpoint();
+    Point.RunType = EGirlSaviorExpeditionResultRunType::Weapon;
+    Point.Objective.Kind = EGirlSaviorExpeditionObjectiveKind::WeaponPickup;
+    Point.Objective.ObjectiveId = TEXT("Shotgun");
+    Point.Objective.CurrentCount = Point.Objective.TargetCount = INDEX_NONE;
+    Point.ResourceGatheringEarlyTargetCacheId = Point.ResourceGatheringSharedTargetCacheId =
+        Point.ResourceGatheringFinalCacheId = Point.ResourceGatheringFinalGateId = NAME_None;
+    Point.Launch.RewardWeaponId = TEXT("Shotgun");
+    Point.Launch.PersonalRequestId = LioraCopperRingId;
+    Point.Trigger = EGirlSaviorExpeditionCheckpointTrigger::PersonalRequestItemCollected;
+    Point.Marker.MarkerId = LioraCopperRingSourceId;
+    Point.Loot.Bag.IndividualFinds.Add(MakeLioraCopperRingFind(Point.RunId));
+    TestTrue(TEXT("A request can be collected before the weapon"), Point.IsStructurallyValid());
+
+    Point.Objective.bCompleted = true;
+    Point.Experience.EarnedExperience.ObjectiveExperience = Point.Experience.Rules.ExperiencePerObjective;
+    Point.Trigger = EGirlSaviorExpeditionCheckpointTrigger::ObjectiveCompleted;
+    const FGirlSaviorRunFind Weapon{FGuid::NewGuid(), EGirlSaviorRunFindKind::Weapon, TEXT("Shotgun"), TEXT("WeaponPickup")};
+    Point.Loot.Bag.IndividualFinds.Add(Weapon);
+    TestTrue(TEXT("A request and a weapon can share the bag"), Point.IsStructurallyValid());
+
+    Point.Loot.Bag.IndividualFinds.Pop();
+    TestFalse(TEXT("The request item cannot stand in for the weapon"), Point.IsStructurallyValid());
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorResourceGatheringRequestCheckpointTest,
     "GirlSavior.Expeditions.ResourceGathering.Persistence.PersonalRequest",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

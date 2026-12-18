@@ -284,6 +284,44 @@ void BuildGallery(FRecipe& Recipe, int32 Section, FRandomStream Stream, int32 Tu
     }
 }
 
+void BuildCampLeaf(FMesh& Leaf, double Side)
+{
+    Leaf.Box({0,Side*85,150},{27,170,300},Shade(DarkStone,.44f),0);
+    for (double Face : {-1.,1.})
+    {
+        const FVector Normal(Face,0,0);
+        const auto Point=[&](double Across,double Height,double Depth)
+        {
+            return FVector(Face*Depth,Side*Across,Height);
+        };
+        // Narrow recessed joints and an understated split bronze seal leave the jamb signs dominant.
+        for (int32 I=0; I<3; ++I)
+        {
+            const double Y=2.+56*I;
+            const FLinearColor Tint=Shade(Slate,.29f+.044f*I);
+            for (int32 K=0; K<3; ++K)
+            {
+                const double Edge[]={0,3,51,54}, Depth[]={13.5,16,16,13.5};
+                const auto P=[&](int32 J,double Z){return Point(Y+Edge[J],Z,Depth[J]);};
+                Leaf.Triangle(P(K,1),P(K+1,1),P(K+1,299),Normal,Tint);
+                Leaf.Triangle(P(K,1),P(K+1,299),P(K,299),Normal,Tint);
+            }
+        }
+        const auto Rim=[&](int32 Step,double Radius)
+        {
+            const double Angle=UE_DOUBLE_PI*(Step/8.-.5);
+            return Point(1.+Radius*FMath::Cos(Angle),150+Radius*FMath::Sin(Angle),18.);
+        };
+        for (int32 I=0; I<8; ++I)
+        {
+            const FLinearColor Tint=Shade(Bronze,I%2 ? .27f : .38f);
+            Leaf.Triangle(Rim(I,35),Rim(I,44),Rim(I+1,44),Normal,Tint);
+            Leaf.Triangle(Rim(I,35),Rim(I+1,44),Rim(I+1,35),Normal,Tint);
+            Leaf.Triangle(Point(1.,150,22),Rim(I,15),Rim(I+1,15),Normal,Tint);
+        }
+    }
+}
+
 void BuildLeaf(FMesh& Leaf, double Side)
 {
     Leaf.Box({0,Side*85,150},{27,170,300},DarkStone,0);
@@ -384,8 +422,9 @@ FRecipe BuildRecipe(int32 Section, int32 Seed, int32 Turn = 0)
         }
         Recipe.Crown.Box({Face*75,0,394},{25,40,40},Stone,3.,FRotator(0,0,45));
     }
-    BuildLeaf(Recipe.Left,-1.);
-    BuildLeaf(Recipe.Right,1.);
+    const auto BuildGateLeaf = Section==0 ? BuildCampLeaf : BuildLeaf;
+    BuildGateLeaf(Recipe.Left,-1.);
+    BuildGateLeaf(Recipe.Right,1.);
     FRandomStream DustStream(HashCombineFast(uint32(Seed),0x6173u));
     for (double Face : {-1.,1.})
     {
@@ -484,11 +523,25 @@ void AGirlSaviorPassageArt::BuildArt()
                 Parts[Index]->SetVisibility(false);
             }
         }
+        // The streamed Camp owns the four arch frames. Only the sliding leaves and feedback travel.
+        if (SectionIndex == 0)
+            for (int32 Index : {2,3,Parts.Num()-1}) Parts[Index]->SetHiddenInGame(true);
         bCutAway = false;
         ApplyLeafTravel();
         for (auto& Part : Parts) { Part->RegisterComponent(); }
     }
     for (auto& Part : Replacement) { if (IsValid(Part)) { Part->DestroyComponent(); } }
+}
+
+void AGirlSaviorPassageArt::SetCampGalleryVisible(bool bFloorVisible, bool bWallsVisible)
+{
+    if (SectionIndex != 1) return;
+    // BuildPaving batches the eight rows in two strips, followed by one section per wall bay.
+    for (int32 Index = 0; Index < Parts.Num(); ++Index)
+    {
+        const bool bShow = Index < 2 ? bFloorVisible : bWallsVisible;
+        if (Parts[Index]->IsVisible() != bShow) Parts[Index]->SetVisibility(bShow);
+    }
 }
 
 void AGirlSaviorPassageArt::SetGalleryTurn(int32 QuarterTurns)
@@ -504,6 +557,16 @@ void AGirlSaviorPassageArt::SetGalleryTurn(int32 QuarterTurns)
     }
     GalleryTurn = Turn;
     BuildArt();
+}
+
+void AGirlSaviorPassageArt::ResetForThresholdChange()
+{
+    // One moving gate serves four physical sockets. Never carry a partial slide,
+    // sparks or a cutaway from the old socket into a newly selected locked door.
+    bTargetOpen = bWaitingForPath = bCutAway = false;
+    OpenFraction = DustSeconds = PulseSeconds = 0.f;
+    ApplyLeafTravel();
+    RefreshEffects(0.f);
 }
 
 void AGirlSaviorPassageArt::SetGateOpen(bool bOpen)
@@ -565,6 +628,8 @@ void AGirlSaviorPassageArt::ApplyLeafTravel()
     const double Offset = GirlSavior::PassageArt::TravelCm * FMath::SmoothStep(0.f,1.f,OpenFraction);
     Parts[0]->SetRelativeLocation(FVector(0,-Offset,0));
     Parts[1]->SetRelativeLocation(FVector(0,Offset,0));
+    if (SectionIndex == 0)
+        for (int32 Side : {0, 1}) Parts[Side]->SetVisibility(OpenFraction < 1.f);
 }
 
 void AGirlSaviorPassageArt::Tick(float DeltaSeconds)
@@ -584,6 +649,7 @@ void AGirlSaviorPassageArt::Tick(float DeltaSeconds)
 void AGirlSaviorPassageArt::RefreshCutaway()
 {
     if (IsHidden() || Parts.Num() < 7) { return; }
+    if (SectionIndex == 0) return; // The Camp platform owns its cutaway.
     // Camera looks along (+X,+Y) at 35 degrees. Only cut the foreground, never expose a closed opening.
     const APawn* Pawn = UGameplayStatics::GetPlayerPawn(this,0);
     if (!Pawn) { return; }

@@ -3,7 +3,8 @@
 #include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Core/GirlSaviorMainMenu.h"
 #include "Camp/GirlSaviorCampDefinition.h"
-#include "Expeditions/Passages/GirlSaviorHallArt.h"
+#include "Camp/GirlSaviorCampPaths.h"
+#include "Camp/GirlSaviorCampPlatform.h"
 #include "Expeditions/GirlSaviorExpeditionCatalog.h"
 #include "Expeditions/GirlSaviorExpeditionDefinition.h"
 #include "Camp/GirlSaviorCampPlayerController.h"
@@ -14,11 +15,9 @@
 #include "Combat/GirlSaviorFireComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Encounters/GirlSaviorCombatRoom.h"
-#include "Engine/DirectionalLight.h"
 #include "Engine/StaticMeshActor.h"
 #include "GameFramework/WorldSettings.h"
 #include "Expeditions/Rooms/GirlSaviorRoomConnectionLayout.h"
@@ -247,6 +246,7 @@ bool UGirlSaviorExpeditionTransitionSubsystem::BindRoute(AGirlSaviorCampPlayerCo
     }
     for (TActorIterator<AGirlSaviorPassageArt> It(GetWorld()); It; ++It)
     {
+        if (It->SectionIndex == 1) CampGallery = *It;
         for (int32 Index = 0; Index < 4; ++Index)
         {
             if (It->SectionIndex == GateSections[Index]) Gates[Index].Art = *It;
@@ -255,11 +255,6 @@ bool UGirlSaviorExpeditionTransitionSubsystem::BindRoute(AGirlSaviorCampPlayerCo
     for (const FGate& Gate : Gates)
     {
         if (!Gate.Door.IsValid() || !Gate.Art.IsValid()) return false;
-    }
-    for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
-    {
-        Daylight = It->FindComponentByClass<UDirectionalLightComponent>();
-        if (Daylight.IsValid()) { CampLux = Daylight->Intensity; break; }
     }
     if (!Mode->CombatDefaults) return false;
     Hero->CombatVitals = Mode->CombatDefaults.GetDefaultObject()->CombatVitals;
@@ -293,7 +288,6 @@ bool UGirlSaviorExpeditionTransitionSubsystem::BindRoute(AGirlSaviorCampPlayerCo
 
 void UGirlSaviorExpeditionTransitionSubsystem::UpdateLighting(double Distance)
 {
-    if (Daylight.IsValid()) Daylight->SetIntensity(CampLux * (1.f - FMath::SmoothStep(0.f, 1850.f, float(Distance))));
     if (Torch.IsValid()) Torch->SetIntensity(TorchLumens * FMath::SmoothStep(0.f, 950.f, float(Distance)));
 }
 
@@ -301,75 +295,65 @@ bool UGirlSaviorExpeditionTransitionSubsystem::BindCamp(AGirlSaviorCampPlayerCon
 {
     if (!Camp.IsValid() || !Camp->IsLevelVisible()) return false;
     auto* Level = Camp->GetLoadedLevel();
-    // A remount is invisible until the signs of all seven entrances are registered.
-    // Spread first-use procedural mesh creation over the walk back to the midpoint.
-    if (!Anchors.IsEmpty())
+    if (!Anchors.IsEmpty()) return Platform.IsValid();
+    const auto RejectCamp = [](const FString& Reason)
     {
-        for (const auto& Pair : Anchors)
-        {
-            if (Fronts.Contains(Pair.Key)) continue;
-            auto* AnchorActor = Pair.Value.Get();
-            if (!AnchorActor) return false;
-            FActorSpawnParameters Params;
-            Params.OverrideLevel = Level;
-            Params.Owner = AnchorActor;
-            Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-            auto* Front = GetWorld()->SpawnActor<AGirlSaviorHallArt>(AnchorActor->GetActorLocation(), FRotator::ZeroRotator, Params);
-            if (!Front) return false;
-            ApplyEntranceState(Pair.Key, *Front);
-            Fronts.Add(Pair.Key, Front);
-            if (Fronts.Num() < Anchors.Num() && (Requests || bReturning)) return false;
-        }
-        ProjectedGeneration = INDEX_NONE;
-        UE_LOG(LogSeamless, Display, TEXT("Camp registered level=%s door=%s anchors=%d"), *Level->GetPathName(),
-            *SelectedDoor.ToString(), Anchors.Num());
-        return true;
-    }
+        if (GFrameCounter % 300 == 0) { UE_LOG(LogSeamless, Warning, TEXT("Waiting for Camp: %s"), *Reason); }
+        return false;
+    };
     AGirlSaviorExpeditionTable* Table = nullptr;
     TMap<FName, TWeakObjectPtr<AGirlSaviorExpeditionEntrance>> Found;
     for (AActor* Actor : Level->Actors)
     {
+        if (auto* Deck = Cast<AGirlSaviorCampPlatform>(Actor)) Platform = Deck;
         if (auto* A = Cast<AGirlSaviorExpeditionEntrance>(Actor))
         {
             const auto* Binding = GirlSavior::Passage::FindEntrance(A->MissionId);
             if (!Binding || Found.Contains(A->DoorId) || A->DoorId != Binding->Mission || A->RegionId != Binding->Region
                 || A->Mode != Binding->SearchMode || !A->GetActorLocation().Equals(CampOrigin + Binding->Threshold(), .1)
-                || !A->GetActorForwardVector().Equals(FVector::ForwardVector)) return false;
+                || !A->GetActorForwardVector().Equals(Binding->FacesY() ? FVector::RightVector : FVector::ForwardVector)) return RejectCamp(A->DoorId.ToString());
             Found.Add(A->DoorId, A);
         }
         if (auto* Candidate = Cast<AGirlSaviorExpeditionTable>(Actor)) Table = Candidate;
     }
-    const auto* Anchor = Found.FindRef(SelectedDoor).Get();
+    const auto* Row = GirlSavior::Passage::FindEntrance(SelectedDoor);
+    const auto* Anchor = Row ? Found.FindRef(Row->AnchorId()).Get() : nullptr;
     const auto* Definition = Table ? Table->GetCatalog() : nullptr;
     if (!Anchor || !Definition || !Definition->ExpeditionCatalog || !Controller.GetPawn()
-        || Found.Num() != GirlSavior::Passage::EntranceRoster().Num()
+        || Found.Num() != 4 || !Platform.IsValid()
         || !Anchor->GetActorLocation().Equals(Gates[0].Art->GetActorLocation(), .1)
-        || !SupportedJoin(*Gates[0].Door, *Controller.GetPawn())) return false;
+        || !SupportedJoin(*Gates[0].Door, *Controller.GetPawn())) return RejectCamp(TEXT("Entrance layout"));
     TArray<FName> MissionIds;
     TArray<FText> Errors;
     Definition->ExpeditionCatalog->InspectMissionIds(MissionIds, Errors);
-    if (!Errors.IsEmpty() || MissionIds.Num() != Found.Num()) return false;
+    if (!Errors.IsEmpty() || MissionIds.Num() != GirlSavior::Passage::EntranceRoster().Num()) return RejectCamp(TEXT("Mission list"));
     for (FName Id : MissionIds)
     {
         FText Error;
         FGirlSaviorExpeditionSpec Spec;
-        if (!Found.Contains(Id) || !Definition->ResolveExpedition(Id, Spec, Error)
-            || Spec.RegionId != Found.FindChecked(Id)->RegionId) return false;
+        const auto* Binding = GirlSavior::Passage::FindEntrance(Id);
+        if (!Binding || !Found.Contains(Binding->AnchorId()) || !Definition->ResolveExpedition(Id, Spec, Error)
+            || Spec.RegionId != Binding->Region)
+        {
+            return RejectCamp(Id.ToString() + TEXT(" ") + Error.ToString());
+        }
     }
-    if (!Controller.RegisterMountedCamp(*Level)) return false;
+    if (!Controller.RegisterMountedCamp(*Level)) return RejectCamp(TEXT("Mounted Camp registration"));
     Catalog = Definition;
     Anchors = MoveTemp(Found);
-    Entrance = Anchors.FindRef(SelectedDoor);
+    Entrance = Anchors.FindRef(Row->AnchorId());
+    Platform->SetSelectedThreshold(Entrance->GetActorLocation());
+    ProjectedGeneration = INDEX_NONE;
     for (auto& Pair : Anchors)
     {
         auto* A = Pair.Value.Get();
         auto* Panel = NewObject<UBoxComponent>(A, NAME_None, RF_Transient);
         Panel->InitBoxExtent(FVector(20,400,150));
-        Panel->SetWorldLocation(A->GetActorLocation() + FVector(0,0,150));
+        Panel->SetWorldLocationAndRotation(A->GetActorLocation() + FVector(0,0,150), A->GetActorQuat());
         Panel->SetCollisionProfileName(TEXT("BlockAll"));
         Panel->SetGenerateOverlapEvents(false);
         Panel->SetCanEverAffectNavigation(false);
-        if (Pair.Key == SelectedDoor) Panel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        if (Pair.Key == Row->AnchorId()) Panel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Panel->RegisterComponent();
         ClosedPanels.Add(Pair.Key, Panel);
     }
@@ -408,12 +392,12 @@ bool UGirlSaviorExpeditionTransitionSubsystem::CanDepart(FGirlSaviorDoorProjecti
         || State->GetActiveExpeditionCheckpoint() || State->Visits.PendingTransfer() || !Catalog->WeaponTable
         || !State->Story.Checkpoint.SceneId.IsNone()) return false;
     if (SelectedProjection.Generation == Save->GetGeneration() && SelectedProjection.CampaignId == Save->GetCampaignId()
-        && SelectedProjection.Door.MissionId == Entrance->MissionId)
+        && SelectedProjection.Door.MissionId == SelectedDoor)
         Door = SelectedProjection;
     else
-        Door = Save->ProjectVisitDoor(*Catalog, Entrance->MissionId);
+        Door = Save->ProjectVisitDoor(*Catalog, SelectedDoor);
     if ((Door.Availability != EGirlSaviorVisitAvailability::Available
-        && Door.Availability != EGirlSaviorVisitAvailability::Suspended) || Door.Door.DoorId != Entrance->DoorId
+        && Door.Availability != EGirlSaviorVisitAvailability::Suspended) || Door.Door.DoorId != SelectedDoor
         || !GirlSavior::Passage::IsPlayableDoor(Door.Door)) return false;
     if (Door.Availability == EGirlSaviorVisitAvailability::Available
         && Door.Door.Mode == EGirlSaviorExpeditionResultRunType::Hunt
@@ -440,7 +424,8 @@ void UGirlSaviorExpeditionTransitionSubsystem::ReleaseCamp(AGirlSaviorCampPlayer
     SelectedProjection = {};
     EntrancePrompt.Reset();
     Entrance.Reset();
-    Fronts.Reset();
+    Platform.Reset();
+    PathMissions.Reset();
     ClosedPanels.Reset();
     Anchors.Reset();
     Catalog.Reset();
@@ -570,6 +555,7 @@ bool UGirlSaviorExpeditionTransitionSubsystem::PreparePassageFixture(AGirlSavior
             if (Torch.IsValid() && FParse::Param(FCommandLine::Get(), TEXT("Passage61Bright")))
                 Torch->SetAttenuationRadius(Hero.TorchSettings->ExtendedRadiusCm);
         }
+        if (FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))) return true;
         const int32 Index = Case == TEXT("Liora") ? 0 : Case == TEXT("Hunt") ? 1 : Case == TEXT("Recon") ? 2
             : Case == TEXT("Borderland") ? 4 : Case.StartsWith(TEXT("Vault")) ? 5 : Case.StartsWith(TEXT("Guardroom")) ? 6 : 3;
         if (!Save->PrepareRosterFixture(*Catalog, EntranceRoster()[Index].Mission, Case.EndsWith(TEXT("Replay")), Error))
@@ -596,7 +582,9 @@ void UGirlSaviorExpeditionTransitionSubsystem::Tick(float DeltaSeconds)
     auto& Session = World->GetGameInstance()->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>()->PassageSession();
     TravelTrace.Station = PassagePath.Station(Hero->GetActorLocation()) - 1100.;
     Metrics.Tick(*World, TravelTrace.TransitionId, bExchanging ? 6 : int32(Session.Phase()), TravelTrace.Station);
-    PassageAudio.Tick(*World, TravelTrace.Station, bLiveActive);
+    PassageAudio.Tick(*World, TravelTrace.Station, bLiveActive,
+        Platform.IsValid() ? TOptional<FVector>(Platform->GetActorTransform().TransformPosition(FVector(20,60,35)))
+            : TOptional<FVector>(), Hero->GetActorLocation());
     if (TravelTrace.bRunning && TravelTrace.Recorded.Contains(TEXT("releaseRequest"))
         && (!RetiringLevel.IsValid() || !RetiringLevel->GetLoadedLevel()))
         TravelTrace.Mark(TEXT("oldReleased"));
@@ -646,9 +634,13 @@ void UGirlSaviorExpeditionTransitionSubsystem::Tick(float DeltaSeconds)
 #if WITH_EDITOR || UE_BUILD_DEVELOPMENT
     if (!bFixtureReady && bCampReady && !PreparePassageFixture(*Hero)) return;
 #endif
+    if (Platform.IsValid()) Platform->SetViewerLocation(Hero->GetActorLocation());
     RefreshEntrance(Hero->GetActorLocation());
     const FVector Local = Gates[0].Art->GetActorTransform().InverseTransformPosition(Hero->GetActorLocation());
-    const double DistanceFromCampCm = PassagePath.Station(Hero->GetActorLocation()) - 1100.;
+    // The main room overlaps the infinite planes of both inward-facing exits.
+    // Count passage progress only inside the actual throat while the player is in Camp.
+    const double DistanceFromCampCm = Session.Phase() == EPhase::Camp && FMath::Abs(Local.Y) > 400.
+        ? -1600. : PassagePath.Station(Hero->GetActorLocation()) - 1100.;
     const double CapsuleRadiusCm = Hero->GetCapsuleComponent()->GetScaledCapsuleRadius();
     const FVector2D Position(DistanceFromCampCm, Local.Y);
     const FVector2D Prior = Previous.Get(Position);
@@ -711,13 +703,12 @@ void UGirlSaviorExpeditionTransitionSubsystem::Tick(float DeltaSeconds)
         const bool bAtPlane = PreviousDistanceCm <= 0. && DistanceFromCampCm > 0.;
         const bool bValidLane = !bAtPlane || CrossesOpening(Prior, Position, CapsuleRadiusCm);
         if (bValidLane && Outward.Observe(PreviousDistanceCm, DistanceFromCampCm, CapsuleRadiusCm, 32.)
-            && Gates[0].Door->IsOpen() && bOpenEntrance && Session.Begin(*World, View, Entrance->DoorId))
+            && Gates[0].Door->IsOpen() && bOpenEntrance && Session.Begin(*World, View, SelectedDoor))
         {
             if (View.Availability == EGirlSaviorVisitAvailability::Available)
             {
-                // The old far end can now be straightened behind the closed midpoint.
-                PlacePassage(PassagePath.Camp, false);
-                StartingSocket = PassagePath.Camp.TransformPosition(FVector(7100.,245.,0.));
+                // Align a fresh route with the world grid, even after a suspended bend.
+                PlacePassage(FitSuspendedGallery(SelectedDoor, StartingSocket), false);
             }
             ++Requests;
             if (Requests > 1) InjectedFault.Reset();
@@ -882,6 +873,13 @@ void UGirlSaviorExpeditionTransitionSubsystem::Tick(float DeltaSeconds)
         // Near a bend, path distance can differ from clearance of the moving leaves.
         const double Clearance = FMath::Abs(GateSpace.Y) <= 170. + CapsuleRadiusCm ? GateSpace.X : DistanceFromCampCm - GatePlanes[Index];
         Gates[Index].Set(Open[Index], Now, Clearance, CapsuleRadiusCm);
+    }
+    if (CampGallery.IsValid())
+    {
+        // With the wider Camp camera a detached gallery bay can peek out above either closed arch.
+        const bool bOutside = Session.Phase() != EPhase::Camp;
+        const bool bFloor = bOutside || bOpenEntrance || IsGateOpen(0) || IsGateMoving(0);
+        CampGallery->SetCampGalleryVisible(bFloor, bOutside || (bFloor && DistanceFromCampCm > -120.));
     }
     if (TravelTrace.bRunning && Session.Phase() != EPhase::Camp)
     {

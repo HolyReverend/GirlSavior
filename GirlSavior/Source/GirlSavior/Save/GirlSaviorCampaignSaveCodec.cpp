@@ -860,6 +860,7 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
 
     TSet<FName> MaterialIds;
     bool bHasFind = false;
+    bool bHasRequestFind = false;
     for (const auto& Row : Request.BagRows)
     {
         if (!Row.MaterialId.IsNone())
@@ -879,18 +880,21 @@ bool IsValidExpeditionSettlementRequest(const FGirlSaviorExpeditionSettlementReq
             && Row.Find.FindKind == EGirlSaviorRunFindKind::RegionMap
             && GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Row.Find.DefinitionId)
             && Row.Find.DefinitionId != UGirlSaviorExpeditionCatalog::GetStartingRegionId();
-        const bool bRequestFind = Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering
-            && Request.MissionId == TEXT("ResourceGathering.Weapon")
+        const bool bRequestFind = (Request.RunType == EGirlSaviorExpeditionResultRunType::ResourceGathering
+            || Request.RunType == EGirlSaviorExpeditionResultRunType::Weapon)
             && Row.Find == GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Request.RunId);
-        if (bHasFind || Row.OriginalCount != 0 || !Row.Find.FindInstanceId.IsValid()
+        if ((bRequestFind ? bHasRequestFind : bHasFind) || Row.OriginalCount != 0 || !Row.Find.FindInstanceId.IsValid()
             || Row.Find.DefinitionId.IsNone() || Row.Find.SourceId.IsNone() || (!bWeaponFind && !bMapFind && !bRequestFind))
         {
             return false;
         }
-        bHasFind = true;
+        if (bRequestFind) bHasRequestFind = true;
+        else bHasFind = true;
     }
-    return (Request.RunType != EGirlSaviorExpeditionResultRunType::Weapon
-        && Request.RunType != EGirlSaviorExpeditionResultRunType::Reconnaissance) || Objective.bCompleted == bHasFind;
+    // Legacy surveys carry a map. New ones can complete without a reward find.
+    if (Request.RunType == EGirlSaviorExpeditionResultRunType::Reconnaissance)
+        return Objective.bCompleted || !bHasFind;
+    return Request.RunType != EGirlSaviorExpeditionResultRunType::Weapon || Objective.bCompleted == bHasFind;
 }
 
 bool EncodeCampaignBank(FBank& Bank)

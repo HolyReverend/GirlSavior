@@ -1,5 +1,7 @@
 # Technical documentation
 
+> The goal for Camp and its expedition access is defined by the game design. The technical plans and execution records below retain their original scope. [Current design](../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 For the planned same-world Camp and expedition flow, start with [Seamless expedition transitions](SeamlessExpeditions/ImplementationPlan.md). The feature records below also document the current and earlier Table-based flow. [Archived design](../../Archive/OldDocs/Expeditions/TableDeparture/README.md)
 
 Start with [current architecture](Architecture.md) for shared contracts, [implementation rules](ImplementationRules.md) for Unreal work, and [implementation lessons](ImplementationLessons.md) for known pitfalls. The [roadmap](DevelopmentRoadmap.md) owns delivery scope and order. The [game design index](../GameDesign/GameDesign.md) leads to player-facing rules.

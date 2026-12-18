@@ -83,6 +83,5 @@ void UGirlSaviorExpeditionTransitionSubsystem::TickDefeatReturn(AGirlSaviorCampP
     Previous.Reset();
     RespawnAt = -1.;
     bTerminalReturn = true;
-    if (Daylight.IsValid()) Daylight->SetIntensity(CampLux);
     UE_LOG(LogSeamless, Display, TEXT("GS59 defeated hero respawned at Camp"));
 }

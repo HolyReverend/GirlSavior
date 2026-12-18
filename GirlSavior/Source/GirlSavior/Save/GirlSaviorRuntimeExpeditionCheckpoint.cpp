@@ -613,7 +613,8 @@ bool HasValidRuntimeExpeditionCheckpointRoute(const FGirlSaviorExpeditionCheckpo
 
 bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionPlan& Plan,
     const FGirlSaviorRuntimeExpeditionContent& Content, const FGirlSaviorExpeditionCheckpointMarker& EntryMarker,
-    FGirlSaviorExpeditionCheckpoint& InOutCheckpoint, FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics)
+    FGirlSaviorExpeditionCheckpoint& InOutCheckpoint, FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics,
+    const TArray<FGirlSaviorMaterialAward>& SideRewardBasis)
 {
     if (!ValidateRuntimeExpeditionPlan(Plan, Content, OutDiagnostics))
     {
@@ -656,10 +657,13 @@ bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionP
     Runtime.FinalExitSourceId = Plan.Milestones.FinalExitSourceId;
     Runtime.FinalGateId = Plan.Milestones.FinalGateId;
 
-    if (Plan.ProfileRevision == 4 && Runtime.Puzzles.Num() == 1)
+    if (Plan.ProfileRevision >= 4)
     {
-        const auto Awards = GirlSavior::Puzzles::GetTableSideAwards(Runtime.Puzzles[0].Awards,
-            Runtime.Puzzles[0].Role == EGirlSaviorExpeditionPuzzleRole::Blocking);
+        const auto* Gate = Runtime.Puzzles.FindByPredicate([](const auto& Puzzle)
+            { return Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Blocking; });
+        const auto PrimaryAwards = Gate ? Gate->Awards : Runtime.Puzzles.IsEmpty() ? SideRewardBasis : Runtime.Puzzles[0].Awards;
+        const bool bBlocking = Gate != nullptr;
+        const auto Awards = GirlSavior::Puzzles::GetTableSideAwards(PrimaryAwards, bBlocking);
         Runtime.SideContent.Reset();
         for (const auto& Room : Plan.Layout.Rooms)
         {
@@ -699,8 +703,7 @@ bool TryBindRuntimeExpeditionCheckpointRoute(const FGirlSaviorRuntimeExpeditionP
                 const bool bGallery = Room.RoleId == TEXT("MagicShootingGallery");
                 Puzzle.Tier = bMirrors ? GirlSavior::Mirrors::TierForVariant(Room.VariantId)
                     : bGallery ? GirlSavior::Gallery::TierForVariant(Room.VariantId) : 1;
-                Puzzle.Awards = (bMirrors || bGallery) ? GirlSavior::Puzzles::TieredSideAwards(Runtime.Puzzles[0].Awards,
-                    Runtime.Puzzles[0].Role == EGirlSaviorExpeditionPuzzleRole::Blocking, Puzzle.Tier) : Awards;
+                Puzzle.Awards = (bMirrors || bGallery) ? GirlSavior::Puzzles::TieredSideAwards(PrimaryAwards, bBlocking, Puzzle.Tier) : Awards;
             }
         }
     }

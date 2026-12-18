@@ -218,14 +218,14 @@ void AGirlSaviorExpeditionRoute::InitializeNavigationCues(const AGirlSaviorRoomC
         return GetWorld()->SpawnActor<AGirlSaviorExpeditionNavigationCue>(CueClass, Floor, Point.GetActorRotation(), Spawn);
     };
     EarlyDestinationCue = MakeDestinationCue(*EarlyExtraction, EarlyRoomId);
+    const FName RequestRoom = ResourceGathering.ObjectiveId.IsNone()
+        ? (Merge.RoomId.IsNone() ? NavigationWeaponRoomId : Merge.RoomId) : FixedResourceGatheringRoute.MergeRoomId;
+    if (IsValid(PersonalRequestPickup) && Modules.Contains(RequestRoom))
+        PersonalRequestDestinationCue = MakeDestinationCue(*PersonalRequestPickup, RequestRoom);
     if (ResourceGatheringEarlyCache.IsValid() && ResourceGatheringSharedCache.IsValid())
     {
         EarlyCacheDestinationCue = MakeDestinationCue(*ResourceGatheringEarlyCache, EarlyRoomId);
         ObjectiveDestinationCue = MakeDestinationCue(*ResourceGatheringSharedCache, FixedResourceGatheringRoute.SharedCacheRoomId);
-        if (IsValid(PersonalRequestPickup) && Modules.Contains(FixedResourceGatheringRoute.MergeRoomId))
-        {
-            PersonalRequestDestinationCue = MakeDestinationCue(*PersonalRequestPickup, FixedResourceGatheringRoute.MergeRoomId);
-        }
     }
     else if (!NavigationWeaponRoomId.IsNone() && !bResourceReplay && WeaponPickup)
     {
@@ -279,6 +279,10 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
     if (bObjectiveComplete && bFinalGateOpen)
     {
         ForwardRoomId = NavigationFinalRoomId;
+    }
+    else if (IsValid(FixedPuzzle) && !FixedPuzzle->IsSolved() && (bWeapon || (bGathering && GatheringTargetCount == 1)))
+    {
+        ForwardRoomId = FixedPuzzle->RoomId;
     }
     else if (bWeapon)
     {
@@ -339,7 +343,8 @@ void AGirlSaviorExpeditionRoute::RefreshNavigationCues()
         const bool bLockedFinal = Opening.bFromObjectiveToFinal && (!bObjectiveComplete || !bFinalGateOpen);
         const bool bLockedPuzzle = IsValid(FixedPuzzle) && !FixedPuzzle->IsSolved() && Opening.ToRoom.IsValid()
             && Opening.Opening.RoomInstanceId == FixedPuzzle->RoomId
-            && Opening.ToRoom->RoomId == FixedRescueRoute.PostPuzzleApproachRoomId;
+            && (GeneratedPuzzleGate ? Opening.FromRoom.IsValid() && !Opening.FromRoom->HasOpenLinkTo(*Opening.ToRoom)
+                : Opening.ToRoom->RoomId == FixedRescueRoute.PostPuzzleApproachRoomId);
         const auto ForwardKind = bObjectiveComplete || bLockedFinal ? EGirlSaviorNavigationCueKind::FinalExit
             : bWeapon ? EGirlSaviorNavigationCueKind::WeaponFind
             : bGathering ? EGirlSaviorNavigationCueKind::MarkedCache : EGirlSaviorNavigationCueKind::Rescue;

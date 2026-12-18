@@ -20,6 +20,7 @@ class UStaticMesh;
 class UGirlSaviorExpeditionAssemblyCatalog;
 class UGirlSaviorWaveProfile;
 struct FGirlSaviorResolvedExpeditionLayout;
+struct FGirlSaviorResolvedExpeditionPuzzle;
 struct FGirlSaviorExpeditionLayoutRecord;
 struct FGirlSaviorRuntimeExpeditionPlan;
 
@@ -125,7 +126,8 @@ private:
         const AGirlSaviorCombatRoom& Start, const AGirlSaviorCombatRoom& Early,
         const AGirlSaviorCombatRoom& First, const AGirlSaviorCombatRoom& Second,
         const AGirlSaviorCombatRoom& Final, FText& OutError);
-    bool PlacePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
+    bool PlacePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, const FGirlSaviorResolvedExpeditionPuzzle& Resolved,
+        const UGirlSaviorExpeditionAssemblyCatalog& Catalog,
         const AGirlSaviorExpeditionRoomModule& Module, AGirlSaviorExpeditionRoute& Route, FText& OutError);
     bool MoveGroup(AActor& Anchor, TConstArrayView<AActor*> Companions, const FVector& Position,
         const FQuat& RelativeRotation = FQuat::Identity);

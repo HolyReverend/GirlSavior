@@ -1,5 +1,7 @@
 # Step 32 · Generated Reconnaissance and full rollout verification
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 [Playable baseline](../Roadmap/PlayableBaseline.md#step-32) · [Reconnaissance rules](../RegionsAndReconnaissance/ImplementationPlan.md) · [Route design](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRouteAssembly.md) · [Execution](Execution.md)
 
 New ordinary Table departures for `Reconnaissance.Borderland` use the shared generated launch pipeline. The linear route places refuge before both ordered landmarks and a single closed forward gate after the second. Surveying both landmarks earns a carried region map. Only verified extraction with that map opens Borderland and its Gathering card. Continue rebuilds the exact route before restoring the survey, map and gate. The original Reconnaissance world stays available for older checkpoints and verified same-mission fallback.

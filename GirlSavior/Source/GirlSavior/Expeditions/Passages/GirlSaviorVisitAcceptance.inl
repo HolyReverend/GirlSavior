@@ -1,5 +1,5 @@
 // Inspect the frozen layout independently of the materializer's live path tests.
-bool CheckVisitTopology(const FGirlSaviorExpeditionCheckpoint& Point)
+bool CheckVisitTopology(const FGirlSaviorExpeditionCheckpoint& Point, const FGirlSaviorCampaignVisits* Book = nullptr)
 {
     const auto& Route = Point.Route;
     const auto& Plan = Route.Runtime;
@@ -44,7 +44,8 @@ bool CheckVisitTopology(const FGirlSaviorExpeditionCheckpoint& Point)
     for (const auto& Fire : Point.Campfires)
         CommonHearths += Plan.PrimaryPath.Contains(Fire.RoomId) && Plan.AlternatePath.Contains(Fire.RoomId);
     UE_LOG(LogPassage60, Display, TEXT("PASSAGE62 topology run=%s route=%s seed=%d rooms=%d primary=%d alternate=%d spurs=%d hearths=%d first=%s last=%s caches=%d puzzles=%d"),
-        *Point.RunId.ToString(), *GirlSavior::Visits::RouteDigest(Point), Route.Assembly.Seed, Route.Rooms.Num(),
+        *Point.RunId.ToString(), *(Book ? GirlSavior::Visits::VisitRouteDigest(Point, *Book) : GirlSavior::Visits::RouteDigest(Point)),
+        Route.Assembly.Seed, Route.Rooms.Num(),
         Plan.PrimaryPath.Num(), Plan.AlternatePath.Num(), Plan.Spurs.Num(), CommonHearths,
         *Plan.PrimaryPath[0].ToString(), *Plan.PrimaryPath.Last().ToString(), Point.Loot.Caches.Num(), Plan.Puzzles.Num());
     if (Visited.Num() != Route.Rooms.Num()

@@ -18,6 +18,25 @@ FVector2D Transform(const FVector2D& Point, double Scale)
 }
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCampPerimeterFraming, "GirlSavior.Camera.CampPerimeter",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCampPerimeterFraming::RunTest(const FString&)
+{
+    using namespace GirlSaviorRoomFramingTests;
+    FGirlSaviorCameraRoomFraming Camp;
+    if (!TestTrue(TEXT("Three contiguous Camp rooms"), Camp.Build({Rectangle(-1200,-1200,1200,1200),
+        Rectangle(1190,-900,3000,900), Rectangle(-900,1190,900,3000)}, 300.))) return false;
+    for (double D=600.; D<=2400.; D+=10.)
+    {
+        for (const FVector2D P : {FVector2D(D,100),FVector2D(100,D)})
+            TestTrue(FString::Printf(TEXT("No internal stop at %s"), *P.ToString()), Camp.GetPreferredPivot(P).Equals(P,.05));
+    }
+    TestTrue(TEXT("Outer edge still clamps"), Camp.GetPreferredPivot({2950,0}).Equals({2700,0},.05));
+    TestTrue(TEXT("Outer corner remains outside"), !Camp.Contains({1600,1600}));
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGirlSaviorRoomFramingTest,
 	"GirlSavior.Camera.RoomFraming",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

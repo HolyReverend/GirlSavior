@@ -60,7 +60,7 @@
 ## Экспедиции
 
 - [Документация экспедиций](Mechanics/Expeditions/README.md) — действующие вылазки, будущие правила и примеры маршрутов.
-- [Экспедиции](Mechanics/Expeditions/Expeditions.md) — запуск, пять типов вылазок, условия целей и открытие регионов.
+- [Экспедиции](Mechanics/Expeditions/Expeditions.md) — две комнаты, четыре пути и очередность целей в единой Бездне.
 - [Факел](Mechanics/Expeditions/Torch.md) — свет в Бездне, первая находка и дальность света.
 - [Безопасные комнаты](Mechanics/Expeditions/SafeRooms.md) — розжиг малого костра и временная защита.
 - [Рост сложности](Mechanics/Expeditions/ExpeditionDifficulty.md) — знакомство с врагами и профили давления.

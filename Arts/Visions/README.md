@@ -24,4 +24,4 @@ Choose the subject needed for the current art or documentation task. Current ref
 | [Interface/Menus/](Interface/Menus/) | Main menu, pause menu, and settings. |
 | [VisualNovel/](VisualNovel/) | Camp background and group-dialogue compositions. |
 
-[Five expedition entrances from Camp](Camp/ExpeditionEntrances/README.md) · [Camp and Abyss passage concepts](Abyss/Passages/README.md)
+[Camp and its two adjoining rooms with four expedition paths](Camp/ExpeditionEntrances/README.md) · [Camp and Abyss passage concepts](Abyss/Passages/README.md)

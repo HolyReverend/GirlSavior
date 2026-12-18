@@ -139,7 +139,7 @@ bool VerifyOffer(const UUserWidget& Widget, EBuilding Building, int32 Level, int
         : bFresh ? (bTable ? TEXT("Спасите Лиору") : TEXT("Спасите героиню"))
         : bAffordable ? TEXT("Можно построить") : TEXT("Не хватает материалов");
     const TCHAR* NextAction = bBuilt ? (bTable ? TEXT("Выбрать вылазку") : TEXT("Осмотреть навес в лагере"))
-        : bFresh ? TEXT("К вылазке спасения") : TEXT("К вылазке «Сбор ресурсов»");
+        : bFresh ? TEXT("К вылазке спасения") : TEXT("К пути за оружием и ресурсами");
     if (!HasText(Widget, Card, TEXT("✓")) || !HasText(Widget, Card, CardStatus)
         || !HasText(Widget, Card, FString::Printf(TEXT("Уровень %d"), Level))
         || !Confirm || Confirm->IsVisible() == bBuilt || Confirm->GetIsEnabled() != (!bBuilt && !bFresh && bAffordable)

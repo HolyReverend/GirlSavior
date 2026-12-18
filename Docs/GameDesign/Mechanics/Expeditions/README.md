@@ -2,7 +2,7 @@
 
 ## Правила вылазки
 
-- [Регионы, цели и отправление](Expeditions.md) · [Структура маршрута и роли залов](ExpeditionRouteVision.md) · [Возвращение и вынос добычи](ExpeditionReturn.md)
+- [Направления, цели и отправление](Expeditions.md) · [Структура маршрута и роли залов](ExpeditionRouteVision.md) · [Возвращение и вынос добычи](ExpeditionReturn.md)
 - [Спасение героини](HeroineRescue.md) · [Жертвенник Лиоры](SacrificeAltars/LioraStormShackles.md) · [Жертвенник Иды](SacrificeAltars/IdaRuneMachine.md) · [Жертвенник Сайры](SacrificeAltars/SairaSanctuarySeal.md) · [Лор портала](RescuePortalLore.md)
 - [Факел](Torch.md) · [Безопасные комнаты](SafeRooms.md) · [Рост сложности и знакомство с врагами](ExpeditionDifficulty.md)
 

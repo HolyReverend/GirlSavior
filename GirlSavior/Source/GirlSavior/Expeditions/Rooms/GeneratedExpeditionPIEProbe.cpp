@@ -187,7 +187,7 @@ bool CheckLiveSmallReturnRooms(const FGirlSaviorExpeditionLayoutRecord& Record, 
     {
         if (IsValid(Room.Get()) && IsSmall(*Room)) { ++OutSmallRooms; }
     }
-    if (Plan->ProfileRevision == 4)
+    if (Plan->ProfileRevision >= 4)
     {
         const int32 Count = Plan->SelectedPhysicalRoomCount;
         int32 Guardians = 0;
@@ -1940,7 +1940,7 @@ struct FTableLaunchProbe
                 return Finish(false, TEXT("A duplicate initial write retry advanced the campaign generation."));
             }
         }
-        const auto PuzzleRole = Record.Layout.Puzzle.IsSet() ? Record.Layout.Puzzle->Role : EGirlSaviorExpeditionPuzzleRole::None;
+        const auto PuzzleRole = !Record.Layout.Puzzles.IsEmpty() ? Record.Layout.Puzzles[0].Role : EGirlSaviorExpeditionPuzzleRole::None;
         const FString PuzzleRoleName = StaticEnum<EGirlSaviorExpeditionPuzzleRole>()->GetNameStringByValue(int64(PuzzleRole));
         const bool bRecordMatches = Record.RunId == RunId && Record.EntryRoomId == Route->GetEntryRoom()->RoomId
             && Record.Layout.Rooms.Num() == Encounter->Rooms.Num() && Record.bFixedPuzzleFixture != bExpectedGenerated

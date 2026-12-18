@@ -220,8 +220,11 @@ bool FGirlSaviorAuthoredWeaponSearchesTest::RunTest(const FString& Parameters)
     const FName BorderlandGatheringMission(TEXT("ResourceGathering.Borderland"));
     const TArray<FName> ExpectedOrder = {ShotgunMission, RifleMission, RescueMission, HuntMission, GatheringMission,
         TEXT("Reconnaissance.Borderland"), BorderlandGatheringMission};
-    TestTrue(TEXT("Camp retains the original order and appends the two Borderland entries"),
-        SavedCamp->GetListedMissionIds() == ExpectedOrder);
+    auto FullOrder = ExpectedOrder;
+    FullOrder.Add(TEXT("Rescue.Ida"));
+    FullOrder.Add(TEXT("Rescue.Saira"));
+    TestTrue(TEXT("Saved Camp retains the legacy mission identities and appends the rescue objectives"),
+        SavedCamp->GetListedMissionIds() == FullOrder);
     FText Error;
     using EPolicy = EGirlSaviorExpeditionLaunchPolicy;
     for (const FName MissionId : ExpectedOrder)

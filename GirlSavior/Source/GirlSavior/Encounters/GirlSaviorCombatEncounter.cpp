@@ -29,6 +29,7 @@
 #include "Progression/GirlSaviorRescueObjectiveReceipt.h"
 #include "Expeditions/GirlSaviorExpeditionSessionSubsystem.h"
 #include "Expeditions/GirlSaviorExpeditionTransitionSubsystem.h"
+#include "Expeditions/Passages/GirlSaviorEntranceRoster.h"
 #include "Save/GirlSaviorVisitRoute.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLayoutMaterializer.h"
 #include "Expeditions/Rooms/GirlSaviorExpeditionLaunchLayout.h"
@@ -261,7 +262,7 @@ bool AGirlSaviorCombatEncounter::BeginPassageAssembly(const FGirlSaviorExpeditio
     const FVector2D CampOrigin(Transition->GetCampOrigin());
     // During a re-entry only the gateway is visible until Camp and the galleries detach.
     const FBox2D Retained = Launch.ResumeCheckpoint ? FBox2D(ForceInit)
-        : FBox2D(CampOrigin + FVector2D(-1100,-3605), CampOrigin + FVector2D(2800,4095));
+        : GirlSavior::Passage::OccupiedCamp(CampOrigin);
     LayoutMaterializer->SetPassageSocket(EntrySocket, Retained);
     if (!LayoutMaterializer->Begin(*Launch.AssemblyRecord, *Launch.AssemblyCatalog, *this, *ExpeditionRoute, OutError))
     {

@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Algo/Reverse.h"
+#include "Save/GirlSaviorCampaignVisits.h"
 #include "Misc/AutomationTest.h"
 #include "Save/RuntimeExpeditionCheckpointFixture.h"
 
@@ -53,6 +54,34 @@ bool FGirlSaviorVisitRouteDigestTest::RunTest(const FString& Parameters)
     Changed = Original;
     Changed.Loot.Caches.FindChecked(Changed.Route.Runtime.Puzzles[0].CacheId).ResolvedAwards.Add({TEXT("TestMaterial"), 2});
     TestNotEqual(TEXT("Resolved cache awards change identity"), RouteDigest(Changed), Digest);
+    TestFalse(TEXT("Refuse an unrelated route digest"), MatchesRouteDigest(Changed, Digest));
+    TestTrue(TEXT("Allow a matching route digest"), MatchesRouteDigest(Original, Digest));
+#if WITH_EDITOR
+    // Exercise both historical receipt formats in the same target. Cooked banks are tested in Win64.
+    auto Historical = Original;
+    Historical.RunId = FGuid::NewGuid();
+    Historical.Route.Runtime.ProfileRevision = 4;
+    Historical.Route.Runtime.SideContent.Reset();
+    Historical.Route.Runtime.SideContent.AddDefaulted_GetRef().FamilyId = TEXT("SpurElite");
+    const auto Legacy = PreBoulderRouteDigestForTest(Historical);
+    TestNotEqual(TEXT("An empty reflected array changes the signature"), Legacy, RouteDigest(Historical));
+    TestTrue(TEXT("Earlier visit validates against the exact former layout"), MatchesRouteDigest(Historical, Legacy));
+    FGirlSaviorCampaignVisits Book;
+    auto& Receipt = Book.Receipts.AddDefaulted_GetRef();
+    Receipt.Event = EGirlSaviorVisitEvent::Begin;
+    Receipt.Visit.Number = 1;
+    Receipt.Visit.RunId = Historical.RunId;
+    Receipt.RouteDigest = Legacy;
+    TestEqual(TEXT("Later events keep the verified original signature"), VisitRouteDigest(Historical, Book), Legacy);
+    auto Tampered = Historical;
+    ++Tampered.Route.Runtime.RoomBindings[0].ModuleGeometrySignature;
+    TestFalse(TEXT("Reject a changed historical binding"), MatchesRouteDigest(Tampered, Legacy));
+    Historical.Route.Runtime.SideContent[0].FamilyId = TEXT("RollingBoulder");
+    TestFalse(TEXT("A Boulder never qualifies as pre-Boulder"), MatchesRouteDigest(Historical, PreBoulderRouteDigestForTest(Historical)));
+    Historical.Route.Runtime.ProfileRevision = 5;
+    Historical.Route.Runtime.SideContent[0].FamilyId = TEXT("SpurElite");
+    TestFalse(TEXT("New layouts reject legacy encoding"), MatchesRouteDigest(Historical, PreBoulderRouteDigestForTest(Historical)));
+#endif
     return true;
 }
 

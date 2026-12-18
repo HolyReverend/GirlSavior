@@ -179,7 +179,7 @@ bool FGirlSaviorResourceGatheringSavedMapTest::RunTest(const FString& Parameters
     const FName MissionId(TEXT("ResourceGathering.Weapon"));
     const TArray<FName> ExpectedOrder{TEXT("WeaponSearch.Shotgun"), TEXT("WeaponSearch.AssaultRifle"),
         TEXT("Rescue.Liora"), TEXT("Hunt.Stonebreaker"), MissionId, TEXT("Reconnaissance.Borderland"),
-        TEXT("ResourceGathering.Borderland")};
+        TEXT("ResourceGathering.Borderland"), TEXT("Rescue.Ida"), TEXT("Rescue.Saira")};
     TestTrue(TEXT("The Weapon gathering mission keeps its place in the saved catalog"),
         SavedCamp->GetListedMissionIds() == ExpectedOrder);
     const auto* Catalog = SavedCamp->ExpeditionCatalog.Get();

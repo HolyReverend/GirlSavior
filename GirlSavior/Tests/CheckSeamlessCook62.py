@@ -32,7 +32,7 @@ def main():
     removed_maps = values(development, "-", "MapsToCook", "FilePath")
     required_maps = {"/Game/Maps/" + name for name in ("MainMenu", "SeamlessWorld", "SeamlessCamp")}
     required_maps.update(f"/Game/Maps/Passages/{name}Shell" for name in
-                         ("Gathering", "Liora", "Hunt", "Recon", "Borderland", "Vault", "Guardroom"))
+                         ("Gathering", "Liora", "Ida", "Saira", "Hunt", "Recon", "Borderland", "Vault", "Guardroom"))
     require(required_maps <= default_maps, f"Missing default campaign maps: {sorted(required_maps - default_maps)}")
     require(not required_maps & removed_maps, "Development profile removes campaign maps")
     require(not extra_maps & default_maps, "Development-only fixture maps also explicitly listed in default")
@@ -53,7 +53,7 @@ def main():
     # Assembly catalogs validate these soft world references with DoesPackageExist.
     # An explicit DevelopmentCook entry does not imply exclusion from the default cook.
     identities = {"/Game/Maps/TestMaps/" + name + "Generated" for name in
-                  ("AbandonedGuardroom", "HuntStonebreaker", "ReconnaissanceBorderland", "RescueLiora",
+                  ("AbandonedGuardroom", "HuntStonebreaker", "ReconnaissanceBorderland", "RescueLiora", "RescueIda", "RescueSaira",
                    "ResourceGathering", "ResourceGatheringBorderland", "SupplyVault")}
     require(identities <= extra_maps, "The DevelopmentCook list lost a saved assembly destination")
     require((cooked_maps & identities) == identities, "Missing a saved assembly destination")

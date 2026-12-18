@@ -60,7 +60,8 @@ void UGirlSaviorExpeditionTransitionSubsystem::PlacePassage(const FTransform& Fr
     }
     for (auto& Part : BendCollision) if (Part.IsValid()) Part->DestroyComponent();
     BendCollision.Reset();
-    PassagePath = GirlSavior::Passage::FPath::AtGateway(Frame);
+    const auto* Binding = GirlSavior::Passage::FindEntrance(SelectedDoor);
+    PassagePath = GirlSavior::Passage::FPath::AtGateway(Frame, Binding && Binding->FacesY());
     for (auto& Weak : TunnelActors)
     {
         AActor* Actor = Weak.Get();
@@ -108,11 +109,14 @@ FTransform UGirlSaviorExpeditionTransitionSubsystem::FitSuspendedGallery(FName M
 {
     const auto* Binding = GirlSavior::Passage::FindEntrance(MissionId);
     const FVector Offset = CampOrigin + (Binding ? Binding->Offset() : FVector::ZeroVector);
-    OutStartingSocket = OriginalSocket + Offset;
+    const bool bFacesY = Binding && Binding->FacesY();
+    // In the right-angle variant gallery B bends back onto the canonical +X mission grid.
+    const FVector StraightShift = Offset - GirlSavior::Passage::FPath::AtGateway(FTransform::Identity, bFacesY).Camp.GetLocation();
+    OutStartingSocket = OriginalSocket + StraightShift;
     const auto* Save = GetWorld()->GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
     const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
     const auto* Saved = State ? State->Visits.FindDoor(MissionId) : nullptr;
-    if (!Saved || !GirlSavior::Visits::IsEarlyGateway(Saved->Checkpoint)) return FTransform(Offset);
+    if (!Saved || !GirlSavior::Visits::IsEarlyGateway(Saved->Checkpoint)) return FTransform(StraightShift);
     const auto& Point = Saved->Checkpoint;
     const auto& Path = Point.Route.Runtime.PrimaryPath;
     const int32 Index = Path.IndexOfByKey(Point.Marker.RoomId);
@@ -124,14 +128,14 @@ FTransform UGirlSaviorExpeditionTransitionSubsystem::FitSuspendedGallery(FName M
     const auto* Prior = Index > 0 ? Find(Path[Index - 1]) : nullptr;
     const auto* Start = Path.IsEmpty() ? nullptr : Find(Path[0]);
     const auto* Kit = GirlSavior::ExpeditionAssembly::LoadSavedGeneration(Point.Route.Assembly.Catalog);
-    if (!Start || !Prior || !Hub || !Kit || !Kit->Standard) return FTransform(Offset);
+    if (!Start || !Prior || !Hub || !Kit || !Kit->Standard) return FTransform(StraightShift);
     const double Step = Kit->Standard->GridStepCm;
     const FIntPoint GridOffset = Hub->GridCenter - Start->GridCenter;
     const FVector Center = OriginalSocket + FVector(1200. + GridOffset.X * Step, GridOffset.Y * Step, 0.);
     const FIntPoint Delta = Hub->GridCenter - Prior->GridCenter;
     const FVector Axis = FVector(Delta.X, Delta.Y, 0.).GetSafeNormal();
     FTransform Frame = FrameAtRear(FTransform(Axis.Rotation(), Center - Axis * GatewayHalfWidth));
-    const FVector Shift = Offset - GirlSavior::Passage::FPath::AtGateway(Frame).Camp.GetLocation();
+    const FVector Shift = Offset - GirlSavior::Passage::FPath::AtGateway(Frame, bFacesY).Camp.GetLocation();
     Frame.AddToTranslation(Shift);
     OutStartingSocket = OriginalSocket + Shift;
     return Frame;
@@ -169,19 +173,20 @@ void UGirlSaviorExpeditionTransitionSubsystem::RestoreCampFrame()
 
 void UGirlSaviorExpeditionTransitionSubsystem::SelectPassage(FName MissionId)
 {
-    if (!Anchors.Contains(MissionId)) return;
+    const auto* Binding = GirlSavior::Passage::FindEntrance(MissionId);
+    if (!Binding || !Anchors.Contains(Binding->AnchorId())) return;
     if (Gates[0].Door.IsValid())
     {
         Gates[0].Door->SetOpen(false);
-        Gates[0].Art->SetGateOpen(false);
+        Gates[0].Art->ResetForThresholdChange();
         Gates[0].OpenAt = -1.;
     }
     SelectedDoor = MissionId;
-    Entrance = Anchors.FindRef(MissionId);
+    Entrance = Anchors.FindRef(Binding->AnchorId());
     const auto Frame = FitSuspendedGallery(MissionId, StartingSocket);
     PlacePassage(Frame, false);
     for (auto& Pair : ClosedPanels)
-        if (Pair.Value.IsValid()) Pair.Value->SetCollisionEnabled(Pair.Key == SelectedDoor
+        if (Pair.Value.IsValid()) Pair.Value->SetCollisionEnabled(Pair.Key == Binding->AnchorId()
             ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
     if (Preload.IsValid()) Preload->CancelHandle();
     Preload.Reset();
@@ -201,41 +206,53 @@ void UGirlSaviorExpeditionTransitionSubsystem::RefreshEntrance(const FVector& He
     if (!State || !Catalog.IsValid() || !bCampReady) return;
     const auto& Session = GetWorld()->GetGameInstance()->GetSubsystem<UGirlSaviorExpeditionSessionSubsystem>()->PassageSession();
     const bool bCamp = Session.Phase() == GirlSavior::Passage::EPhase::Camp;
-    const auto* Current = Entrance.Get();
-    if (bCamp && Current && HeroPosition.X < Current->GetActorLocation().X - 68.)
+    const bool bChanged = ProjectedGeneration != Save->GetGeneration() || ProjectedCampaign != Save->GetCampaignId()
+        || bProjectedUncertain != Save->HasUncertainWrite() || PathMissions.IsEmpty();
+    if (bChanged)
     {
-        const auto* Nearby = &GirlSavior::Passage::EntranceRoster()[3];
-        for (const auto& Row : GirlSavior::Passage::EntranceRoster())
+        PathMissions = GirlSavior::CampPaths::Missions(*Catalog, State);
+#if WITH_EDITOR || UE_BUILD_DEVELOPMENT
+        FString Case;
+        if (Save->UsesIsolatedCampaignStorage() && !FParse::Param(FCommandLine::Get(), TEXT("Passage60Source"))
+            && FParse::Param(FCommandLine::Get(), TEXT("Passage60Walk"))
+            && FParse::Value(FCommandLine::Get(), TEXT("Passage60Case="), Case))
         {
-            if (FMath::Abs(HeroPosition.Y - CampOrigin.Y - Row.Threshold().Y) < 550.) { Nearby = &Row; break; }
+            if (Case == TEXT("Gathering")) PathMissions[2] = TEXT("ResourceGathering.Weapon");
+            if (Case == TEXT("Borderland")) PathMissions[2] = TEXT("ResourceGathering.Borderland");
+            if (Case.StartsWith(TEXT("Guardroom"))) PathMissions[2] = TEXT("WeaponSearch.AssaultRifle");
+            if (Case.StartsWith(TEXT("Vault"))) PathMissions[2] = TEXT("WeaponSearch.Shotgun");
         }
-        if (Nearby->Mission != SelectedDoor) SelectPassage(Nearby->Mission);
+#endif
+        if (Platform.IsValid()) Platform->SetResourceGatheringMarker(
+            Save->ProjectVisitDoor(*Catalog, PathMissions[2]).Door.Mode != EGirlSaviorExpeditionResultRunType::Weapon);
     }
-    if (ProjectedGeneration == Save->GetGeneration() && ProjectedCampaign == Save->GetCampaignId()
-        && bProjectedUncertain == Save->HasUncertainWrite()) return;
+    if (!bCamp) return;
+    // Keep ownership through a crossing. A neighbouring room can be beyond the
+    // infinite plane of the selected door without touching its aperture.
+    if (Entrance.IsValid())
+    {
+        const FVector Local = Entrance->GetActorTransform().InverseTransformPosition(HeroPosition);
+        if (Local.X < -68. || FMath::Abs(Local.Y) > 345. || bChanged)
+        {
+            FName Best = SelectedDoor;
+            double Distance = TNumericLimits<double>::Max();
+            for (FName Id : PathMissions)
+            {
+                const auto* Row = GirlSavior::Passage::FindEntrance(Id);
+                if (!Row) continue;
+                const double Candidate = FVector::DistSquared2D(HeroPosition, CampOrigin + Row->Threshold());
+                if (Candidate < Distance) { Distance = Candidate; Best = Id; }
+            }
+            if (Best != SelectedDoor) SelectPassage(Best);
+        }
+    }
+    if (!bChanged && ProjectedGeneration == Save->GetGeneration()) return;
+    if (Platform.IsValid() && Entrance.IsValid()) Platform->SetSelectedThreshold(Entrance->GetActorLocation());
     EntrancePrompt.Reset();
     ProjectedGeneration = Save->GetGeneration();
     ProjectedCampaign = Save->GetCampaignId();
     bProjectedUncertain = Save->HasUncertainWrite();
-    for (const auto& Pair : Fronts)
-    {
-        if (!Pair.Value.IsValid()) continue;
-        ApplyEntranceState(Pair.Key, *Pair.Value);
-    }
-}
-
-void UGirlSaviorExpeditionTransitionSubsystem::ApplyEntranceState(FName DoorId, AGirlSaviorHallArt& Art)
-{
-    auto* Save = GetWorld()->GetGameInstance()->GetSubsystem<UGirlSaviorCampaignSaveSubsystem>();
-    const auto* State = Save ? Save->GetCommittedCampaignState() : nullptr;
-    if (!State || !Catalog.IsValid()) return;
-    const auto Door = Save->ProjectVisitDoor(*Catalog, DoorId);
-    if (DoorId == SelectedDoor) SelectedProjection = Door;
-    Art.SetGatheringDirections(State->UnlockedWeaponIds.Contains(TEXT("Shotgun")),
-        State->UnlockedWeaponIds.Contains(TEXT("AssaultRifle")));
-    Art.SetEntranceState(DoorId, Door.Availability, DoorId == SelectedDoor,
-        Door.Door.Mode == EGirlSaviorExpeditionResultRunType::ResourceReplay,
-        Door.Objective.CurrentCount, Door.Objective.TargetCount);
+    SelectedProjection = Save->ProjectVisitDoor(*Catalog, SelectedDoor);
 }
 
 FName UGirlSaviorExpeditionTransitionSubsystem::GetPreparationMissionId() const

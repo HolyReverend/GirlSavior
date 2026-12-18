@@ -1,12 +1,14 @@
 # Resource Gathering implementation plan
 
+> This plan records the standalone Gathering mission used in the existing build. Resource Gathering in the current design is the repeatable objective on the Weapon Search path after all weapons are found. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 **Goal** — Deliver roadmap Step 18 through the normal Expedition Table. The player can take supplies and leave early, follow either branch to the second marked cache, earn the posted objective reward and extract through the final exit. A later departure starts a fresh run.
 
 **Architecture** — The mission definition supplies the two target IDs, the material profile and the posted awards. The saved route binds the caches, exits and shared gate. The existing loot owner supplies the bag and cache claims, the encounter coordinates objective completion with the checkpoint, and existing campaign settlement moves the extracted bag to the warehouse.
 
 **Engine** — GirlSavior on Unreal Engine 5.9 Preview, native gameplay C++, saved Blueprint actors and Data Assets, Win64 Development acceptance. [Project architecture](../Architecture.md)
 
-**Design** — [Roadmap Step 18](../Roadmap/PlayableBaseline.md#c-progress-between-expeditions) · [Mission rules](../../GameDesign/Mechanics/Expeditions/Expeditions.md#типы-вылазок) · [Route shape](../../GameDesign/Mechanics/Expeditions/ExpeditionRouteVision.md#что-меняется-по-типу-вылазки) · [Cache and objective loot](../../GameDesign/Mechanics/Progression/UpgradeLoot.md#сундуки-и-награды-за-цели) · [Construction rewards](../../GameDesign/Mechanics/Camp/ShelterDevelopment.md#строительные-ресурсы)
+**Design** — [Roadmap Step 18](../Roadmap/PlayableBaseline.md#c-progress-between-expeditions) · [Mission rules](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) · [Route shape](../../GameDesign/Mechanics/Expeditions/ExpeditionRouteVision.md#что-меняется-по-типу-вылазки) · [Cache and objective loot](../../GameDesign/Mechanics/Progression/UpgradeLoot.md#сундуки-и-награды-за-цели) · [Construction rewards](../../GameDesign/Mechanics/Camp/ShelterDevelopment.md#строительные-ресурсы)
 
 ## Scope and planning decisions
 

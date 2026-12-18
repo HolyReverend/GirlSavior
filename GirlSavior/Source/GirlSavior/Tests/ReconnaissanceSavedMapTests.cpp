@@ -104,12 +104,12 @@ void CheckSavedDestination(FAutomationTestBase& Test, const UGirlSaviorCampDefin
     if (bReconnaissance)
     {
         const auto& Survey = Spec.Reconnaissance;
-        Test.TestTrue(TEXT("Mission publishes stable survey, destination region and map IDs"),
-            Survey.TargetRegionId == FName(TEXT("Abyss.Borderland"))
+        Test.TestTrue(TEXT("Mission retains stable landmark IDs without a region map"),
+            Survey.TargetRegionId.IsNone()
             && Survey.ObjectiveId == FName(TEXT("Reconnaissance.Borderland.Survey"))
             && Survey.FirstLandmarkId == FName(TEXT("Reconnaissance.Borderland.Marker.First"))
             && Survey.SecondLandmarkId == FName(TEXT("Reconnaissance.Borderland.Marker.Second"))
-            && Survey.MapFindInstanceId == FName(TEXT("Reconnaissance.Borderland.Map")));
+            && Survey.MapFindInstanceId.IsNone());
     }
 
     UWorld* World = ReopenSavedWorld(Spec.DestinationMap);
@@ -233,8 +233,8 @@ bool FGirlSaviorReconnaissanceSavedContentTest::RunTest(const FString& Parameter
     TestTrue(TEXT("The placed Table points to this saved Camp catalog"), Table && Table->GetCatalog() == Camp);
     const TArray<FName> Order{TEXT("WeaponSearch.Shotgun"), TEXT("WeaponSearch.AssaultRifle"), TEXT("Rescue.Liora"),
         TEXT("Hunt.Stonebreaker"), TEXT("ResourceGathering.Weapon"), TEXT("Reconnaissance.Borderland"),
-        TEXT("ResourceGathering.Borderland")};
-    TestTrue(TEXT("The new saved cards follow all five established cards"), Camp->GetListedMissionIds() == Order);
+        TEXT("ResourceGathering.Borderland"), TEXT("Rescue.Ida"), TEXT("Rescue.Saira")};
+    TestTrue(TEXT("The saved catalog retains old mission identities and appends the rescue objectives"), Camp->GetListedMissionIds() == Order);
     CheckSavedDestination(*this, *Camp, TEXT("Reconnaissance.Borderland"), TEXT("DA_Expedition_ReconnaissanceBorderland"),
         TEXT("ReconnaissanceBorderland"), true);
     CheckSavedDestination(*this, *Camp, TEXT("ResourceGathering.Borderland"), TEXT("DA_Expedition_ResourceGatheringBorderland"),

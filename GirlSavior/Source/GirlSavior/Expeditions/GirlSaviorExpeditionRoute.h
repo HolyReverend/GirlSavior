@@ -419,11 +419,13 @@ private:
     TArray<TWeakObjectPtr<AGirlSaviorCombatRoom>> CheckpointRoomsInSpecOrder;
     TSharedPtr<FGirlSaviorRouteCheckpointBindings> CheckpointBindings;
     bool bApplyingRouteCheckpoint = false;
-    TArray<AGirlSaviorExpeditionInteractionPoint*, TInlineAllocator<2>> GetFixedPuzzleActionPoints() const;
-    const AGirlSaviorLootCache* GetFixedPuzzleRewardCache() const;
+    TArray<AGirlSaviorExpeditionInteractionPoint*, TInlineAllocator<4>> GetFixedPuzzleActionPoints() const;
+    bool IsFixedPuzzleRewardCache(const AGirlSaviorLootCache* Cache) const;
     void RefreshSidePuzzlePreview();
     int32 SidePuzzleTier = 0;
     TArray<FGirlSaviorMaterialAward> FixedPuzzleAwards;
+    TArray<FGirlSaviorMaterialAward> RuntimeSidePuzzleAwards;
+    bool bUsesRuntimePuzzleLoot = false;
     FText PuzzleSolveStatus;
     double PuzzleSolveStatusUntilSeconds = 0.0;
 

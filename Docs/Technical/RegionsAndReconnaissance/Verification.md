@@ -1,5 +1,7 @@
 # Step 20 verification and player acceptance
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 [Step 20 plan](ImplementationPlan.md) · [First-session observation](../../GameDesign/FirstSession.md) · [Return playtest](../../OpenItems/GS-015-ExpeditionReturnPlaytest.md) · [Save playtest](../../OpenItems/GS-022-SaveProgressPlaytest.md)
 
 ## Scenario matrix

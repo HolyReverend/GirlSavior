@@ -161,7 +161,7 @@ bool MatchesCheckpointMission(const FGirlSaviorExpeditionLaunch& Launch, const F
     {
         return Checkpoint.Objective.ObjectiveId == FName(TEXT("FindWeapon"))
             && !Checkpoint.Loot.Bag.IndividualFinds.ContainsByPredicate([&Spec](const auto& Find)
-                { return Find.DefinitionId != Spec.RewardWeaponId; });
+                { return Find.FindKind == EGirlSaviorRunFindKind::Weapon && Find.DefinitionId != Spec.RewardWeaponId; });
     }
     return Checkpoint.Objective.ObjectiveId == FName(TEXT("ClearRequiredEnemies"));
 }
@@ -296,6 +296,9 @@ bool GirlSavior::Visits::ValidateVisitAdmission(const UGirlSaviorCampDefinition&
     {
         return false;
     }
+    // A previously started survey retains its serialized reward and region rules.
+    if (Candidate.MissionSpec.Mode == EGirlSaviorExpeditionMode::Reconnaissance)
+        Candidate.MissionSpec.Reconnaissance = Point.Reconnaissance;
     const auto* Definition = Camp.ExpeditionCatalog->FindUniqueExpedition(Point.MissionId, Error);
     if (!Definition || Candidate.MissionSpec.LaunchPolicy.GetCatalogSaveKey() != Point.Route.Assembly.Catalog)
     {
@@ -458,8 +461,8 @@ bool FGirlSaviorExpeditionLaunch::ValidateMission(FText& OutError) const
         || !IsValid(WeaponTable)
         || (!PersonalRequestId.IsNone()
             && (PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
-                || (MissionId != GirlSavior::ExpeditionRequests::GatheringMissionId && MissionId != TEXT("ResourceGathering.Borderland"))
-                || MissionSpec.Mode != EGirlSaviorExpeditionMode::ResourceGathering))
+                || (MissionSpec.Mode != EGirlSaviorExpeditionMode::ResourceGathering
+                    && MissionSpec.Mode != EGirlSaviorExpeditionMode::WeaponSearch)))
         || ((MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue) != !MissionSpec.RescuedHeroineId.IsNone())
         || (bReplayForResources && !MissionSpec.CanReplayForResources())
         || (MissionSpec.Mode == EGirlSaviorExpeditionMode::WeaponSearch && MissionSpec.RewardWeaponId.IsNone()))
@@ -740,8 +743,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::PrepareLaunchFromCamp(UWorld& World,
     ExpeditionGeneration = Campaign->GetGeneration();
     if (!bFixedTestExpedition && !Selection.PersonalRequestId.IsNone()
         && (Selection.PersonalRequestId != GirlSavior::ExpeditionRequests::LioraCopperRingId
-            || (SelectedExpedition.MissionId != GirlSavior::ExpeditionRequests::GatheringMissionId && SelectedExpedition.MissionId != TEXT("ResourceGathering.Borderland"))
-            || SelectedExpedition.Mode != EGirlSaviorExpeditionMode::ResourceGathering
+            || (SelectedExpedition.Mode != EGirlSaviorExpeditionMode::ResourceGathering
+                && SelectedExpedition.Mode != EGirlSaviorExpeditionMode::WeaponSearch)
             || !GirlSavior::Story::CanSearchForLioraCopperRing(*VerifiedCampaign)))
     {
         OutError = LOCTEXT("PersonalRequestUnavailable", "Выбранная просьба больше недоступна.");
@@ -1114,6 +1117,8 @@ bool UGirlSaviorExpeditionSessionSubsystem::PrepareCheckpointLaunch(UWorld& Worl
     {
         return false;
     }
+    if (Candidate.MissionSpec.Mode == EGirlSaviorExpeditionMode::Reconnaissance)
+        Candidate.MissionSpec.Reconnaissance = Checkpoint->Reconnaissance;
     Candidate.RunId = RunId;
     Candidate.MissionId = Checkpoint->MissionId;
     Candidate.PersonalRequestId = Checkpoint->Launch.PersonalRequestId;
@@ -1498,7 +1503,7 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
     // Keep lesson evidence eligible when the card's future departure policy is temporarily rolled back.
     const bool bCompletesExpeditionTeaching = Launch.MissionSpec.Mode == EGirlSaviorExpeditionMode::HeroineRescue
         && !Policy.TeachingRoomIds.IsEmpty()
-        && (!Launch.AssemblyRecord.IsValid() || (Checkpoint.Route.IsRuntimeGenerated() && Checkpoint.Route.Runtime.ProfileRevision == 4))
+        && (!Launch.AssemblyRecord.IsValid() || (Checkpoint.Route.IsRuntimeGenerated() && Checkpoint.Route.Runtime.ProfileRevision >= 4))
         && !GirlSavior::FixedTestExpedition::IsMission(Launch.MissionId)
         && Checkpoint.Trigger != EGirlSaviorExpeditionCheckpointTrigger::InitialLaunch
         && Algo::AllOf(Policy.TeachingRoomIds, [&ServedIntroductions](FName RoomId)
@@ -1707,13 +1712,15 @@ EGirlSaviorCampaignCommitResult UGirlSaviorExpeditionSessionSubsystem::TryCommit
             {
                 return false;
             }
-            if (bGathering && Launch.PersonalRequestId == GirlSavior::ExpeditionRequests::LioraCopperRingId)
+            if ((bGathering || bWeaponFind) && Launch.PersonalRequestId == GirlSavior::ExpeditionRequests::LioraCopperRingId
+                && Row.Find == GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Launch.RunId))
             {
-                return Row.Find != GirlSavior::ExpeditionRequests::MakeLioraCopperRingFind(Launch.RunId);
+                return false;
             }
             if (bReconnaissance)
             {
-                return Row.Find != Launch.MissionSpec.Reconnaissance.MakeRegionMapFind(Launch.RunId);
+                return Launch.MissionSpec.Reconnaissance.TargetRegionId.IsNone()
+                    || Row.Find != Launch.MissionSpec.Reconnaissance.MakeRegionMapFind(Launch.RunId);
             }
             return !bWeaponFind || Row.Find.FindKind != EGirlSaviorRunFindKind::Weapon
                 || Row.Find.DefinitionId != Launch.MissionSpec.RewardWeaponId;

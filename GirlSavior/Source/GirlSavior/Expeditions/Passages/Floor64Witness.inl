@@ -12,7 +12,7 @@
         const double Height = Pawn.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
         const FVector Feet = Frame.InverseTransformPosition(Pawn.GetActorLocation()) - FVector(0, 0, Height);
         const bool bTrial = !State.RewardCacheId.IsNone();
-        const bool bMixed = State.VariantId == TEXT("Runtime.BetrayingFloor.III");
+        const bool bMixed = State.VariantId == TEXT("Runtime.BetrayingFloor.III.Trial");
         const auto* Encounter = Route.GetBoundEncounter();
         if (FloorStep && World.GetTimeSeconds() > FloorDeadline)
         {

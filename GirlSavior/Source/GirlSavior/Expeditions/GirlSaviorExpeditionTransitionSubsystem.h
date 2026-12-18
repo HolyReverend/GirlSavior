@@ -131,17 +131,18 @@ private:
         void Set(bool bOpen, double Now, double Distance, double Radius);
     };
     bool BindRoute(AGirlSaviorCampPlayerController& Controller);
-    void ApplyEntranceState(FName Door, class AGirlSaviorHallArt& Art);
+
     bool BindCamp(AGirlSaviorCampPlayerController& Controller);
     bool CanDepart(FGirlSaviorDoorProjection& Door) const;
     void RefreshEntrance(const FVector& HeroPosition);
     void SelectPassage(FName MissionId);
     FTransform FitSuspendedGallery(FName MissionId, FVector& OutStartingSocket) const;
     FVector CampOrigin = FVector::ZeroVector;
-    FName SelectedDoor = TEXT("ResourceGathering.Weapon");
+    FName SelectedDoor = TEXT("WeaponSearch.Shotgun");
     TMap<FName, TWeakObjectPtr<AGirlSaviorExpeditionEntrance>> Anchors;
     TMap<FName, TWeakObjectPtr<UBoxComponent>> ClosedPanels;
-    TMap<FName, TWeakObjectPtr<class AGirlSaviorHallArt>> Fronts;
+    TWeakObjectPtr<class AGirlSaviorCampPlatform> Platform;
+    TArray<FName> PathMissions;
     int64 ProjectedGeneration = INDEX_NONE;
     bool bProjectedUncertain = false;
     FGuid ProjectedCampaign;
@@ -188,6 +189,7 @@ private:
     void TickDefeatReturn(AGirlSaviorCampPlayerController& Controller);
     void TickContinue(AGirlSaviorCampPlayerController& Controller, AGirlSaviorCharacter& Hero);
     bool bCorridorDetached = false;
+    TWeakObjectPtr<class AGirlSaviorPassageArt> CampGallery;
     bool bWaitingForRear = false;
     double ExchangeStarted = 0.;
     double TransferUntil = 0.;
@@ -215,8 +217,6 @@ private:
     TWeakObjectPtr<AGirlSaviorExpeditionEntrance> Entrance;
     TWeakObjectPtr<const UGirlSaviorCampDefinition> Catalog;
     TWeakObjectPtr<UPointLightComponent> Torch;
-    TWeakObjectPtr<class UDirectionalLightComponent> Daylight;
-    float CampLux = 0.f;
     float TorchLumens = 0.f;
     FGirlSaviorDoorProjection SelectedProjection;
     TOptional<FText> EntrancePrompt;

@@ -7,7 +7,8 @@ class UWorld;
 
 struct FGirlSaviorPassageAudio
 {
-    void Tick(UWorld& World, double StationFromCampCm, bool bInCombat);
+    void Tick(UWorld& World, double StationFromCampCm, bool bInCombat,
+        const TOptional<FVector>& HearthWorldLocation, FVector HeroWorldLocation);
     void GateChanged(UWorld& World, FVector Position, bool bOpen);
     void Stop();
 

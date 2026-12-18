@@ -384,7 +384,10 @@ bool FGirlSaviorExpeditionSpec::ValidateReconnaissance(FText& OutError) const
         OutError = LOCTEXT("UnexpectedReconnaissanceSpec", "Only Reconnaissance can define landmarks and a region map.");
         return false;
     }
-    if (Reconnaissance.TargetRegionId == UGirlSaviorExpeditionCatalog::GetStartingRegionId()
+    if (Reconnaissance.TargetRegionId.IsNone() != Reconnaissance.MapFindInstanceId.IsNone()
+        || MissionId.IsNone() || RegionId.IsNone() || Reconnaissance.ObjectiveId.IsNone()
+        || Reconnaissance.FirstLandmarkId.IsNone() || Reconnaissance.SecondLandmarkId.IsNone()
+        || Reconnaissance.TargetRegionId == UGirlSaviorExpeditionCatalog::GetStartingRegionId()
         || !RewardWeaponId.IsNone() || !RescuedHeroineId.IsNone())
     {
         OutError = LOCTEXT("InvalidReconnaissanceReward", "Reconnaissance must target a new region and use its map as the objective find.");
@@ -394,6 +397,7 @@ bool FGirlSaviorExpeditionSpec::ValidateReconnaissance(FText& OutError) const
     for (const FName Id : {MissionId, RegionId, Reconnaissance.TargetRegionId, Reconnaissance.ObjectiveId,
         Reconnaissance.FirstLandmarkId, Reconnaissance.SecondLandmarkId, Reconnaissance.MapFindInstanceId})
     {
+        if (Id.IsNone() && Reconnaissance.TargetRegionId.IsNone()) continue;
         if (!GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(Id) || SeenIds.Contains(Id))
         {
             OutError = LOCTEXT("InvalidReconnaissanceIdentity", "Use distinct stable IDs for the mission, regions, objective, landmarks and map.");
@@ -469,7 +473,7 @@ bool FGirlSaviorExpeditionSpec::ValidateResourceGathering(FText& OutError) const
     }
     if (!GirlSavior::ExpeditionUpgrades::IsStableUpgradeId(MissionId) || !RewardWeaponId.IsNone() || !RescuedHeroineId.IsNone()
         || !RescueHeroineDisplayName.IsEmpty() || !RescueObjectiveAwards.IsEmpty()
-        || (FixedPlatesDefinition ? FixedPuzzleId.IsNone() || FixedPuzzleAwards.IsEmpty()
+        || ((FixedPlatesDefinition || bHasGeneratedPuzzleGate) ? FixedPuzzleId.IsNone() || FixedPuzzleAwards.IsEmpty()
             : !FixedPuzzleId.IsNone() || !FixedPuzzleAwards.IsEmpty()))
     {
         OutError = LOCTEXT("InvalidGatheringMission", "Resource gathering needs a stable mission ID and settings for the gathering objective only.");

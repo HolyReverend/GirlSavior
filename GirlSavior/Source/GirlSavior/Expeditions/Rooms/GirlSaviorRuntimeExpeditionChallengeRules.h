@@ -74,6 +74,8 @@ GIRLSAVIOR_API TArray<FGirlSaviorRuntimeExpeditionSidePatternPair> EnumerateRunt
     TConstArrayView<FGirlSaviorRuntimeExpeditionSideEndpoint> Endpoints,
     FRuntimeExpeditionSideEligibility IsAllocationEligible);
 
+GIRLSAVIOR_API int32 GetRequiredRuntimeExpeditionGateCount(int32 PhysicalRoomCount);
+
 GIRLSAVIOR_API FGirlSaviorRuntimeExpeditionChallengeQuotas GetRuntimeExpeditionChallengeQuotas(
     int32 PhysicalRoomCount, int32 MandatoryOrTerminalPuzzleCount);
 

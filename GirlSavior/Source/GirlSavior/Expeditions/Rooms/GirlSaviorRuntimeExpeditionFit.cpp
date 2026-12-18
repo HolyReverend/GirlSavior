@@ -475,6 +475,9 @@ bool FRuntimeExpeditionFitter::IsFootprintAvailable(FIntPoint Center, FIntPoint 
         const double East = (Upper.X - Plane) * Step;
         const double South = (Lower.Y - Start.GridCenter.Y) * Step;
         const double North = (Upper.Y - Start.GridCenter.Y) * Step;
+        const FBox2D Candidate(FVector2D(West,South), FVector2D(East,North));
+        for (const FBox2D& Reserved : Content.CampReservationsCm)
+            if (Candidate.Intersect(Reserved)) return false;
         if ((West < 0 && East > -6000 && South < 600 && North > -1045)
             || (West < -6000 && East > -10000 && South < 7200 && North > -7200)) return false;
     }
@@ -636,7 +639,7 @@ bool FRuntimeExpeditionFitter::TryPlaceNextRoom(int32 Depth)
     }
 
     auto& Room = Rooms[PlacementOrder[Depth]];
-    const bool bTable = Plan.ProfileRevision == 4;
+    const bool bTable = Plan.ProfileRevision >= 4;
     if (bTable)
     {
         PrepareTableCandidateOrder(Room, Depth);

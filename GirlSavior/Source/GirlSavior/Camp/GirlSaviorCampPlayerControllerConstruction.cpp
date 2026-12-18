@@ -1,6 +1,7 @@
 #include "Camp/GirlSaviorCampPlayerController.h"
 
 #include "Camp/GirlSaviorCampDefinition.h"
+#include "Camp/GirlSaviorCampPaths.h"
 #include "Camp/GirlSaviorCampWidgets.h"
 #include "Camp/GirlSaviorExpeditionTable.h"
 #include "Engine/World.h"
@@ -202,10 +203,15 @@ void AGirlSaviorCampPlayerController::FollowConstructionNextAction()
     const auto WantedMode = Action == EAction::Rescue ? EGirlSaviorExpeditionMode::HeroineRescue
         : EGirlSaviorExpeditionMode::ResourceGathering;
     FText Error;
-    for (const FName MissionId : ActiveCatalog->GetListedMissionIds())
+    const auto* Save = GetCampaignSave();
+    const auto Missions = IsSeamlessWorld()
+        ? GirlSavior::CampPaths::Missions(*ActiveCatalog.Get(), Save ? Save->GetCommittedCampaignState() : nullptr)
+        : ActiveCatalog->GetListedMissionIds();
+    for (const FName MissionId : Missions)
     {
         FGirlSaviorExpeditionSpec Spec;
-        if (ActiveCatalog->ResolveExpedition(MissionId, Spec, Error) && Spec.Mode == WantedMode
+        if (ActiveCatalog->ResolveExpedition(MissionId, Spec, Error) && (Spec.Mode == WantedMode
+                || (IsSeamlessWorld() && Action == EAction::ResourceGathering && Spec.Mode == EGirlSaviorExpeditionMode::WeaponSearch))
             && (Action != EAction::Rescue || SelectedBuilding != EGirlSaviorCampBuilding::ExpeditionTable
                 || Spec.RescuedHeroineId == TEXT("Liora")))
         {

@@ -1426,6 +1426,7 @@ bool UGirlSaviorCampaignSaveSubsystem::PrepareRosterFixture(const UGirlSaviorCam
     if ((FParse::Param(CommandLine, TEXT("Passage64Floor")) || FParse::Param(CommandLine, TEXT("Passage65Slime"))
         || FParse::Param(CommandLine, TEXT("Passage67Duck"))
         || FParse::Param(CommandLine, TEXT("Passage68Boulder"))
+        || FParse::Param(CommandLine, TEXT("Passage69Puzzles"))
         || FParse::Param(CommandLine, TEXT("Passage66Slip")))
         && Camp.ProgressionRules
         && FParse::Value(CommandLine, TEXT("Passage64Level="), FloorLevel)
@@ -2208,7 +2209,8 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::TryConfirmPreparation(const UGir
         SelectedHeroineIds.Add(Offer.Heroine->HeroineId);
     }
 
-    const bool bGathering = Mission.Mode == EGirlSaviorExpeditionMode::ResourceGathering;
+    const bool bGathering = Mission.Mode == EGirlSaviorExpeditionMode::ResourceGathering
+        || Mission.Mode == EGirlSaviorExpeditionMode::WeaponSearch;
     if (bGathering && bSearchForLioraRing && !Committed->bSearchForLioraRing
         && (!GirlSavior::Story::CanSearchForLioraCopperRing(*Committed)
             || Committed->Visits.FindRequestReservation(GirlSavior::Story::LioraCopperRingId, nullptr).IsValid()))
@@ -2289,7 +2291,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitExpeditionCheckpoint(const
     if (!Checkpoint.IsStructurallyValid() || bCompletingRescue != (RescueReceipt != nullptr)
         || (bCompletesExpeditionTeaching && (!bRescue || StorageState->bFixedTestExpedition
             || Checkpoint.Trigger == FTrigger::InitialLaunch
-            || (!Checkpoint.Route.Assembly.Catalog.IsNull() && !(bRuntimeRoute && Checkpoint.Route.Runtime.ProfileRevision == 4))))
+            || (!Checkpoint.Route.Assembly.Catalog.IsNull() && !(bRuntimeRoute && Checkpoint.Route.Runtime.ProfileRevision >= 4))))
         || (bRuntimeRoute && bStarting && !GeneratedDeparture)
         || (GeneratedDeparture && (!bStarting || StorageState->bFixedTestExpedition
             || Checkpoint.Route.Assembly.Catalog.IsNull() || Checkpoint.Route.Assembly.bAuthoredFallback
@@ -3116,7 +3118,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitTerminalResult(const UData
         Event.Visit = Visit->Visit;
         Event.OperationId = Visit->OperationId;
         Event.Generation = GetGeneration() + 1;
-        Event.RouteDigest = GirlSavior::Visits::RouteDigest(*Checkpoint);
+        Event.RouteDigest = GirlSavior::Visits::VisitRouteDigest(*Checkpoint, Book);
         Event.Digest = Live ? LiveIntentDigest : GirlSavior::Visits::CheckpointDigest(*Checkpoint);
         Event.MissionLabel = Request.MissionName.ToString();
         Book.CampApproach = Visit->Visit.Door.DoorId;

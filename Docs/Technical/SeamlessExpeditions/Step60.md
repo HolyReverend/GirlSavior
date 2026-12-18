@@ -2,7 +2,7 @@
 
 [Implementation record](Execution60.md) · GDD checked 2026-12-16. [Roadmap](../Roadmap/PlayableBaseline.md#step-60) · [Block](ImplementationPlan.md) · [Previous](Step59.md) · [Next](Step61.md)
 
-The player must recognize one stable door per destination, freely switch activities in Camp and return to the correct unfinished expedition. Prove the [five directions](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md#пять-направлений-и-двери), [mission conditions](../../GameDesign/Mechanics/Expeditions/Expeditions.md#типы-вылазок) and [ownership across visits](../../GameDesign/Mechanics/Expeditions/SuspendedExpeditions.md#что-принадлежит-герою) together. The first live slice already covers Gathering, both exits, receipts and main-menu recovery. Require its successful unassisted round trip before multiplying bindings.
+The player must recognize one stable door per destination, freely switch activities in Camp and return to the correct unfinished expedition. Prove the [five directions used by the integration layout](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md), [mission conditions](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) and [ownership across visits](../../GameDesign/Mechanics/Expeditions/SuspendedExpeditions.md#что-принадлежит-герою) together. The first live slice already covers Gathering, both exits, receipts and main-menu recovery. Require its successful unassisted round trip before multiplying bindings.
 
 ## Build the roster
 

@@ -2,6 +2,18 @@
 
 [Implementation lessons](../ImplementationLessons.md)
 
+## Playable test profiles
+
+The Step 70 preview initially wrote the inner `GSAV` record directly. Main Menu rejected it because the Win64 slot adapter expects an outer `GSE1` header. Prepare profiles through campaign commits in an isolated user directory. Copy both emitted banks and any referenced pages, preserve the profile ID and verify Continue in a fresh process with the intended executable. Check the actual building levels and available interactions after loading. [Camp walkthrough](../../../GirlSavior/Source/GirlSavior/Camp/Camp70WalkProbe.cpp)
+
+## Multiple finds in one bag
+
+A personal request and the main objective can coexist. Checking every definition against the weapon reward rejected a valid ring. Match by find kind, source and identity in the loot owner, checkpoint, resume and settlement checks. A deposited request excludes another copy of that request while allowing a later weapon pickup. Test both items together with objective experience credited, then remove the weapon and require rejection. [Checkpoint cases](../../../GirlSavior/Source/GirlSavior/Tests/ResourceGatheringPersistenceTests.cpp)
+
+## Frozen route signatures
+
+Adding a reflected array changed the bytes used by `SerializeBin` to identify a suspended route. Even an empty array contributed a length on every side encounter. The separate checkpoint writer had kept its old format. Review both writers whenever a nested field changes. Keep an exact historical encoding for affected receipts, check it against the saved signature and preserve the original signature on resume, suspension and settlement. Reject changes to a room, award or gate. Exercise a frozen run with a side encounter and a control without one in the same kind of executable that wrote them. [Step 69 evidence](../ExpeditionPuzzlePlacement/Execution.md#saved-journeys)
+
 ## Checkpoints after a suspended visit
 
 [Step 58](../SeamlessExpeditions/Execution58.md) exposed a failure only after walking back through the original edge. The generator assigned record version 11 to a new snapshot even when the resumed visit needed version 12. The writer rejected the already deposited stacks. When layering checkpoint data, retain the highest required version and carry the visit's deposit ledger and inactive loadout across fresh captures. Verify a new first-room checkpoint after resume, then deposit an empty bag and reopen the same run again.

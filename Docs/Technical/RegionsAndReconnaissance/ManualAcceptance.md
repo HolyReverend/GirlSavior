@@ -1,5 +1,7 @@
 # Ручная приёмка разведки и Пограничья
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 [Что уже проверено](Acceptance.md#20d--win64-development-and-player-acceptance)
 
 ## С какого места начать

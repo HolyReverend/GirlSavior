@@ -1,5 +1,6 @@
 #include "Camera/GirlSaviorPlayerCameraManager.h"
 #include "Camera/GirlSaviorCameraSettings.h"
+#include "Expeditions/GirlSaviorExpeditionTransitionSubsystem.h"
 #include "Camera/GirlSaviorCameraRoomBounds.h"
 #include "Camera/GirlSaviorCameraRoomFraming.h"
 #include "Components/BoxComponent.h"
@@ -347,7 +348,16 @@ void AGirlSaviorPlayerCameraManager::UpdateViewTargetInternal(FTViewTarget& OutV
 	OutVT.POV.ProjectionMode = ECameraProjectionMode::Perspective;
 	OutVT.POV.AspectRatioAxisConstraint = AspectRatio_MaintainXFOV;
 	OutVT.POV.bConstrainAspectRatio = false;
-	const double TargetScale = bShowingPuzzle ? DemonstrationDistanceScale : 1.;
+	double TargetScale = bShowingPuzzle ? DemonstrationDistanceScale : 1.;
+    if (const auto* Passage = GetWorld()->GetSubsystem<UGirlSaviorExpeditionTransitionSubsystem>();
+        !bShowingPuzzle && Passage && Passage->IsCampReady() && !Passage->IsLiveActive())
+    {
+        // Both threshold signs fit at once. Ease back to the combat distance within gallery A.
+        const auto& Path = Passage->GetPassagePath();
+        const FVector Local = Path.Camp.InverseTransformPosition(BodyCenter);
+        const double IntoTunnel = FMath::Abs(Local.Y - Path.LaneY) <= 400. ? Local.X - 1100. : 0.;
+        TargetScale = FMath::Lerp(1.67, 1., FMath::SmoothStep(0., 1300., IntoTunnel));
+    }
 	CurrentDistanceScale = bSnap ? TargetScale : FMath::FInterpTo(CurrentDistanceScale, TargetScale, DeltaTime, 6.);
 	const FVector ViewOffset = GetCameraSettings().ViewRotation.Vector() * (GetCameraSettings().FollowDistance * CurrentDistanceScale);
 	OutVT.POV.Location = Anchor - ViewOffset;

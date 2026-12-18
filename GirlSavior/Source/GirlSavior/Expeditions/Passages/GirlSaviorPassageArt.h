@@ -4,6 +4,13 @@
 #include "GameFramework/Actor.h"
 #include "GirlSaviorPassageArt.generated.h"
 
+namespace GirlSavior::PuzzleArt { struct FMesh; }
+namespace GirlSavior::PassageArt
+{
+    /** Common closed leaf for the moving entrance and the three inactive thresholds. */
+    void BuildCampLeaf(PuzzleArt::FMesh& Leaf, double Side);
+}
+
 class UMaterialInstance;
 class UProceduralMeshComponent;
 
@@ -35,6 +42,8 @@ public:
 
     UFUNCTION(BlueprintCallable, Category="Passage")
     void SetGateOpen(bool bOpen);
+    void ResetForThresholdChange();
+    void SetCampGalleryVisible(bool bFloorVisible, bool bWallsVisible);
     void SetWaiting(bool bWaiting);
     bool IsPhysicallyClear() const;
     bool IsMoving() const;

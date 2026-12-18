@@ -165,7 +165,8 @@ bool FGirlSaviorCampPreparation::RequestExpeditionLaunch(UWorld& World, const UG
                 if (!Definition) return false;
                 Selection.MissionDefinition = FSoftObjectPath(Definition);
             }
-            if (bSearchForLioraRing && Selection.Mission.MissionId == GirlSavior::ExpeditionRequests::GatheringMissionId)
+            if (bSearchForLioraRing && (Selection.Mission.Mode == EGirlSaviorExpeditionMode::WeaponSearch
+                || Selection.Mission.Mode == EGirlSaviorExpeditionMode::ResourceGathering))
             {
                 Selection.PersonalRequestId = GirlSavior::ExpeditionRequests::LioraCopperRingId;
             }

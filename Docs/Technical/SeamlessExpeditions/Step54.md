@@ -2,7 +2,7 @@
 
 [Accepted after manual verification](Execution.md) · GDD checked 2026-12-16. [Roadmap](../Roadmap/PlayableBaseline.md#step-54) · [Block contract](ImplementationPlan.md) · [Next, durable state](Step55.md)
 
-Prove the physical exchange before invalidating old progress. The player must be able to reverse a crossing and keep the floor underfoot while the space behind the door changes. The new save generation must then start clean once. [Two sections](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md#две-секции-на-один-переход) · [Re-entry](../../GameDesign/Mechanics/Expeditions/SuspendedExpeditions.md#продолжить-после-закрытия-игры) · [GS-022](../../OpenItems/GS-022-SaveProgressPlaytest.md)
+Prove the physical exchange before invalidating old progress. The player must be able to reverse a crossing and keep the floor underfoot while the space behind the door changes. The new save generation must then start clean once. [Two sections](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md) · [Re-entry](../../GameDesign/Mechanics/Expeditions/SuspendedExpeditions.md#продолжить-после-закрытия-игры) · [GS-022](../../OpenItems/GS-022-SaveProgressPlaytest.md)
 
 ## 54A · Baseline and reversible proof
 

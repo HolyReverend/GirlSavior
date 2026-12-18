@@ -1,5 +1,7 @@
 # Fixed Reconnaissance route and expedition feedback
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 [Step 20 plan](ImplementationPlan.md) · [Route vision](../../GameDesign/Mechanics/Expeditions/ExpeditionRouteVision.md) · [Navigation feedback](../../GameDesign/Mechanics/Expeditions/ExpeditionNavigationFeedback.md) · [Expedition HUD](../../GameDesign/Mechanics/Interface/ExpeditionHUD.md#цель-миссии-и-добыча)
 
 ## Saved content

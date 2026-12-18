@@ -85,13 +85,13 @@ bool FGirlSaviorBoulderLayoutTest::RunTest(const FString& Parameters)
         GirlSaviorWavePolicy::IsFiniteRecipeSupported(*Settings, MixedPair, true));
 
     using namespace GirlSavior::AbyssWall;
-    TestTrue(TEXT("A solid side can carry a pocket"), CanRecessBoulderPocket(ESideKind::Solid));
-    TestTrue(TEXT("A capped side can carry a pocket"), CanRecessBoulderPocket(ESideKind::Capped));
-    TestFalse(TEXT("A live passage must stay intact"), CanRecessBoulderPocket(ESideKind::Passage));
-    TestFalse(TEXT("A live gate must stay intact"), CanRecessBoulderPocket(ESideKind::Gate));
+    TestTrue(TEXT("A solid side can carry a pocket"), CanRecessBoulderPocket(GirlSavior::AbyssWall::ESideKind::Solid));
+    TestTrue(TEXT("A capped side can carry a pocket"), CanRecessBoulderPocket(GirlSavior::AbyssWall::ESideKind::Capped));
+    TestFalse(TEXT("A live passage must stay intact"), CanRecessBoulderPocket(GirlSavior::AbyssWall::ESideKind::Passage));
+    TestFalse(TEXT("A live gate must stay intact"), CanRecessBoulderPocket(GirlSavior::AbyssWall::ESideKind::Gate));
     FMesh Wall;
     if (TestTrue(TEXT("Build the recessed wall mesh"),
-        TryBuildSide(1200., ESideKind::BoulderPocket, EMotif::Plain, 68u, Wall)))
+        TryBuildSide(1200., GirlSavior::AbyssWall::ESideKind::BoulderPocket, EMotif::Plain, 68u, Wall)))
     {
         int32 BackTriangles = 0;
         int32 InteriorTriangles = 0;

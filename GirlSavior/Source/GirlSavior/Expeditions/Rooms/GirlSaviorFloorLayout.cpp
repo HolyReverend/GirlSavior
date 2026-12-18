@@ -70,7 +70,7 @@ bool TryResolveFloorLayout(const FGirlSaviorResolvedExpeditionLayout& Layout,
     {
         Result.Tier = 2;
     }
-    else if (Room.VariantId == TEXT("Runtime.BetrayingFloor.III"))
+    else if (Room.VariantId == TEXT("Runtime.BetrayingFloor.III") || Room.VariantId == TEXT("Runtime.BetrayingFloor.III.Trial"))
     {
         Result.Tier = 3;
     }

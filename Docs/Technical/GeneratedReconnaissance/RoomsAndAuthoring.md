@@ -1,5 +1,7 @@
 # Step 32 · Reconnaissance rooms and saved content
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 [Plan](ImplementationPlan.md) · [Authored payload and landmarks](../RegionsAndReconnaissance/RouteAndPresentation.md) · [Room connection standard](../../GameDesign/Mechanics/Expeditions/ExpeditionRoomConnections.md)
 
 Reuse the 24 m End, Straight and Turn modules. For each requested length supported by the existing Reconnaissance profile, author a direct and a turned course using aligned room openings. The linear path starts at the protected entry, passes an ordinary-wave approach, reaches the early refuge, then crosses the first landmark, an ordinary traverse, the second landmark and the final quiet exit. Additional rooms fit between the first and second landmarks. Keep the authored wave rules and use the existing Pursuer and Shooter profiles in compatible rooms. Both landmark rooms and the refuge are quiet. Preserve the base Torch and the recognizable tall first pillar and low second survey stand.

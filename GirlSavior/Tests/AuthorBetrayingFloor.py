@@ -1,4 +1,4 @@
-"""Append the five floor layouts without replacing legacy identities or reauthoring maps."""
+"""Append floor layouts for all three tiers without replacing legacy identities or reauthoring maps."""
 import sys
 from pathlib import Path
 import unreal as ue
@@ -13,7 +13,7 @@ def prepare(owner, catalog):
     original_count = len(variants)
     legacy = next(row for row in variants if str(row.variant_id) == "Runtime.BetrayingFloor")
     for tier, suffix, module in [(1, "I", "Straight"), (2, "II", "Turn"), (3, "III", "Straight")]:
-        for trial in ([False, True] if tier < 3 else [False]):
+        for trial in (False, True):
             row = legacy.copy()
             row.variant_id = f"Runtime.BetrayingFloor.{suffix}" + (".Trial" if trial else "")
             row.tier = tier

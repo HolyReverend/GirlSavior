@@ -59,7 +59,7 @@ bool FGirlSaviorSavedExpeditionTypeProfiles::RunTest(const FString& Parameters)
             }
         }
     }
-    TestEqual(TEXT("Two Gathering, two Weapon Search and three other production cards"), TypedCards, 7);
+    TestEqual(TEXT("Three rescues, two searches, two gathering records, hunt and survey"), TypedCards, 9);
     TestEqual(TEXT("All five types are used"), ResolvedTypes.Num(), 5);
     return true;
 }

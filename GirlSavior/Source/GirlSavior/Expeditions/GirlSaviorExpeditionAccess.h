@@ -10,7 +10,9 @@ enum class EGirlSaviorExpeditionCampaignAccess : uint8
     Available,
     RegionLocked,
     RequiresTableTwo,
-    ReconnaissanceCompleted
+    ReconnaissanceCompleted,
+    RequiresLioraRescue,
+    RequiresIdaRescue
 };
 
 namespace GirlSavior::ExpeditionAccess

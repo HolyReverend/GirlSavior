@@ -66,6 +66,8 @@ bool FGirlSaviorFloorLayoutTest::RunTest(const FString& Parameters)
     Floor.FiniteEncounterRoles.Init(EGirlSaviorEnemyRole::Pursuer, 3);
     TestFalse(TEXT("Tier III requires verified ramp"), TryResolveFloorLayout(Layout, Floor, 2400.0, false, Resolved));
     TestTrue(TEXT("Tier III with qualified finite group"), TryResolveFloorLayout(Layout, Floor, 2400.0, true, Resolved));
+    Floor.VariantId = TEXT("Runtime.BetrayingFloor.III.Trial");
+    TestTrue(TEXT("Rewarded tier III keeps its finite group and ramp"), TryResolveFloorLayout(Layout, Floor, 2400.0, true, Resolved));
     Floor.FiniteEncounterRoles[1] = EGirlSaviorEnemyRole::Shooter;
     TestFalse(TEXT("Reject special roster"), TryResolveFloorLayout(Layout, Floor, 2400.0, true, Resolved));
     Floor.FiniteEncounterRoles[1] = EGirlSaviorEnemyRole::Pursuer;

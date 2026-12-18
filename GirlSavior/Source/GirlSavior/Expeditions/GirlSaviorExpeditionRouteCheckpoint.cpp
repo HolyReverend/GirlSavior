@@ -434,11 +434,12 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
 
     if (!Launch.PersonalRequestId.IsNone())
     {
-        const FName MergeRoomId = FixedResourceGatheringRoute.MergeRoomId;
+        const FName MergeRoomId = bGathering ? FixedResourceGatheringRoute.MergeRoomId
+            : (GeneratedNavigationMerge.RoomId.IsNone() ? NavigationWeaponRoomId : GeneratedNavigationMerge.RoomId);
         const auto* MergeRoom = Rooms.FindRef(MergeRoomId);
         const auto* Pawn = Encounter->GetHero();
         if (!Pawn && Encounter->IsPassageEncounter()) Pawn = Cast<AGirlSaviorCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
-        if (!bGathering || !Pawn || !MergeRoom)
+        if (!Pawn || !MergeRoom)
         {
             return false;
         }
@@ -495,9 +496,8 @@ bool AGirlSaviorExpeditionRoute::InitializeCheckpointBindings(const FGirlSaviorE
             return false;
         }
         Route = MoveTemp(GeneratedCheckpoint.Route);
-        const auto& Puzzle = Route.IsRuntimeGenerated() && !Route.Runtime.Puzzles.IsEmpty() ? Route.Runtime.Puzzles[0] : Route.Puzzle;
-        Binding->PuzzleFamily = Puzzle.FamilyId;
-        Binding->PuzzleVariant = Puzzle.VariantId;
+        Binding->PuzzleFamily = Route.Puzzle.FamilyId;
+        Binding->PuzzleVariant = Route.Puzzle.VariantId;
     }
     else if (FixedPuzzle || FixedSidePuzzle)
     {
@@ -953,7 +953,7 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     const bool bReconnaissance = !Reconnaissance.ObjectiveId.IsNone();
     const bool bStageFirstLandmark = bReconnaissance && Trigger == ETrigger::ReconnaissanceLandmarkActivated;
     const bool bStageSecondLandmark = bReconnaissance && Trigger == ETrigger::ObjectiveCompleted;
-    const bool bStageRequest = bGathering && Trigger == ETrigger::PersonalRequestItemCollected;
+    const bool bStageRequest = !OutCheckpoint.Launch.PersonalRequestId.IsNone() && Trigger == ETrigger::PersonalRequestItemCollected;
     FGirlSaviorRunLootSnapshot ExpectedTrialLoot;
     const auto* TrialCache = FloorTrialReward.Get();
     const bool bStageTrapClaim = Trigger == ETrigger::SideChallengeUpdated && StagedObjectiveLoot && BoundLoot
@@ -1154,19 +1154,31 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
         return false;
     }
     if (Route.IsRuntimeGenerated() && (Route.Runtime.Puzzles.Num() + Route.Runtime.SideContent.Num()
-        != int32(FixedPuzzle || FixedSidePuzzle) + SideChallenges.Num() + int32(RuntimeFloor.IsValid()) + int32(RuntimeSlime.IsValid())
+        != int32(IsValid(FixedPuzzle)) + int32(IsValid(FixedSidePuzzle)) + SideChallenges.Num() + int32(RuntimeFloor.IsValid()) + int32(RuntimeSlime.IsValid())
             + int32(RuntimeSlipperyFloor.IsValid()) + int32(RuntimeDuckCurse.IsValid()) + int32(RuntimeRollingBoulder.IsValid())
         || SideChallenges.ContainsByPredicate([&](const auto& Row) { return !Row.Capture(Route, Candidate.Loot); })))
     {
         OutError = LOCTEXT("CheckpointPuzzleBindingChanged", "Сохранённая загадка не совпадает с маршрутом.");
         return false;
     }
-    auto& Puzzle = Route.IsRuntimeGenerated() && !Route.Runtime.Puzzles.IsEmpty() ? Route.Runtime.Puzzles[0] : Route.Puzzle;
-    const bool bPuzzleCaptured = FixedPuzzle
-        ? FixedPuzzle->TryCaptureCheckpoint(Candidate.Loot, Binding.PuzzleFamily, Binding.PuzzleVariant, FixedPuzzleAwards, Puzzle)
-        : (!FixedSidePuzzle || FixedSidePuzzle->TryCaptureCheckpoint(Candidate.Loot, Binding.PuzzleFamily,
-            Binding.PuzzleVariant, FixedPuzzleAwards, Puzzle));
-    if (!bPuzzleCaptured)
+    const auto CapturePuzzle = [&](const auto* Actor, const auto& Awards)
+    {
+        if (!Actor) { return true; }
+        auto* Puzzle = Route.IsRuntimeGenerated() ? Route.Runtime.Puzzles.FindByPredicate(
+            [Actor](const auto& Row) { return Row.PuzzleId == Actor->PuzzleId && Row.RoomId == Actor->RoomId; }) : &Route.Puzzle;
+        if (!Puzzle) { return false; }
+        const FName Family = Route.IsRuntimeGenerated() ? Puzzle->FamilyId : Binding.PuzzleFamily;
+        const FName Variant = Route.IsRuntimeGenerated() ? Puzzle->VariantId : Binding.PuzzleVariant;
+        auto PuzzleLoot = Candidate.Loot;
+        if (bUsesRuntimePuzzleLoot)
+        {
+            PuzzleLoot.UnlockedPuzzleCacheId = Loot.IsValid() && Loot->IsPuzzleCacheUnlocked(Puzzle->CacheId)
+                ? Puzzle->CacheId : NAME_None;
+        }
+        return Actor->TryCaptureCheckpoint(PuzzleLoot, Family, Variant, Awards, *Puzzle);
+    };
+    if (!CapturePuzzle(FixedPuzzle.Get(), FixedPuzzleAwards)
+        || !CapturePuzzle(FixedSidePuzzle.Get(), bUsesRuntimePuzzleLoot ? RuntimeSidePuzzleAwards : FixedPuzzleAwards))
     {
         OutError = LOCTEXT("CheckpointPuzzleMissing", "Не удалось записать состояние загадки.");
         return false;
@@ -1175,7 +1187,7 @@ bool AGirlSaviorExpeditionRoute::CaptureRouteCheckpoint(ETrigger Trigger,
     {
         // Visit records also carry the already deposited stacks and temporarily unequipped effects.
         Candidate.RecordVersion = FMath::Max(Candidate.RecordVersion, FGirlSaviorExpeditionCheckpoint::RuntimeRouteRecordVersion);
-        // The serialized puzzle carries the unlock. The loot component still uses the singleton cache identity.
+        // Runtime puzzle records carry unlocks by cache identity.
         Candidate.Loot.UnlockedPuzzleCacheId = NAME_None;
         if (!GirlSavior::ExpeditionAssembly::HasValidRuntimeExpeditionCheckpointRoute(Candidate))
         {
@@ -1283,7 +1295,8 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
         return false;
     }
     if (Objective.Kind == EGirlSaviorExpeditionObjectiveKind::WeaponPickup
-        && Checkpoint.Objective.bCompleted != !Checkpoint.Loot.Bag.IndividualFinds.IsEmpty())
+        && Checkpoint.Objective.bCompleted != Checkpoint.Loot.Bag.IndividualFinds.ContainsByPredicate([this](const auto& Find)
+            { return Find.FindKind == EGirlSaviorRunFindKind::Weapon && Find.SourceId == WeaponPickupSourceId; }))
     {
         return false;
     }
@@ -1323,14 +1336,28 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
         GateChanges.Emplace(Door, bOpen);
     }
 
-    const auto& Puzzle = SavedRoute.IsRuntimeGenerated() && !SavedRoute.Runtime.Puzzles.IsEmpty()
-        ? SavedRoute.Runtime.Puzzles[0] : SavedRoute.Puzzle;
+    const auto FindSavedPuzzle = [&](const auto* Actor) -> const FGirlSaviorExpeditionCheckpointPuzzle*
+    {
+        if (!Actor) { return nullptr; }
+        return SavedRoute.IsRuntimeGenerated() ? SavedRoute.Runtime.Puzzles.FindByPredicate(
+            [Actor](const auto& Row) { return Row.PuzzleId == Actor->PuzzleId && Row.RoomId == Actor->RoomId; }) : &SavedRoute.Puzzle;
+    };
+    const auto* SavedBlocking = FindSavedPuzzle(FixedPuzzle.Get());
+    const auto* SavedPlates = FindSavedPuzzle(FixedSidePuzzle.Get());
     const auto LiveLoot = Checkpoint.MakeLiveLootSnapshot();
-    if ((FixedPuzzle && !FixedPuzzle->CanRestoreCheckpoint(Puzzle, LiveLoot, Binding.PuzzleFamily,
-            Binding.PuzzleVariant, FixedPuzzleAwards, bPuzzleGateOpen))
-        || (FixedSidePuzzle && !FixedSidePuzzle->CanRestoreCheckpoint(Puzzle, LiveLoot, Binding.PuzzleFamily,
-            Binding.PuzzleVariant, FixedPuzzleAwards, bPuzzleGateOpen))
-        || (!FixedPuzzle && !FixedSidePuzzle && !Puzzle.PuzzleId.IsNone()))
+    const auto CanRestorePuzzle = [&](const auto* Actor, const auto* Puzzle, const auto& Awards, bool bGateOpen)
+    {
+        if (!Actor) { return true; }
+        if (!Puzzle) { return false; }
+        const FName Family = SavedRoute.IsRuntimeGenerated() ? Puzzle->FamilyId : Binding.PuzzleFamily;
+        const FName Variant = SavedRoute.IsRuntimeGenerated() ? Puzzle->VariantId : Binding.PuzzleVariant;
+        auto PuzzleLoot = LiveLoot;
+        if (bUsesRuntimePuzzleLoot) { PuzzleLoot.UnlockedPuzzleCacheId = Puzzle->bSolved ? Puzzle->CacheId : NAME_None; }
+        return Actor->CanRestoreCheckpoint(*Puzzle, PuzzleLoot, Family, Variant, Awards, bGateOpen);
+    };
+    if (!CanRestorePuzzle(FixedPuzzle.Get(), SavedBlocking, FixedPuzzleAwards, bPuzzleGateOpen)
+        || !CanRestorePuzzle(FixedSidePuzzle.Get(), SavedPlates, bUsesRuntimePuzzleLoot ? RuntimeSidePuzzleAwards : FixedPuzzleAwards, false)
+        || (!FixedPuzzle && !FixedSidePuzzle && !SavedRoute.Puzzle.PuzzleId.IsNone()))
     {
         return false;
     }
@@ -1351,6 +1378,13 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
             return false;
         }
         auto RestoredInit = LootInit;
+        if (bUsesRuntimePuzzleLoot)
+        {
+            for (const auto* Puzzle : {SavedBlocking, SavedPlates})
+            {
+                if (Puzzle && Puzzle->bSolved) { RestoredInit.RestoredUnlockedPuzzleCacheIds.Add(Puzzle->CacheId); }
+            }
+        }
         RestoredInit.PreviouslyDepositedMaterials = Checkpoint.DepositedMaterials;
         auto RestoredChallenges = SideChallenges;
         for (auto& Row : RestoredChallenges)
@@ -1379,8 +1413,8 @@ bool AGirlSaviorExpeditionRoute::RestoreRouteCheckpoint(const FGirlSaviorExpedit
         Binding.Route.Rooms = SavedRoute.Rooms;
         for (const auto& Gate : GateChanges) { Gate.Key->RestoreOpenState(Gate.Value); }
         BindLoot(InLoot);
-        if (FixedPuzzle) { FixedPuzzle->ApplyCheckpoint(Puzzle); }
-        if (FixedSidePuzzle) { FixedSidePuzzle->ApplyCheckpoint(Puzzle); }
+        if (FixedPuzzle) { FixedPuzzle->ApplyCheckpoint(*SavedBlocking); }
+        if (FixedSidePuzzle) { FixedSidePuzzle->ApplyCheckpoint(*SavedPlates); }
         CancelExtractionRequest();
         InteractionStatus = FText::GetEmpty();
         PuzzleSolveStatus = FText::GetEmpty();

@@ -52,7 +52,7 @@ bool IsSupportedMissionGeneration(const UGirlSaviorExpeditionAssemblyCatalog& Ca
 bool TryBuildMissionRoute(const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
-    FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
+    FGirlSaviorRuntimeExpeditionContent& OutContent, TArray<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzles,
     FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
     , TFunctionRef<void(const FGirlSaviorRuntimeExpeditionProfile&, bool, bool)> ObserveTerminalFit =
@@ -75,7 +75,7 @@ EExpeditionPlanningStatus PollMissionRoute(TSharedPtr<FExpeditionPlanningJob>& I
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const UGirlSaviorExpeditionCatalog& Table,
     const FGirlSaviorExpeditionAssemblyRequest& Request, int32 MaximumLevel, bool bReplayForResources,
     const FGirlSaviorExpeditionRouteGeometry* PreviousGeometry, FGirlSaviorRuntimeExpeditionPlan& OutPlan,
-    FGirlSaviorRuntimeExpeditionContent& OutContent, TOptional<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzle,
+    FGirlSaviorRuntimeExpeditionContent& OutContent, TArray<FGirlSaviorResolvedExpeditionPuzzle>& OutPuzzles,
     FGirlSaviorRuntimeExpeditionDiagnostics& OutDiagnostics);
 
 bool TryReadRuntimeExpeditionContent(const UGirlSaviorExpeditionAssemblyCatalog& Catalog,

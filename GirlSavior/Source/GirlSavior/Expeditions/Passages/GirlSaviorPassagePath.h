@@ -5,7 +5,7 @@
 namespace GirlSavior::Passage
 {
 // Distances use the authored straight path's X axis, with the Camp threshold at 1100 cm.
-// The first gallery always faces world +X. Only the gateway follows the saved opening.
+// Solve in the local axes of the selected doorway. The mission grid stays world aligned.
 struct FPath
 {
     static constexpr double MidpointX = 3500.;
@@ -15,8 +15,16 @@ struct FPath
     FTransform Camp = FTransform::Identity;
     FTransform Gateway = FTransform::Identity;
 
-    static FPath AtGateway(const FTransform& Frame)
+    static FPath AtGateway(const FTransform& Frame, bool bFacesY = false)
     {
+        if (bFacesY)
+        {
+            const FTransform Basis(FRotator(0.,90.,0.));
+            FPath Path = AtGateway(Frame * Basis.Inverse());
+            Path.Camp = Path.Camp * Basis;
+            Path.Gateway = Frame;
+            return Path;
+        }
         FPath Result;
         Result.Gateway = Frame;
         Result.Turn = FMath::RoundToInt(Frame.Rotator().Yaw / 90.);

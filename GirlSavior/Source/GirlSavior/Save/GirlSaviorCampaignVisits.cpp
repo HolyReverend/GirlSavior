@@ -439,7 +439,7 @@ bool FGirlSaviorCampaignVisits::IsValid(const FGirlSaviorCampaignState& State) c
     {
         const auto* Row = Last.FindRef(Visit.RunId);
         if (!Row || Row->Visit != Visit || Visit.RunId != Point.RunId || !Visit.Door.Matches(Point)
-            || !Point.IsStructurallyValid() || Row->RouteDigest != RouteDigest(Point)
+            || !Point.IsStructurallyValid() || !MatchesRouteDigest(Point, Row->RouteDigest)
             || Doors.Contains(Visit.Door.DoorId) || Runs.Contains(Visit.RunId)
             || !Point.DepositedMaterials.OrderIndependentCompareEqual(Delivered.FindRef(Visit.RunId))
             || (bSuspended ? (Row->Event != EEvent::Suspend || !IsEarlyGateway(Point) || Point.Objective.bCompleted
@@ -451,7 +451,8 @@ bool FGirlSaviorCampaignVisits::IsValid(const FGirlSaviorCampaignState& State) c
         {
             if (DeliveredRequests.Contains(Visit.RunId))
             {
-                if (!Point.Loot.Bag.IndividualFinds.IsEmpty()) { return false; }
+                if (Point.Loot.Bag.IndividualFinds.ContainsByPredicate([](const auto& Find)
+                    { return Find.FindKind == EGirlSaviorRunFindKind::RequestItem; })) { return false; }
             }
             else
             {

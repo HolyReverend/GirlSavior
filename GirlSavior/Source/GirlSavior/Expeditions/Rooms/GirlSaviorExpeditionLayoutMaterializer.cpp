@@ -566,25 +566,9 @@ bool MatchesConnectionStandard(const UGirlSaviorRoomConnectionStandard& Standard
         && Standard.InsertJambReserveCm == Rules.InsertJambReserveCm && Standard.InsertLintelReserveCm == Rules.InsertLintelReserveCm;
 }
 
-bool MatchesRuntimePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, const FGirlSaviorRuntimeExpeditionPlan& Plan,
-    const UGirlSaviorExpeditionAssemblyCatalog& Catalog)
+bool MatchesProjectedPuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, const FGirlSaviorRuntimeExpeditionPlan& Plan,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const FGirlSaviorResolvedExpeditionPuzzle& Puzzle)
 {
-    for (const auto& Room : Layout.Rooms)
-    {
-        const auto* Variant = Catalog.Variants.FindByPredicate([&Room](const auto& Row) { return Row.VariantId == Room.VariantId; });
-        if (!Variant || (Variant->PuzzleRole != EGirlSaviorExpeditionPuzzleRole::None
-            && (!Layout.Puzzle.IsSet() || Layout.Puzzle->RoomId != Room.SlotId)))
-        {
-            return false;
-        }
-    }
-
-    if (!Layout.Puzzle.IsSet())
-    {
-        return Plan.PuzzleGateIds.IsEmpty();
-    }
-
-    const auto& Puzzle = Layout.Puzzle.GetValue();
     const auto* Room = Layout.Rooms.FindByPredicate([&Puzzle](const auto& Row) { return Row.SlotId == Puzzle.RoomId; });
     const auto* Variant = Catalog.Variants.FindByPredicate([&Puzzle](const auto& Row) { return Row.VariantId == Puzzle.VariantId; });
     if (!Room || Room->VariantId != Puzzle.VariantId || !Variant || Variant->PuzzleRole != Puzzle.Role
@@ -595,7 +579,7 @@ bool MatchesRuntimePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, con
     }
     if (Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Blocking)
     {
-        return (Plan.Spurs.IsEmpty() || (Plan.ProfileRevision == 4 && Plan.PrimaryPath.Contains(Puzzle.RoomId)
+        return (Plan.Spurs.IsEmpty() || (Plan.ProfileRevision >= 4 && Plan.PrimaryPath.Contains(Puzzle.RoomId)
                 && (Plan.AlternatePath.IsEmpty() || Plan.AlternatePath.Contains(Puzzle.RoomId))))
             && Plan.PuzzleGateIds.Num() == 1 && Plan.PuzzleGateIds.Contains(Puzzle.GateConnectionId)
             && Layout.Connections.ContainsByPredicate([&Puzzle](const auto& Connection)
@@ -605,8 +589,30 @@ bool MatchesRuntimePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, con
             });
     }
     return Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Side && Puzzle.GateConnectionId.IsNone()
-        && Plan.PuzzleGateIds.IsEmpty() && Plan.Spurs.ContainsByPredicate([&Puzzle](const auto& Spur)
+        && Plan.Spurs.ContainsByPredicate([&Puzzle](const auto& Spur)
             { return !Spur.RoomIds.IsEmpty() && Spur.RoomIds.Last() == Puzzle.RoomId; });
+}
+
+bool MatchesRuntimePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout, const FGirlSaviorRuntimeExpeditionPlan& Plan,
+    const UGirlSaviorExpeditionAssemblyCatalog& Catalog)
+{
+    TSet<FName> RoomsWithPuzzles;
+    int32 Gates = 0;
+    for (const auto& Puzzle : Layout.Puzzles)
+    {
+        if (RoomsWithPuzzles.Contains(Puzzle.RoomId) || !MatchesProjectedPuzzle(Layout, Plan, Catalog, Puzzle)) { return false; }
+        RoomsWithPuzzles.Add(Puzzle.RoomId);
+        Gates += int32(Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Blocking);
+    }
+    for (const auto& Room : Layout.Rooms)
+    {
+        const auto* Variant = Catalog.Variants.FindByPredicate([&Room](const auto& Row) { return Row.VariantId == Room.VariantId; });
+        if (!Variant || RoomsWithPuzzles.Contains(Room.SlotId) != (Variant->PuzzleRole != EGirlSaviorExpeditionPuzzleRole::None))
+        {
+            return false;
+        }
+    }
+    return Gates == Plan.PuzzleGateIds.Num();
 }
 }
 
@@ -671,7 +677,7 @@ bool ValidateMaterializationRecord(const FGirlSaviorExpeditionLayoutRecord& Reco
     if (!MatchesRuntimePuzzle(Layout, *RuntimePlan, Catalog))
     {
         return Fail(OutError, FString::Printf(TEXT("Projected puzzle %s does not match the selected room content (%d puzzle gates, %d spurs)."),
-            Layout.Puzzle.IsSet() ? *Layout.Puzzle->PuzzleId.ToString() : TEXT("<none>"),
+            !Layout.Puzzles.IsEmpty() ? *Layout.Puzzles[0].PuzzleId.ToString() : TEXT("<none>"),
             RuntimePlan->PuzzleGateIds.Num(), RuntimePlan->Spurs.Num()));
     }
     FGirlSaviorRuntimeExpeditionDiagnostics Diagnostics;
@@ -1044,10 +1050,18 @@ bool FGirlSaviorExpeditionLayoutMaterializer::FinishBuild(const FGirlSaviorExped
         return false;
     }
     Route.GeneratedPuzzleGate = PuzzleGate;
-    if (!bGathering && Layout.Puzzle.IsSet() && !PlacePuzzle(Layout, Catalog, *LiveRooms.Modules.FindChecked(Layout.Puzzle->RoomId), Route, OutError))
+    const auto PlacePuzzles = [&]()
     {
-        return false;
-    }
+        for (const auto& Puzzle : Layout.Puzzles)
+        {
+            if (!PlacePuzzle(Layout, Puzzle, Catalog, *LiveRooms.Modules.FindChecked(Puzzle.RoomId), Route, OutError))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!bGathering && !PlacePuzzles()) { return false; }
     if (bWeaponSearch || bHunt || bReconnaissance)
     {
         if (bWeaponSearch && !SpawnWeaponPassageSupplyCache(RuntimePlan, Route, LiveRooms, OutError))
@@ -1153,7 +1167,7 @@ bool FGirlSaviorExpeditionLayoutMaterializer::FinishBuild(const FGirlSaviorExped
         {
             return false;
         }
-        if (Layout.Puzzle.IsSet() && !PlacePuzzle(Layout, Catalog, *LiveRooms.Modules.FindChecked(Layout.Puzzle->RoomId), Route, OutError))
+        if (!PlacePuzzles())
         {
             return false;
         }
@@ -1810,14 +1824,14 @@ void FGirlSaviorExpeditionLayoutMaterializer::RegisterEncounterRooms(AGirlSavior
 }
 
 bool FGirlSaviorExpeditionLayoutMaterializer::PlacePuzzle(const FGirlSaviorResolvedExpeditionLayout& Layout,
+    const FGirlSaviorResolvedExpeditionPuzzle& Resolved,
     const UGirlSaviorExpeditionAssemblyCatalog& Catalog, const AGirlSaviorExpeditionRoomModule& Module,
     AGirlSaviorExpeditionRoute& Route, FText& OutError)
 {
-    const auto& Resolved = Layout.Puzzle.GetValue();
     const auto* Variant = Catalog.Variants.FindByPredicate([&Resolved](const auto& Row) { return Row.VariantId == Resolved.VariantId; });
     const bool bBlocking = Resolved.Role == EGirlSaviorExpeditionPuzzleRole::Blocking;
     if (!Variant || !Module.CombatRoom || Module.CombatRoom->bAllowsReinforcements
-        || Route.FixedPuzzle || Route.FixedSidePuzzle || bBlocking != IsValid(Route.GeneratedPuzzleGate))
+        || (bBlocking ? IsValid(Route.FixedPuzzle) || !IsValid(Route.GeneratedPuzzleGate) : IsValid(Route.FixedSidePuzzle)))
     {
         return Fail(OutError, TEXT("Generated puzzle room or gate disagrees with the admitted assignment."));
     }
@@ -2955,6 +2969,11 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
     {
         return NavFailure(TEXT("Extraction"));
     }
+    // With both gates shut the middle segment has its own connected navigation island.
+    const auto* PuzzleSeam = Route->GeneratedPuzzleGate ? Seams.FindByPredicate([Route](const FSeam& Row)
+        { return Row.Gate.Get() == Route->GeneratedPuzzleGate.Get(); }) : nullptr;
+    if (Route->GeneratedPuzzleGate && !PuzzleSeam) { return Failed(TEXT("Missing puzzle gate seam.")); }
+    const FVector ObjectiveApproach = PuzzleSeam ? PuzzleSeam->SecondFloor : EarlyFloor;
     if (bWeaponSearch)
     {
         const FVector PickupFloor = PayloadFloor(*Route->WeaponPickup);
@@ -2963,10 +2982,10 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
         {
             return Failed(TEXT("The generated weapon pickup or combat gate lacks physical clearance."));
         }
-        const bool bFirstBeforeGate = PathBothWays(EarlyFloor, Seam->FirstFloor);
+        const bool bFirstBeforeGate = PathBothWays(ObjectiveApproach, Seam->FirstFloor);
         const FVector NearGate = bFirstBeforeGate ? Seam->FirstFloor : Seam->SecondFloor;
         const FVector BeyondGate = bFirstBeforeGate ? Seam->SecondFloor : Seam->FirstFloor;
-        if (!PathBothWays(EarlyFloor, NearGate) || !PathBothWays(BeyondGate, PickupFloor)
+        if (!PathBothWays(ObjectiveApproach, NearGate) || !PathBothWays(BeyondGate, PickupFloor)
             || !PathBothWays(PickupFloor, FinalFloor) || PathBothWays(EarlyFloor, PickupFloor))
         {
             return NavFailure(TEXT("Weapon search pickup, gate and retreat"));
@@ -3054,8 +3073,10 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
             {
                 return Failed(TEXT("Generated Reconnaissance survey approach or resume capsule is obstructed."));
             }
-            if (!PathBothWays(EarlyFloor, SurveyFloor) || !PathBothWays(EarlyFloor, ResumeFloor)
-                || !PathBothWays(ResumeFloor, SurveyFloor) || !PathBothWays(SurveyFloor, NearGate))
+            const bool bSecond = Landmark == Binding.SecondLandmark.Get();
+            const FVector Approach = bSecond ? ObjectiveApproach : EarlyFloor;
+            if (!PathBothWays(Approach, SurveyFloor) || !PathBothWays(Approach, ResumeFloor)
+                || !PathBothWays(ResumeFloor, SurveyFloor) || (bSecond && !PathBothWays(SurveyFloor, NearGate)))
             {
                 return NavFailure(TEXT("Reconnaissance survey and retreat"));
             }
@@ -3107,7 +3128,8 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
         const bool bFirstIsApproach = PathBothWays(RequestFloor, Seam->FirstFloor);
         const FVector ApproachFloor = bFirstIsApproach ? Seam->FirstFloor : Seam->SecondFloor;
         const FVector BeyondGateFloor = bFirstIsApproach ? Seam->SecondFloor : Seam->FirstFloor;
-        const FVector ObjectiveFloor = bHunt ? PayloadFloor(*Route->MarkedHuntTarget) : PayloadFloor(*Route->RescuePortal);
+        const FVector ObjectiveFloor = bHunt ? PayloadFloor(*Route->MarkedHuntTarget)
+            : bWeaponSearch || bGathering || bReconnaissance ? ObjectiveApproach : PayloadFloor(*Route->RescuePortal);
         if (!PathBothWays(EntryLandingFloor, RequestFloor) || !PathBothWays(EarlyFloor, RequestFloor)
             || !PathBothWays(RequestFloor, ApproachFloor) || !PathBothWays(RequestFloor, ActionFloor)
             || !PathBothWays(RequestFloor, PayloadFloor(*Puzzle->RewardCache))
@@ -3143,7 +3165,8 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
                 return Failed(FString::Printf(TEXT("Generated route enemy %s at %s failed readiness: floor=%d blocked=%d."),
                     *Enemy->GetName(), *Binding.SpawnFloor.ToCompactString(), bFloorSupported, bBlocked));
             }
-            if (!PathBothWays(PlacedEnemyApproachFloor, Binding.SpawnFloor))
+            if (!PathBothWays(PlacedEnemyApproachFloor, Binding.SpawnFloor)
+                && !(PuzzleSeam && PathBothWays(EarlyFloor, Binding.SpawnFloor)))
             {
                 return NavFailure(Enemy->GetName());
             }
@@ -3179,7 +3202,8 @@ EGirlSaviorExpeditionLayoutReadiness FGirlSaviorExpeditionLayoutMaterializer::Po
             {
                 return Failed(TEXT("A generated Gathering cache is missing floor support or interaction clearance."));
             }
-            const FVector Approach = Cache->RequiredRoomId == Binding.FinalRoomId ? FinalLanding : EarlyFloor;
+            const FVector Approach = Cache->RequiredRoomId == Binding.FinalRoomId ? FinalLanding
+                : Cache->RequiredRoomId == Binding.SharedCacheRoomId ? ObjectiveApproach : EarlyFloor;
             if (!PathBothWays(Approach, CacheFloor))
             {
                 return NavFailure(Cache->CacheId.ToString());

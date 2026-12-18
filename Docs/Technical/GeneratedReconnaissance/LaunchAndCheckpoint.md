@@ -1,5 +1,7 @@
 # Step 32 · Launch, survey and checkpoint contract
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 [Plan](ImplementationPlan.md) · [Launch policy](../../../Archive/OldDocs/Expeditions/ShapeCatalog/ExpeditionRoomSelection/LaunchAndReplay.md) · [Existing Reconnaissance transaction](../RegionsAndReconnaissance/Persistence.md)
 
 ## Normal departure and fallback

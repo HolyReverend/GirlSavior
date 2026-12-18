@@ -22,6 +22,14 @@ using FNeighbors = TMap<FName, TSet<FName>>;
 
 constexpr int32 MaximumSpurCount = 4;
 constexpr int32 MaximumOpeningsPerModule = 4;
+constexpr int32 LegacyTableProfileRevision = 4;
+constexpr int32 SharedPuzzleProfileRevision = 5;
+
+bool IsOptionalPuzzleRole(FName RoleId)
+{
+    return RoleId == TEXT("SpurPuzzle")
+        || (FGirlSaviorSideChallenge::IsChallenge(RoleId) && !FGirlSaviorSideChallenge::IsBattle(RoleId));
+}
 
 struct FResolvedRoom
 {
@@ -185,6 +193,7 @@ bool ValidateTableRooms(const FGirlSaviorRuntimeExpeditionPlan& Plan, const TMap
     int32 TerminalPuzzles = 0;
     int32 TrapTrials = 0;
     bool bHasSealedElite = false;
+    bool bPitReward = false;
     for (const auto& Link : Plan.Layout.Connections)
     {
         const auto From = Link.First.RoomInstanceId;
@@ -202,8 +211,7 @@ bool ValidateTableRooms(const FGirlSaviorRuntimeExpeditionPlan& Plan, const TMap
         const bool bConnector = Room.RoleId == TEXT("Connector");
         const bool bPlates = Room.RoleId == TEXT("SpurPuzzle");
         const bool bBlocking = BlockingRooms.Contains(Id);
-        const bool bOptionalPuzzle = bPlates
-            || (FGirlSaviorSideChallenge::IsChallenge(Room.RoleId) && !FGirlSaviorSideChallenge::IsBattle(Room.RoleId));
+        const bool bOptionalPuzzle = IsOptionalPuzzleRole(Room.RoleId);
         if (bSmall != (bReturn || bConnector) || (bSmall && (!Room.WaveProfile.IsNull() || !Room.FiniteEncounterRoles.IsEmpty()))
             || (bConnector && Room.ActiveOpeningIds.Num() != 2)
             || (bBlocking && (bOptionalPuzzle || Room.ActiveOpeningIds.Num() != 2
@@ -228,7 +236,9 @@ bool ValidateTableRooms(const FGirlSaviorRuntimeExpeditionPlan& Plan, const TMap
             ++Hearths;
         }
         const bool bTrap = GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(Room.RoleId);
-        TrapTrials += int32(bTrap && Room.VariantId.ToString().EndsWith(TEXT(".Trial")));
+        const bool bTrial = bTrap && Room.VariantId.ToString().EndsWith(TEXT(".Trial"));
+        TrapTrials += int32(bTrial);
+        bPitReward |= bTrial && Room.RoleId == TEXT("BetrayingFloor");
         bHasSealedElite |= Room.RoleId == TEXT("SpurElite");
         if (Room.RoleId == TEXT("BetrayingFloor"))
         {
@@ -265,14 +275,15 @@ bool ValidateTableRooms(const FGirlSaviorRuntimeExpeditionPlan& Plan, const TMap
         if ((!Room.FiniteEncounterRoles.IsEmpty() && !GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(Room.RoleId)) || Room.RoleId == TEXT("RequiredEncounter")
             || Room.RoleId.ToString().StartsWith(TEXT("Teach"))) { Combat.Add(Id); }
     }
-    const bool bHasRequiredPuzzle = BlockingRooms.IsEmpty()
-        ? Plates == 1 : BlockingRooms.Num() == 1 && Plates == 0 && TerminalPuzzles > 0;
+    const bool bHasRequiredPuzzle = Plan.ProfileRevision >= SharedPuzzleProfileRevision
+        ? TerminalPuzzles > 0 && BlockingRooms.Num() == GetRequiredRuntimeExpeditionGateCount(Count)
+        : BlockingRooms.IsEmpty() ? Plates == 1 : BlockingRooms.Num() == 1 && Plates == 0 && TerminalPuzzles > 0;
     if (Hearths != ResolveScalableExpeditionCampfireCount(Count) || !bHasRequiredPuzzle
         || (Count <= 20 && (Connectors < 1 || Connectors > 2)))
     {
         return Reject(Plan.ProfileId, TEXT("Invalid campfire, puzzle or short transition count"));
     }
-    if (TrapTrials > 1 || (TrapTrials && bHasSealedElite))
+    if (TrapTrials > 1 || (TrapTrials && bHasSealedElite && !bPitReward))
     {
         return Reject(Plan.ProfileId, TEXT("Competing trap trial rewards"));
     }
@@ -359,7 +370,7 @@ bool ValidateRuntimeExpeditionTopology(const FGirlSaviorRuntimeExpeditionPlan& P
         || Milestones.OrderedMilestoneSourceIds.IsEmpty() || Milestones.OrderedMilestoneSourceIds.Num() > Layout.Rooms.Num()
         || Milestones.OrderedMilestoneSourceIds.Last() != Milestones.ObjectiveSourceId
         || Milestones.FinalGateId.IsNone() || !Layout.ShapeId.IsNone() || Layout.bHasPocket || Layout.bPocketRequested
-        || Layout.Puzzle.IsSet())
+        || !Layout.Puzzles.IsEmpty())
     {
         return RejectRuntimeExpedition(Diagnostics, EFailure::Graph, TEXT("Room, itinerary, or milestone totals are invalid"));
     }
@@ -514,6 +525,7 @@ bool ValidateRuntimeExpeditionTopology(const FGirlSaviorRuntimeExpeditionPlan& P
     }
 
     TSet<FName> SpurRooms;
+    bool bHasTerminalPuzzle = false;
     for (const FGirlSaviorRuntimeExpeditionSpur& Spur : Plan.Spurs)
     {
         if (Spur.RoomIds.IsEmpty() || Spur.RoomIds.Num() > Layout.Rooms.Num()
@@ -534,20 +546,30 @@ bool ValidateRuntimeExpeditionTopology(const FGirlSaviorRuntimeExpeditionPlan& P
             ExpectedLinks.FindOrAdd(PreviousRoom).Add(RoomId);
             PreviousRoom = RoomId;
         }
+        bHasTerminalPuzzle |= IsOptionalPuzzleRole(Rooms.FindChecked(Spur.RoomIds.Last())->RoleId);
     }
     if (Visited.Num() != Rooms.Num())
     {
         return RejectRuntimeExpedition(Diagnostics, EFailure::Graph, TEXT("A physical room lies outside the declared itineraries and spurs"));
     }
 
+    const bool bSharedPuzzleRules = Plan.ProfileRevision >= SharedPuzzleProfileRevision;
+    if (bSharedPuzzleRules
+        && (!bHasTerminalPuzzle || Plan.PuzzleGateIds.Num() != GetRequiredRuntimeExpeditionGateCount(Rooms.Num())))
+    {
+        return RejectRuntimeExpedition(Diagnostics, EFailure::Progression,
+            TEXT("The route lacks its terminal puzzle or has the wrong number of puzzle gates"), Plan.ProfileId);
+    }
+
     TSet<FName> LinkIds;
     TSet<FName> SeenPuzzleGateIds;
-    const auto HasSharedOutboundGate = [&Plan, EarlyRoom, GoalRoom](FName From, FName To)
+    const FName ProtectedRoom = bSharedPuzzleRules && bWeaponSearch ? GateFromRoom : GoalRoom;
+    const auto HasSharedOutboundGate = [&Plan, EarlyRoom, ProtectedRoom](FName From, FName To)
     {
-        const auto NeedsGate = [EarlyRoom, GoalRoom, From, To](const TArray<FName>& Path)
+        const auto NeedsGate = [EarlyRoom, ProtectedRoom, From, To](const TArray<FName>& Path)
         {
             const int32 GateFrom = Path.Find(From);
-            return GateFrom > Path.Find(EarlyRoom) && GateFrom + 1 <= Path.Find(GoalRoom) && Path[GateFrom + 1] == To;
+            return GateFrom > Path.Find(EarlyRoom) && GateFrom + 1 <= Path.Find(ProtectedRoom) && Path[GateFrom + 1] == To;
         };
         return NeedsGate(Plan.PrimaryPath) && (Plan.AlternatePath.IsEmpty() || NeedsGate(Plan.AlternatePath));
     };
@@ -569,7 +591,8 @@ bool ValidateRuntimeExpeditionTopology(const FGirlSaviorRuntimeExpeditionPlan& P
         if (bFinalLink != (Link.ConnectionId == Milestones.FinalGateId)
             || Link.GatePurpose != ExpectedGatePurpose || Link.InsertKind != ExpectedInsert
             || (bPuzzleGate && (bFinalLink || SpurRooms.Contains(From) || SpurRooms.Contains(To)
-                || (Plan.ProfileRevision == 4 && (Plan.PuzzleGateIds.Num() != 1 || !HasSharedOutboundGate(From, To))))))
+                || (Plan.ProfileRevision >= LegacyTableProfileRevision
+                    && (Plan.PuzzleGateIds.Num() != 1 || !HasSharedOutboundGate(From, To))))))
         {
             return RejectRuntimeExpedition(Diagnostics, EFailure::Progression, TEXT("Incorrect objective or puzzle gate assignment"), Link.ConnectionId);
         }
@@ -587,6 +610,40 @@ bool ValidateRuntimeExpeditionTopology(const FGirlSaviorRuntimeExpeditionPlan& P
         if (!Expected.Value.IsEmpty())
         {
             return RejectRuntimeExpedition(Diagnostics, EFailure::Graph, TEXT("A required itinerary link is missing"), Expected.Key);
+        }
+    }
+    if (bSharedPuzzleRules && !SeenPuzzleGateIds.IsEmpty())
+    {
+        FNeighbors PuzzleOpen;
+        FName ActionRoom;
+        FName FarRoom;
+        for (const FConnection& Link : Layout.Connections)
+        {
+            const FName From = Link.First.RoomInstanceId;
+            const FName To = Link.Second.RoomInstanceId;
+            if (Link.GatePurpose == EGatePurpose::Objective || SpurRooms.Contains(From) || SpurRooms.Contains(To))
+            {
+                continue;
+            }
+            PuzzleOpen.FindOrAdd(From).Add(To);
+            PuzzleOpen.FindOrAdd(To).Add(From);
+            if (Link.GatePurpose == EGatePurpose::Puzzle)
+            {
+                ActionRoom = From;
+                FarRoom = To;
+            }
+        }
+        const auto OpenReachable = FindReachable(PuzzleOpen, StartRoom);
+        PuzzleOpen.FindChecked(ActionRoom).Remove(FarRoom);
+        PuzzleOpen.FindChecked(FarRoom).Remove(ActionRoom);
+        const auto ClosedReachable = FindReachable(PuzzleOpen, StartRoom);
+        if (!ClosedReachable.Contains(ActionRoom) || !FindReachable(PuzzleOpen, ActionRoom).Contains(EarlyRoom)
+            || ClosedReachable.Contains(ProtectedRoom) || !OpenReachable.Contains(ProtectedRoom)
+            || OpenReachable.Contains(bWeaponSearch ? GoalRoom : FinalRoom))
+        {
+            return RejectRuntimeExpedition(Diagnostics, EFailure::Progression,
+                TEXT("Puzzle gate must control the shared approach and allow early retreat independently of the objective lock"),
+                ActionRoom);
         }
     }
     return true;
@@ -796,7 +853,7 @@ bool ValidateRuntimeExpeditionPlan(const FGirlSaviorRuntimeExpeditionPlan& Plan,
     {
         return RejectRuntimeExpedition(Diagnostics, EFailure::Placement, TEXT("Every declared opening requires a connection or wall cap"));
     }
-    if ((Plan.ProfileRevision == 4 && !ValidateTableRooms(Plan, Rooms, Diagnostics))
+    if ((Plan.ProfileRevision >= LegacyTableProfileRevision && !ValidateTableRooms(Plan, Rooms, Diagnostics))
         || !ValidateProgression(Plan, Closed, Open, Diagnostics))
     {
         return false;

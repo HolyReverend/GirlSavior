@@ -75,7 +75,7 @@ bool UGirlSaviorExpeditionCatalog::ValidateMissionRegions(const UGirlSaviorExped
     {
         return Fail(Mission, TEXT("RegionId"), LOCTEXT("UnknownSourceRegion", "The source region must exist in the catalog."), OutError);
     }
-    if (Mission.Mode == EGirlSaviorExpeditionMode::Reconnaissance)
+    if (Mission.Mode == EGirlSaviorExpeditionMode::Reconnaissance && !Mission.Reconnaissance.TargetRegionId.IsNone())
     {
         const FName TargetRegionId = Mission.Reconnaissance.TargetRegionId;
         if (!SourceRegion || TargetRegionId == StartingRegionId || !SourceRegion->NeighborRegionIds.Contains(TargetRegionId))

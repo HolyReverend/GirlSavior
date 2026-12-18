@@ -1,5 +1,7 @@
 # Step 32 · Verification matrix
 
+> This page describes the earlier playable design and its checks. The current design removes regional unlocks and uses four shared Camp paths. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+
 [Plan](ImplementationPlan.md) · [Roadmap acceptance](../Roadmap/ExpeditionGeneration.md#shared-acceptance) · [Reconnaissance scenarios](../RegionsAndReconnaissance/Verification.md#scenario-matrix) · [Execution](Execution.md)
 
 ## Candidate checks

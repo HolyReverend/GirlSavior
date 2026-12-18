@@ -333,7 +333,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitVisitTransition(const UGir
         {
             return FCommitResult::Rejected;
         }
-        Row.RouteDigest = RouteDigest(*Point);
+        Row.RouteDigest = VisitRouteDigest(*Point, Book);
         auto& Entry = Book.Suspended.AddDefaulted_GetRef();
         Entry.Visit = Visit;
         Entry.Checkpoint = *Point;
@@ -407,7 +407,7 @@ FCommitResult UGirlSaviorCampaignSaveSubsystem::CommitVisitTransition(const UGir
             const bool bResume = Event == EEvent::Resume;
             if (!Saved || Saved->Visit.RunId != Visit.RunId || Saved->Visit.Door != Expected
                 || Visit.Number != int64(Saved->Visit.Number) + int32(bResume)) { return FCommitResult::Rejected; }
-            Row.RouteDigest = RouteDigest(Saved->Checkpoint);
+            Row.RouteDigest = VisitRouteDigest(Saved->Checkpoint, Book);
             if (bResume)
             {
                 if (!Loadout || !Content || Content->Catalog != Spec.LaunchPolicy.GetCatalogSaveKey()

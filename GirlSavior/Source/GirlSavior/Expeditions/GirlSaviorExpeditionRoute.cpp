@@ -78,7 +78,7 @@ bool ContainsZone(const AGirlSaviorCombatRoom& Room, const UBoxComponent& Zone)
 
 bool ResolveReconnaissanceGate(const AGirlSaviorExpeditionRoute& Route,
     const TArray<AGirlSaviorCombatRoom*>& RoomsInSpecOrder, const TArray<AGirlSaviorCombatRoom*>& SideRooms,
-    AGirlSaviorCombatDoor*& OutGate, FText& OutError)
+    FName PuzzleGateId, AGirlSaviorCombatDoor*& OutGate, FText& OutError)
 {
     const auto& Fixed = Route.FixedReconnaissanceRoute;
     const auto* Layout = Fixed.Layout.Get();
@@ -103,7 +103,7 @@ bool ResolveReconnaissanceGate(const AGirlSaviorExpeditionRoute& Route,
         ModulesById.Add(Module->RoomInstanceId, Module);
     }
     return GirlSavior::RoomConnection::TryResolveClosedRoomConnectionGate(*Layout, ModulesById,
-        Fixed.FinalGateConnectionId, Fixed.SecondLandmarkRoomId, RoomsInSpecOrder.Last()->RoomId, NAME_None, OutGate, OutError);
+        Fixed.FinalGateConnectionId, Fixed.SecondLandmarkRoomId, RoomsInSpecOrder.Last()->RoomId, PuzzleGateId, OutGate, OutError);
 }
 
 bool MatchesHuntArenaBounds(const AGirlSaviorEnemyCharacter& Target, const AGirlSaviorCombatRoom& Arena)
@@ -189,8 +189,11 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
 {
     const auto* GeneratedLayout = GeneratedRecord ? &GeneratedRecord->Layout : nullptr;
     const auto* Itinerary = GeneratedRecord ? GeneratedRecord->RuntimePlan.Get() : nullptr;
-    const bool bSidePuzzle = Itinerary && GeneratedLayout->Puzzle.IsSet()
-        && GeneratedLayout->Puzzle->Role == EGirlSaviorExpeditionPuzzleRole::Side;
+    using EPuzzleRole = EGirlSaviorExpeditionPuzzleRole;
+    const auto* Blocking = GeneratedLayout ? GeneratedLayout->Puzzles.FindByPredicate(
+        [](const auto& Row) { return Row.Role == EPuzzleRole::Blocking; }) : nullptr;
+    const auto* Plates = GeneratedLayout ? GeneratedLayout->Puzzles.FindByPredicate(
+        [](const auto& Row) { return Row.Role == EPuzzleRole::Side; }) : nullptr;
     const UWorld* World = GetWorld();
     const bool bInRescue = Spec.Mode == EGirlSaviorExpeditionMode::HeroineRescue;
     const bool bInFixedRescue = Spec.RouteTopology == EGirlSaviorExpeditionRouteTopology::FixedTwoBranchRescue;
@@ -220,22 +223,22 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
             && (RescuePortal || ActiveRescueWaveProfile || Campfire
                 || (GeneratedMission
                     && !bGeneratedGathering && !bGeneratedReconnaissance)))
+        || (GeneratedLayout && (bool(Blocking) != IsValid(GeneratedPuzzleGate)
+            || (Blocking && GeneratedPuzzleGate == GeneratedObjectiveGate)))
         || (!bInReconnaissance && (FixedReconnaissanceRoute.Layout || FixedReconnaissanceRoute.FirstLandmark
             || FixedReconnaissanceRoute.SecondLandmark))
         || (GeneratedLayout && !bGeneratedGathering && !bGeneratedWeaponSearch && !bGeneratedHunt && !bGeneratedReconnaissance
             && (!bInFixedRescue || !bInRescue))
-        || (bGeneratedReconnaissance && (!GeneratedRoomLayout || !GeneratedObjectiveGate || (GeneratedLayout->Puzzle.IsSet() && !bSidePuzzle)
+        || (bGeneratedReconnaissance && (!GeneratedRoomLayout || !GeneratedObjectiveGate
             || FixedReconnaissanceRoute.Layout != GeneratedRoomLayout || !InEncounter.bWavesEnabled
             || GeneratedLayout->Request.Budget.Profile != EGirlSaviorExpeditionSelectionProfile::Reconnaissance
             || GeneratedLayout->Request.ObjectiveId != Spec.Reconnaissance.ObjectiveId))
         || (bGeneratedHunt && (!GeneratedRoomLayout || !GeneratedObjectiveGate
-            || (!bSidePuzzle && GeneratedLayout->Puzzle.IsSet() && (GeneratedLayout->Puzzle->Role != EGirlSaviorExpeditionPuzzleRole::Blocking
-                || !GeneratedPuzzleGate || GeneratedPuzzleGate == GeneratedObjectiveGate))
             || !InEncounter.bWavesEnabled || GeneratedLayout->Request.Budget.Profile != EGirlSaviorExpeditionSelectionProfile::Hunt
             || GeneratedLayout->Request.ObjectiveId != Spec.Hunt.TargetInstanceId))
-        || (bGeneratedWeaponSearch && (!GeneratedRoomLayout || !GeneratedObjectiveGate || (GeneratedLayout->Puzzle.IsSet() && !bSidePuzzle)
+        || (bGeneratedWeaponSearch && (!GeneratedRoomLayout || !GeneratedObjectiveGate
             || GeneratedLayout->Request.ObjectiveId != Spec.RewardWeaponId))
-        || (bGeneratedGathering && (!GeneratedRoomLayout || !GeneratedObjectiveGate || (GeneratedLayout->Puzzle.IsSet() && !bSidePuzzle)
+        || (bGeneratedGathering && (!GeneratedRoomLayout || !GeneratedObjectiveGate
             || FixedResourceGatheringRoute.Layout != GeneratedRoomLayout))
         || (bInRescue && (Spec.RescuedHeroineId.IsNone() || !FMath::IsFinite(Spec.RescueChargeDurationSeconds)
             || Spec.RescueChargeDurationSeconds <= 0.f
@@ -323,20 +326,6 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         FixedRoute.RescueRoom = FindRoleRoom(TEXT("RescueArena"));
         FixedRoute.FinalRoom = FindRoleRoom(TEXT("FinalExit"));
         FixedRoute.FinalGate = GeneratedObjectiveGate.Get();
-        if (GeneratedLayout->Puzzle.IsSet())
-        {
-            const auto& Puzzle = GeneratedLayout->Puzzle.GetValue();
-            auto* const* Match = RoomsInSpecOrder.FindByPredicate([&Puzzle](const auto* Room) { return Room->RoomId == Puzzle.RoomId; });
-            if (Match && Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Blocking)
-            {
-                FixedRoute.PuzzleGate = GeneratedPuzzleGate.Get();
-                FixedRoute.PuzzleRoom = *Match;
-            }
-            else if (Match && Puzzle.Role == EGirlSaviorExpeditionPuzzleRole::Side)
-            {
-                FixedRoute.SidePuzzleRoom = *Match;
-            }
-        }
         TArray<FString> Errors;
         if (!GeneratedRoomLayout || !ValidateRoomConnectionLayout(*GeneratedRoomLayout, Errors)
             || !FixedRoute.EntryRoom || !FixedRoute.EarlyExitRoom || !FixedRoute.RescueRoom || !FixedRoute.FinalRoom
@@ -368,7 +357,8 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     AGirlSaviorCombatDoor* BoundRescueDoor = FixedRoute.FinalGate;
     AGirlSaviorCombatDoor* BoundHuntDoor = nullptr;
     AGirlSaviorCombatDoor* BoundReconnaissanceDoor = nullptr;
-    if (bInReconnaissance && !ResolveReconnaissanceGate(*this, RoomsInSpecOrder, SideRooms, BoundReconnaissanceDoor, OutError))
+    if (bInReconnaissance && !ResolveReconnaissanceGate(*this, RoomsInSpecOrder, SideRooms,
+        Blocking ? Blocking->GateConnectionId : NAME_None, BoundReconnaissanceDoor, OutError))
     {
         return false;
     }
@@ -442,14 +432,13 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         const bool bRescueGate = Rule == EGirlSaviorExpeditionRoomRule::EvacuateHeroine;
         const bool bHuntGate = Rule == EGirlSaviorExpeditionRoomRule::DefeatMarkedElite;
         const bool bReconnaissanceGate = bInReconnaissance && RoomIndex == LinearRoomCount - 2;
-        const bool bHuntPuzzleGate = bGeneratedHunt && !bSidePuzzle && GeneratedLayout->Puzzle.IsSet()
-            && Room->RoomId == GeneratedLayout->Puzzle->RoomId;
-        if (bHuntPuzzleGate && Door == GeneratedPuzzleGate)
+        const bool bPuzzleGate = Blocking && Room->RoomId == Blocking->RoomId;
+        if (bPuzzleGate && Door != GeneratedPuzzleGate)
         {
-            FixedRoute.PuzzleGate = Door;
-            FixedRoute.PuzzleRoom = Room;
+            OutError = LOCTEXT("GeneratedPuzzleGateLink", "Ворота загадки не совпадают с подготовленным проходом.");
+            return false;
         }
-        const bool bRequiresClosedDoor = bHuntPuzzleGate || bRequiresClearance || bRescueGate || bHuntGate || bReconnaissanceGate;
+        const bool bRequiresClosedDoor = bPuzzleGate || bRequiresClearance || bRescueGate || bHuntGate || bReconnaissanceGate;
         if (bInReconnaissance)
         {
             const auto& Connections = FixedReconnaissanceRoute.Layout->Connections;
@@ -458,7 +447,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
                 return (Connection.First.RoomInstanceId == Room->RoomId && Connection.Second.RoomInstanceId == NextRoom->RoomId)
                     || (Connection.Second.RoomInstanceId == Room->RoomId && Connection.First.RoomInstanceId == NextRoom->RoomId);
             });
-            if (!Seam || Door != (bReconnaissanceGate ? BoundReconnaissanceDoor : nullptr))
+            if (!Seam || Door != (bReconnaissanceGate ? BoundReconnaissanceDoor : bPuzzleGate ? GeneratedPuzzleGate.Get() : nullptr))
             {
                 OutError = LOCTEXT("ReconnaissanceRoomLink", "Схема разведки должна вести к выходу через одни финальные ворота.");
                 return false;
@@ -692,11 +681,17 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     }
     // Mission validators above follow the objective itinerary. Physical checks and saves also need the detours.
     RoomsInSpecOrder.Append(SideRooms);
-    if (bSidePuzzle)
+    const auto FindPuzzleRoom = [&RoomsInSpecOrder](const auto* Puzzle) -> AGirlSaviorCombatRoom*
     {
-        auto* const* Match = RoomsInSpecOrder.FindByPredicate([GeneratedLayout](const auto* Room)
-            { return Room->RoomId == GeneratedLayout->Puzzle->RoomId; });
-        FixedRoute.SidePuzzleRoom = Match ? *Match : nullptr;
+        if (!Puzzle) { return nullptr; }
+        auto* const* Match = RoomsInSpecOrder.FindByPredicate([Puzzle](const auto* Room) { return Room->RoomId == Puzzle->RoomId; });
+        return Match ? *Match : nullptr;
+    };
+    if (GeneratedLayout)
+    {
+        FixedRoute.PuzzleGate = GeneratedPuzzleGate.Get();
+        FixedRoute.PuzzleRoom = FindPuzzleRoom(Blocking);
+        FixedRoute.SidePuzzleRoom = FindPuzzleRoom(Plates);
     }
     const auto Campfires = GetCampfires();
     if (!bInHunt && UpgradeCatalog && Campfires.IsEmpty())
@@ -850,19 +845,19 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     }
 
     const bool bRequiresPuzzle = !Spec.FixedPuzzleId.IsNone();
-    const bool bRequiresSide = IsValid(Spec.FixedPlatesDefinition);
-    const bool bRequiresGate = bRequiresPuzzle && !bRequiresSide;
-    const FName ExpectedPuzzleGateId = GeneratedLayout && GeneratedLayout->Puzzle.IsSet()
-        ? GeneratedLayout->Puzzle->GateConnectionId : FixedRescueRoute.PuzzleGateConnectionId;
+    const bool bRequiresSide = GeneratedLayout ? Plates != nullptr : IsValid(Spec.FixedPlatesDefinition);
+    const bool bRequiresGate = GeneratedLayout ? Blocking != nullptr : bRequiresPuzzle && !bRequiresSide;
+    const FName ExpectedPuzzleGateId = Blocking ? Blocking->GateConnectionId : FixedRescueRoute.PuzzleGateConnectionId;
     const FName ExpectedPocketHostId = GeneratedLayout && FixedRoute.SidePuzzleRoom
         && FixedRoute.SidePuzzleRoom->Neighbors.Num() == 1 && FixedRoute.SidePuzzleRoom->Neighbors[0].Room
         ? FixedRoute.SidePuzzleRoom->Neighbors[0].Room->RoomId : FixedRescueRoute.QuietBranchRoomId;
     if (bRequiresGate != IsValid(FixedPuzzle) || bRequiresSide != IsValid(FixedSidePuzzle)
+        || bRequiresSide != IsValid(Spec.FixedPlatesDefinition)
         || bRequiresSide != IsValid(SidePuzzleEntrancePreview) || bRequiresPuzzle != !Spec.FixedPuzzleAwards.IsEmpty()
-        || (bRequiresGate && (!FixedRoute.PuzzleGate || !FixedRoute.PuzzleRoom || FixedPuzzle->PuzzleId != Spec.FixedPuzzleId
+        || (bRequiresGate && (!FixedRoute.PuzzleGate || !FixedRoute.PuzzleRoom || FixedPuzzle->PuzzleId != (Blocking ? Blocking->PuzzleId : Spec.FixedPuzzleId)
             || FixedPuzzle->GateConnectionId != ExpectedPuzzleGateId
             || !LootCaches.Contains(FixedPuzzle->RewardCache)))
-        || (bRequiresSide && (!bRequiresPuzzle || !FixedRoute.SidePuzzleRoom || FixedSidePuzzle->PuzzleId != Spec.FixedPuzzleId
+        || (bRequiresSide && (!bRequiresPuzzle || !FixedRoute.SidePuzzleRoom || FixedSidePuzzle->PuzzleId != (Plates ? Plates->PuzzleId : Spec.FixedPuzzleId)
             || !LootCaches.Contains(FixedSidePuzzle->RewardCache) || SidePuzzleEntrancePreview->GetWorld() != World
             || !RoomsInSpecOrder.ContainsByPredicate([this, ExpectedPocketHostId](const AGirlSaviorCombatRoom* Room)
                 { return Room->RoomId == ExpectedPocketHostId && Room->ContainsPoint(SidePuzzleEntrancePreview->GetActorLocation()); }))))
@@ -875,7 +870,9 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
     {
         return false;
     }
-    FixedPuzzleAwards = Spec.FixedPuzzleAwards;
+    bUsesRuntimePuzzleLoot = Itinerary && Itinerary->ProfileRevision >= 5;
+    RuntimeSidePuzzleAwards = Plates ? Plates->Awards : TArray<FGirlSaviorMaterialAward>{};
+    FixedPuzzleAwards = Spec.FixedPuzzleAwards.IsEmpty() ? Spec.TableSideRewardBasis : Spec.FixedPuzzleAwards;
     SidePuzzleTier = bRequiresSide ? Spec.FixedPlatesDefinition->Tier : 0;
     RefreshSidePuzzlePreview();
     Encounter = &InEncounter;
@@ -1015,23 +1012,26 @@ const UGirlSaviorWaveProfile* AGirlSaviorExpeditionRoute::GetActiveRescueWavePro
         ? ActiveRescueWaveProfile.Get() : nullptr;
 }
 
-TArray<AGirlSaviorExpeditionInteractionPoint*, TInlineAllocator<2>> AGirlSaviorExpeditionRoute::GetFixedPuzzleActionPoints() const
+TArray<AGirlSaviorExpeditionInteractionPoint*, TInlineAllocator<4>> AGirlSaviorExpeditionRoute::GetFixedPuzzleActionPoints() const
 {
+    TArray<AGirlSaviorExpeditionInteractionPoint*, TInlineAllocator<4>> Points;
     if (IsValid(FixedPuzzle))
     {
-        return {FixedPuzzle->RequestPoint.Get(), FixedPuzzle->GetSecondaryPoint()};
+        Points.Add(FixedPuzzle->RequestPoint.Get());
+        Points.Add(FixedPuzzle->GetSecondaryPoint());
     }
     if (IsValid(FixedSidePuzzle))
     {
-        return {FixedSidePuzzle->ShowPoint.Get(), FixedSidePuzzle->HintPoint.Get()};
+        Points.Add(FixedSidePuzzle->ShowPoint.Get());
+        Points.Add(FixedSidePuzzle->HintPoint.Get());
     }
-    return {};
+    return Points;
 }
 
-const AGirlSaviorLootCache* AGirlSaviorExpeditionRoute::GetFixedPuzzleRewardCache() const
+bool AGirlSaviorExpeditionRoute::IsFixedPuzzleRewardCache(const AGirlSaviorLootCache* Cache) const
 {
-    return IsValid(FixedPuzzle) ? FixedPuzzle->RewardCache.Get()
-        : IsValid(FixedSidePuzzle) ? FixedSidePuzzle->RewardCache.Get() : nullptr;
+    return Cache && ((IsValid(FixedPuzzle) && Cache == FixedPuzzle->RewardCache)
+        || (IsValid(FixedSidePuzzle) && Cache == FixedSidePuzzle->RewardCache));
 }
 
 void AGirlSaviorExpeditionRoute::RefreshSidePuzzlePreview()
@@ -1164,9 +1164,10 @@ bool AGirlSaviorExpeditionRoute::ValidateLootPoints(const FGirlSaviorExpeditionS
     }
     if (IsValid(FixedPuzzle) || IsValid(FixedSidePuzzle))
     {
-        const FName PuzzleRoomId = IsValid(FixedPuzzle) ? FixedPuzzle->RoomId : FixedSidePuzzle->RoomId;
         for (const AGirlSaviorExpeditionInteractionPoint* Point : GetFixedPuzzleActionPoints())
         {
+            const FName PuzzleRoomId = Point && IsValid(FixedPuzzle) && FixedPuzzle->OwnsPoint(*Point)
+                ? FixedPuzzle->RoomId : IsValid(FixedSidePuzzle) ? FixedSidePuzzle->RoomId : NAME_None;
             if (!IsAuthoredPoint(Point, GetWorld(), EGirlSaviorExpeditionInteractionKind::PuzzleAction)
                 || Point->SourceId.IsNone() || SourceIds.Contains(Point->SourceId)
                 || !Rooms.ContainsByPredicate([PuzzleRoomId, Point](const AGirlSaviorCombatRoom* Room)
@@ -1281,10 +1282,18 @@ void AGirlSaviorExpeditionRoute::PopulateLootSources(FGirlSaviorRunLootInit& Ini
             }
             else { Awards = GirlSavior::Puzzles::GetTableSideAwards(FixedPuzzleAwards, IsValid(FixedPuzzle)); }
         }
-        if (Cache == GetFixedPuzzleRewardCache())
+        if (IsFixedPuzzleRewardCache(Cache))
         {
-            Init.PuzzleCacheId = Cache->CacheId;
-            Init.PuzzleCacheAwards = FixedPuzzleAwards;
+            if (bUsesRuntimePuzzleLoot)
+            {
+                const bool bPlates = IsValid(FixedSidePuzzle) && Cache == FixedSidePuzzle->RewardCache;
+                Init.RuntimePuzzleCacheAwards.Add(Cache->CacheId, bPlates ? RuntimeSidePuzzleAwards : FixedPuzzleAwards);
+            }
+            else
+            {
+                Init.PuzzleCacheId = Cache->CacheId;
+                Init.PuzzleCacheAwards = FixedPuzzleAwards;
+            }
         }
         if (Cache->bRequiresObjective && bHasWeaponFind)
         {
@@ -1535,7 +1544,7 @@ bool AGirlSaviorExpeditionRoute::IsPointAvailable(const AGirlSaviorExpeditionInt
             && (!Challenge || !Challenge->TieredRewardLevel() || (Challenge->IsRewardReady() && !Cache->IsHidden()))
             && (!Challenge || Challenge->Role != TEXT("ThreeChests") || !Cache->IsHidden())
             && (!FixedSidePuzzle || Cache != FixedSidePuzzle->RewardCache || (FixedSidePuzzle->IsRewardReady() && !Cache->IsHidden()))
-            && ((Cache != GetFixedPuzzleRewardCache() && !Challenge) || BoundLoot->IsPuzzleCacheUnlocked(Cache->CacheId))
+            && ((!IsFixedPuzzleRewardCache(Cache) && !Challenge) || BoundLoot->IsPuzzleCacheUnlocked(Cache->CacheId))
             && (!Cache->bRequiresObjective || IsObjectiveComplete());
     }
     if (SideChallenges.ContainsByPredicate([&Point](const auto& Row) { return Row.ActionIndex(&Point) != INDEX_NONE; }))
@@ -1614,6 +1623,12 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         return View;
     }
 
+    if (IsValid(PersonalRequestPickup) && Loot.IsValid())
+    {
+        View.PersonalRequestStatus = Loot->HasPersonalRequestItem()
+            ? LOCTEXT("GatheringRingInBag", "Кольцо Лиоры в сумке. Вынесите его через любой выход.")
+            : LOCTEXT("GatheringFindRing", "Просьба Лиоры · найдите медное кольцо на основном пути.");
+    }
     const bool bObjectiveComplete = IsObjectiveComplete();
     const bool bGathering = !ResourceGathering.ObjectiveId.IsNone();
     const int32 GatheringTargetCount = bGathering ? GetResourceGatheringTargetCount() : 0;
@@ -1625,7 +1640,9 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
         if (bObjectiveComplete)
         {
             View.Objective = LOCTEXT("ReconnaissanceComplete", "Ориентиры активированы · 2/2");
-            View.NextStep = LOCTEXT("ExtractRegionMap", "Вынесите карту через любой выход.");
+            View.NextStep = Reconnaissance.TargetRegionId.IsNone()
+                ? LOCTEXT("SurveyReturn", "Финальный выход открыт. Вернитесь в Лагерь.")
+                : LOCTEXT("ExtractRegionMap", "Вынесите карту через любой выход.");
         }
     }
     else if (bGathering)
@@ -1638,12 +1655,6 @@ FGirlSaviorExpeditionInteractionView AGirlSaviorExpeditionRoute::GetInteractionV
             : LOCTEXT("GatheringSharedTarget", "Найдите второй отмеченный сундук за развилкой.");
         if (bObjectiveComplete && Encounter.IsValid() && Encounter->IsPassageEncounter())
             View.NextStep = LOCTEXT("PassageComplete", "Оба сундука открыты. Вернитесь через любой выход.");
-        if (IsValid(PersonalRequestPickup) && Loot.IsValid())
-        {
-            View.PersonalRequestStatus = Loot->HasPersonalRequestItem()
-                ? LOCTEXT("GatheringRingInBag", "Кольцо Лиоры в сумке. Вынесите его через любой выход.")
-                : LOCTEXT("GatheringFindRing", "Просьба Лиоры · найдите медное кольцо в комнате, где сходятся ветки.");
-        }
     }
     else if (!HuntTargetInstanceId.IsNone())
     {

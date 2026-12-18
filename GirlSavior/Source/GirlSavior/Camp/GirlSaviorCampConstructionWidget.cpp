@@ -44,7 +44,7 @@ FText NextActionLabel(EAction Action)
     switch (Action)
     {
     case EAction::Rescue: return LOCTEXT("RescueMission", "К вылазке спасения");
-    case EAction::ResourceGathering: return LOCTEXT("GatheringMission", "К вылазке «Сбор ресурсов»");
+    case EAction::ResourceGathering: return LOCTEXT("GatheringMission", "К пути за оружием и ресурсами");
     case EAction::Expeditions: return LOCTEXT("Expeditions", "Выбрать вылазку");
     case EAction::VisitLivingShelter: return LOCTEXT("Visit", "Осмотреть навес в лагере");
     default: return FText::GetEmpty();

@@ -1,6 +1,8 @@
 #include "Save/GirlSaviorVisitRoute.h"
 
 #include "Misc/SecureHash.h"
+#include "Save/GirlSaviorCampaignVisits.h"
+#include "UObject/UnrealType.h"
 #include "Save/GirlSaviorRuntimeExpeditionCheckpoint.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -43,7 +45,25 @@ void WriteAwards(FArchive& Archive, const TArray<FGirlSaviorMaterialAward>& Awar
 }
 }
 
-FString RouteDigest(const FGirlSaviorExpeditionCheckpoint& Point)
+// SerializeBin includes reflected fields even if the bounded checkpoint writer omits them.
+// A pre-Boulder signature contains no array length for contacts, even on an unrelated side encounter.
+class FVisitRouteArchive final : public FObjectAndNameAsStringProxyArchive
+{
+public:
+    FVisitRouteArchive(FArchive& Writer, bool bInBeforeBoulder)
+        : FObjectAndNameAsStringProxyArchive(Writer, false), bBeforeBoulder(bInBeforeBoulder) {}
+
+    virtual bool ShouldSkipProperty(const FProperty* Property) const override
+    {
+        return (bBeforeBoulder && Property && Property->GetOwnerStruct() == FGirlSaviorRuntimeCheckpointSideContent::StaticStruct()
+            && Property->GetFName() == GET_MEMBER_NAME_CHECKED(FGirlSaviorRuntimeCheckpointSideContent, BoulderContacts))
+            || FObjectAndNameAsStringProxyArchive::ShouldSkipProperty(Property);
+    }
+private:
+    bool bBeforeBoulder;
+};
+
+static FString ComputeRouteDigest(const FGirlSaviorExpeditionCheckpoint& Point, bool bBeforeBoulder)
 {
     if (!Point.Route.IsRuntimeGenerated())
     {
@@ -103,7 +123,7 @@ FString RouteDigest(const FGirlSaviorExpeditionCheckpoint& Point)
 
     TArray<uint8> Bytes;
     FMemoryWriter Writer(Bytes, true);
-    FObjectAndNameAsStringProxyArchive Proxy(Writer, false);
+    FVisitRouteArchive Proxy(Writer, bBeforeBoulder);
     FArchive& Archive = Proxy;
     FString Domain(TEXT("GirlSavior.VisitRoute.1"));
     FName MissionId = Point.MissionId;
@@ -128,6 +148,38 @@ FString RouteDigest(const FGirlSaviorExpeditionCheckpoint& Point)
     }
     // Completion awards appear only when the objective commits. Cache draws are fixed at admission.
     return Archive.IsError() ? FString{} : FSHA1::HashBuffer(Bytes.GetData(), Bytes.Num()).ToString();
+}
+
+FString RouteDigest(const FGirlSaviorExpeditionCheckpoint& Point)
+{
+    return ComputeRouteDigest(Point, false);
+}
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+FString PreBoulderRouteDigestForTest(const FGirlSaviorExpeditionCheckpoint& Point)
+{
+    return ComputeRouteDigest(Point, true);
+}
+#endif
+
+bool MatchesRouteDigest(const FGirlSaviorExpeditionCheckpoint& Point, const FString& Expected)
+{
+    if (Expected.Len() != 40) { return false; }
+    if (RouteDigest(Point) == Expected) { return true; }
+    const auto& Runtime = Point.Route.Runtime;
+    return Runtime.ProfileRevision == 4 && !Runtime.SideContent.IsEmpty()
+        && !Runtime.SideContent.ContainsByPredicate([](const auto& Row) { return Row.FamilyId == TEXT("RollingBoulder"); })
+        && ComputeRouteDigest(Point, true) == Expected;
+}
+
+FString VisitRouteDigest(const FGirlSaviorExpeditionCheckpoint& Point, const FGirlSaviorCampaignVisits& Book)
+{
+    if (Point.Route.Runtime.ProfileRevision == 4)
+    {
+        const auto* Begin = Book.FindReceipt(Point.RunId, 1, EGirlSaviorVisitEvent::Begin);
+        if (Begin && MatchesRouteDigest(Point, Begin->RouteDigest)) { return Begin->RouteDigest; }
+    }
+    return RouteDigest(Point);
 }
 
 bool IsEarlyGateway(const FGirlSaviorExpeditionCheckpoint& Point)
