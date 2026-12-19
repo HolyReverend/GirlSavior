@@ -1,6 +1,6 @@
 # Expedition Table and Camp presentation
 
-[Implementation plan](ImplementationPlan.md) · [Buildings mockup](../../../Arts/Visions/Interface/Camp/CampConstruction-Interface-v1.png) · [Table design](../../GameDesign/Mechanics/Camp/ExpeditionBoard.md#отклик-и-фокус)
+[Implementation plan](ImplementationPlan.md) · [Buildings mockup](../../../Arts/Archive/Visions/Interface/Camp/CampConstruction-Interface-v1.png) · [Table design](../../GameDesign/Mechanics/Camp/ExpeditionBoard.md#отклик-и-фокус)
 
 ## Interaction and feedback
 

@@ -1,8 +1,18 @@
 # Входы в экспедиции со стороны Лагеря
 
-## Лагерь и четыре пути
+## Исследование Бездны и Охота
 
-[Правила переходов](../../../../Docs/GameDesign/Mechanics/Expeditions/SeamlessTravel.md) · [Очередь целей](../../../../Docs/GameDesign/Mechanics/Expeditions/Expeditions.md#четыре-направления)
+Для левого тоннеля выбран вариант Б — раскрытая книга со звездой над сгибом и закладкой внизу. У правого тоннеля остаются лапа и царапины. Знак книги читается с игровой камеры и сохраняется на всех этапах кампании, включая спасения.
+
+[![Утверждённый знак сюжетного пути](AbyssBook-v1.png)](AbyssBook-v1.png)
+
+[Вариант А в архиве](../../../Archive/Visions/Camp/ExpeditionEntrances/AbyssSpiral-v1.png) · [Вариант В в архиве](../../../Archive/Visions/Camp/ExpeditionEntrances/AbyssTorch-v1.png)
+
+В правом зале действует только «Поиск добычи». Схемы ниже сохраняют прежнюю планировку для сравнения.
+
+## Прежняя планировка с четырьмя путями
+
+[Правила переходов](../../../../Docs/GameDesign/Mechanics/Expeditions/SeamlessTravel.md) · [Очередь целей](../../../../Docs/GameDesign/Mechanics/Expeditions/Expeditions.md#три-направления)
 
 [![Лагерь внутри Бездны и две примыкающие комнаты](CampOverview-v2.png)](CampOverview-v2.png)
 

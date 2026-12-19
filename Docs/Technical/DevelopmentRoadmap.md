@@ -1,20 +1,21 @@
 # Technical development roadmap
 
-> The current Camp design groups four expedition paths in two adjoining rooms and uses a single Abyss. The [Camp build](Roadmap/CampPlatform70.md) was accepted on 2026-12-18. Numbered milestones keep their existing acceptance records. [Current design](../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
+> The accepted Camp build groups its expedition paths in two adjoining rooms and uses a single Abyss. The planned three-path update is tracked separately below. The [Camp build](Roadmap/CampPlatform70.md) was accepted on 2026-12-18. Numbered milestones keep their existing acceptance records. [Current design](../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
 
-Updated 2026-12-18. Steps 1–74 are accepted. Next is [Step 75, Shieldbearer](Roadmap/EnemyMechanics.md#step-75). [Camp acceptance](Roadmap/PlayableBaseline.md#camp) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-19. Steps 1–75 are accepted. [Shieldbearer accepted](Shieldbearer/Execution.md). Next is [Step 76, Summoner](Roadmap/EnemyMechanics.md#step-76). [Camp acceptance](Roadmap/PlayableBaseline.md#camp) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–74, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Seamless expeditions, steps 54–62](Roadmap/PlayableBaseline.md#seamless-expeditions) · [Camp, steps 70–74](Roadmap/PlayableBaseline.md#camp) |
-| Steps 75–78, Shieldbearer, Summoner, Burrower and Rift Weaver | [Enemy mechanics](Roadmap/EnemyMechanics.md) |
-| Steps 79–82, three heroine rescues through one shared entrance | [Heroine rescue mechanics](Roadmap/HeroineRescue.md) |
+| Steps 1–75, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Seamless expeditions, steps 54–62](Roadmap/PlayableBaseline.md#seamless-expeditions) · [Camp, steps 70–74](Roadmap/PlayableBaseline.md#camp) |
+| Steps 76–78, Summoner, Burrower and Rift Weaver | [Enemy mechanics](Roadmap/EnemyMechanics.md) |
+| Steps 79–82, three heroine rescue objectives for the story campaign | [Heroine rescue mechanics](Roadmap/HeroineRescue.md) |
 | Steps 83–94, the player character, three heroines and eight enemies | [Blender character production](Roadmap/BlenderCharacters.md) |
 | Steps 95–100, lighting on integrated assets (95–97), reactive floor fog, quality presets and performance | [Graphics](Roadmap/Graphics.md) |
-| Steps 101–102, reusable UI elements and final interface | [Final interface production](Roadmap/FinalInterface.md) |
-| Steps 103–105, camera movement, combat feedback and low health | [Gameplay camera effects](Roadmap/CameraEffects.md) |
-| Steps 106–110, gameplay cues, acoustics, Camp, story, music and mix | [Audio](Roadmap/Audio.md) |
-| Steps 111–121, columns, decor, eight room styles and breakable props | [Expedition room interiors](Roadmap/RoomInteriors.md) |
+| Steps 101–104, three expedition paths, [playable Campfire and Table screens](Roadmap/CampExpeditionFlow.md#playable-camp-screens) and the story campaign | [Camp and expedition flow](Roadmap/CampExpeditionFlow.md) |
+| Steps 105–106, reusable UI elements, [Camp screen production](Roadmap/FinalInterface.md#camp-screen-production) and final interface | [Final interface production](Roadmap/FinalInterface.md) |
+| Steps 107–109, camera movement, combat feedback and low health | [Gameplay camera effects](Roadmap/CameraEffects.md) |
+| Steps 110–114, gameplay cues, acoustics, Camp, story, music and mix | [Audio](Roadmap/Audio.md) |
+| Steps 115–125, columns, decor, eight room styles and breakable props | [Expedition room interiors](Roadmap/RoomInteriors.md) |
 
 When expanding a step, carry its purpose, current design requirements and acceptance checks into the detailed plan. [Technical planning guide](../../Codex/TechnicalPlanning.md#carry-the-steps-intent-into-implementation)
 

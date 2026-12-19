@@ -18,7 +18,7 @@
 
 - Для прогулки, в порядке входных изображений. [Стартовый Лагерь](../../Camp/AbyssCamp-Starting-Chibi-v1.png) · [Костёр I](../../Camp/Campfire/Level-I-v1.png) · [Стол I в виде походного ящика](../../Camp/ExpeditionTable/03-FieldChest-v1.png) · [Мастерская I](../../Camp/Workshop/Level-I-v1.png) · [HUD Лагеря](../../Interface/Camp/CampHUD-Interface-v2.png)
 - Для разговора, в порядке входных изображений. [Макет диалогового интерфейса](../../VisualNovel/CampVisualNovel-GroupDialogue-v5.png) · [Рисованный фон Лагеря](../../VisualNovel/CampVisualNovel-Background-v1.png) · [Портрет героя](../../../Characters/MainHero-VisualNovel-v1.png) · [Портрет Лиоры](../../../Characters/Heroines/Liora/Liora-VisualNovel-v1.png) · [Костёр I](../../Camp/Campfire/Level-I-v1.png)
-- Для покупки, в порядке входных изображений. [Вкладка «Постройки»](../../Interface/Camp/CampConstruction-Interface-v1.png) · [Жилой навес I](../../Camp/LivingShelter/Level-I-v1.png) · [Стартовый Лагерь](../../Camp/AbyssCamp-Starting-Chibi-v1.png) · [Костёр I](../../Camp/Campfire/Level-I-v1.png) · [Стол I](../../Camp/ExpeditionTable/03-FieldChest-v1.png)
+- Для покупки, в порядке входных изображений. [Вкладка «Постройки»](../../../Archive/Visions/Interface/Camp/CampConstruction-Interface-v1.png) · [Жилой навес I](../../Camp/LivingShelter/Level-I-v1.png) · [Стартовый Лагерь](../../Camp/AbyssCamp-Starting-Chibi-v1.png) · [Костёр I](../../Camp/Campfire/Level-I-v1.png) · [Стол I](../../Camp/ExpeditionTable/03-FieldChest-v1.png)
 - [Вид обжитого Лагеря](../../Camp/AbyssCamp-Chibi-v1.png) служил дополнительным ориентиром для расположения построек и отделения обжитого состояния от стартового.
 
 ## Решения для этих кадров

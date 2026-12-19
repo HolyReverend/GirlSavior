@@ -51,7 +51,7 @@
 - [Прогулка и взаимодействие](Mechanics/Camp/CampInteraction.md) — 3D-площадка, подсказки и панели объектов.
 - [Интерфейс отношений](Mechanics/Camp/RelationshipInterface.md) — поиск сцен и отслеживание историй.
 - [Бесшовный переход](Mechanics/Expeditions/SeamlessTravel.md) · [Отложенные экспедиции](Mechanics/Expeditions/SuspendedExpeditions.md) · [Концепты галерей](../../Arts/Visions/Abyss/Passages/README.md)
-- [Стол экспедиций и подготовка](Mechanics/Camp/ExpeditionBoard.md) — выбор миссии, оружие, карточки героинь и отклик интерфейса.
+- [Стол экспедиций и подготовка](Mechanics/Camp/ExpeditionBoard.md) — сведения о маршрутах, оружие, умения героинь и отмена отложенной вылазки.
 
 ## Визуальная новелла
 
@@ -60,7 +60,8 @@
 ## Экспедиции
 
 - [Документация экспедиций](Mechanics/Expeditions/README.md) — действующие вылазки, будущие правила и примеры маршрутов.
-- [Экспедиции](Mechanics/Expeditions/Expeditions.md) — две комнаты, четыре пути и очередность целей в единой Бездне.
+- [Исследование Бездны](Mechanics/Expeditions/StoryCampaign.md) — кампания, процедурные задания между спасениями и примеры глав.
+- [Экспедиции](Mechanics/Expeditions/Expeditions.md) — две комнаты, три пути и очередность целей в единой Бездне.
 - [Факел](Mechanics/Expeditions/Torch.md) — свет в Бездне, первая находка и дальность света.
 - [Безопасные комнаты](Mechanics/Expeditions/SafeRooms.md) — розжиг малого костра и временная защита.
 - [Рост сложности](Mechanics/Expeditions/ExpeditionDifficulty.md) — знакомство с врагами и профили давления.

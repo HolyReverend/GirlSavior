@@ -5,7 +5,7 @@ Steps 95–100 use the accepted [Lumen Lite baseline](../LightingBaseline.md#pla
 <a id="post-integration-lighting"></a>
 ## Lighting on integrated assets
 
-Steps 95–97 follow the [lighting design](../../GameDesign/Mechanics/Lighting/Lighting.md#дальность-и-граница) and [research](../LightingBaseline.md#what-to-isolate-in-the-first-comparison) reviewed on 2026-12-15. Reuse the fixed control and a seeded generated route. Include a column or equivalent test occluder, the actual masonry, an opaque door, a chest and a small campfire. Production columns come later in [step 111](RoomInteriors.md#step-111).
+Steps 95–97 follow the [lighting design](../../GameDesign/Mechanics/Lighting/Lighting.md#дальность-и-граница) and [research](../LightingBaseline.md#what-to-isolate-in-the-first-comparison) reviewed on 2026-12-15. Reuse the fixed control and a seeded generated route. Include a column or equivalent test occluder, the actual masonry, an opaque door, a chest and a small campfire. Production columns come later in [step 115](RoomInteriors.md#step-115).
 
 Save matched gameplay views and GPU frame times for A (current lighting), B (corrected fill), C (soft shadows), D (volumetric light) and E (final post processing). Hold manual exposure through D. Change one variable at a time and record the selected settings before starting the next step. At each handoff repeat the [visibility checks](../../GameDesign/Mechanics/Lighting/LightingAcceptance.md) with the base Torch and Clear Light. Block regressions in concealment, warning contrast or protection timing. Track visual results in [GS-026](../../OpenItems/GS-026-TorchAndCampfires.md) and hardware gaps in [GS-043](../../OpenItems/GS-043-GraphicsPerformanceBudget.md).
 
