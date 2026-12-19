@@ -73,7 +73,7 @@ bool FGirlSaviorExpeditionTypeTuning::IsValid() const
         && InRange(MinimumGroupSize, 1, FMath::Min(MaximumGroupSize, SmallGroupMaximumSize))
         && InRange(MinimumGroupGapSeconds, 0.1, 60.0) && InRange(WavePollIntervalSeconds, 0.05, 2.0)
         && AllowedWaveRoles.Contains(ERole::Pursuer) && TSet<ERole>(AllowedWaveRoles).Num() == AllowedWaveRoles.Num()
-        && Algo::AllOf(AllowedWaveRoles, [](ERole Role) { return Role <= ERole::Charger; });
+        && Algo::AllOf(AllowedWaveRoles, [](ERole Role) { return IsWaveEnemyRole(Role); });
 }
 
 bool FGirlSaviorExpeditionTypeTuning::AllowsWaveRecipe(TConstArrayView<EGirlSaviorEnemyRole> Roles) const

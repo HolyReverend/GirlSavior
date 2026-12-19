@@ -74,6 +74,8 @@ FText ExpeditionEnemyLabel(EGirlSaviorEnemyRole EnemyRole)
 {
     switch (EnemyRole)
     {
+    case EGirlSaviorEnemyRole::Shieldbearer:
+        return LOCTEXT("ExpeditionShieldbearer", "Щитоносец");
     case EGirlSaviorEnemyRole::Pursuer:
         return LOCTEXT("ExpeditionPursuer", "Преследователь");
     case EGirlSaviorEnemyRole::Shooter:

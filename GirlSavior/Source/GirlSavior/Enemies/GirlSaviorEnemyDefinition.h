@@ -13,8 +13,19 @@ enum class EGirlSaviorEnemyRole : uint8
     Pursuer,
     Shooter,
     Charger,
-    Stonebreaker
+    Stonebreaker,
+    Shieldbearer
 };
+
+inline bool UsesMeleeSwipe(EGirlSaviorEnemyRole Role)
+{
+    return Role == EGirlSaviorEnemyRole::Pursuer || Role == EGirlSaviorEnemyRole::Shieldbearer;
+}
+
+inline bool IsWaveEnemyRole(EGirlSaviorEnemyRole Role)
+{
+    return Role <= EGirlSaviorEnemyRole::Charger || Role == EGirlSaviorEnemyRole::Shieldbearer;
+}
 
 USTRUCT(BlueprintType)
 struct FGirlSaviorPursuerTuning
@@ -223,6 +234,10 @@ public:
     // Половина полной высоты тела. Влияет на столкновения и высоту проверок атаки.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy", meta = (Units = "cm"))
     float CapsuleHalfHeight = 88.f;
+
+    // Половина переднего сектора блока Щитоносца. Граница входит в сектор.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy", meta = (Units = "Degrees", ClampMin = "0", ClampMax = "180"))
+    float GuardHalfAngleDegrees = 60.f;
 
     // Дальность, угол, фазы замаха и урон сектора Преследователя.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy")

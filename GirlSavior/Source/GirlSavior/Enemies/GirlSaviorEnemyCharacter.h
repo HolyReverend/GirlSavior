@@ -36,6 +36,9 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visual")
     TObjectPtr<UStaticMeshComponent> BodyVisual;
 
+    bool IsShieldRaised() const;
+    bool TryBlockDirectPhysicalShot(const FVector& DirectionTowardSource,
+        const class AGirlSaviorTestProjectile* Projectile = nullptr);
     bool InitializeForEncounter(AGirlSaviorCombatEncounter& InEncounter);
     void ActivateForEncounter();
     void StopForEncounter();
@@ -78,5 +81,9 @@ private:
     FVector StonebreakerArenaExtent = FVector::ZeroVector;
     bool bEncounterInitialized = false;
     bool bExpeditionCheckpointHeld = false;
+    UPROPERTY(Transient)
+    TObjectPtr<class UGirlSaviorShieldbearerVisualComponent> ShieldVisual;
+
+    TMap<int64, double> BlockCueExpiryByShotGroup;
     bool bRetired = false;
 };

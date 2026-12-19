@@ -22,6 +22,9 @@ Use [weapon data and combat](../Weapons/WeaponDataAndCombat.md) for per-weapon i
 
 ## Encounter and attack ownership
 
+- The [Shieldbearer](../Shieldbearer/Execution.md) shares the Pursuer swipe, warning, lock, cancellation and recovery. Guard is derived from the live approach phase and actor facing, including after checkpoint restore. Projectile contact and Ida's turret test the incoming planar direction before dispatching physical damage. Only actual losses can trigger Static Trace. The disposable pose component moves with the body and has no collision.
+- Shieldbearer is an opt-in wave role with one concurrent place. A profile referencing it needs a matching enemy class. Existing type rosters remain unchanged. Kill counters keep this role separate and use the Pursuer reward interval unless a table supplies its own.
+
 - `PrototypeProjectile` and `EnemyProjectile` are object channels 2 and 3. Hero and enemy capsules block the opposing projectile channel in combat. The Demo projectile keeps its Pawn response. `CombatOccluder` is trace channel 4 for authored blockers and the safe boundary.
 - The encounter activates when the hero leaves the safe pocket and reaches the first room. Terminal transitions close gameplay input and clear pending threats after the current dispatch. In standalone combat the outcome panel displays the lethal cause and reloads the current map on retry. Camp-managed expeditions use [terminal settlement and return](CampaignAndExpeditions.md#terminal-settlement-and-result-ui).
 - Shooter and Charger reserve the encounter's dangerous slot only after a visible warning is possible. Only the matching attack ID and holder can transfer or release it. When a Shooter launches, the projectile takes ownership before it moves. Placed enemies only engage a hero within their assigned fixture bounds.

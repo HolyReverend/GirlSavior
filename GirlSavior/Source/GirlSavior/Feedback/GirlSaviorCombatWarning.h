@@ -20,7 +20,7 @@ public:
     bool IsFinalMeleeSwing() const
     {
         return Snapshot.Phase == EGirlSaviorEnemyAttackPhase::Active
-            && (Snapshot.Role == EGirlSaviorEnemyRole::Pursuer || Snapshot.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike);
+            && (UsesMeleeSwipe(Snapshot.Role) || Snapshot.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike);
     }
     virtual void Tick(float DeltaSeconds) override;
 

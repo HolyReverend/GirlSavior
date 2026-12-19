@@ -12,6 +12,16 @@
 
 namespace
 {
+// Keep a distinct kill counter even when a pre-existing table only defines the basic melee cadence.
+int32 KillsForRoleAward(const TMap<EGirlSaviorEnemyRole, int32>& Cadences, EGirlSaviorEnemyRole Role)
+{
+    if (Role == EGirlSaviorEnemyRole::Shieldbearer && Cadences.FindRef(Role) <= 0)
+    {
+        return Cadences.FindChecked(EGirlSaviorEnemyRole::Pursuer);
+    }
+    return Cadences.FindChecked(Role);
+}
+
 struct FValidatedCacheAwards
 {
     TArray<FGirlSaviorMaterialAward> Fixed;
@@ -295,14 +305,14 @@ bool TryCountCombatAwards(const FGirlSaviorRunLootInit& Init, const FGirlSaviorR
         const bool bCountByRole = Profile.CountingMode == EGirlSaviorCombatLootCountingMode::PerRole;
         for (const auto& RoleCount : Room.KillsByRole)
         {
-            if (RoleCount.Key > EGirlSaviorEnemyRole::Charger || RoleCount.Value < 1)
+            if (!IsWaveEnemyRole(RoleCount.Key) || RoleCount.Value < 1)
             {
                 return false;
             }
             KillsByRoleTotal += RoleCount.Value;
             if (bCountByRole)
             {
-                EarnedUnits += RoleCount.Value / Profile.KillsPerAwardByRole.FindChecked(RoleCount.Key);
+                EarnedUnits += RoleCount.Value / KillsForRoleAward(Profile.KillsPerAwardByRole, RoleCount.Key);
             }
         }
 
@@ -613,7 +623,7 @@ TConstArrayView<FGirlSaviorMaterialAward> UGirlSaviorExpeditionLootComponent::Ge
 
 bool UGirlSaviorExpeditionLootComponent::RecordCreditedOrdinaryKill(FName RoomId, EGirlSaviorEnemyRole EnemyRole)
 {
-    if (!HasActiveRun() || !HasRoom(RoomId) || EnemyRole > EGirlSaviorEnemyRole::Charger)
+    if (!HasActiveRun() || !HasRoom(RoomId) || !IsWaveEnemyRole(EnemyRole))
     {
         return false;
     }
@@ -628,7 +638,7 @@ bool UGirlSaviorExpeditionLootComponent::RecordCreditedOrdinaryKill(FName RoomId
 
     const bool bCountByRole = Rules.CountingMode == EGirlSaviorCombatLootCountingMode::PerRole;
     const int32 KillCount = bCountByRole ? RoleKills : Candidate.CreditedOrdinaryKills;
-    const int32 Cadence = bCountByRole ? Rules.KillsPerAwardByRole.FindChecked(EnemyRole) : Rules.TotalKillsPerAward;
+    const int32 Cadence = bCountByRole ? KillsForRoleAward(Rules.KillsPerAwardByRole, EnemyRole) : Rules.TotalKillsPerAward;
     const bool bAwardDue = Candidate.OrdinaryUnitsAwarded < Rules.OrdinaryUnitsPerRoom && KillCount % Cadence == 0;
     if (!bAwardDue)
     {

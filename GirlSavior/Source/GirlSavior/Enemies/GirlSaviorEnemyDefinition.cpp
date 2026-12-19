@@ -39,6 +39,9 @@ bool UGirlSaviorEnemyDefinition::IsValidForSpawn() const
 
     switch (Role)
     {
+    case EGirlSaviorEnemyRole::Shieldbearer:
+        if (!(GuardHalfAngleDegrees > 0.f && GuardHalfAngleDegrees <= 180.f)) { return false; }
+        [[fallthrough]];
     case EGirlSaviorEnemyRole::Pursuer:
         return HasValidAttackTimingAndDamage(Pursuer)
             && IsPositiveFinite(Pursuer.Reach) && Pursuer.Reach > CapsuleRadius

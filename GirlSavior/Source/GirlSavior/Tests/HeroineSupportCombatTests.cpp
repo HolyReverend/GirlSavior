@@ -314,7 +314,12 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     {
         return false;
     }
-    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    ON_SCOPE_EXIT
+    {
+        World->DestroyWorld(false);
+        GEngine->DestroyWorldContext(World);
+    };
     auto* Encounter = World->SpawnActor<AGirlSaviorCombatEncounter>();
     auto* Hero = World->SpawnActor<AGirlSaviorCharacter>(FVector(0, 0, 90), FRotator::ZeroRotator);
     Hero->GetDamageReceiver()->InitializeVitals(FGirlSaviorVitals{}, EGirlSaviorFaction::Hero);
@@ -329,12 +334,13 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     AdjacentRoom->Volume->SetBoxExtent(FVector(190, 1000, 200));
     Encounter->Rooms.Add(AdjacentRoom);
     const auto SpawnEnemy = [World, Encounter, Room](FVector Position, float Health = 100.f,
-        float MagicalResistance = 0.f, float Barrier = 0.f)
+        float MagicalResistance = 0.f, float Barrier = 0.f, EGirlSaviorEnemyRole Role = EGirlSaviorEnemyRole::Pursuer)
     {
         FActorSpawnParameters Params;
         Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
         auto* Enemy = World->SpawnActor<AGirlSaviorEnemyCharacter>(Position, FRotator::ZeroRotator, Params);
         Enemy->Definition = NewObject<UGirlSaviorEnemyDefinition>(Enemy);
+        Enemy->Definition->Role = Role;
         Enemy->Definition->Vitals.MaxHealth = Health;
         Enemy->Definition->Vitals.MagicalResistance = MagicalResistance;
         const bool bPlacedFixture = Encounter->GetRunState() == EGirlSaviorRunState::Waiting;
@@ -785,6 +791,28 @@ bool FGirlSaviorOffensiveSupportTest::RunTest(const FString& Parameters)
     };
     const FHitchCase HitchCases[] = {{2.2, {1, 2}, {2}}, {4.8, {1, 2, 3, 4}, {4}}, {5.0, {1, 2, 3, 4}, {}}};
     Move(*Third, FVector(1500, 0, 90));
+    Move(*Hero, FVector(0, 0, 90));
+    auto* Shieldbearer = SpawnEnemy(FVector(200, 0, 90), 40.f, 0.f, 12.f, EGirlSaviorEnemyRole::Shieldbearer);
+    Run = BeginSupport(Turret);
+    if (!TestNotNull(TEXT("Shieldbearer for turret angle checks"), Shieldbearer) || !Run)
+    {
+        return false;
+    }
+    Shieldbearer->SetActorRotation(FRotator(0, 180, 0));
+    Run->Advance(*Encounter, 0.0);
+    Run->Advance(*Encounter, 1.0);
+    TestTrue(TEXT("A blocked turret round keeps its visible shot cue"),
+        CueIndices(EGirlSaviorSupportCue::TurretShot) == TArray<int32>({1}));
+    TestEqual(TEXT("Front turret round leaves shieldbearer barrier intact"), Shieldbearer->GetDamageReceiver()->GetBarrier(), 12.);
+    TestEqual(TEXT("Front turret round leaves shieldbearer health intact"), Health(*Shieldbearer), 40.);
+    Shieldbearer->SetActorRotation(FRotator(0, 90, 0));
+    Run->Advance(*Encounter, 2.0);
+    TestTrue(TEXT("The next turret round fires from the same origin"),
+        CueIndices(EGirlSaviorSupportCue::TurretShot) == TArray<int32>({1, 2}));
+    TestEqual(TEXT("Side turret round takes six from the barrier"), Shieldbearer->GetDamageReceiver()->GetBarrier(), 6.);
+    Encounter->UnregisterEnemy(Shieldbearer);
+    Shieldbearer->Destroy();
+
     for (const auto& Case : HitchCases)
     {
         for (bool bLatestOnly : {false, true})

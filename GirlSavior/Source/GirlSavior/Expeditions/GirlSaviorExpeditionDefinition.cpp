@@ -215,7 +215,7 @@ bool UGirlSaviorExpeditionDefinition::ValidateDefinition(FText& OutError) const
     TSet<EGirlSaviorEnemyRole> ListedRoles;
     for (const EGirlSaviorEnemyRole Role : EnemyRoles)
     {
-        if (Role > EGirlSaviorEnemyRole::Stonebreaker || ListedRoles.Contains(Role))
+        if (Role > EGirlSaviorEnemyRole::Shieldbearer || ListedRoles.Contains(Role))
         {
             return Reject(TEXT("EnemyRoles"), LOCTEXT("InvalidRoles", "List each supported enemy role at most once."));
         }

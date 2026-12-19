@@ -4,7 +4,8 @@ int32 FGirlSaviorWavePopulation::Get(EGirlSaviorEnemyRole Role) const
 {
     switch (Role)
     {
-    case EGirlSaviorEnemyRole::Pursuer: return Total - Shooters - Chargers - Stonebreakers;
+    case EGirlSaviorEnemyRole::Pursuer: return Total - Shooters - Chargers - Stonebreakers - Shieldbearers;
+    case EGirlSaviorEnemyRole::Shieldbearer: return Shieldbearers;
     case EGirlSaviorEnemyRole::Shooter: return Shooters;
     case EGirlSaviorEnemyRole::Charger: return Chargers;
     case EGirlSaviorEnemyRole::Stonebreaker: return Stonebreakers;
@@ -17,6 +18,7 @@ void FGirlSaviorWavePopulation::Add(EGirlSaviorEnemyRole Role)
     ++Total;
     Shooters += Role == EGirlSaviorEnemyRole::Shooter;
     Chargers += Role == EGirlSaviorEnemyRole::Charger;
+    Shieldbearers += Role == EGirlSaviorEnemyRole::Shieldbearer;
     Stonebreakers += Role == EGirlSaviorEnemyRole::Stonebreaker;
 }
 
@@ -80,7 +82,7 @@ bool GirlSaviorWavePolicy::IsFiniteRecipeSupported(const UGirlSaviorWaveSettings
 bool GirlSaviorWavePolicy::CanAddFiniteMember(const UGirlSaviorWaveSettings& Settings,
     const FGirlSaviorWavePopulation& Live, EGirlSaviorEnemyRole Role)
 {
-    return Role <= EGirlSaviorEnemyRole::Charger && Live.Total < Settings.GlobalCap
+    return IsWaveEnemyRole(Role) && Live.Total < Settings.GlobalCap
         && Live.Get(Role) < Settings.GetRoleCap(Role);
 }
 

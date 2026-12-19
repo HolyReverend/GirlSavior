@@ -196,6 +196,21 @@ bool UGirlSaviorActiveSupportRuntime::Strike(AGirlSaviorCombatEncounter& Encount
     Spec.bHasContact = true;
     Spec.Physical = Query.Physical;
     Spec.Magical = Query.Magical;
+    if (Kind == EGirlSaviorSupportActive::Turret && Spec.Physical > 0.f
+        && Enemy->TryBlockDirectPhysicalShot(Query.Origin - Target->Contact))
+    {
+        Spec.Physical = 0.f;
+        if (Spec.Magical <= 0.f)
+        {
+            // The turret fired and spent this round, with the shield supplying the impact cue.
+            if (Run->IsDispatchOpen())
+            {
+                Run->OnCue.Broadcast({EGirlSaviorSupportCue::TurretShot,
+                    Query.Origin, Target->Contact, Enemy, 0.f, SegmentIndex});
+            }
+            return true;
+        }
+    }
     const auto Result = Enemy->GetDamageReceiver()->ResolveDamage(Spec);
     if (Result.Outcome != EGirlSaviorDamageOutcome::Applied || Result.HealthLost + Result.BarrierLost <= 0.0)
     {

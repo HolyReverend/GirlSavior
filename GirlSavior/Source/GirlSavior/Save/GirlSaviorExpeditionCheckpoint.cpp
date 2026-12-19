@@ -81,7 +81,7 @@ constexpr int32 MaxSources = 512;
 constexpr int32 MaxMaterials = 128;
 constexpr int32 MaxAwards = 64;
 constexpr int32 MaxFinds = 1;
-constexpr int32 MaxOrdinaryRoles = 3;
+constexpr int32 MaxOrdinaryRoles = 4;
 constexpr int32 MaxExperienceRanks = 3;
 constexpr int32 MaxPuzzleInputs = 32;
 constexpr int32 MaxEnemies = 512;
@@ -1173,7 +1173,7 @@ bool HasValidLoot(const FGirlSaviorExpeditionCheckpoint& Checkpoint, const TSet<
         int64 CreditedKills = 0;
         for (const auto& RoleCount : Combat.KillsByRole)
         {
-            if (RoleCount.Key > EGirlSaviorEnemyRole::Charger || RoleCount.Value <= 0)
+            if (!IsWaveEnemyRole(RoleCount.Key) || RoleCount.Value <= 0)
             {
                 return false;
             }
@@ -1516,7 +1516,7 @@ bool HasValidWave(const FGirlSaviorExpeditionCheckpointWave& Wave, const TSet<FN
     }
     for (const auto& Member : Wave.PendingMembers)
     {
-        if (Member.Role > EGirlSaviorEnemyRole::Charger || Member.Location.ContainsNaN() || Member.Rotation.ContainsNaN())
+        if (!IsWaveEnemyRole(Member.Role) || Member.Location.ContainsNaN() || Member.Rotation.ContainsNaN())
         {
             return false;
         }
@@ -1546,7 +1546,7 @@ bool HasValidCombat(const FGirlSaviorExpeditionCheckpointCombat& Combat, const T
         const bool bAuthored = !Enemy.AuthoredSourceId.IsNone();
         if (Enemy.EnemyId.IsNone() || EnemyIds.Contains(Enemy.EnemyId) || !RoomIds.Contains(Enemy.RoomId)
             || Enemy.RegistrationOrder < 0 || EnemyRegistrationOrders.Contains(Enemy.RegistrationOrder)
-            || Enemy.Role > EGirlSaviorEnemyRole::Stonebreaker || !IsAssetPath(Enemy.Definition)
+            || Enemy.Role > EGirlSaviorEnemyRole::Shieldbearer || !IsAssetPath(Enemy.Definition)
             || Enemy.Location.ContainsNaN() || Enemy.Rotation.ContainsNaN() || !IsPositive(Enemy.Health)
             || !IsKnownOrEmpty(RoomIds, Enemy.OccupiedRoomId) || !IsNonnegative(Enemy.Barrier) || Enemy.ConsecutivePathFailures < 0
             || !IsPositive(Enemy.MaximumHealth) || Enemy.Health > Enemy.MaximumHealth
@@ -1776,7 +1776,7 @@ bool FGirlSaviorExpeditionCheckpoint::HasValidFiniteEncounterState() const
             && Roles[0] == EGirlSaviorEnemyRole::Pursuer && Roles[1] == EGirlSaviorEnemyRole::Pursuer;
         if (RecordVersion < FiniteEncounterRecordVersion || Room.RoomId.IsNone() || RecipesByRoom.Contains(Room.RoomId)
             || (!bBoulderPair && Roles.Num() < 3) || Roles.Num() > MaxFiniteEncounterMembers || !Roles.Contains(EGirlSaviorEnemyRole::Pursuer)
-            || Roles.ContainsByPredicate([](EGirlSaviorEnemyRole Role) { return Role > EGirlSaviorEnemyRole::Charger; }))
+            || Roles.ContainsByPredicate([](EGirlSaviorEnemyRole Role) { return !IsWaveEnemyRole(Role); }))
         {
             return false;
         }

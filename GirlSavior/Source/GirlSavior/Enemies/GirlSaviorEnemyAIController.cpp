@@ -481,7 +481,7 @@ void AGirlSaviorEnemyAIController::Tick(float DeltaTime)
         return;
     }
     NextQueryTime = Now + PathRefreshSeconds;
-    const bool bHeavyRole = Body->Definition->Role != EGirlSaviorEnemyRole::Pursuer;
+    const bool bHeavyRole = !UsesMeleeSwipe(Body->Definition->Role);
     if (bHeavyRole && Body->GetAttackComponent()->ShouldHoldPosition(*Hero))
     {
         PauseApproach();

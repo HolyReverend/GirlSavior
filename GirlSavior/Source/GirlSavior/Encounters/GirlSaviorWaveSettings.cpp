@@ -13,8 +13,7 @@ bool IsPositive(float Value)
 
 bool IsKnownRole(EGirlSaviorEnemyRole Role)
 {
-    return Role == EGirlSaviorEnemyRole::Pursuer || Role == EGirlSaviorEnemyRole::Shooter
-        || Role == EGirlSaviorEnemyRole::Charger;
+    return IsWaveEnemyRole(Role);
 }
 }
 
@@ -33,6 +32,7 @@ int32 UGirlSaviorWaveSettings::GetRoleCap(EGirlSaviorEnemyRole Role) const
     case EGirlSaviorEnemyRole::Pursuer: return GlobalCap;
     case EGirlSaviorEnemyRole::Shooter: return ShooterCap;
     case EGirlSaviorEnemyRole::Charger: return ChargerCap;
+    case EGirlSaviorEnemyRole::Shieldbearer:
     case EGirlSaviorEnemyRole::Stonebreaker: return 1;
     }
     return 0;

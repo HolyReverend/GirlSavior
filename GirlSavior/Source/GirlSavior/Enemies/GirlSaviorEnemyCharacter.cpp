@@ -11,6 +11,8 @@
 #include "Enemies/GirlSaviorEnemyMovementComponent.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyDefinition.h"
+#include "Enemies/GirlSaviorShieldbearerVisualComponent.h"
+#include "Combat/GirlSaviorTestProjectile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TriggerBox.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -119,6 +121,47 @@ bool AGirlSaviorEnemyCharacter::InitializeForEncounter(AGirlSaviorCombatEncounte
     ClearSupportWalkSpeedMultiplier();
     DamageReceiver->OnDied.AddUObject(this, &AGirlSaviorEnemyCharacter::HandleDeath);
     bEncounterInitialized = true;
+    if (Definition->Role == EGirlSaviorEnemyRole::Shieldbearer)
+    {
+        ShieldVisual = NewObject<UGirlSaviorShieldbearerVisualComponent>(this);
+        ShieldVisual->RegisterComponent();
+        ShieldVisual->InitializeVisual();
+    }
+    return true;
+}
+
+bool AGirlSaviorEnemyCharacter::IsShieldRaised() const
+{
+    return !bRetired && Definition && Definition->Role == EGirlSaviorEnemyRole::Shieldbearer
+        && Attack->GetAttackPhase() == EGirlSaviorEnemyAttackPhase::Approach;
+}
+
+bool AGirlSaviorEnemyCharacter::TryBlockDirectPhysicalShot(const FVector& DirectionTowardSource,
+    const AGirlSaviorTestProjectile* Projectile)
+{
+    if (!IsShieldRaised() || DirectionTowardSource.ContainsNaN()) { return false; }
+    const FVector Incoming = DirectionTowardSource.GetSafeNormal2D();
+    const double Edge = FMath::Cos(FMath::DegreesToRadians(double(Definition->GuardHalfAngleDegrees)));
+    if (Incoming.IsZero() || FVector::DotProduct(GetActorForwardVector().GetSafeNormal2D(), Incoming) + UE_DOUBLE_SMALL_NUMBER < Edge)
+    {
+        return false;
+    }
+
+    // Merge pellet feedback on this body only. Each contact still tests the current bearing.
+    if (Projectile && Projectile->GetShotGroupId() > 0)
+    {
+        const double Now = GetWorld()->GetTimeSeconds();
+        for (auto It = BlockCueExpiryByShotGroup.CreateIterator(); It; ++It)
+        {
+            if (It.Value() <= Now) { It.RemoveCurrent(); }
+        }
+        if (BlockCueExpiryByShotGroup.Contains(Projectile->GetShotGroupId())) { return true; }
+        BlockCueExpiryByShotGroup.Add(Projectile->GetShotGroupId(), Now + Projectile->GetCombatLifetimeSeconds());
+    }
+    if (ShieldVisual)
+    {
+        ShieldVisual->ShowBlock();
+    }
     return true;
 }
 

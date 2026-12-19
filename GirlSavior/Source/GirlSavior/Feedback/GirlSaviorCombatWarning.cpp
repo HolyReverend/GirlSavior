@@ -65,7 +65,7 @@ void AGirlSaviorCombatWarning::DrawWarning(float Intensity)
             Add(Snapshot.EliteWarningLines[Index - 1], Snapshot.EliteWarningLines[Index], LineColor, bActive ? 10.f : 6.f);
         }
     }
-    else if (Snapshot.Role == ERole::Pursuer)
+    else if (UsesMeleeSwipe(Snapshot.Role))
     {
         const auto& Points = Snapshot.FloorPolygon;
         if (Points.Num() < 3)

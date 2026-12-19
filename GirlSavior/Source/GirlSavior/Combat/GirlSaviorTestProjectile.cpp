@@ -655,6 +655,20 @@ void AGirlSaviorTestProjectile::ResolveContact(const FHitResult& Hit)
 		Damage.ContactNormal = Impact.Normal;
 		Damage.bHasContact = true;
 		Damage.Causer = this;
+		if (bCombatShot && Damage.Delivery == EGirlSaviorDamageDelivery::DirectProjectile
+			&& Damage.Physical > 0.f)
+		{
+			// Combat projectiles sweep along their stored direction. Velocity may already be zero on stop.
+			if (auto* Enemy = Cast<AGirlSaviorEnemyCharacter>(HitActor);
+				Enemy && Enemy->TryBlockDirectPhysicalShot(-TravelDirection, this))
+			{
+				Damage.Physical = 0.f;
+				if (Damage.Magical <= 0.f)
+				{
+					return;
+				}
+			}
+		}
 		Impact.ContactType = EGirlSaviorProjectileContact::Target;
 		Impact.bHasDamageResult = true;
 		Impact.DamageResult = Receiver->ResolveDamage(Damage);

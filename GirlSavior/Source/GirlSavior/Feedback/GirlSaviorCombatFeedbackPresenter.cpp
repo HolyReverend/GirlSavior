@@ -477,7 +477,7 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateAttackPresentation(AGirlSaviorEne
         Pose->Phase = Cue.Phase;
         Pose->AttackId = Cue.AttackId;
         Pose->EliteAttack = Cue.EliteAttack;
-        if (!bCheckpointProjection && (Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike)
+        if (!bCheckpointProjection && (UsesMeleeSwipe(Cue.Role) || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike)
             && Cue.Phase == EPhase::Active)
         {
             Pose->SwingUntil = GetWorld()->GetTimeSeconds() + 0.14;
@@ -501,7 +501,7 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateAttackPresentation(AGirlSaviorEne
         }
         if (Warning && !bCheckpointProjection)
         {
-            USoundBase* Sound = Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike ? PursuerReady.Get()
+            USoundBase* Sound = UsesMeleeSwipe(Cue.Role) || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike ? PursuerReady.Get()
                 : Cue.Role == ERole::Shooter ? ShooterReady.Get() : ChargerReady.Get();
             auto* Windup = PlayCue(ECue::Windup, Sound, Cue.Origin);
             if (Windup && Cue.EliteAttack != EGirlSaviorEliteAttackKind::None)
@@ -527,7 +527,7 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateAttackPresentation(AGirlSaviorEne
         StopEliteWindup(Cue.AttackId);
     }
     if (!bCheckpointProjection && Cue.Phase == EPhase::Active
-        && (Cue.Role == ERole::Pursuer || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike))
+        && (UsesMeleeSwipe(Cue.Role) || Cue.EliteAttack == EGirlSaviorEliteAttackKind::SlabStrike))
     {
         PlayCue(ECue::Swing, PursuerSwing, Cue.Origin);
     }
@@ -923,7 +923,7 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateBodies(double Now, float DeltaSec
                     MID->SetScalarParameterValue(TEXT("Coverage"), static_cast<float>((CorpseEnd - Age) / (CorpseEnd - CorpseFadeStart)));
                 }
             }
-            const FRotator Fall = Pose.bHero ? FRotator(86, 0, -12) : Pose.EnemyRole == ERole::Pursuer
+            const FRotator Fall = Pose.bHero ? FRotator(86, 0, -12) : UsesMeleeSwipe(Pose.EnemyRole)
                 ? FRotator(83, 0, 20) : Pose.EnemyRole == ERole::Shooter ? FRotator(-75, 18, 0) : FRotator(13, 0, 84);
             FTransform End = Pose.Rest;
             End.SetRotation((Pose.Rest.GetRotation() * Fall.Quaternion()).GetNormalized());
@@ -935,7 +935,7 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateBodies(double Now, float DeltaSec
         }
         FVector Brace = FVector::ZeroVector;
         const auto* Walker = Cast<ACharacter>(Entry.Key.Get());
-        if (Walker && (Pose.bHero || Pose.EnemyRole == ERole::Pursuer)
+        if (Walker && (Pose.bHero || UsesMeleeSwipe(Pose.EnemyRole))
             && UGirlSaviorSlipperySurfaces::IsSlidingSurface(Walker))
         {
             const FVector Travel = Walker->GetVelocity().GetSafeNormal2D();
@@ -1001,7 +1001,7 @@ void AGirlSaviorCombatFeedbackPresenter::UpdateBodies(double Now, float DeltaSec
                 Goal.SetScale3D(Scale);
                 Goal.AddToTranslation(FVector(0, 0, -19));
             }
-            const float Pitch = PosePhase == EPhase::Active ? 32.f : Pose.EnemyRole == ERole::Pursuer ? -18.f : 9.f;
+            const float Pitch = PosePhase == EPhase::Active ? 32.f : UsesMeleeSwipe(Pose.EnemyRole) ? -18.f : 9.f;
             Goal.SetRotation((Pose.Rest.GetRotation() * FRotator(Pitch, 0, 0).Quaternion()).GetNormalized());
         }
         FTransform Next;

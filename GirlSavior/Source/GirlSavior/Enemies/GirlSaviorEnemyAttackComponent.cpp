@@ -86,6 +86,7 @@ void UGirlSaviorEnemyAttackComponent::BindEncounter(AGirlSaviorCombatEncounter& 
     NextStoneWaveSeconds = 0.0;
     switch (Role)
     {
+    case EGirlSaviorEnemyRole::Shieldbearer:
     case EGirlSaviorEnemyRole::Pursuer:
         Preparation = Pursuer.Preparation;
         LockedTail = Pursuer.LockedTail;
@@ -141,7 +142,10 @@ void UGirlSaviorEnemyAttackComponent::TickComponent(float DeltaTime, ELevelTick 
     const AGirlSaviorCombatEncounter* Encounter = OwningEncounter.Get();
     AGirlSaviorEnemyCharacter* Body = Enemy.Get();
     AGirlSaviorCharacter* Hero = Encounter ? Encounter->GetHero() : nullptr;
-    if (!GetWorld() || !Hero || !Body || !Visual.IsValid() || !Encounter->CanEnemyEngage(*Body))
+    // Losing the target can cancel a windup, but cannot shorten the opening after a completed swipe.
+    const bool bFinishingShieldSwipe = Role == EGirlSaviorEnemyRole::Shieldbearer
+        && Cue.Phase == EGirlSaviorEnemyAttackPhase::Recovery;
+    if (!GetWorld() || !Hero || !Body || !Visual.IsValid() || (!bFinishingShieldSwipe && !Encounter->CanEnemyEngage(*Body)))
     {
         CancelAttack();
         return;
@@ -194,7 +198,7 @@ bool UGirlSaviorEnemyAttackComponent::ShouldHoldPosition(const AGirlSaviorCharac
     {
         return false;
     }
-    if (Role == EGirlSaviorEnemyRole::Pursuer)
+    if (UsesMeleeSwipe(Role))
     {
         const double Reach = Pursuer.Reach + Hero.GetCapsuleComponent()->GetScaledCapsuleRadius();
         return FVector::DistSquared2D(Body->GetActorLocation(), Hero.GetActorLocation()) <= FMath::Square(Reach);
@@ -312,7 +316,7 @@ double UGirlSaviorEnemyAttackComponent::MeasureStraightRange(const FVector& Star
 
 void UGirlSaviorEnemyAttackComponent::UpdateShape(bool bLimitToLockedRange)
 {
-    if (Role == EGirlSaviorEnemyRole::Pursuer)
+    if (UsesMeleeSwipe(Role))
     {
         BuildFloorPolygon(bLimitToLockedRange ? TConstArrayView<float>(LockedRanges) : TConstArrayView<float>(),
             CurrentRanges);
@@ -335,7 +339,7 @@ bool UGirlSaviorEnemyAttackComponent::CanSeeWarning() const
         return OwningEncounter->IsBodyInView(Cue.Origin, Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight())
             && OwningEncounter->IsEliteWarningVisible(Cue.EliteWarningLines);
     }
-    if (Role == EGirlSaviorEnemyRole::Pursuer)
+    if (UsesMeleeSwipe(Role))
     {
         return OwningEncounter->IsWarningVisible(Cue.FloorPolygon);
     }
@@ -350,7 +354,7 @@ bool UGirlSaviorEnemyAttackComponent::TryStartAttack(AGirlSaviorCharacter& Hero,
     {
         return false;
     }
-    if (Role != EGirlSaviorEnemyRole::Pursuer)
+    if (!UsesMeleeSwipe(Role))
     {
         if (Now < NextHeavyAdmission)
         {
@@ -384,14 +388,14 @@ bool UGirlSaviorEnemyAttackComponent::TryStartAttack(AGirlSaviorCharacter& Hero,
     {
         UpdateShape(false);
     }
-    if ((Role == EGirlSaviorEnemyRole::Pursuer && !CanContact(Hero)) || !CanSeeWarning())
+    if ((UsesMeleeSwipe(Role) && !CanContact(Hero)) || !CanSeeWarning())
     {
         Cue = {};
         return false;
     }
 
     const int64 AttackId = Encounter->AllocateAttackId();
-    if (Role != EGirlSaviorEnemyRole::Pursuer && !Encounter->TryAcquireDangerousAttack(AttackId, *this))
+    if (!UsesMeleeSwipe(Role) && !Encounter->TryAcquireDangerousAttack(AttackId, *this))
     {
         Cue = {};
         return false;
@@ -584,8 +588,10 @@ void UGirlSaviorEnemyAttackComponent::CommitAttack(AGirlSaviorCharacter& Hero, c
             Spec.Physical = Pursuer.PhysicalDamage;
             Spec.Delivery = EGirlSaviorDamageDelivery::DirectMelee;
             Spec.SourceFaction = EGirlSaviorFaction::Enemy;
-            Spec.SourceId = TEXT("Enemy.Pursuer.Melee");
-            Spec.Cause = NSLOCTEXT("GirlSaviorCombat", "PursuerMelee", "Удар преследователя");
+            const bool bShieldbearer = Role == EGirlSaviorEnemyRole::Shieldbearer;
+            Spec.SourceId = bShieldbearer ? TEXT("Enemy.Shieldbearer.Melee") : TEXT("Enemy.Pursuer.Melee");
+            Spec.Cause = bShieldbearer ? NSLOCTEXT("GirlSaviorCombat", "ShieldbearerMelee", "Удар щитоносца")
+                : NSLOCTEXT("GirlSaviorCombat", "PursuerMelee", "Удар преследователя");
             Spec.Instigator = Enemy.Get();
             Spec.Causer = Enemy.Get();
             Spec.AttackId = AttackId;
@@ -597,8 +603,8 @@ void UGirlSaviorEnemyAttackComponent::CommitAttack(AGirlSaviorCharacter& Hero, c
             Outcome = Receiver->ResolveDamage(Spec).Outcome;
         }
     }
-    UE_LOG(LogGirlSaviorEnemyAttack, Log, TEXT("Pursuer attack %lld swung at %.3f (outcome %d)."),
-        AttackId, Now, static_cast<int32>(Outcome));
+    UE_LOG(LogGirlSaviorEnemyAttack, Log, TEXT("%s attack %lld swung at %.3f (outcome %d)."),
+        Role == EGirlSaviorEnemyRole::Shieldbearer ? TEXT("Shieldbearer") : TEXT("Pursuer"), AttackId, Now, static_cast<int32>(Outcome));
     if (Cue.AttackId != AttackId)
     {
         return; // A lethal hit may already have stopped the encounter and cancelled the cue.
@@ -754,7 +760,7 @@ void UGirlSaviorEnemyAttackComponent::RestoreWalking()
 void UGirlSaviorEnemyAttackComponent::EnterRecovery(double Now, bool bFinishCue)
 {
     RestoreWalking();
-    if (Role != EGirlSaviorEnemyRole::Pursuer)
+    if (!UsesMeleeSwipe(Role))
     {
         Visual->Flush();
         SwingClearAt = 0.0;
@@ -850,7 +856,7 @@ void UGirlSaviorEnemyAttackComponent::ShowShape(const bool bSwing) const
         }
         return;
     }
-    if (Role != EGirlSaviorEnemyRole::Pursuer)
+    if (!UsesMeleeSwipe(Role))
     {
         const FLinearColor Color = Role == EGirlSaviorEnemyRole::Shooter
             ? FLinearColor(1.f, Cue.bLocked ? 0.23f : 0.52f, 0.10f)

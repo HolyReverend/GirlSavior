@@ -9,6 +9,7 @@ struct FGirlSaviorWavePopulation
     int32 Shooters = 0;
     int32 Chargers = 0;
     int32 Stonebreakers = 0;
+    int32 Shieldbearers = 0;
 
     int32 Get(EGirlSaviorEnemyRole Role) const;
     void Add(EGirlSaviorEnemyRole Role);

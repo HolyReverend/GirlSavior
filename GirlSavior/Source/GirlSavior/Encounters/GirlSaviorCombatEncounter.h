@@ -267,6 +267,7 @@ protected:
 private:
     friend class AGirlSaviorRollingBoulder;
     friend class FBoulderTrialTest;
+    friend class FGirlSaviorShieldbearerCombatTest;
     friend class AGirlSaviorExpeditionRoute;
     friend class FGirlSaviorExpeditionLayoutMaterializer;
     friend class FGirlSaviorOffensiveSupportTest;

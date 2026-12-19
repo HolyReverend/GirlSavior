@@ -1951,7 +1951,7 @@ void AGirlSaviorCombatEncounter::HandleCampfireProtectionChanged(AGirlSaviorSafe
         if (bActive)
         {
             const auto Cue = Attack->GetAttackCue();
-            const bool bIntersectsCue = Cue.AttackId != 0 && (Cue.Role == EGirlSaviorEnemyRole::Pursuer
+            const bool bIntersectsCue = Cue.AttackId != 0 && (UsesMeleeSwipe(Cue.Role)
                 ? Cue.FloorPolygon.ContainsByPredicate([&](const FVector& End)
                     { return Boundary.IntersectsSegment(Cue.Origin, End); })
                 : Boundary.IntersectsSegment(Cue.Origin,
@@ -2194,6 +2194,7 @@ void AGirlSaviorCombatEncounter::AwardCreditedEnemyExperience(EGirlSaviorEnemyRo
     {
         switch (EnemyRole)
         {
+        case EGirlSaviorEnemyRole::Shieldbearer: EnemyName = LOCTEXT("ExperienceShieldbearer", "Щитоносец"); break;
         case EGirlSaviorEnemyRole::Pursuer: EnemyName = LOCTEXT("ExperiencePursuer", "Преследователь"); break;
         case EGirlSaviorEnemyRole::Shooter: EnemyName = LOCTEXT("ExperienceShooter", "Стрелок"); break;
         case EGirlSaviorEnemyRole::Charger: EnemyName = LOCTEXT("ExperienceCharger", "Таранщик"); break;

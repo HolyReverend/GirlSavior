@@ -66,7 +66,7 @@ bool UGirlSaviorEnemyAttackComponent::TryCaptureExpeditionCheckpoint(FGirlSavior
             Out.bContactApplied = bWaveContactAttempted;
         }
     }
-    else if (Role == EGirlSaviorEnemyRole::Pursuer)
+    else if (UsesMeleeSwipe(Role))
     {
         Out.CurrentRangesCm = CurrentRanges;
         if (Cue.bLocked)
@@ -95,7 +95,7 @@ bool UGirlSaviorEnemyAttackComponent::TryApplyExpeditionCheckpointHeld(AGirlSavi
     {
         return false;
     }
-    if (bPreparation && Definition.Role == EGirlSaviorEnemyRole::Pursuer
+    if (bPreparation && UsesMeleeSwipe(Definition.Role)
         && (Saved.FloorPolygon.Num() != PursuerFanSegments + 2 || Saved.CurrentRangesCm.Num() != PursuerFanSegments + 1
             || (Saved.bLocked && Saved.LockedRangesCm.Num() != PursuerFanSegments + 1)))
     {

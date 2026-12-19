@@ -253,8 +253,19 @@ bool AGirlSaviorCombatEncounter::ValidateWaveRoute() const
         UE_LOG(LogGirlSaviorWaves, Error, TEXT("The active rescue wave does not satisfy the expedition type policy."));
         return false;
     }
-    for (const auto EnemyRole : {ERole::Pursuer, ERole::Shooter, ERole::Charger})
+    const auto UsesShieldbearer = [](const UGirlSaviorWaveProfile* Profile)
     {
+        return IsValid(Profile) && ((Profile->bHasIntroduction && Profile->IntroductionRole == ERole::Shieldbearer)
+            || Profile->Recipes.ContainsByPredicate([](const auto& Recipe) { return Recipe.Roles.Contains(ERole::Shieldbearer); }));
+    };
+    const bool bNeedsShieldbearer = (IsValid(ExpeditionRoute) && UsesShieldbearer(ExpeditionRoute->ActiveRescueWaveProfile))
+        || Rooms.ContainsByPredicate([&](const AGirlSaviorCombatRoom* Room)
+        {
+            return IsValid(Room) && UsesShieldbearer(Room->Profile);
+        });
+    for (const auto EnemyRole : {ERole::Pursuer, ERole::Shooter, ERole::Charger, ERole::Shieldbearer})
+    {
+        if (EnemyRole == ERole::Shieldbearer && !bNeedsShieldbearer) { continue; }
         const auto* Defaults = GetEnemyDefaults(EnemyRole);
         if (!Defaults || !Defaults->Definition || Defaults->Definition->Role != EnemyRole || !Defaults->Definition->IsValidForSpawn())
         {
