@@ -659,6 +659,14 @@ void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointEnemy& Value)
     Transfer(Ar, Value.Health);
     Transfer(Ar, Value.MaximumHealth);
     Transfer(Ar, Value.Attack);
+    if (Value.Role == EGirlSaviorEnemyRole::RiftWeaver)
+    {
+        Transfer(Ar, Value.SeamCooldown);
+        Transfer(Ar, Value.StepCooldown);
+        Transfer(Ar, Value.RiftRecovery);
+        Transfer(Ar, Value.StepWindup);
+        Transfer(Ar, Value.RiftExit);
+    }
 }
 
 void Transfer(FArchive& Ar, FGirlSaviorExpeditionCheckpointWaveMember& Value)
@@ -1546,7 +1554,18 @@ bool HasValidCombat(const FGirlSaviorExpeditionCheckpointCombat& Combat, const T
         const bool bAuthored = !Enemy.AuthoredSourceId.IsNone();
         if (Enemy.EnemyId.IsNone() || EnemyIds.Contains(Enemy.EnemyId) || !RoomIds.Contains(Enemy.RoomId)
             || Enemy.RegistrationOrder < 0 || EnemyRegistrationOrders.Contains(Enemy.RegistrationOrder)
-            || Enemy.Role > EGirlSaviorEnemyRole::Shieldbearer || !IsAssetPath(Enemy.Definition)
+            || (Enemy.Role > EGirlSaviorEnemyRole::Shieldbearer && Enemy.Role != EGirlSaviorEnemyRole::RiftWeaver)
+            || (Enemy.Role == EGirlSaviorEnemyRole::RiftWeaver && (!bAuthored
+                || !IsNonnegative(Enemy.SeamCooldown) || Enemy.SeamCooldown > 6.
+                || !IsNonnegative(Enemy.StepCooldown) || Enemy.StepCooldown > 7.
+                || !IsNonnegative(Enemy.RiftRecovery) || Enemy.RiftRecovery > .81
+                || !IsNonnegative(Enemy.StepWindup) || Enemy.StepWindup > .61 || Enemy.RiftExit.ContainsNaN()
+                || Enemy.Attack.bHoldsDangerousAttackSlot != (Enemy.Attack.AttackId > 0)
+                || (Enemy.Attack.AttackId > 0 && ((Enemy.Attack.Phase != EGirlSaviorEnemyAttackPhase::Preparation
+                    && Enemy.Attack.Phase != EGirlSaviorEnemyAttackPhase::Active)
+                    || Enemy.Attack.PhaseRemainingSeconds > 2.01
+                    || FVector::Dist(Enemy.Attack.FloorStart, Enemy.Attack.FloorEnd) > 450.01))))
+            || !IsAssetPath(Enemy.Definition)
             || Enemy.Location.ContainsNaN() || Enemy.Rotation.ContainsNaN() || !IsPositive(Enemy.Health)
             || !IsKnownOrEmpty(RoomIds, Enemy.OccupiedRoomId) || !IsNonnegative(Enemy.Barrier) || Enemy.ConsecutivePathFailures < 0
             || !IsPositive(Enemy.MaximumHealth) || Enemy.Health > Enemy.MaximumHealth

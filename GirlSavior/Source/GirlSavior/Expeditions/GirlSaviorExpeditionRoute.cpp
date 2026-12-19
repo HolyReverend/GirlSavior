@@ -786,7 +786,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
         const auto* Optional = SideChallenges.FindByPredicate([Enemy](const auto& Entry) { return Entry.Guardian.Get() == Enemy; });
         if (Optional)
         {
-            if (EnemyRole != EGirlSaviorEnemyRole::Stonebreaker || Optional->RoomId != EnemyRoom->RoomId
+            if (!IsArenaElite(EnemyRole) || Optional->RoomId != EnemyRoom->RoomId
                 || !MatchesHuntArenaBounds(*Enemy, *EnemyRoom) || Enemy == MarkedHuntTarget || GateIndexByRoom.Contains(EnemyRoom))
             {
                 return false;
@@ -801,7 +801,7 @@ bool AGirlSaviorExpeditionRoute::BindRoute(AGirlSaviorCombatEncounter& InEncount
                 || (bAssignedTarget && (EnemyRole != Spec.Hunt.TargetRole
                     || EnemyRoom != RoomsInSpecOrder[HuntRoomIndex] || !Enemy->Definition->IsValidForSpawn()
                     || !MatchesHuntArenaBounds(*Enemy, *EnemyRoom)))
-                || (!bAssignedTarget && EnemyRole == EGirlSaviorEnemyRole::Stonebreaker))
+                || (!bAssignedTarget && IsArenaElite(EnemyRole)))
             {
                 OutError = LOCTEXT("HuntTargetMismatch", "Отмеченная цель охоты и границы арены должны совпадать с заказом.");
                 return false;

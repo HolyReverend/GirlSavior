@@ -64,6 +64,7 @@ bool UGirlSaviorEnemyDefinition::IsValidForSpawn() const
             && IsPositiveFinite(Charger.MaxRange) && Charger.MaxRange > Charger.MinRange
             && IsPositiveFinite(Charger.ChargeSpeed) && IsPositiveFinite(Charger.MaxTravel)
             && Charger.MaxTravel >= Charger.MaxRange - CapsuleRadius;
+    case EGirlSaviorEnemyRole::RiftWeaver: return true;
     case EGirlSaviorEnemyRole::Stonebreaker:
         return IsPositiveFinite(Stonebreaker.SlabMaxRange) && Stonebreaker.SlabMaxRange > CapsuleRadius
             && IsPositiveFinite(Stonebreaker.SlabReach) && Stonebreaker.SlabReach >= Stonebreaker.SlabMaxRange

@@ -9,6 +9,7 @@
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationData.h"
 #include "NavigationSystem.h"
@@ -21,9 +22,9 @@ constexpr float ThreatPositionAcceptance = 20.f;
 constexpr float EgressAcceptanceCm = 3.f;
 constexpr float HomeAcceptanceCm = 20.f;
 
-bool IsStonebreaker(const AGirlSaviorEnemyCharacter& Body)
+bool IsGuardingArena(const AGirlSaviorEnemyCharacter& Body)
 {
-    return Body.Definition && Body.Definition->Role == EGirlSaviorEnemyRole::Stonebreaker;
+    return Body.Definition && IsArenaElite(Body.Definition->Role);
 }
 
 // A projected position uses a tighter stopping radius than a normal chase.
@@ -93,7 +94,7 @@ bool AGirlSaviorEnemyAIController::IsPathAdmissible(const AGirlSaviorEnemyCharac
     const float Radius = Capsule.GetScaledCapsuleRadius();
     const float HalfHeight = Capsule.GetScaledCapsuleHalfHeight();
     const auto* ActiveWard = Encounter->GetActiveCampfireBoundary();
-    const bool bStonebreaker = IsStonebreaker(Body);
+    const bool bStonebreaker = IsGuardingArena(Body);
     FVector Start = Capsule.GetComponentLocation();
     FVector PreviousPathCenter = Start;
     bool bInsideEgressBoundary = EgressBoundary && EgressBoundary->IntersectsCapsule(Body);
@@ -517,20 +518,24 @@ void AGirlSaviorEnemyAIController::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
     AGirlSaviorCombatEncounter* Encounter = OwningEncounter.Get();
-    const AGirlSaviorEnemyCharacter* Body = Cast<AGirlSaviorEnemyCharacter>(GetPawn());
+    AGirlSaviorEnemyCharacter* Body = Cast<AGirlSaviorEnemyCharacter>(GetPawn());
     if (!Encounter || !Body || !Body->Definition || !Body->GetDamageReceiver()->IsAlive())
     {
         PauseApproach();
         return;
     }
     const double Now = GetWorld()->GetTimeSeconds();
+    if (Body->IsRiftWeaver() && !Encounter->CanEnemyEngage(*Body))
+    {
+        Body->CancelRiftActions();
+    }
     if (const auto* Boundary = Encounter->GetActiveCampfireBoundary();
         Boundary && Encounter->GetRunState() == EGirlSaviorRunState::Active && UpdateCampfireEgress(*Body, *Boundary, Now))
     {
         return;
     }
     const AGirlSaviorCharacter* Hero = Encounter->GetHero();
-    const bool bStonebreaker = IsStonebreaker(*Body);
+    const bool bStonebreaker = IsGuardingArena(*Body);
     if (bStonebreaker)
     {
         if (Hero && Hero->GetDamageReceiver()->IsAlive() && Encounter->GetRunState() == EGirlSaviorRunState::Active
@@ -555,6 +560,42 @@ void AGirlSaviorEnemyAIController::Tick(float DeltaTime)
         return;
     }
 
+    if (Body->IsRiftWeaver())
+    {
+        if (Body->UpdateRiftActions(*Encounter->GetHero(), Now))
+        {
+            PauseApproach();
+            Body->GetCharacterMovement()->StopMovementImmediately();
+            return;
+        }
+        if (Now < NextQueryTime) { return; }
+        NextQueryTime = Now + PathRefreshSeconds;
+        const FVector Origin = Hero->GetActorLocation();
+        const FVector Away = (Body->GetActorLocation() - Origin).GetSafeNormal2D();
+        const double Height = Body->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+        FCollisionQueryParams Sight(SCENE_QUERY_STAT(WeaverPosition), false, Body);
+        Sight.AddIgnoredActor(Hero);
+        for (double Angle : {0., 30., -30., 60., -60., 90., -90., 135., -135., 180.})
+        {
+            const FVector Goal = Origin + Away.RotateAngleAxis(Angle, FVector::UpVector) * 620.;
+            FNavLocation Floor;
+            if (!Nav || !Nav->ProjectPointToNavigation(Goal, Floor, FVector(65,65,Height + 50), &GetNavAgentPropertiesRef())
+                || !Body->IsStonebreakerCapsuleInArena(Floor.Location + FVector(0,0,Height))
+                || GetWorld()->LineTraceTestByChannel(Floor.Location + FVector(0,0,Height), Origin, ECC_Visibility, Sight)
+                || !Encounter->CanTraverseCombatSegment(Floor.Location + FVector(0,0,Height), Origin, 0)) { continue; }
+            if (GetMoveStatus() == EPathFollowingStatus::Moving && Floor.Location.Equals(LastRequestedGoal, 35.)
+                && IsPathAdmissible(*Body, GetPathFollowingComponent()->GetPath(),
+                    static_cast<int32>(GetPathFollowingComponent()->GetNextPathIndex()))) { return; }
+            if (TryStartStonebreakerMove(*Body, MakeApproachRequest(Floor.Location, ThreatPositionAcceptance, true)))
+            {
+                LastRequestedGoal = Floor.Location;
+                return;
+            }
+        }
+        PauseApproach();
+        return;
+    }
     if (Body->IsSummoning() || Body->IsSummonRecovering())
     {
         PauseApproach();

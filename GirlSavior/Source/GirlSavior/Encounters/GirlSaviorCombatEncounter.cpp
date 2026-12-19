@@ -1721,7 +1721,7 @@ bool AGirlSaviorCombatEncounter::CanEnemyEngage(const AActor& Source) const
     if (!(!bCheckpointCombatHeld && RunState == EGirlSaviorRunState::Active && Hero.IsValid() && IsValid(SafeArea)
         && Hero->IsLocallyControlled() && Hero->GetDamageReceiver()->IsAlive() && !IsActorProtected(Source)
         && !IsHeroProtected()
-        && (!Enemy || !Enemy->Definition || Enemy->Definition->Role != EGirlSaviorEnemyRole::Stonebreaker
+        && (!Enemy || !Enemy->Definition || !IsArenaElite(Enemy->Definition->Role)
             || Enemy->IsStonebreakerCapsuleInArena(Source.GetActorLocation()))
         && (!Enemy || (Enemy->IsInFixtureRoom(Source.GetActorLocation())
             && Enemy->IsInFixtureRoom(Hero->GetActorLocation())))))
@@ -2218,6 +2218,7 @@ void AGirlSaviorCombatEncounter::AwardCreditedEnemyExperience(EGirlSaviorEnemyRo
         case EGirlSaviorEnemyRole::Pursuer: EnemyName = LOCTEXT("ExperiencePursuer", "Преследователь"); break;
         case EGirlSaviorEnemyRole::Shooter: EnemyName = LOCTEXT("ExperienceShooter", "Стрелок"); break;
         case EGirlSaviorEnemyRole::Charger: EnemyName = LOCTEXT("ExperienceCharger", "Таранщик"); break;
+        case EGirlSaviorEnemyRole::RiftWeaver: EnemyName = LOCTEXT("ExperienceWeaver", "Ткач разломов"); break;
         case EGirlSaviorEnemyRole::Stonebreaker: EnemyName = LOCTEXT("ExperienceStonebreaker", "Камнелом"); break;
         }
     }
@@ -2264,6 +2265,10 @@ void AGirlSaviorCombatEncounter::NotifyEnemyKilled(AGirlSaviorEnemyCharacter& En
             if (bCredited && Challenge->TryResolve(*ExpeditionLoot))
             {
                 Route->PendingSideCheckpointRoom = Challenge->RoomId;
+                if (Challenge->Role == TEXT("SpurElite") && Enemy.IsRiftWeaver())
+                {
+                    RollEliteUpgradeReward(CampRunId, Challenge->RoomId, LOCTEXT("SideWeaver", "Ткач разломов"));
+                }
                 AwardCreditedEnemyExperience(EnemyRole);
                 OnEnemyKillCredited.Broadcast(LootRoomId, EnemyRole, Result);
             }

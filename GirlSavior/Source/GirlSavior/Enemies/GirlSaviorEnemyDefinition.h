@@ -16,8 +16,14 @@ enum class EGirlSaviorEnemyRole : uint8
     Stonebreaker,
     Shieldbearer,
     Summoner,
-    Burrower
+    Burrower,
+    RiftWeaver
 };
+
+inline bool IsArenaElite(EGirlSaviorEnemyRole Role)
+{
+    return Role == EGirlSaviorEnemyRole::Stonebreaker || Role == EGirlSaviorEnemyRole::RiftWeaver;
+}
 
 inline bool UsesMeleeSwipe(EGirlSaviorEnemyRole Role)
 {

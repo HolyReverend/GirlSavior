@@ -380,7 +380,9 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
         if (Challenge.IsBattle())
         {
             UClass* EnemyClass = LoadClass<AGirlSaviorEnemyCharacter>(nullptr,
-                TEXT("/Game/Blueprints/Combat/BP_EnemyStonebreaker.BP_EnemyStonebreaker_C"));
+                Row.RoleId == TEXT("SpurElite") && FParse::Param(FCommandLine::Get(), TEXT("RiftWeaver78"))
+                ? TEXT("/Game/Blueprints/Combat/BP_EnemyRiftWeaver.BP_EnemyRiftWeaver_C")
+                : TEXT("/Game/Blueprints/Combat/BP_EnemyStonebreaker.BP_EnemyStonebreaker_C"));
             auto* Bounds = SpawnOwned<ATriggerBox>(World, Level, Owned, InRoom(FVector::ZeroVector));
             auto* Box = Bounds ? Cast<UBoxComponent>(Bounds->GetCollisionComponent()) : nullptr;
             const auto* Defaults = EnemyClass ? EnemyClass->GetDefaultObject<AGirlSaviorEnemyCharacter>() : nullptr;
@@ -391,6 +393,11 @@ bool PlaceTableChallenges(AGirlSaviorExpeditionRoute& Route, AGirlSaviorCombatEn
             auto* Guardian = SpawnOwned<AGirlSaviorEnemyCharacter>(World, Level, Owned, Spawn, EnemyClass, true);
             if (!Guardian) { return false; }
             Guardian->FixtureRoomBounds = Bounds;
+            if (Guardian->IsRiftWeaver())
+            {
+                Guardian->RiftExitOffsets = { FVector(280,0,0), FVector(-280,0,0), FVector(0,280,0), FVector(0,-280,0),
+                    FVector(240,240,0), FVector(-240,240,0), FVector(240,-240,0), FVector(-240,-240,0) };
+            }
             Guardian->Tags.Add(TEXT("Runtime.SideGuardian"));
             Guardian->Tags.Add(FName(*(TEXT("CheckpointEnemy.") + Row.SlotId.ToString() + TEXT(".Guardian"))));
             Guardian->FinishSpawning(Spawn);

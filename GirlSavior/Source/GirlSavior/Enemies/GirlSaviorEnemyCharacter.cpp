@@ -96,7 +96,7 @@ bool AGirlSaviorEnemyCharacter::InitializeForEncounter(AGirlSaviorCombatEncounte
         UE_LOG(LogGirlSaviorEnemy, Warning, TEXT("%s cannot activate without valid enemy tuning and a warning visual."), *GetName());
         return false;
     }
-    if (Definition->Role == EGirlSaviorEnemyRole::Stonebreaker && !TryCaptureStonebreakerArena())
+    if (IsArenaElite(Definition->Role) && !TryCaptureStonebreakerArena())
     {
         UE_LOG(LogGirlSaviorEnemy, Warning, TEXT("%s requires fixture room bounds containing its authored home capsule."),
             *GetName());
@@ -124,6 +124,7 @@ bool AGirlSaviorEnemyCharacter::InitializeForEncounter(AGirlSaviorCombatEncounte
     ClearSupportWalkSpeedMultiplier();
     DamageReceiver->OnDied.AddUObject(this, &AGirlSaviorEnemyCharacter::HandleDeath);
     bEncounterInitialized = true;
+    if (IsRiftWeaver()) { RefreshRiftWeaverVisuals(); }
     if (Definition->Role == EGirlSaviorEnemyRole::Burrower)
     {
         auto* BurrowerVisual = NewObject<UGirlSaviorBurrowerVisualComponent>(this);
@@ -233,6 +234,27 @@ bool AGirlSaviorEnemyCharacter::TryCaptureExpeditionCheckpointState(FGirlSaviorE
     {
         return false;
     }
+    if (IsRiftWeaver())
+    {
+        const double Now = GetWorld()->GetTimeSeconds();
+        Out.StepCooldown = FMath::Max(0., NextRiftStepAt - Now);
+        Out.SeamCooldown = FMath::Max(0., NextSeamAt - Now);
+        Out.RiftRecovery = FMath::Max(0., RiftRecoveryEnd - Now);
+        Out.StepWindup = bRiftStepping ? FMath::Max(0., RiftPhaseEnd - Now) : 0.;
+        Out.RiftExit = RiftExit;
+        if (SeamAttackId)
+        {
+            auto& Saved = Out.Attack;
+            Saved.AttackId = SeamAttackId;
+            Saved.bHoldsDangerousAttackSlot = bHoldsDangerousAttackSlot;
+            Saved.Phase = bSeamWarning ? EGirlSaviorEnemyAttackPhase::Preparation : EGirlSaviorEnemyAttackPhase::Active;
+            Saved.PhaseRemainingSeconds = FMath::Max(0., (bSeamWarning ? RiftPhaseEnd : SeamEnd) - Now);
+            Saved.Direction = SeamAxis;
+            Saved.Origin = SeamOrigin;
+            Saved.FloorStart = SeamCenter - SeamAxis * SeamHalfLength;
+            Saved.FloorEnd = SeamCenter + SeamAxis * SeamHalfLength;
+        }
+    }
     Out.Role = Definition->Role;
     Out.Definition = GetExpeditionCheckpointDefinitionPath();
     Out.Location = GetActorLocation();
@@ -259,11 +281,29 @@ bool AGirlSaviorEnemyCharacter::TryApplyExpeditionCheckpointStateHeld(const FGir
         || Saved.Role != Definition->Role || Saved.Definition != GetExpeditionCheckpointDefinitionPath()
         || Saved.MaximumHealth != DamageReceiver->GetMaxHealth() || Saved.Location.ContainsNaN()
         || Saved.Rotation.ContainsNaN() || !DamageReceiver->TryRestoreEnemyExpeditionVitals(Saved.Health, Saved.Barrier)
-        || !Attack->TryApplyExpeditionCheckpointHeld(*Encounter, *Definition, *AttackVisual, Saved.Attack))
+        || !Attack->TryApplyExpeditionCheckpointHeld(*Encounter, *Definition, *AttackVisual,
+            IsRiftWeaver() ? FGirlSaviorExpeditionCheckpointAttack{} : Saved.Attack))
     {
         return false;
     }
-    // Initialization records the authored Stonebreaker home before applying the saved combat pose.
+    if (IsRiftWeaver())
+    {
+        NextRiftStepAt = Saved.StepCooldown;
+        NextSeamAt = Saved.SeamCooldown;
+        RiftRecoveryEnd = Saved.RiftRecovery;
+        bRiftStepping = Saved.StepWindup > 0;
+        RiftExit = Saved.RiftExit;
+        SeamAttackId = Saved.Attack.AttackId;
+        bSeamWarning = Saved.Attack.Phase == EGirlSaviorEnemyAttackPhase::Preparation;
+        bSeamActive = Saved.Attack.Phase == EGirlSaviorEnemyAttackPhase::Active;
+        SeamOrigin = Saved.Attack.Origin;
+        SeamAxis = Saved.Attack.Direction;
+        SeamCenter = (Saved.Attack.FloorEnd + Saved.Attack.FloorStart) * .5;
+        SeamHalfLength = FVector::Distance(Saved.Attack.FloorStart, Saved.Attack.FloorEnd) * .5;
+        RiftPhaseEnd = bSeamWarning ? Saved.Attack.PhaseRemainingSeconds : Saved.StepWindup;
+        SeamEnd = Saved.Attack.PhaseRemainingSeconds;
+    }
+    // Preserve the authored arena home when applying a saved combat pose.
     GetCharacterMovement()->StopMovementImmediately();
     GetCharacterMovement()->SetComponentTickEnabled(false);
     SetActorLocationAndRotation(Saved.Location, Saved.Rotation, false, nullptr, ETeleportType::TeleportPhysics);
@@ -279,6 +319,19 @@ void AGirlSaviorEnemyCharacter::ReleaseExpeditionCheckpointState()
     }
     bExpeditionCheckpointHeld = false;
     GetCharacterMovement()->SetComponentTickEnabled(true);
+    if (IsRiftWeaver())
+    {
+        const double Now = GetWorld()->GetTimeSeconds();
+        NextRiftStepAt += Now;
+        NextSeamAt += Now;
+        RiftRecoveryEnd += Now;
+        RiftPhaseEnd += Now;
+        SeamEnd += Now;
+        if (const auto* Hero = Encounter->GetHero())
+        {
+            LastSeamFeet = Hero->GetActorLocation() - FVector(0,0,Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+        }
+    }
     Attack->ReleaseExpeditionCheckpointAttack();
     if (auto* AI = Cast<AGirlSaviorEnemyAIController>(GetController()))
     {
@@ -288,7 +341,7 @@ void AGirlSaviorEnemyCharacter::ReleaseExpeditionCheckpointState()
 
 bool AGirlSaviorEnemyCharacter::IsInFixtureRoom(const FVector& Location) const
 {
-    if (Definition && Definition->Role == EGirlSaviorEnemyRole::Stonebreaker && bEncounterInitialized)
+    if (Definition && IsArenaElite(Definition->Role) && bEncounterInitialized)
     {
         const FVector Local = StonebreakerArenaTransform.InverseTransformPositionNoScale(Location);
         return FBox(-StonebreakerArenaExtent, StonebreakerArenaExtent).IsInsideOrOn(Local);
@@ -305,7 +358,7 @@ bool AGirlSaviorEnemyCharacter::IsInFixtureRoom(const FVector& Location) const
 
 const UBoxComponent* AGirlSaviorEnemyCharacter::GetStonebreakerArenaAtAuthoredHome() const
 {
-    if (!IsValid(Definition) || Definition->Role != EGirlSaviorEnemyRole::Stonebreaker
+    if (!IsValid(Definition) || !IsArenaElite(Definition->Role)
         || !IsValid(FixtureRoomBounds) || FixtureRoomBounds->GetWorld() != GetWorld())
     {
         return nullptr;
@@ -365,6 +418,7 @@ void AGirlSaviorEnemyCharacter::StopForEncounter()
     {
         AI->StopForEncounter();
     }
+    if (IsRiftWeaver()) { CancelRiftActions(); }
     Attack->StopForEncounter();
     GetCharacterMovement()->DisableMovement();
 }
@@ -397,7 +451,7 @@ void AGirlSaviorEnemyCharacter::HandleDeath(const FGirlSaviorDamageResult& Resul
 void AGirlSaviorEnemyCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     DamageReceiver->OnDied.RemoveAll(this);
-    if (bEncounterInitialized && !bRetired && Definition && Definition->Role == EGirlSaviorEnemyRole::Stonebreaker)
+    if (bEncounterInitialized && !bRetired && Definition && IsArenaElite(Definition->Role))
     {
         StopForEncounter();
     }

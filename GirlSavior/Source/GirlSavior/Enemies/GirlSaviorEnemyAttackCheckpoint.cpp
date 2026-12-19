@@ -192,7 +192,7 @@ void UGirlSaviorEnemyAttackComponent::ReleaseExpeditionCheckpointAttack()
     }
     bCheckpointHeld = false;
     ProjectExpeditionCheckpointWarning();
-    SetComponentTickEnabled(true);
+    SetComponentTickEnabled(Role != EGirlSaviorEnemyRole::RiftWeaver);
 }
 
 void UGirlSaviorEnemyAttackComponent::BindExpeditionCheckpointProjectileCompletion(AGirlSaviorTestProjectile& Projectile)

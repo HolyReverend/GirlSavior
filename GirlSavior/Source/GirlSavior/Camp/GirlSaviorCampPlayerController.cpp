@@ -82,6 +82,7 @@ FText ExpeditionEnemyLabel(EGirlSaviorEnemyRole EnemyRole)
         return LOCTEXT("ExpeditionShooter", "Стрелок");
     case EGirlSaviorEnemyRole::Charger:
         return LOCTEXT("ExpeditionCharger", "Таранщик");
+    case EGirlSaviorEnemyRole::RiftWeaver: return LOCTEXT("ExpeditionWeaver", "Ткач разломов");
     case EGirlSaviorEnemyRole::Stonebreaker:
         return LOCTEXT("ExpeditionStonebreaker", "Камнелом");
     }

@@ -36,6 +36,11 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visual")
     TObjectPtr<UStaticMeshComponent> BodyVisual;
 
+    // World-space offsets from the authored home, in priority order for equal distances.
+    UPROPERTY(EditAnywhere, Category = "Combat")
+    TArray<FVector> RiftExitOffsets;
+
+    bool IsRiftWeaver() const;
     bool IsSummoner() const;
     bool IsSummoning() const { return SummonStartedAt.IsSet(); }
     float GetSummonProgress() const;
@@ -68,6 +73,26 @@ protected:
 
 private:
     friend class AGirlSaviorCombatEncounter;
+    friend class AGirlSaviorEnemyAIController;
+    friend class FRiftWeaver78Probe;
+    void RefreshRiftWeaverVisuals();
+    void ClearSeam();
+    void CancelRiftActions();
+    bool UpdateRiftActions(class AGirlSaviorCharacter& Hero, double Now);
+    bool ClipSeam();
+    bool CanUseRiftExit(const FVector& Center) const;
+    bool HasRiftSight(const FVector& Target) const;
+    bool bSeamWarning = false, bSeamActive = false, bRiftStepping = false;
+    FVector SeamCenter = FVector::ZeroVector, SeamAxis = FVector::ForwardVector, RiftExit = FVector::ZeroVector;
+    FVector SeamOrigin = FVector::ZeroVector, LastSeamFeet = FVector::ZeroVector;
+    FVector RiftContactPoint = FVector::ZeroVector;
+    float RiftContactTime = -10.f;
+    float SeamHalfLength = 0, RiftPhaseRemaining = 0, SeamRemaining = 0, RiftRecoveryRemaining = 0;
+    double NextRiftStepAt = 0, NextSeamAt = 0, RiftPhaseEnd = 0, SeamEnd = 0, RiftRecoveryEnd = 0;
+    int64 SeamAttackId = 0;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UStaticMeshComponent>> RiftVisuals;
+
     static constexpr double RitualSeconds = 1.2;
     TOptional<double> SummonStartedAt;
     double NextSummonAt = 0;

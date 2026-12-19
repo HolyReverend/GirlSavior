@@ -67,7 +67,7 @@ void UGirlSaviorEnemyAttackComponent::ActivateForEncounter(AGirlSaviorCombatEnco
     const UGirlSaviorEnemyDefinition& Definition, ULineBatchComponent& WarningVisual)
 {
     BindEncounter(Encounter, Definition, WarningVisual);
-    SetComponentTickEnabled(Role != EGirlSaviorEnemyRole::Summoner);
+    SetComponentTickEnabled(Role != EGirlSaviorEnemyRole::Summoner && Role != EGirlSaviorEnemyRole::RiftWeaver);
 }
 
 void UGirlSaviorEnemyAttackComponent::BindEncounter(AGirlSaviorCombatEncounter& Encounter,
@@ -103,6 +103,7 @@ void UGirlSaviorEnemyAttackComponent::BindEncounter(AGirlSaviorCombatEncounter& 
         LockedTail = Charger.LockedTail;
         Recovery = Charger.Recovery;
         break;
+    case EGirlSaviorEnemyRole::RiftWeaver:
     case EGirlSaviorEnemyRole::Summoner:
     case EGirlSaviorEnemyRole::Stonebreaker:
         break;

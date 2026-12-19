@@ -223,7 +223,7 @@ bool AGirlSaviorCombatEncounter::StageCombatCheckpoint(FGirlSaviorExpeditionChec
         Saved.RegistrationOrder = Record.RegistrationOrder;
         Saved.ConsecutivePathFailures = Record.ConsecutivePathFailures;
         if (Saved.EnemyId.IsNone() || !Enemy->TryCaptureExpeditionCheckpointState(Saved,
-            DangerousAttackHolder.Get() == Enemy->GetAttackComponent()))
+            DangerousAttackHolder.Get() == Enemy->GetAttackComponent() || DangerousAttackHolder.Get() == Enemy))
         {
             return false;
         }
@@ -346,6 +346,12 @@ bool AGirlSaviorCombatEncounter::RestoreCombatCheckpointHeld(const FGirlSaviorEx
     const auto ResolveSource = [Route](const FGirlSaviorUpgradeSourceKey& Source, FText& DisplayName)
     {
         if (Source.Kind == EGirlSaviorUpgradeSourceKind::Campfire) { return Route->FindCampfireBySource(Source.InstanceId) != nullptr; }
+        if (Route->SideChallenges.ContainsByPredicate([&](const auto& Entry)
+            { return Entry.Role == TEXT("SpurElite") && Entry.RoomId == Source.InstanceId; }))
+        {
+            DisplayName = NSLOCTEXT("GirlSaviorCombat", "SideElite", "Элитный враг");
+            return true;
+        }
         if (Source.InstanceId != Route->GetHuntTargetInstanceId()) { return false; }
         DisplayName = Route->GetHuntTargetDisplayName();
         return true;
@@ -456,7 +462,7 @@ bool AGirlSaviorCombatEncounter::RestoreCombatCheckpointHeld(const FGirlSaviorEx
         if (Saved.Attack.bHoldsDangerousAttackSlot)
         {
             DangerousAttackId = Saved.Attack.AttackId;
-            DangerousAttackHolder = Enemy->GetAttackComponent();
+            DangerousAttackHolder = Enemy->IsRiftWeaver() ? static_cast<UObject*>(Enemy) : Enemy->GetAttackComponent();
         }
     }
     if (BoundEnemyIds.Num() != EnemyById.Num()) { return false; }

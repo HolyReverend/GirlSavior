@@ -10,6 +10,7 @@ int32 FGirlSaviorWavePopulation::Get(EGirlSaviorEnemyRole Role) const
     case EGirlSaviorEnemyRole::Shieldbearer: return Shieldbearers;
     case EGirlSaviorEnemyRole::Shooter: return Shooters;
     case EGirlSaviorEnemyRole::Charger: return Chargers;
+    case EGirlSaviorEnemyRole::RiftWeaver:
     case EGirlSaviorEnemyRole::Stonebreaker: return Stonebreakers;
     }
     return 0;
@@ -23,7 +24,7 @@ void FGirlSaviorWavePopulation::Add(EGirlSaviorEnemyRole Role)
     Burrowers += Role == EGirlSaviorEnemyRole::Burrower;
     Summoners += Role == EGirlSaviorEnemyRole::Summoner;
     Shieldbearers += Role == EGirlSaviorEnemyRole::Shieldbearer;
-    Stonebreakers += Role == EGirlSaviorEnemyRole::Stonebreaker;
+    Stonebreakers += IsArenaElite(Role);
 }
 
 int32 GirlSaviorWavePolicy::GetBudget(const UGirlSaviorWaveSettings& Settings,
@@ -54,7 +55,7 @@ bool GirlSaviorWavePolicy::CanAddGroup(const UGirlSaviorWaveSettings& Settings, 
     }
     for (const auto Role : ReservedRoles)
     {
-        if (Role == EGirlSaviorEnemyRole::Stonebreaker || Live.Get(Role) >= Settings.GetRoleCap(Role))
+        if (IsArenaElite(Role) || Live.Get(Role) >= Settings.GetRoleCap(Role))
         {
             return false;
         }
@@ -167,7 +168,7 @@ TArray<EGirlSaviorEnemyRole> GirlSaviorWavePolicy::SelectRepeatRoles(const UGirl
     bool bHasPursuer = false;
     for (const auto Role : Recipe)
     {
-        if (Role == EGirlSaviorEnemyRole::Stonebreaker)
+        if (IsArenaElite(Role))
         {
             continue;
         }

@@ -607,6 +607,17 @@ struct GIRLSAVIOR_API FGirlSaviorExpeditionCheckpointEnemy
     double MaximumHealth = 1.0;
     UPROPERTY()
     FGirlSaviorExpeditionCheckpointAttack Attack;
+    // The Step can overlap an active seam. Attack holds only the floor threat.
+    UPROPERTY()
+    double SeamCooldown = 0;
+    UPROPERTY()
+    double StepCooldown = 0;
+    UPROPERTY()
+    double RiftRecovery = 0;
+    UPROPERTY()
+    double StepWindup = 0;
+    UPROPERTY()
+    FVector RiftExit = FVector::ZeroVector;
     UPROPERTY()
     double Barrier = 0.0;
     UPROPERTY()

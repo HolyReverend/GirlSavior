@@ -43,6 +43,10 @@ FName FGirlSaviorSideChallenge::Cache(FName Room)
 FSoftObjectPath FGirlSaviorSideChallenge::Definition(FName RoleId)
 {
     if (GirlSavior::ExpeditionAssembly::IsRuntimeTrapRole(RoleId)) { return FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")); }
+    if (RoleId == TEXT("SpurElite") && FParse::Param(FCommandLine::Get(), TEXT("RiftWeaver78")))
+    {
+        return FSoftObjectPath(TEXT("/Game/Data/DataAssets/Combat/DA_EnemyRiftWeaver.DA_EnemyRiftWeaver"));
+    }
     return FSoftObjectPath(IsBattle(RoleId)
         ? TEXT("/Game/Data/DataAssets/Combat/DA_EnemyStonebreaker.DA_EnemyStonebreaker")
         : TEXT("/Game/Blueprints/Expeditions/Loot/BP_ExpeditionLootCache.BP_ExpeditionLootCache_C"));

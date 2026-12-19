@@ -373,7 +373,9 @@ void AGirlSaviorCombatEncounter::QueueCampfireUpgrade(FGuid RunId, FName SourceI
 void AGirlSaviorCombatEncounter::RollEliteUpgradeReward(FGuid RunId, FName TargetInstanceId, const FText& TargetDisplayName)
 {
     if (!UpgradeRun || RunState != EGirlSaviorRunState::Active || RunId != CampRunId
-        || !IsValid(ExpeditionRoute) || ExpeditionRoute->GetHuntTargetInstanceId() != TargetInstanceId
+        || !IsValid(ExpeditionRoute) || (ExpeditionRoute->GetHuntTargetInstanceId() != TargetInstanceId
+            && !ExpeditionRoute->SideChallenges.ContainsByPredicate([TargetInstanceId](const auto& Entry)
+                { return Entry.Role == TEXT("SpurElite") && Entry.RoomId == TargetInstanceId; }))
         || !UpgradeRun->TryRollEliteReward(RunId, TargetInstanceId, TargetDisplayName))
     {
         return;

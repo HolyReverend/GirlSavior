@@ -372,7 +372,7 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
     FName LootRoomId, bool bFixture, int64 GroupId, int32 GroupMemberIndex, bool bStageFiniteWave)
 {
     if (LiveEnemies.Contains(&Enemy) || !IsValid(Enemy.Definition)
-        || (!bFixture && Enemy.Definition->Role == ERole::Stonebreaker)
+        || (!bFixture && IsArenaElite(Enemy.Definition->Role))
         || (!bCheckpointCombatHeld && (bFixture ? RunState != EGirlSaviorRunState::Waiting : RunState != EGirlSaviorRunState::Active)))
     {
         return false;
@@ -413,7 +413,7 @@ bool AGirlSaviorCombatEncounter::RegisterEnemy(AGirlSaviorEnemyCharacter& Enemy,
     Record.LootRoomId = LootRoomId;
     Record.bFixture = bFixture;
     const auto* Route = GetBoundExpeditionRoute();
-    Record.bRetain = bFixture && (EnemyRole == ERole::Stonebreaker
+    Record.bRetain = bFixture && (IsArenaElite(EnemyRole)
         || Enemy.ActorHasTag(TEXT("CombatRetainFixture")) || (Route && Route->IsRequiredEnemy(Enemy)));
     Record.GroupId = GroupId;
     Record.GroupMemberIndex = GroupMemberIndex;
@@ -446,7 +446,11 @@ FGirlSaviorWavePopulation AGirlSaviorCombatEncounter::GetLivePopulation() const
     {
         if (Entry.Key.IsValid() && Entry.Key->GetDamageReceiver()->IsAlive())
         {
-            if (!Entry.Key->ActorHasTag(TEXT("Runtime.SideGuardian"))) { Population.Add(Entry.Value.Role); }
+            if (!Entry.Key->ActorHasTag(TEXT("Runtime.SideGuardian"))
+                || (Entry.Key->IsRiftWeaver() && Hero.IsValid() && Entry.Key->IsInFixtureRoom(Hero->GetActorLocation())))
+            {
+                Population.Add(Entry.Value.Role);
+            }
         }
     }
     return Population;
