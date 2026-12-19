@@ -87,6 +87,7 @@ void UGirlSaviorEnemyAttackComponent::BindEncounter(AGirlSaviorCombatEncounter& 
     switch (Role)
     {
     case EGirlSaviorEnemyRole::Shieldbearer:
+    case EGirlSaviorEnemyRole::Burrower:
     case EGirlSaviorEnemyRole::Pursuer:
         Preparation = Pursuer.Preparation;
         LockedTail = Pursuer.LockedTail;
@@ -590,8 +591,10 @@ void UGirlSaviorEnemyAttackComponent::CommitAttack(AGirlSaviorCharacter& Hero, c
             Spec.Delivery = EGirlSaviorDamageDelivery::DirectMelee;
             Spec.SourceFaction = EGirlSaviorFaction::Enemy;
             const bool bShieldbearer = Role == EGirlSaviorEnemyRole::Shieldbearer;
-            Spec.SourceId = bShieldbearer ? TEXT("Enemy.Shieldbearer.Melee") : TEXT("Enemy.Pursuer.Melee");
-            Spec.Cause = bShieldbearer ? NSLOCTEXT("GirlSaviorCombat", "ShieldbearerMelee", "Удар щитоносца")
+            const bool bBurrower = Role == EGirlSaviorEnemyRole::Burrower;
+            Spec.SourceId = bBurrower ? TEXT("Enemy.Burrower.Melee") : bShieldbearer ? TEXT("Enemy.Shieldbearer.Melee") : TEXT("Enemy.Pursuer.Melee");
+            Spec.Cause = bBurrower ? NSLOCTEXT("GirlSaviorCombat", "BurrowerMelee", "Удар подкопника")
+                : bShieldbearer ? NSLOCTEXT("GirlSaviorCombat", "ShieldbearerMelee", "Удар щитоносца")
                 : NSLOCTEXT("GirlSaviorCombat", "PursuerMelee", "Удар преследователя");
             Spec.Instigator = Enemy.Get();
             Spec.Causer = Enemy.Get();
@@ -605,6 +608,7 @@ void UGirlSaviorEnemyAttackComponent::CommitAttack(AGirlSaviorCharacter& Hero, c
         }
     }
     UE_LOG(LogGirlSaviorEnemyAttack, Log, TEXT("%s attack %lld swung at %.3f (outcome %d)."),
+        Role == EGirlSaviorEnemyRole::Burrower ? TEXT("Burrower") :
         Role == EGirlSaviorEnemyRole::Shieldbearer ? TEXT("Shieldbearer") : TEXT("Pursuer"), AttackId, Now, static_cast<int32>(Outcome));
     if (Cue.AttackId != AttackId)
     {

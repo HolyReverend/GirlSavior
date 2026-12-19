@@ -75,6 +75,8 @@ class GIRLSAVIOR_API UGirlSaviorWaveProfile : public UDataAsset
     GENERATED_BODY()
 
 public:
+    bool AllowsBurrow() const;
+
     // Желаемая общая численность после пополнения в этой комнате.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wave")
     int32 TargetCount = 3;

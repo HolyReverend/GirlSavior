@@ -93,7 +93,6 @@ private:
     void UnbindEncounter();
     void FocusGameplayViewport();
     void BindHero(AGirlSaviorCharacter* Hero);
-    void CacheDashDeadline();
     void RefreshDash();
     void RefreshWeaponView();
     void RefreshExpeditionLootBinding();
@@ -158,7 +157,6 @@ private:
     FTimerHandle LootFeedExpiry;
     double NextPresentationRetrySeconds = 0.0;
     bool bOwnsOutcomeFocus = false;
-    double DashReadyTime = 0.0;
     double NextSupportRefreshAt = 0.0;
     EDashReadout DashReadout = EDashReadout::Unset;
     int32 DashCooldownTenths = 0;

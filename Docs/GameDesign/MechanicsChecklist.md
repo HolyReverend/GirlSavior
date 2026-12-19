@@ -17,6 +17,7 @@
 
 - [Щитоносец](Mechanics/Enemies/Shieldbearer/README.md) · [Защита щитом](Mechanics/Enemies/Shieldbearer/FrontGuard.md) · [Ближний удар](Mechanics/Enemies/Shieldbearer/MeleeSwipe.md) · [Приёмка этапа 75](../Technical/Shieldbearer/Execution.md)
 - [Призыватель](Mechanics/Enemies/Summoner/README.md) · [Ритуал призыва](Mechanics/Enemies/Summoner/SummonRitual.md) · [Приёмка этапа 76](../Technical/Summoner/Execution.md)
+- [Подкопник](Mechanics/Enemies/Burrower/README.md) · [Выход из-под земли](Mechanics/Enemies/Burrower/Emergence.md) · [Ближний удар](Mechanics/Enemies/Burrower/MeleeSwipe.md) · [Приёмка этапа 77](../Technical/Burrower/Execution.md)
 
 ## Требует доработки
 
@@ -158,8 +159,6 @@
 
 ### Способности и поведение противников
 
-- [Ближний удар Подкопника](Mechanics/Enemies/Burrower/MeleeSwipe.md)
-- [Выход из-под земли](Mechanics/Enemies/Burrower/Emergence.md)
 - [Поведение Ткача разломов](Mechanics/Enemies/RiftWeaver/Behavior.md)
 - [Шов Бездны](Mechanics/Enemies/RiftWeaver/AbyssSeam.md)
 - [Шаг через разлом](Mechanics/Enemies/RiftWeaver/RiftStep.md)

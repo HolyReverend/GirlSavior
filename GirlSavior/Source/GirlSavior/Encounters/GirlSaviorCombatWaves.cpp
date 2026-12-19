@@ -9,6 +9,7 @@
 #include "Encounters/GirlSaviorCombatRoom.h"
 #include "Encounters/GirlSaviorWaveSpatial.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
+#include "Enemies/GirlSaviorBurrowerVisualComponent.h"
 #include "Enemies/GirlSaviorEnemyAIController.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -280,19 +281,23 @@ bool AGirlSaviorCombatEncounter::ValidateWaveRoute() const
         UE_LOG(LogGirlSaviorWaves, Error, TEXT("The active rescue wave does not satisfy the expedition type policy."));
         return false;
     }
-    const auto UsesShieldbearer = [](const UGirlSaviorWaveProfile* Profile)
+    for (const auto EnemyRole : {ERole::Pursuer, ERole::Shooter, ERole::Charger, ERole::Shieldbearer, ERole::Burrower})
     {
-        return IsValid(Profile) && ((Profile->bHasIntroduction && Profile->IntroductionRole == ERole::Shieldbearer)
-            || Profile->Recipes.ContainsByPredicate([](const auto& Recipe) { return Recipe.Roles.Contains(ERole::Shieldbearer); }));
-    };
-    const bool bNeedsShieldbearer = (IsValid(ExpeditionRoute) && UsesShieldbearer(ExpeditionRoute->ActiveRescueWaveProfile))
-        || Rooms.ContainsByPredicate([&](const AGirlSaviorCombatRoom* Room)
+        if (EnemyRole == ERole::Shieldbearer || EnemyRole == ERole::Burrower)
         {
-            return IsValid(Room) && UsesShieldbearer(Room->Profile);
-        });
-    for (const auto EnemyRole : {ERole::Pursuer, ERole::Shooter, ERole::Charger, ERole::Shieldbearer})
-    {
-        if (EnemyRole == ERole::Shieldbearer && !bNeedsShieldbearer) { continue; }
+            const auto UsesRole = [EnemyRole](const UGirlSaviorWaveProfile* Profile)
+            {
+                return IsValid(Profile) && ((Profile->bHasIntroduction && Profile->IntroductionRole == EnemyRole)
+                    || Profile->Recipes.ContainsByPredicate([EnemyRole](const auto& Recipe)
+                        { return Recipe.Roles.Contains(EnemyRole); }));
+            };
+            if (!(IsValid(ExpeditionRoute) && UsesRole(ExpeditionRoute->ActiveRescueWaveProfile))
+                && !Rooms.ContainsByPredicate([&](const AGirlSaviorCombatRoom* Room)
+                    { return IsValid(Room) && UsesRole(Room->Profile); }))
+            {
+                continue;
+            }
+        }
         const auto* Defaults = GetEnemyDefaults(EnemyRole);
         if (!Defaults || !Defaults->Definition || Defaults->Definition->Role != EnemyRole || !Defaults->Definition->IsValidForSpawn())
         {
@@ -545,6 +550,109 @@ bool AGirlSaviorCombatEncounter::IsRitualVisible(const FVector& Center, float Ha
     return true;
 }
 
+bool AGirlSaviorCombatEncounter::IsBurrowSiteClear(const AGirlSaviorCombatRoom& Room,
+    const FTransform& Placement, bool bCheckPath) const
+{
+    const auto* Defaults = GetEnemyDefaults(ERole::Burrower);
+    const FVector Center = Placement.GetLocation();
+    if (!Defaults || !Defaults->Definition || !Hero.IsValid() || GetPhysicalHeroRoom() != &Room
+        || FindRoomAt(Center) != &Room || !GirlSaviorWaveSpatial::IsSlotClear(*this, *Defaults, Placement))
+    {
+        return false;
+    }
+    // Check the actual crack at floor level, independent of the larger Summoner disk.
+    const FVector Floor = Center - FVector(0, 0, Defaults->Definition->CapsuleHalfHeight - 2.);
+    FVector2D Pixel = FVector2D::ZeroVector;
+    for (int32 Index = 0; Index <= 8; ++Index)
+    {
+        const FVector Sample = Index == 8 ? Floor : Floor + FVector(80, 0, 0).RotateAngleAxis(45. * Index, FVector::UpVector);
+        if (!ProjectIntoView(Sample, Pixel, true))
+        {
+            if (IsBurrowPending())
+            {
+                UE_LOG(LogGirlSaviorWaves, Display, TEXT("Burrow floor out of view at %s pixel %s"),
+                    *Sample.ToString(), *Pixel.ToString());
+            }
+            return false;
+        }
+    }
+    const double Clearance = Defaults->Definition->CapsuleRadius + Hero->GetCapsuleComponent()->GetScaledCapsuleRadius();
+    if (FVector::DistSquared2D(Center, Hero->GetActorLocation()) <= FMath::Square(Clearance))
+    {
+        return false;
+    }
+    if (!bCheckPath)
+    {
+        return true;
+    }
+    TArray<FVector> Path;
+    double Length = 0;
+    return GirlSaviorWaveSpatial::FindApproachPath(*this, RouteDoors, *Defaults, Center,
+        Hero->GetActorLocation(), WaveSettings->NavProjectionTolerance, Path, Length);
+}
+
+bool AGirlSaviorCombatEncounter::TryReserveBurrow(double Now, AGirlSaviorCombatRoom& Room,
+    const UGirlSaviorWaveProfile& Profile)
+{
+    const auto* Defaults = GetEnemyDefaults(ERole::Burrower);
+    if (!Defaults || !Defaults->Definition || !Hero.IsValid())
+    {
+        return false;
+    }
+    const FVector Feet = Hero->GetActorLocation() - FVector(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+    for (double Distance : {300., 225., 375.})
+    {
+        for (int32 Index = 0; Index < 8; ++Index)
+        {
+            // Start across the view, away from foreground occluders and the lower screen edge.
+            const FVector AcrossView = FVector::CrossProduct((Feet - ViewOrigin).GetSafeNormal2D(), FVector::UpVector);
+            const FVector Offset = AcrossView.RotateAngleAxis(45. * Index, FVector::UpVector) * Distance;
+            const FVector Point = Feet + Offset;
+            FHitResult Hit;
+            if (!GetWorld()->LineTraceSingleByChannel(Hit, Point + FVector(0, 0, 25), Point - FVector(0, 0, 25), ECC_Pawn)
+                || Hit.ImpactNormal.Z < .98)
+            {
+                continue;
+            }
+            const FVector Center = Hit.ImpactPoint + FVector(0, 0, Defaults->Definition->CapsuleHalfHeight + 2.);
+            const FTransform Placement((-Offset).Rotation(), Center);
+            if (!IsBurrowSiteClear(Room, Placement, true))
+            {
+                continue;
+            }
+            // Keep a visible walkable shoulder beside the crack. Walking there must not cancel the cue.
+            const FVector Side = Placement.GetUnitAxis(EAxis::Y) * 145.;
+            const auto CanPass = [&](const FVector& End)
+            {
+                FVector2D Pixel;
+                return FindRoomAt(End) == &Room && ProjectIntoView(End - Center + Hit.ImpactPoint + FVector(0, 0, 5), Pixel, true)
+                    && GirlSaviorWaveSpatial::IsSlotClear(*this, *Defaults, FTransform(End))
+                    && CanTraverseCombatSegment(Center, End, Defaults->Definition->CapsuleRadius)
+                    && !GetWorld()->SweepTestByChannel(Center, End, FQuat::Identity, ECC_Pawn,
+                        FCollisionShape::MakeCapsule(Defaults->Definition->CapsuleRadius, Defaults->Definition->CapsuleHalfHeight));
+            };
+            if (!CanPass(Center + Side) && !CanPass(Center - Side))
+            {
+                continue;
+            }
+            auto* Mark = GetWorld()->SpawnActor<AGirlSaviorBurrowerMark>(Hit.ImpactPoint, FRotator::ZeroRotator);
+            if (!IsValid(Mark)) { return false; }
+            auto& Group = Reservation.Emplace();
+            Group.Id = ++LastGroupId;
+            Group.Room = &Room;
+            Group.Profile = &Profile;
+            Group.BurrowFloor = Hit.ImpactPoint;
+            Group.BurrowMark = Mark;
+            Group.Members.Add(FWaveMember{ERole::Burrower, INDEX_NONE, Placement});
+            Group.CreatedAt = Now;
+            Group.DueAt = Now + 1.;
+            LogGroup(Group, TEXT("reserve"), TEXT("burrow"));
+            return true;
+        }
+    }
+    return false;
+}
+
 void AGirlSaviorCombatEncounter::UpdateWaves(double Now)
 {
     if (RunState != EGirlSaviorRunState::Active || GetWorld()->IsPaused() || bCommittingFiniteWave)
@@ -580,6 +688,11 @@ void AGirlSaviorCombatEncounter::UpdateWaves(double Now)
         if (!Profile || Room != Reservation->Room.Get() || Profile != Reservation->Profile.Get())
         {
             CancelReservation(TEXT("room-or-profile-changed"));
+        }
+        else if (IsBurrowPending() && (!Reservation->BurrowMark.IsValid() || !Profile->AllowsBurrow()
+            || !IsBurrowSiteClear(*Room, Reservation->Members[0].Transform, false)))
+        {
+            CancelReservation(TEXT("burrow-site-lost"));
         }
         else if (Reservation->RitualCenter && (!Profile->bAllowSummonRitual || !Reservation->Summoner.IsValid()
             || !CanEnemyEngage(*Reservation->Summoner) || GetPhysicalHeroRoom() != Room
@@ -991,6 +1104,11 @@ void AGirlSaviorCombatEncounter::TryReserveGroup(double Now, AGirlSaviorCombatRo
         {
             continue;
         }
+        if (Roles.Num() == 1 && Roles[0] == ERole::Burrower)
+        {
+            if (TryReserveBurrow(Now, Room, Profile)) { return; }
+            continue;
+        }
         // Assign the required role first if the entrance has fewer valid slots than the recipe.
         const int32 RequiredIndex = bIntro ? 0 : Roles.Find(ERole::Pursuer);
         TArray<int32> AssignmentOrder = {RequiredIndex};
@@ -1128,6 +1246,7 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
             && Roles[1] == ERole::Pursuer && AllowsWaveRecipe(Roles)
         : bIntro
         ? Roles.Num() == 1 && Roles[0] == Profile->IntroductionRole && AllowsWaveRecipe(Roles)
+        : Pending.BurrowFloor ? Profile->AllowsBurrow() && AllowsWaveRecipe(Roles)
         : Roles.Contains(ERole::Pursuer) && Profile->Recipes.ContainsByPredicate(
             [&](const auto& Recipe) { return AllowsWaveRecipe(Recipe.Roles) && ContainsOrderedRoles(Recipe.Roles, Roles); });
     const bool bUseGeneratedRoomSettings = Profile == Room->Profile && Room->GeneratedMaximumGroupSize > 0;
@@ -1147,6 +1266,15 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
     {
         double Approach = 0.0;
         const TCHAR* Failure = TEXT("entrance-removed");
+        if (Pending.BurrowFloor)
+        {
+            if (!IsBurrowSiteClear(*Room, Member.Transform, true))
+            {
+                CancelReservation(TEXT("burrow-path-lost"));
+                return;
+            }
+            continue;
+        }
         if (!Entrance || !CheckSpawnSlot(*Room, *Entrance, Member, Approach, &Failure))
         {
             CancelReservation(Failure);
@@ -1156,6 +1284,7 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
 
     // Keep each place reserved through BeginPlay until it is exchanged or reclaimed.
     const FWaveReservation Group = Pending;
+    if (auto* Mark = Group.BurrowMark.Get()) { Mark->Destroy(); }
     NextWaveQuery = Now + GetWavePollIntervalSeconds();
     TArray<TWeakObjectPtr<AGirlSaviorEnemyCharacter>> Spawned;
     for (int32 MemberIndex = 0; MemberIndex < Group.Members.Num(); ++MemberIndex)
@@ -1434,6 +1563,16 @@ void AGirlSaviorCombatEncounter::RevalidateReservationForCampfire()
         return;
     }
     RefreshHeroRoom();
+    if (IsBurrowPending())
+    {
+        const auto* ActiveRoom = CurrentRoom.Get();
+        if (!ActiveRoom || ActiveRoom != Reservation->Room.Get()
+            || !IsBurrowSiteClear(*ActiveRoom, Reservation->Members[0].Transform, true))
+        {
+            CancelReservation(TEXT("campfire-burrow-blocked"));
+        }
+        return;
+    }
     const auto* Room = Reservation->Room.Get();
     const auto* Entrance = Room ? Room->Entrances.FindByPredicate(
         [&](const auto& Candidate) { return Candidate.EntranceId == Reservation->EntranceId; }) : nullptr;
@@ -1458,6 +1597,7 @@ void AGirlSaviorCombatEncounter::CancelReservation(const TCHAR* Reason)
 {
     if (Reservation.IsSet())
     {
+        if (auto* Mark = Reservation->BurrowMark.Get()) { Mark->Destroy(); }
         if (auto* Caster = Reservation->Summoner.Get())
         {
             Caster->FinishSummon(false);

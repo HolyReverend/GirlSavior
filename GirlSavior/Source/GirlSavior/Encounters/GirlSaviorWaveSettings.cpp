@@ -29,6 +29,7 @@ int32 UGirlSaviorWaveSettings::GetRoleCap(EGirlSaviorEnemyRole Role) const
 {
     switch (Role)
     {
+    case EGirlSaviorEnemyRole::Burrower:
     case EGirlSaviorEnemyRole::Pursuer: return GlobalCap;
     case EGirlSaviorEnemyRole::Shooter: return ShooterCap;
     case EGirlSaviorEnemyRole::Charger: return ChargerCap;
@@ -37,6 +38,14 @@ int32 UGirlSaviorWaveSettings::GetRoleCap(EGirlSaviorEnemyRole Role) const
     case EGirlSaviorEnemyRole::Stonebreaker: return 1;
     }
     return 0;
+}
+
+bool UGirlSaviorWaveProfile::AllowsBurrow() const
+{
+    return Recipes.ContainsByPredicate([](const auto& Recipe)
+    {
+        return Recipe.Roles.Num() == 1 && Recipe.Roles[0] == EGirlSaviorEnemyRole::Burrower;
+    });
 }
 
 // Intrinsic validation is usable in the Content Browser. The encounter also checks shared limits.
@@ -50,6 +59,11 @@ bool UGirlSaviorWaveProfile::IsConfigurationValid(const UGirlSaviorWaveSettings*
     }
     for (const auto& Recipe : Recipes)
     {
+        // A floor warning owns an entire group, even in a room with other live enemies.
+        if (Recipe.Roles.Num() == 1 && Recipe.Roles[0] == EGirlSaviorEnemyRole::Burrower)
+        {
+            continue;
+        }
         if (Recipe.Roles.IsEmpty() || !Recipe.Roles.Contains(EGirlSaviorEnemyRole::Pursuer)
             || (Settings && Recipe.Roles.Num() > Settings->MaxGroupSize)
             || Recipe.Roles.ContainsByPredicate([](auto Role) { return !IsKnownRole(Role); }))

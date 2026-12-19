@@ -153,6 +153,9 @@ public:
 
     int32 GetLiveEnemyCount() const { return LiveEnemies.Num(); }
 
+    bool IsBurrowPending() const { return Reservation && Reservation->BurrowFloor.IsSet(); }
+    FVector GetBurrowFloorPoint() const { return IsBurrowPending() ? *Reservation->BurrowFloor : FVector::ZeroVector; }
+
     UFUNCTION(BlueprintPure, Category = "Combat|Waves")
     int32 GetReservedEnemyCount() const { return Reservation.IsSet() ? Reservation->Members.Num() : 0; }
 
@@ -247,6 +250,8 @@ public:
     bool CanTraverseCampfireEgressSegment(const FVector& Start, const FVector& End, float Radius, float HalfHeight,
         const AGirlSaviorSafeArea& ExitBoundary) const;
     bool IsWarningVisible(TConstArrayView<FVector> FloorPolygon) const;
+    bool TryReserveBurrow(double Now, AGirlSaviorCombatRoom& Room, const UGirlSaviorWaveProfile& Profile);
+    bool IsBurrowSiteClear(const AGirlSaviorCombatRoom& Room, const FTransform& Placement, bool bCheckPath) const;
     bool IsRitualVisible(const FVector& Center, float HalfHeight) const;
     bool IsBodyInView(const FVector& Center, float Radius, float HalfHeight) const;
     bool IsEliteWarningVisible(TConstArrayView<FVector> SegmentEndpoints) const;
@@ -334,6 +339,8 @@ private:
         bool bIntroduction = false;
         TWeakObjectPtr<AGirlSaviorEnemyCharacter> Summoner = nullptr;
         TOptional<FVector> RitualCenter = {};
+        TOptional<FVector> BurrowFloor;
+        TWeakObjectPtr<class AGirlSaviorBurrowerMark> BurrowMark;
 
     };
 

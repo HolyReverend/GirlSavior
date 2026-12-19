@@ -58,12 +58,12 @@ struct FSummonerProbe
         return false;
     }
 
-    void Capture(const TCHAR* Frame) const
+    void Capture(const TCHAR* FrameName) const
     {
         if (!FScreenshotRequest::IsScreenshotRequested())
         {
             const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Summoner76")
-                / (FString(Frame) + TEXT(".png")));
+                / (FString(FrameName) + TEXT(".png")));
             FScreenshotRequest::RequestScreenshot(Path, true, false);
         }
     }

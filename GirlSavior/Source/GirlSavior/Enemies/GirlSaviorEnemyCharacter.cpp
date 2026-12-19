@@ -14,6 +14,7 @@
 #include "Enemies/GirlSaviorEnemyDefinition.h"
 #include "Enemies/GirlSaviorShieldbearerVisualComponent.h"
 #include "Enemies/GirlSaviorSummonerVisualComponent.h"
+#include "Enemies/GirlSaviorBurrowerVisualComponent.h"
 #include "Combat/GirlSaviorTestProjectile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TriggerBox.h"
@@ -123,6 +124,12 @@ bool AGirlSaviorEnemyCharacter::InitializeForEncounter(AGirlSaviorCombatEncounte
     ClearSupportWalkSpeedMultiplier();
     DamageReceiver->OnDied.AddUObject(this, &AGirlSaviorEnemyCharacter::HandleDeath);
     bEncounterInitialized = true;
+    if (Definition->Role == EGirlSaviorEnemyRole::Burrower)
+    {
+        auto* BurrowerVisual = NewObject<UGirlSaviorBurrowerVisualComponent>(this);
+        BurrowerVisual->RegisterComponent();
+        BurrowerVisual->InitializeVisual();
+    }
     if (IsSummoner())
     {
         SummonerVisual = NewObject<UGirlSaviorSummonerVisualComponent>(this);

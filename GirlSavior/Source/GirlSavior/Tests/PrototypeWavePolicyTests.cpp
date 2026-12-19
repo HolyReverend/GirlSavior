@@ -17,6 +17,18 @@ bool FGirlSaviorWavePolicyTest::RunTest(const FString& Parameters)
     Profile->Interval = 5.f;
 
     TestFalse(TEXT("Existing profiles keep ordinary waves"), Profile->bAllowSummonRitual);
+    auto* Burrow = NewObject<UGirlSaviorWaveProfile>();
+    Burrow->Recipes.AddDefaulted_GetRef().Roles = {ERole::Burrower};
+    TestTrue(TEXT("Standalone floor arrival"), Burrow->IsConfigurationValid(Settings) && Burrow->AllowsBurrow());
+    const auto& FloorRoles = Burrow->Recipes[0].Roles;
+    TestTrue(TEXT("One ordinary place"), SelectRepeatRoles(*Settings, FloorRoles, 1, {}) == FloorRoles);
+    TestTrue(TEXT("No place means no warning"), SelectRepeatRoles(*Settings, FloorRoles, 0, {}).IsEmpty());
+    FGirlSaviorWavePopulation Surface;
+    Surface.Add(ERole::Burrower);
+    TestTrue(TEXT("Surface body has a distinct role"), Surface.Total == 1 && Surface.Get(ERole::Burrower) == 1
+        && Surface.Get(ERole::Pursuer) == 0);
+    Burrow->Recipes[0].Roles.Add(ERole::Pursuer);
+    TestFalse(TEXT("Entrance group cannot carry a floor warning"), Burrow->IsConfigurationValid(Settings));
     FGirlSaviorWavePopulation Mixed;
     Mixed.Add(ERole::Summoner);
     Mixed.Add(ERole::Pursuer);

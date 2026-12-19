@@ -2,12 +2,12 @@
 
 > The accepted Camp build groups its expedition paths in two adjoining rooms and uses a single Abyss. The planned three-path update is tracked separately below. The [Camp build](Roadmap/CampPlatform70.md) was accepted on 2026-12-18. Numbered milestones keep their existing acceptance records. [Current design](../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
 
-Updated 2026-12-19. Steps 1–76 are accepted. [Shieldbearer accepted](Shieldbearer/Execution.md). [Summoner accepted](Summoner/Execution.md). Next is [Step 77, Burrower](Roadmap/EnemyMechanics.md#step-77). [Camp acceptance](Roadmap/PlayableBaseline.md#camp) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
+Updated 2026-12-19. Steps 1–77 are accepted. [Shieldbearer accepted](Shieldbearer/Execution.md). [Summoner accepted](Summoner/Execution.md). [Burrower accepted](Burrower/Execution.md). Next is [Step 78, Rift Weaver](Roadmap/EnemyMechanics.md#step-78). [Camp acceptance](Roadmap/PlayableBaseline.md#camp) · [Mechanics status](../GameDesign/MechanicsChecklist.md)
 
 | Scope | Roadmap section |
 | --- | --- |
-| Steps 1–76, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Seamless expeditions, steps 54–62](Roadmap/PlayableBaseline.md#seamless-expeditions) · [Camp, steps 70–74](Roadmap/PlayableBaseline.md#camp) |
-| Steps 77–78, Burrower and Rift Weaver | [Enemy mechanics](Roadmap/EnemyMechanics.md) |
+| Steps 1–77, accepted scope and regressions | [Playable baseline](Roadmap/PlayableBaseline.md) · [Seamless expeditions, steps 54–62](Roadmap/PlayableBaseline.md#seamless-expeditions) · [Camp, steps 70–74](Roadmap/PlayableBaseline.md#camp) |
+| Step 78, Rift Weaver | [Enemy mechanics](Roadmap/EnemyMechanics.md) |
 | Steps 79–82, three heroine rescue objectives for the story campaign | [Heroine rescue mechanics](Roadmap/HeroineRescue.md) |
 | Steps 83–94, the player character, three heroines and eight enemies | [Blender character production](Roadmap/BlenderCharacters.md) |
 | Steps 95–100, lighting on integrated assets (95–97), reactive floor fog, quality presets and performance | [Graphics](Roadmap/Graphics.md) |

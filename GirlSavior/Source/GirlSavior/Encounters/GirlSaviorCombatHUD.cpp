@@ -404,7 +404,6 @@ void AGirlSaviorCombatHUD::BindHero(AGirlSaviorCharacter* Hero)
         }
     }
     DashReadout = EDashReadout::Unset;
-    CacheDashDeadline();
     RefreshDash();
     RefreshWeaponView();
     RefreshExpeditionLootBinding();
@@ -636,16 +635,7 @@ void AGirlSaviorCombatHUD::RefreshVitalsFromReceiver()
 
 void AGirlSaviorCombatHUD::HandleMovementModeChanged(ACharacter* Character, EMovementMode PreviousMode, uint8 PreviousCustomMode)
 {
-    // Dash writes its cooldown deadline before entering the custom movement mode.
-    CacheDashDeadline();
     RefreshDash();
-}
-
-void AGirlSaviorCombatHUD::CacheDashDeadline()
-{
-    const auto* Hero = BoundHero.Get();
-    const auto* Move = Hero ? Cast<UGirlSaviorCharacterMovementComponent>(Hero->GetCharacterMovement()) : nullptr;
-    DashReadyTime = Move ? GetWorld()->GetTimeSeconds() + Move->GetDashCooldownRemaining() : 0.0;
 }
 
 void AGirlSaviorCombatHUD::RefreshDash()
@@ -669,7 +659,8 @@ void AGirlSaviorCombatHUD::RefreshDash()
         }
         else if (Move->MovementMode == MOVE_Walking && Move->DashSettings && Move->DashSettings->IsValidForDash())
         {
-            const double Remaining = DashReadyTime - GetWorld()->GetTimeSeconds();
+            // A restored cooldown can change without entering a different movement mode.
+            const double Remaining = Move->GetDashCooldownRemaining();
             if (Remaining > 0.0)
             {
                 State = EDashReadout::Cooldown;

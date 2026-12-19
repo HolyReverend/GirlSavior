@@ -15,12 +15,13 @@ enum class EGirlSaviorEnemyRole : uint8
     Charger,
     Stonebreaker,
     Shieldbearer,
-    Summoner
+    Summoner,
+    Burrower
 };
 
 inline bool UsesMeleeSwipe(EGirlSaviorEnemyRole Role)
 {
-    return Role == EGirlSaviorEnemyRole::Pursuer || Role == EGirlSaviorEnemyRole::Shieldbearer;
+    return Role == EGirlSaviorEnemyRole::Burrower || Role == EGirlSaviorEnemyRole::Pursuer || Role == EGirlSaviorEnemyRole::Shieldbearer;
 }
 
 inline bool IsWaveEnemyRole(EGirlSaviorEnemyRole Role)

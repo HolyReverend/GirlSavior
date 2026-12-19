@@ -4,7 +4,8 @@ int32 FGirlSaviorWavePopulation::Get(EGirlSaviorEnemyRole Role) const
 {
     switch (Role)
     {
-    case EGirlSaviorEnemyRole::Pursuer: return Total - Shooters - Chargers - Stonebreakers - Shieldbearers - Summoners;
+    case EGirlSaviorEnemyRole::Pursuer: return Total - Shooters - Chargers - Stonebreakers - Shieldbearers - Summoners - Burrowers;
+    case EGirlSaviorEnemyRole::Burrower: return Burrowers;
     case EGirlSaviorEnemyRole::Summoner: return Summoners;
     case EGirlSaviorEnemyRole::Shieldbearer: return Shieldbearers;
     case EGirlSaviorEnemyRole::Shooter: return Shooters;
@@ -19,6 +20,7 @@ void FGirlSaviorWavePopulation::Add(EGirlSaviorEnemyRole Role)
     ++Total;
     Shooters += Role == EGirlSaviorEnemyRole::Shooter;
     Chargers += Role == EGirlSaviorEnemyRole::Charger;
+    Burrowers += Role == EGirlSaviorEnemyRole::Burrower;
     Summoners += Role == EGirlSaviorEnemyRole::Summoner;
     Shieldbearers += Role == EGirlSaviorEnemyRole::Shieldbearer;
     Stonebreakers += Role == EGirlSaviorEnemyRole::Stonebreaker;
@@ -157,6 +159,11 @@ TArray<EGirlSaviorEnemyRole> GirlSaviorWavePolicy::SelectRepeatRoles(const UGirl
     TConstArrayView<EGirlSaviorEnemyRole> Recipe, int32 Budget, FGirlSaviorWavePopulation Live)
 {
     TArray<EGirlSaviorEnemyRole> Selected;
+    if (Budget > 0 && Recipe.Num() == 1 && Recipe[0] == EGirlSaviorEnemyRole::Burrower)
+    {
+        Selected.Add(Recipe[0]);
+        return Selected;
+    }
     bool bHasPursuer = false;
     for (const auto Role : Recipe)
     {

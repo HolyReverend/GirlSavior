@@ -1143,9 +1143,9 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
             if (bWavesEnabled && CurrentRoom.IsValid() && !bSettlementRouteBound)
             {
                 const auto* Profile = ResolveWaveProfileForRoom(*CurrentRoom);
-                if (Profile && Profile->bAllowSummonRitual)
+                if (Profile && (Profile->bAllowSummonRitual || Profile->AllowsBurrow()))
                 {
-                    NextWaveQuery = GetWorld()->GetTimeSeconds() + 1.5;
+                    NextWaveQuery = GetWorld()->GetTimeSeconds() + (Profile->AllowsBurrow() ? .65 : 1.5);
                 }
             }
             UE_LOG(LogGirlSaviorEncounter, Display, TEXT("First fight active."));
@@ -1713,6 +1713,11 @@ EGirlSaviorDamageOutcome AGirlSaviorCombatEncounter::CheckDamageBoundary(
 bool AGirlSaviorCombatEncounter::CanEnemyEngage(const AActor& Source) const
 {
     const auto* Enemy = Cast<AGirlSaviorEnemyCharacter>(&Source);
+    if (Enemy && Enemy->Definition && Enemy->Definition->Role == EGirlSaviorEnemyRole::Burrower
+        && Enemy->GetGameTimeSinceCreation() < .30f)
+    {
+        return false;
+    }
     if (!(!bCheckpointCombatHeld && RunState == EGirlSaviorRunState::Active && Hero.IsValid() && IsValid(SafeArea)
         && Hero->IsLocallyControlled() && Hero->GetDamageReceiver()->IsAlive() && !IsActorProtected(Source)
         && !IsHeroProtected()
@@ -2207,6 +2212,7 @@ void AGirlSaviorCombatEncounter::AwardCreditedEnemyExperience(EGirlSaviorEnemyRo
     {
         switch (EnemyRole)
         {
+        case EGirlSaviorEnemyRole::Burrower: EnemyName = LOCTEXT("ExperienceBurrower", "Подкопник"); break;
         case EGirlSaviorEnemyRole::Summoner: EnemyName = LOCTEXT("ExperienceSummoner", "Призыватель"); break;
         case EGirlSaviorEnemyRole::Shieldbearer: EnemyName = LOCTEXT("ExperienceShieldbearer", "Щитоносец"); break;
         case EGirlSaviorEnemyRole::Pursuer: EnemyName = LOCTEXT("ExperiencePursuer", "Преследователь"); break;
