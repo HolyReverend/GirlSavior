@@ -11,6 +11,10 @@
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Enemies/GirlSaviorEnemyAIController.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
+#include "TimerManager.h"
 #include "Expeditions/GirlSaviorExpeditionRoute.h"
 #include "Expeditions/Traps/GirlSaviorBetrayingFloor.h"
 #include "Expeditions/Traps/GirlSaviorRollingBoulder.h"
@@ -85,6 +89,29 @@ constexpr float PathSampleSpacing = 100.f;
 constexpr int32 PathFailuresBeforeRetirement = 2;
 using ERole = EGirlSaviorEnemyRole;
 using EWaveVisibility = GirlSaviorWaveSpatial::EVisibility;
+
+// Short, staggered stone steps at the actual entrants, independent of the caster after release.
+void PlayEntranceSteps(AGirlSaviorEnemyCharacter& Enemy, int32 Order)
+{
+    for (int32 Step = 0; Step < 3; ++Step)
+    {
+        FTimerHandle Handle;
+        Enemy.GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(&Enemy, [&Enemy, Step]()
+        {
+            if (!Enemy.GetDamageReceiver()->IsAlive() || Enemy.GetVelocity().Size2D() < 30.)
+            {
+                return;
+            }
+            auto* Stone = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Combat/SW_ImpactStone.SW_ImpactStone"));
+            auto* Spatial = LoadObject<USoundAttenuation>(nullptr, TEXT("/Game/Audio/Combat/ATT_CombatCue.ATT_CombatCue"));
+            if (Stone && Spatial)
+            {
+                UGameplayStatics::PlaySoundAtLocation(&Enemy, Stone, Enemy.GetActorLocation(), .44f,
+                    Step == 1 ? .86f : .76f, 0.f, Spatial);
+            }
+        }), .16f + .12f * Order + .32f * Step, false);
+    }
+}
 
 bool ContainsOrderedRoles(TConstArrayView<ERole> Recipe, TConstArrayView<ERole> Roles)
 {
@@ -500,6 +527,24 @@ const UGirlSaviorWaveProfile* AGirlSaviorCombatEncounter::ResolveWaveProfileForR
     return IsValid(Room.Profile) ? Room.Profile.Get() : nullptr;
 }
 
+bool AGirlSaviorCombatEncounter::IsRitualVisible(const FVector& Center, float HalfHeight) const
+{
+    FVector2D Pixel;
+    if (!ProjectIntoView(Center, Pixel, true))
+    {
+        return false;
+    }
+    const FVector Floor = Center - FVector(0, 0, HalfHeight - 4);
+    for (int32 Index = 0; Index < 8; ++Index)
+    {
+        if (!ProjectIntoView(Floor + FVector(105, 0, 0).RotateAngleAxis(45. * Index, FVector::UpVector), Pixel, true))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 void AGirlSaviorCombatEncounter::UpdateWaves(double Now)
 {
     if (RunState != EGirlSaviorRunState::Active || GetWorld()->IsPaused() || bCommittingFiniteWave)
@@ -535,6 +580,13 @@ void AGirlSaviorCombatEncounter::UpdateWaves(double Now)
         if (!Profile || Room != Reservation->Room.Get() || Profile != Reservation->Profile.Get())
         {
             CancelReservation(TEXT("room-or-profile-changed"));
+        }
+        else if (Reservation->RitualCenter && (!Profile->bAllowSummonRitual || !Reservation->Summoner.IsValid()
+            || !CanEnemyEngage(*Reservation->Summoner) || GetPhysicalHeroRoom() != Room
+            || !Reservation->Summoner->GetActorLocation().Equals(*Reservation->RitualCenter, 5.)
+            || !IsRitualVisible(*Reservation->RitualCenter, Reservation->Summoner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight())))
+        {
+            CancelReservation(TEXT("ritual-interrupted"));
         }
         else if (Now >= Reservation->DueAt)
         {
@@ -900,13 +952,40 @@ void AGirlSaviorCombatEncounter::TryReserveGroup(double Now, AGirlSaviorCombatRo
     {
         return;
     }
-    for (int32 RecipeIndex = 0; RecipeIndex < (bIntro ? 1 : Profile.Recipes.Num()); ++RecipeIndex)
+    // A ready caster gets first choice of this refill. A single slot is never a ritual.
+    AGirlSaviorEnemyCharacter* Caster = nullptr;
+    const TArray<ERole> Pair = {ERole::Pursuer, ERole::Pursuer};
+    if (!bIntro && Profile.bAllowSummonRitual && Budget >= 2 && MinimumGroupSize <= 2
+        && GetPhysicalHeroRoom() == &Room && AllowsWaveRecipe(Pair)
+        && GirlSaviorWavePolicy::CanAddGroup(*WaveSettings, Profile, Live, Pair))
     {
-        if (!bIntro && !AllowsWaveRecipe(Profile.Recipes[RecipeIndex].Roles))
+        for (auto* Enemy : GetLivingEnemies())
+        {
+            const FVector Center = Enemy->GetActorLocation();
+            if (!Enemy->IsSummoner() || Now < Enemy->NextSummonAt || !CanEnemyEngage(*Enemy)
+                || FindRoomAt(Center) != &Room || !FMath::IsWithinInclusive(FVector::Dist2D(Center, Hero->GetActorLocation()), 500., 800.)
+                || !IsRitualVisible(Center, Enemy->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()))
+            {
+                continue;
+            }
+            TArray<FVector> Path;
+            double Length = 0;
+            if (GirlSaviorWaveSpatial::FindApproachPath(*this, RouteDoors, *Enemy, Center,
+                Hero->GetActorLocation(), WaveSettings->NavProjectionTolerance, Path, Length))
+            {
+                Caster = Enemy;
+                break;
+            }
+        }
+    }
+    for (int32 RecipeIndex = Caster ? -1 : 0; RecipeIndex < (bIntro ? 1 : Profile.Recipes.Num()); ++RecipeIndex)
+    {
+        const bool bRitual = RecipeIndex < 0;
+        if (!bRitual && !bIntro && !AllowsWaveRecipe(Profile.Recipes[RecipeIndex].Roles))
         {
             continue;
         }
-        const auto Roles = bIntro ? IntroRoles : GirlSaviorWavePolicy::SelectRepeatRoles(
+        const auto Roles = bRitual ? Pair : bIntro ? IntroRoles : GirlSaviorWavePolicy::SelectRepeatRoles(
             *WaveSettings, Profile.Recipes[RecipeIndex].Roles, Budget, Live);
         if (!MeetsWaveGroupMinimum(Roles.Num(), Budget, MinimumGroupSize, bIntro))
         {
@@ -970,7 +1049,7 @@ void AGirlSaviorCombatEncounter::TryReserveGroup(double Now, AGirlSaviorCombatRo
                 }
             }
             const int32 AssignedCount = Algo::CountIf(ByRecipeOrder, [](const auto& Member) { return Member.IsSet(); });
-            if (ByRecipeOrder[RequiredIndex].IsSet() && MeetsWaveGroupMinimum(AssignedCount, Budget, MinimumGroupSize, bIntro)
+            if ((!bRitual || AssignedCount == 2) && ByRecipeOrder[RequiredIndex].IsSet() && MeetsWaveGroupMinimum(AssignedCount, Budget, MinimumGroupSize, bIntro)
                 && (!BestEntrance || Nearest < BestApproach - 0.1 || (FMath::IsNearlyEqual(Nearest, BestApproach, 0.1)
                     && Entrance.EntranceId.LexicalLess(BestEntrance->EntranceId))))
             {
@@ -997,7 +1076,14 @@ void AGirlSaviorCombatEncounter::TryReserveGroup(double Now, AGirlSaviorCombatRo
             Group.CreatedAt = Now;
             Group.DueAt = Now + WaveSettings->ReservationDelay;
             Group.bIntroduction = bIntro;
-            LogGroup(Group, TEXT("reserve"), TEXT("eligible"));
+            if (bRitual)
+            {
+                Group.Summoner = Caster;
+                Group.RitualCenter = Caster->GetActorLocation();
+                Group.DueAt = Now + Caster->RitualSeconds;
+                Caster->BeginSummon(Now);
+            }
+            LogGroup(Group, TEXT("reserve"), bRitual ? TEXT("ritual") : TEXT("eligible"));
             return;
         }
     }
@@ -1037,7 +1123,10 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
         Roles.Add(Member.Role);
     }
     const bool bIntro = Profile->bHasIntroduction && !ServedIntroductions.Contains(Room->RoomId);
-    const bool bRecipeAllowed = bIntro
+    const bool bRecipeAllowed = Pending.RitualCenter
+        ? Profile->bAllowSummonRitual && Roles.Num() == 2 && Roles[0] == ERole::Pursuer
+            && Roles[1] == ERole::Pursuer && AllowsWaveRecipe(Roles)
+        : bIntro
         ? Roles.Num() == 1 && Roles[0] == Profile->IntroductionRole && AllowsWaveRecipe(Roles)
         : Roles.Contains(ERole::Pursuer) && Profile->Recipes.ContainsByPredicate(
             [&](const auto& Recipe) { return AllowsWaveRecipe(Recipe.Roles) && ContainsOrderedRoles(Recipe.Roles, Roles); });
@@ -1076,6 +1165,13 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
         {
             break;
         }
+#if !UE_BUILD_SHIPPING
+        if (Group.RitualCenter && MemberIndex == 1 && GetWorld()->GetMapName().Contains(TEXT("SummonerBranch"))
+            && FParse::Param(FCommandLine::Get(), TEXT("SummonerFailSecondSpawn")))
+        {
+            break;
+        }
+#endif
         auto* Enemy = SpawnWaveMember(Member, *Room, bUseGeneratedRoomSettings, ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding);
         bool bRegistered = false;
         if (IsValid(Enemy) && RunState == EGirlSaviorRunState::Active && Reservation.IsSet() && !IsHeroProtected()
@@ -1098,7 +1194,13 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
         }
     }
     const bool bRunInvalidated = RunState != EGirlSaviorRunState::Active || !Reservation.IsSet();
-    if (bRunInvalidated || !MeetsWaveGroupMinimum(Spawned.Num(), Budget, MinimumGroupSize, bIntro))
+    const bool bEnoughArrived = Group.RitualCenter ? !Spawned.IsEmpty()
+        : MeetsWaveGroupMinimum(Spawned.Num(), Budget, MinimumGroupSize, bIntro);
+    if (!bRunInvalidated && Group.Summoner.IsValid())
+    {
+        Group.Summoner->FinishSummon(bEnoughArrived);
+    }
+    if (bRunInvalidated || !bEnoughArrived)
     {
         // Spawn callbacks can invalidate admission after some members have already registered.
         for (const auto& Entry : Spawned)
@@ -1129,6 +1231,10 @@ void AGirlSaviorCombatEncounter::RevalidateAndCommit(double Now)
         if (Entry.IsValid())
         {
             ActivateRegisteredEnemy(*Entry.Get());
+            if (Group.RitualCenter)
+            {
+                PlayEntranceSteps(*Entry.Get(), Entry == Spawned[0] ? 0 : 1);
+            }
         }
     }
 }
@@ -1352,6 +1458,10 @@ void AGirlSaviorCombatEncounter::CancelReservation(const TCHAR* Reason)
 {
     if (Reservation.IsSet())
     {
+        if (auto* Caster = Reservation->Summoner.Get())
+        {
+            Caster->FinishSummon(false);
+        }
         LogGroup(Reservation.GetValue(), TEXT("cancel"), Reason);
         Reservation.Reset();
         NextWaveQuery = GetWorld()->GetTimeSeconds() + GetWavePollIntervalSeconds();

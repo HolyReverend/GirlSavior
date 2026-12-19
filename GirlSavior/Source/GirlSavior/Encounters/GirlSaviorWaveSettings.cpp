@@ -32,6 +32,7 @@ int32 UGirlSaviorWaveSettings::GetRoleCap(EGirlSaviorEnemyRole Role) const
     case EGirlSaviorEnemyRole::Pursuer: return GlobalCap;
     case EGirlSaviorEnemyRole::Shooter: return ShooterCap;
     case EGirlSaviorEnemyRole::Charger: return ChargerCap;
+    case EGirlSaviorEnemyRole::Summoner:
     case EGirlSaviorEnemyRole::Shieldbearer:
     case EGirlSaviorEnemyRole::Stonebreaker: return 1;
     }

@@ -5,6 +5,7 @@
 #include "Combat/GirlSaviorSafeArea.h"
 #include "Components/CapsuleComponent.h"
 #include "Encounters/GirlSaviorCombatEncounter.h"
+#include "Encounters/GirlSaviorCombatRoom.h"
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 #include "Engine/World.h"
@@ -434,6 +435,84 @@ bool AGirlSaviorEnemyAIController::FindThreatPosition(const AGirlSaviorEnemyChar
     return false;
 }
 
+void AGirlSaviorEnemyAIController::PositionSummoner(const AGirlSaviorEnemyCharacter& Body,
+    const AGirlSaviorCharacter& Hero)
+{
+    auto* Encounter = OwningEncounter.Get();
+    const auto* Room = Encounter->GetPhysicalHeroRoom();
+    const FVector Origin = Hero.GetActorLocation();
+    const FVector Center = Body.GetActorLocation();
+    const double Height = Body.GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    const FVector Away = (Center - Origin).GetSafeNormal2D(UE_SMALL_NUMBER, -Body.GetActorForwardVector());
+    const double Range = FVector::Dist2D(Center, Origin);
+    FVector Rear = Away;
+    double Nearest = FMath::Min(800., Range);
+    for (auto* Ally : Encounter->GetLivingEnemies())
+    {
+        const FVector Delta = Ally->GetActorLocation() - Origin;
+        const double Distance = Delta.Size2D();
+        if (Ally != &Body && Distance < Nearest && Distance > 1.
+            && FVector::DotProduct(Delta.GetSafeNormal2D(), Away) > .5)
+        {
+            Rear = Delta.GetSafeNormal2D();
+            Nearest = Distance;
+        }
+    }
+    if ((!Room || Room->ContainsPoint(Center)) && Range >= 500. && Range <= 800. && FVector::DotProduct(Rear, Away) >= .85
+        && Encounter->IsRitualVisible(Center, Height))
+    {
+        PauseApproach();
+        return;
+    }
+
+    auto* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+    if (!Navigation)
+    {
+        PauseApproach();
+        return;
+    }
+    // Prefer a clear lane behind the ally, then try lateral approaches around obstacles.
+    for (double Angle : {0., 25., -25., 55., -55., 90., -90., 135., -135., 180.})
+    {
+        const FVector Sample = Origin + Rear.RotateAngleAxis(Angle, FVector::UpVector) * 630.;
+        FNavLocation Floor;
+        if (!Navigation->ProjectPointToNavigation(Sample, Floor, FVector(55, 55, Height + 35), &GetNavAgentPropertiesRef()))
+        {
+            continue;
+        }
+        const FVector Candidate = Floor.Location + FVector(0, 0, Height);
+        if ((Room && !Room->ContainsPoint(Candidate)) || !Body.IsInFixtureRoom(Candidate)
+            || !Encounter->IsRitualVisible(Candidate, Height))
+        {
+            continue;
+        }
+        if (GetMoveStatus() == EPathFollowingStatus::Moving && Floor.Location.Equals(LastRequestedGoal, 35.)
+            && IsPathAdmissible(Body, GetPathFollowingComponent()->GetPath(),
+                static_cast<int32>(GetPathFollowingComponent()->GetNextPathIndex())))
+        {
+            return;
+        }
+        FNavPathSharedPtr Path;
+        if (MoveTo(MakeApproachRequest(Floor.Location, ThreatPositionAcceptance, true), &Path).Code
+            == EPathFollowingRequestResult::RequestSuccessful && IsPathAdmissible(Body, Path, 0))
+        {
+            LastRequestedGoal = Floor.Location;
+            return;
+        }
+    }
+    if (Range > 800. || (Room && !Room->ContainsPoint(Center)))
+    {
+        FNavPathSharedPtr Path;
+        if (MoveTo(MakeApproachRequest(Origin, 100.f, false), &Path).Code
+            == EPathFollowingRequestResult::RequestSuccessful && IsPathAdmissible(Body, Path, 0))
+        {
+            LastRequestedGoal = Origin;
+            return;
+        }
+    }
+    PauseApproach();
+}
+
 void AGirlSaviorEnemyAIController::Tick(float DeltaTime)
 {
     Super::Tick(DeltaTime);
@@ -476,11 +555,21 @@ void AGirlSaviorEnemyAIController::Tick(float DeltaTime)
         return;
     }
 
+    if (Body->IsSummoning() || Body->IsSummonRecovering())
+    {
+        PauseApproach();
+        return;
+    }
     if (Now < NextQueryTime)
     {
         return;
     }
     NextQueryTime = Now + PathRefreshSeconds;
+    if (Body->IsSummoner())
+    {
+        PositionSummoner(*Body, *Hero);
+        return;
+    }
     const bool bHeavyRole = !UsesMeleeSwipe(Body->Definition->Role);
     if (bHeavyRole && Body->GetAttackComponent()->ShouldHoldPosition(*Hero))
     {

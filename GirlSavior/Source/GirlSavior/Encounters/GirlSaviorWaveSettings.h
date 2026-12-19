@@ -87,6 +87,10 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wave", meta = (Units = "s"))
     float Interval = 7.f;
 
+    // A placed Summoner can reserve the next refill on this profile.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wave")
+    bool bAllowSummonRitual = false;
+
     // Первая успешная группа в комнате знакомит игрока с одной ролью.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wave")
     bool bHasIntroduction = false;

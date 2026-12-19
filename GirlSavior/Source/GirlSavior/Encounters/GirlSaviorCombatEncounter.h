@@ -247,6 +247,7 @@ public:
     bool CanTraverseCampfireEgressSegment(const FVector& Start, const FVector& End, float Radius, float HalfHeight,
         const AGirlSaviorSafeArea& ExitBoundary) const;
     bool IsWarningVisible(TConstArrayView<FVector> FloorPolygon) const;
+    bool IsRitualVisible(const FVector& Center, float HalfHeight) const;
     bool IsBodyInView(const FVector& Center, float Radius, float HalfHeight) const;
     bool IsEliteWarningVisible(TConstArrayView<FVector> SegmentEndpoints) const;
     bool IsStraightWarningVisible(const FVector& Start, const FVector& End, float StripeHalfWidth) const;
@@ -267,6 +268,7 @@ protected:
 private:
     friend class AGirlSaviorRollingBoulder;
     friend class FBoulderTrialTest;
+    friend struct FSummonerProbe;
     friend class FGirlSaviorShieldbearerCombatTest;
     friend class AGirlSaviorExpeditionRoute;
     friend class FGirlSaviorExpeditionLayoutMaterializer;
@@ -330,6 +332,9 @@ private:
         double CreatedAt = 0.0;
         double DueAt = 0.0;
         bool bIntroduction = false;
+        TWeakObjectPtr<AGirlSaviorEnemyCharacter> Summoner = nullptr;
+        TOptional<FVector> RitualCenter = {};
+
     };
 
     bool InitializeRun(APawn& Pawn);

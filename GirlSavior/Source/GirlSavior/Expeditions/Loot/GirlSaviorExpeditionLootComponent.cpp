@@ -15,7 +15,7 @@ namespace
 // Keep a distinct kill counter even when a pre-existing table only defines the basic melee cadence.
 int32 KillsForRoleAward(const TMap<EGirlSaviorEnemyRole, int32>& Cadences, EGirlSaviorEnemyRole Role)
 {
-    if (Role == EGirlSaviorEnemyRole::Shieldbearer && Cadences.FindRef(Role) <= 0)
+    if ((Role == EGirlSaviorEnemyRole::Shieldbearer || Role == EGirlSaviorEnemyRole::Summoner) && Cadences.FindRef(Role) <= 0)
     {
         return Cadences.FindChecked(EGirlSaviorEnemyRole::Pursuer);
     }

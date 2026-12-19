@@ -14,7 +14,8 @@ enum class EGirlSaviorEnemyRole : uint8
     Shooter,
     Charger,
     Stonebreaker,
-    Shieldbearer
+    Shieldbearer,
+    Summoner
 };
 
 inline bool UsesMeleeSwipe(EGirlSaviorEnemyRole Role)

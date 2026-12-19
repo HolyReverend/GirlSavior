@@ -30,6 +30,7 @@ protected:
 private:
     bool IsPathAdmissible(const AGirlSaviorEnemyCharacter& Body, const FNavPathSharedPtr& Path,
         int32 FirstPoint, const AGirlSaviorSafeArea* EgressBoundary = nullptr) const;
+    void PositionSummoner(const AGirlSaviorEnemyCharacter& Body, const AGirlSaviorCharacter& Hero);
     bool FindThreatPosition(const AGirlSaviorEnemyCharacter& Body, const AGirlSaviorCharacter& Hero,
         FVector& OutGoal, bool& bOutCanThreaten) const;
     bool UpdateCampfireEgress(const AGirlSaviorEnemyCharacter& Body, const AGirlSaviorSafeArea& Boundary, double Now);

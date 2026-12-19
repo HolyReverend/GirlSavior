@@ -1139,6 +1139,15 @@ void AGirlSaviorCombatEncounter::Tick(float DeltaSeconds)
             {
                 Controller->SetFireAllowed(true);
             }
+            // Give the placed pair a readable opening before the first refill, including camera startup.
+            if (bWavesEnabled && CurrentRoom.IsValid() && !bSettlementRouteBound)
+            {
+                const auto* Profile = ResolveWaveProfileForRoom(*CurrentRoom);
+                if (Profile && Profile->bAllowSummonRitual)
+                {
+                    NextWaveQuery = GetWorld()->GetTimeSeconds() + 1.5;
+                }
+            }
             UE_LOG(LogGirlSaviorEncounter, Display, TEXT("First fight active."));
             OnRunStateChanged.Broadcast(RunState);
         }
@@ -2162,6 +2171,10 @@ void AGirlSaviorCombatEncounter::ReleaseDangerousAttack(int64 AttackId, const UO
 
 void AGirlSaviorCombatEncounter::UnregisterEnemy(AGirlSaviorEnemyCharacter* Enemy)
 {
+    if (Enemy && Reservation && Reservation->Summoner.Get() == Enemy)
+    {
+        CancelReservation(TEXT("summoner-removed"));
+    }
     FEnemyRecord Removed;
     if (Enemy && LiveEnemies.RemoveAndCopyValue(Enemy, Removed))
     {
@@ -2194,6 +2207,7 @@ void AGirlSaviorCombatEncounter::AwardCreditedEnemyExperience(EGirlSaviorEnemyRo
     {
         switch (EnemyRole)
         {
+        case EGirlSaviorEnemyRole::Summoner: EnemyName = LOCTEXT("ExperienceSummoner", "Призыватель"); break;
         case EGirlSaviorEnemyRole::Shieldbearer: EnemyName = LOCTEXT("ExperienceShieldbearer", "Щитоносец"); break;
         case EGirlSaviorEnemyRole::Pursuer: EnemyName = LOCTEXT("ExperiencePursuer", "Преследователь"); break;
         case EGirlSaviorEnemyRole::Shooter: EnemyName = LOCTEXT("ExperienceShooter", "Стрелок"); break;

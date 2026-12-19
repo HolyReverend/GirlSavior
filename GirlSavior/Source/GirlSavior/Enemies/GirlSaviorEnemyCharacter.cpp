@@ -1,6 +1,7 @@
 #include "Enemies/GirlSaviorEnemyCharacter.h"
 
 #include "Combat/GirlSaviorDamageReceiverComponent.h"
+#include "Characters/GirlSaviorCharacter.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/LineBatchComponent.h"
@@ -12,6 +13,7 @@
 #include "Enemies/GirlSaviorEnemyAttackComponent.h"
 #include "Enemies/GirlSaviorEnemyDefinition.h"
 #include "Enemies/GirlSaviorShieldbearerVisualComponent.h"
+#include "Enemies/GirlSaviorSummonerVisualComponent.h"
 #include "Combat/GirlSaviorTestProjectile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TriggerBox.h"
@@ -121,6 +123,12 @@ bool AGirlSaviorEnemyCharacter::InitializeForEncounter(AGirlSaviorCombatEncounte
     ClearSupportWalkSpeedMultiplier();
     DamageReceiver->OnDied.AddUObject(this, &AGirlSaviorEnemyCharacter::HandleDeath);
     bEncounterInitialized = true;
+    if (IsSummoner())
+    {
+        SummonerVisual = NewObject<UGirlSaviorSummonerVisualComponent>(this);
+        SummonerVisual->RegisterComponent();
+        SummonerVisual->InitializeVisual();
+    }
     if (Definition->Role == EGirlSaviorEnemyRole::Shieldbearer)
     {
         ShieldVisual = NewObject<UGirlSaviorShieldbearerVisualComponent>(this);
@@ -128,6 +136,40 @@ bool AGirlSaviorEnemyCharacter::InitializeForEncounter(AGirlSaviorCombatEncounte
         ShieldVisual->InitializeVisual();
     }
     return true;
+}
+
+bool AGirlSaviorEnemyCharacter::IsSummoner() const
+{
+    return Definition && Definition->Role == EGirlSaviorEnemyRole::Summoner;
+}
+
+float AGirlSaviorEnemyCharacter::GetSummonProgress() const
+{
+    return IsSummoning() ? FMath::Clamp((GetWorld()->GetTimeSeconds() - *SummonStartedAt) / RitualSeconds, 0., 1.) : 0.;
+}
+
+bool AGirlSaviorEnemyCharacter::IsSummonRecovering() const
+{
+    return RecoverUntil > 0 && GetWorld()->GetTimeSeconds() < RecoverUntil;
+}
+
+void AGirlSaviorEnemyCharacter::BeginSummon(double Now)
+{
+    SummonStartedAt = Now;
+    SetActorRotation((Encounter->GetHero()->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation());
+    if (auto* AI = Cast<AGirlSaviorEnemyAIController>(GetController()))
+    {
+        AI->PauseApproach();
+    }
+    GetCharacterMovement()->StopMovementImmediately();
+}
+
+void AGirlSaviorEnemyCharacter::FinishSummon(bool bArrived)
+{
+    SummonStartedAt.Reset();
+    const double Now = GetWorld()->GetTimeSeconds();
+    NextSummonAt = Now + 8.0;
+    RecoverUntil = bArrived ? Now + 0.7 : 0.;
 }
 
 bool AGirlSaviorEnemyCharacter::IsShieldRaised() const

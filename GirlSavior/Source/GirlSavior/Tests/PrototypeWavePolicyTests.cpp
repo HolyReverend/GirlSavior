@@ -16,6 +16,19 @@ bool FGirlSaviorWavePolicyTest::RunTest(const FString& Parameters)
     Profile->RefillThreshold = 4;
     Profile->Interval = 5.f;
 
+    TestFalse(TEXT("Existing profiles keep ordinary waves"), Profile->bAllowSummonRitual);
+    FGirlSaviorWavePopulation Mixed;
+    Mixed.Add(ERole::Summoner);
+    Mixed.Add(ERole::Pursuer);
+    Mixed.Add(ERole::Shooter);
+    Mixed.Add(ERole::Shieldbearer);
+    TestEqual(TEXT("Caster does not inflate pursuit count"), Mixed.Get(ERole::Pursuer), 1);
+    TestEqual(TEXT("Caster occupies a live place"), Mixed.Get(ERole::Summoner), 1);
+    const TArray<ERole> Pair = {ERole::Pursuer, ERole::Pursuer};
+    TestTrue(TEXT("Two places at refill threshold"), CanAddGroup(*Settings, *Profile, Mixed, Pair));
+    Mixed.Add(ERole::Pursuer);
+    TestFalse(TEXT("One place cannot admit the pair"), CanAddGroup(*Settings, *Profile, Mixed, Pair));
+
     const FGirlSaviorWavePopulation Live{4, 1, 1};
     const TArray Group = {ERole::Pursuer, ERole::Shooter};
     TestEqual(TEXT("At threshold, room for two"),

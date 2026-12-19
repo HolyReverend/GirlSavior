@@ -36,6 +36,10 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Visual")
     TObjectPtr<UStaticMeshComponent> BodyVisual;
 
+    bool IsSummoner() const;
+    bool IsSummoning() const { return SummonStartedAt.IsSet(); }
+    float GetSummonProgress() const;
+    bool IsSummonRecovering() const;
     bool IsShieldRaised() const;
     bool TryBlockDirectPhysicalShot(const FVector& DirectionTowardSource,
         const class AGirlSaviorTestProjectile* Projectile = nullptr);
@@ -63,6 +67,17 @@ protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+    friend class AGirlSaviorCombatEncounter;
+    static constexpr double RitualSeconds = 1.2;
+    TOptional<double> SummonStartedAt;
+    double NextSummonAt = 0;
+    double RecoverUntil = 0;
+    void BeginSummon(double Now);
+    void FinishSummon(bool bArrived);
+
+    UPROPERTY(Transient)
+    TObjectPtr<class UGirlSaviorSummonerVisualComponent> SummonerVisual;
+
     FSoftObjectPath GetExpeditionCheckpointDefinitionPath() const;
     bool TryCaptureStonebreakerArena();
     void HandleDeath(const FGirlSaviorDamageResult& Result);

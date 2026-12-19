@@ -2,7 +2,7 @@
 
 > The entries preserve the milestones as accepted. The two-room Camp and its four paths were accepted in Step 70. [Current design](../../GameDesign/Mechanics/Expeditions/SeamlessTravel.md).
 
-Steps 1–75 are accepted. [Camp acceptance](#camp) · [Next step, Summoner](EnemyMechanics.md#step-76) · [Roadmap](../DevelopmentRoadmap.md)
+Steps 1–76 are accepted. [Camp acceptance](#camp) · [Next step, Burrower](EnemyMechanics.md#step-77) · [Roadmap](../DevelopmentRoadmap.md)
 
 ## Starting point
 
@@ -202,3 +202,5 @@ In the acquired state, verify that both cards launch their own generated Gatheri
 ## Enemy mechanics
 
 Step 75 · [Shieldbearer](../Shieldbearer/Execution.md) accepted on 19 December 2026. Preserve the inclusive 60° guard on each side, the open body through recovery and the separate block cue when replacing the temporary mesh.
+
+Step 76 · [Summoner](../Summoner/Execution.md) accepted on 19 December 2026. Preserve the raised disk, segmented ritual ring and shared two-place wave reservation. Only actual arrivals advance wave timing.

@@ -12,6 +12,8 @@ A staged character can fall while waiting for procedural floors. When placing a 
 
 ## Choosing fixtures and reading test results
 
+- Standalone combat maps may leave campaign storage uninitialized. Use a fresh nonzero digits-only-format GUID (32 hexadecimal characters) for `-GirlSaviorWeaponTestProfile` and check the actual Saved directory under the isolated `-UserDir`. Check the campaign subsystem's storage flag once a scenario loads a campaign. [Summoner](../Summoner/Execution.md)
+
 - For a return capture near two selectable doors, use the returning mission's threshold and the current mounted Camp origin. In [Steps 71–74](../Roadmap/CampObjects.md#verification) the active doorway switched at the centre of the annex and the capture driver kept changing its destination. Check that the pawn settles at a fixed point after the return count advances. A shallow reversal tests retained actors. To check reconstruction, verify the unloaded state before turning back.
 
 - For a small heading offset on a path-following pawn, anchor it to the navigation request. The stock velocity may already include the previous offset. Test a straight RequestDirectMove for several steering cycles, bound lateral speed separately from total speed, then reverse, release and repeat on dry ground. After movement, read the last requested velocity when acceleration is zero before displaying braking cues. [Step 66 correction](../SlipperyFloor/Execution.md#pursuer-steering-correction)

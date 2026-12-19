@@ -39,6 +39,8 @@ bool UGirlSaviorEnemyDefinition::IsValidForSpawn() const
 
     switch (Role)
     {
+    case EGirlSaviorEnemyRole::Summoner:
+        return true;
     case EGirlSaviorEnemyRole::Shieldbearer:
         if (!(GuardHalfAngleDegrees > 0.f && GuardHalfAngleDegrees <= 180.f)) { return false; }
         [[fallthrough]];

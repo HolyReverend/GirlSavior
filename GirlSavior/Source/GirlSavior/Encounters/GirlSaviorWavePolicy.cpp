@@ -4,7 +4,8 @@ int32 FGirlSaviorWavePopulation::Get(EGirlSaviorEnemyRole Role) const
 {
     switch (Role)
     {
-    case EGirlSaviorEnemyRole::Pursuer: return Total - Shooters - Chargers - Stonebreakers - Shieldbearers;
+    case EGirlSaviorEnemyRole::Pursuer: return Total - Shooters - Chargers - Stonebreakers - Shieldbearers - Summoners;
+    case EGirlSaviorEnemyRole::Summoner: return Summoners;
     case EGirlSaviorEnemyRole::Shieldbearer: return Shieldbearers;
     case EGirlSaviorEnemyRole::Shooter: return Shooters;
     case EGirlSaviorEnemyRole::Charger: return Chargers;
@@ -18,6 +19,7 @@ void FGirlSaviorWavePopulation::Add(EGirlSaviorEnemyRole Role)
     ++Total;
     Shooters += Role == EGirlSaviorEnemyRole::Shooter;
     Chargers += Role == EGirlSaviorEnemyRole::Charger;
+    Summoners += Role == EGirlSaviorEnemyRole::Summoner;
     Shieldbearers += Role == EGirlSaviorEnemyRole::Shieldbearer;
     Stonebreakers += Role == EGirlSaviorEnemyRole::Stonebreaker;
 }
