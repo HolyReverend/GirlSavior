@@ -18,6 +18,7 @@
 - [Щитоносец](Mechanics/Enemies/Shieldbearer/README.md) · [Защита щитом](Mechanics/Enemies/Shieldbearer/FrontGuard.md) · [Ближний удар](Mechanics/Enemies/Shieldbearer/MeleeSwipe.md) · [Приёмка этапа 75](../Technical/Shieldbearer/Execution.md)
 - [Призыватель](Mechanics/Enemies/Summoner/README.md) · [Ритуал призыва](Mechanics/Enemies/Summoner/SummonRitual.md) · [Приёмка этапа 76](../Technical/Summoner/Execution.md)
 - [Подкопник](Mechanics/Enemies/Burrower/README.md) · [Выход из-под земли](Mechanics/Enemies/Burrower/Emergence.md) · [Ближний удар](Mechanics/Enemies/Burrower/MeleeSwipe.md) · [Приёмка этапа 77](../Technical/Burrower/Execution.md)
+- [Ткач разломов](Mechanics/Enemies/RiftWeaver/Behavior.md) · [Шов Бездны](Mechanics/Enemies/RiftWeaver/AbyssSeam.md) · [Шаг через разлом](Mechanics/Enemies/RiftWeaver/RiftStep.md) · [Приёмка этапа 78](../Technical/RiftWeaver/Execution.md)
 
 ## Требует доработки
 
@@ -148,7 +149,7 @@
 
 ### Элиты и Охота
 
-На шаге 11 приняли первую повторяемую Охоту на Камнелома, включая его атаки, открытие финального выхода и вынос награды. Ткач разломов остаётся в разделе «Не реализовано». [Приёмка шага 11](../Technical/EliteHunt/Acceptance.md#player-acceptance--2026-12-02) · [GS-033](../OpenItems/GS-033-EliteEnemiesPlaytest.md)
+На шаге 11 приняли первую повторяемую Охоту на Камнелома, включая его атаки, открытие финального выхода и вынос награды. На этапе 78 игрок принял [Ткача разломов](../Technical/RiftWeaver/Execution.md). [Приёмка шага 11](../Technical/EliteHunt/Acceptance.md#player-acceptance--2026-12-02) · [GS-033](../OpenItems/GS-033-EliteEnemiesPlaytest.md)
 
 - [Правила элитных встреч](Mechanics/Encounters/EliteEnemies.md) · [Облик и сигналы элит](Mechanics/Encounters/EliteEnemyPresentation.md)
 - [Поведение Камнелома](Mechanics/Enemies/Stonebreaker/Behavior.md) · [Удар плитой](Mechanics/Enemies/Stonebreaker/SlabStrike.md) · [Каменная волна](Mechanics/Enemies/Stonebreaker/StoneWave.md)
@@ -156,12 +157,6 @@
 ## Не реализовано
 
 В игровом проекте пока нет реализации.
-
-### Способности и поведение противников
-
-- [Поведение Ткача разломов](Mechanics/Enemies/RiftWeaver/Behavior.md)
-- [Шов Бездны](Mechanics/Enemies/RiftWeaver/AbyssSeam.md)
-- [Шаг через разлом](Mechanics/Enemies/RiftWeaver/RiftStep.md)
 
 ### Вылазки
 
